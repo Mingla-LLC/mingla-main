@@ -13,7 +13,7 @@ import {
   type StayCancelPreview,
   type StayReservationGroup,
 } from "./stayGuest";
-import { OrderMoneyReceipt } from "./OrderMoneyReceipt";
+import type { OrderMoneyReceiptSlot } from "./OrderMoneyReceipt";
 import { formatStayMoney } from "./stayGuestMoney";
 import {
   BrandRenderingReact as React,
@@ -31,6 +31,7 @@ export function StayReservationDetail({
   palette,
   busy = false,
   moneyLines = null,
+  MoneyReceipt,
   onRetry,
   onPay,
   onCancelPreview,
@@ -43,6 +44,8 @@ export function StayReservationDetail({
   busy?: boolean;
   /** Issue #5022 — the stay's money from the server; null keeps the older rows. */
   moneyLines?: OrderMoneyLines | null;
+  /** Shows moneyLines; the older rows are its children. */
+  MoneyReceipt: OrderMoneyReceiptSlot;
   onRetry: () => void;
   onPay: (group: StayReservationGroup) => void | Promise<void>;
   onCancelPreview: (
@@ -108,6 +111,37 @@ export function StayReservationDetail({
     }
   };
 
+  // What an older server answers with, and what shows until the lines do.
+  const olderRows = (
+    <>
+      <ReceiptRow
+        label="Rooms and Places"
+        amount={group.sourceSubtotalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+      />
+      <ReceiptRow
+        label="Fees"
+        amount={group.feeTotalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+      />
+      <ReceiptRow
+        label="Taxes"
+        amount={group.taxTotalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+      />
+      <ReceiptRow
+        label="Exact total"
+        amount={group.totalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+        strong
+      />
+    </>
+  );
+
   return (
     <View style={styles.host}>
       <View style={[styles.hero, { backgroundColor: palette.card }]}>
@@ -148,7 +182,7 @@ export function StayReservationDetail({
           Reservation receipt
         </Text>
         {moneyLines !== null ? (
-          <OrderMoneyReceipt
+          <MoneyReceipt
             money={moneyLines}
             formatAmount={(minor, currency) =>
               formatStayMoney(String(minor), currency)}
@@ -157,36 +191,10 @@ export function StayReservationDetail({
               muted: palette.secondaryText,
               line: palette.panelBorder,
             }}
-          />
-        ) : (
-          <>
-        <ReceiptRow
-          label="Rooms and Places"
-          amount={group.sourceSubtotalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-        />
-        <ReceiptRow
-          label="Fees"
-          amount={group.feeTotalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-        />
-        <ReceiptRow
-          label="Taxes"
-          amount={group.taxTotalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-        />
-        <ReceiptRow
-          label="Exact total"
-          amount={group.totalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-          strong
-        />
-          </>
-        )}
+          >
+            {olderRows}
+          </MoneyReceipt>
+        ) : olderRows}
         <Text style={[styles.meta, { color: palette.tertiaryText }]}>
           Created {new Date(group.createdAt).toLocaleString()}
         </Text>

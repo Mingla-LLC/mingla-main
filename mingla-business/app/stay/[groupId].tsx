@@ -10,6 +10,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LazyOrderMoneyReceipt } from "../../src/components/money/LazyOrderMoney";
 import { StayReservationDetail } from "@mingla/brand-rendering/StayReservationDetail";
 import {
   type StayPaymentSession,
@@ -64,7 +65,7 @@ export default function StayReservationRoute(): React.ReactElement {
     retry: 1,
     queryFn: async () => {
       try {
-        const service = await import("../../src/services/orderMoneyService");
+        const service = await import("../../src/components/money/orderMoneyChunk");
         return await service.fetchMyOrderMoney("stay", groupId as string);
       } catch (caught) {
         console.warn("[order-money] not available, showing the older receipt", caught);
@@ -280,6 +281,7 @@ export default function StayReservationRoute(): React.ReactElement {
           error={error ?? (query.isError ? "This reservation could not load." : null)}
           palette={palette}
           moneyLines={moneyQuery.data ?? null}
+          MoneyReceipt={LazyOrderMoneyReceipt}
           busy={busy}
           onRetry={() => {
             void query.refetch();

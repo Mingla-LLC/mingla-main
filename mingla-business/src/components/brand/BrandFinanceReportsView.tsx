@@ -7,13 +7,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBrandPayoutScreen } from "../../hooks/useBrandPayoutScreen";
 import type { Brand } from "../../store/currentBrandStore";
 import { formatCurrency } from "../../utils/currency";
-import { exportCsvText } from "../../utils/guestCsvExport";
 import { payoutSalesLabel, type PayoutScreenReleaseDTO } from "../../utils/payoutScreen";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { IconChrome } from "../ui/IconChrome";
 import { Segmented } from "../ui/Pill";
 import { DesktopColumns } from "../ui/DesktopCanvas";
+import { Toast } from "../ui/Toast";
 import { TopBar } from "../ui/TopBar";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 
@@ -83,6 +83,7 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
   const [period, setPeriod] = useState<TimeRange>("30d");
+  const [exportFailed, setExportFailed] = useState(false);
   const query = useBrandPayoutScreen(brand?.id ?? null);
   const releases = useMemo(() => {
     const cutoff = cutoffFor(period);
@@ -91,11 +92,18 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
   // #5022 — one set of totals per currency: naira and dollars never add up together.
   const summaries = useMemo(() => summarizeReleases(releases), [releases]);
   const exportRows = useCallback(async (): Promise<void> => {
-    await exportCsvText(
-      rowsToCsv(releases),
-      `${brand?.displayName ?? "mingla"}-payouts.csv`,
-      "Export payouts",
-    );
+    setExportFailed(false);
+    try {
+      const { exportCsvText } = await import("../../utils/guestCsvDayOrder");
+      await exportCsvText(
+        rowsToCsv(releases),
+        `${brand?.displayName ?? "mingla"}-payouts.csv`,
+        "Export payouts",
+      );
+    } catch (error) {
+      console.warn("[finance] payouts CSV not exported", error);
+      setExportFailed(true);
+    }
   }, [brand?.displayName, releases]);
 
   if (brand === null) {
@@ -192,6 +200,7 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
           </>
         )}
       </ScrollView>
+      <Toast visible={exportFailed} kind="error" message="Couldn't export. Tap to try again." onDismiss={() => setExportFailed(false)} />
     </View>
   );
 };

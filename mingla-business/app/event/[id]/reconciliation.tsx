@@ -229,10 +229,9 @@ export default function ReconciliationRoute(): React.ReactElement {
       // Loaded on press: the CSV writer stays out of the boot chunk (#3827, orch-1083).
       // issue #3281 — the "Booked start" cell comes from the per-date CSV
       // module, in the event's own zone (never the phone's).
-      const [{ exportReconciliationCsv }, { bookedStartCsvCell }] = await Promise.all([
-        import("../../../src/utils/guestCsvExport"),
-        import("../../../src/utils/guestCsvDayOrder"),
-      ]);
+      const { exportReconciliationCsv, bookedStartCsvCell } = await import(
+        "../../../src/utils/guestCsvDayOrder"
+      );
       const result = await exportReconciliationCsv({
         event,
         orders: eventOrders,

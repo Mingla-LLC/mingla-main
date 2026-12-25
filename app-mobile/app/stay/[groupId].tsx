@@ -15,6 +15,7 @@ import {
   isStripeGooglePayTestEnv,
   useStripePaymentSheet,
 } from "@mingla/payments-native";
+import { OrderMoneyReceipt } from "@mingla/brand-rendering/OrderMoneyReceipt";
 import { StayReservationDetail } from "@mingla/brand-rendering/StayReservationDetail";
 import {
   createThemePalette,
@@ -207,6 +208,7 @@ export default function StayReservationRoute(): React.ReactElement {
         error={error ?? (query.isError ? "This reservation could not load." : null)}
         palette={palette}
         moneyLines={moneyLines}
+        MoneyReceipt={OrderMoneyReceipt}
         busy={busy}
         onRetry={() => {
           void query.refetch();

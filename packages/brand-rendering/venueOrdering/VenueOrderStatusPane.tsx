@@ -32,7 +32,7 @@ import type {
   ThemePalette,
 } from "@mingla/offering-rendering";
 
-import { OrderMoneyReceipt } from "../OrderMoneyReceipt";
+import type { OrderMoneyReceiptSlot } from "../OrderMoneyReceipt";
 import { formatMenuPrice } from "../PublicMenuSections";
 import type { VenueOrderLiveStatus } from "./venueOrderingTypes";
 import {
@@ -48,6 +48,8 @@ export interface VenueOrderStatusPaneProps {
   palette: ThemePalette;
   surface: Surface;
   live: VenueOrderLiveStatus;
+  /** Shows live.moneyLines; the older rows are its children. */
+  MoneyReceipt: OrderMoneyReceiptSlot;
   buyerName: string;
   actionPending: boolean;
   actionError: string | null;
@@ -63,6 +65,7 @@ export const VenueOrderStatusPane: React.FC<VenueOrderStatusPaneProps> = ({
   palette,
   surface,
   live,
+  MoneyReceipt,
   buyerName,
   actionPending,
   actionError,
@@ -80,6 +83,50 @@ export const VenueOrderStatusPane: React.FC<VenueOrderStatusPaneProps> = ({
   // N140: while the provider is still confirming, say so and offer no second payment.
   const paymentView = venueOrderPaymentView(live);
   const checkingPayment = paymentView === "checking";
+
+  // What an older server answers with, and what shows until the lines do.
+  const olderRows = (
+    <>
+      <MoneyLine
+        label="Items"
+        value={money(live.totals.subtotalCents)}
+        palette={palette}
+      />
+      {live.totals.serviceChargeCents > 0 ? (
+        <MoneyLine
+          label="Service charge"
+          value={money(live.totals.serviceChargeCents)}
+          palette={palette}
+        />
+      ) : null}
+      <MoneyLine
+        label="Fees & tax"
+        value={money(live.totals.feesAndTaxCents)}
+        palette={palette}
+      />
+      {live.totals.tipCents > 0 ? (
+        <MoneyLine
+          label="Tip"
+          value={money(live.totals.tipCents)}
+          palette={palette}
+        />
+      ) : null}
+      <View style={[styles.rule, { backgroundColor: palette.panelBorder }]} />
+      <MoneyLine
+        label={awaitingPayment ? "Total" : "Paid"}
+        value={money(live.totals.totalCents)}
+        palette={palette}
+        strong
+      />
+      {live.totals.refundedAmountCents > 0 ? (
+        <MoneyLine
+          label="Refunded"
+          value={money(live.totals.refundedAmountCents)}
+          palette={palette}
+        />
+      ) : null}
+    </>
+  );
 
   return (
     <View style={styles.wrap}>
@@ -120,7 +167,7 @@ export const VenueOrderStatusPane: React.FC<VenueOrderStatusPaneProps> = ({
 
       <View style={[styles.card, surface.card, styles.block]}>
         {live.moneyLines ? (
-          <OrderMoneyReceipt
+          <MoneyReceipt
             money={live.moneyLines}
             formatAmount={(minor, currency) =>
               formatMenuPrice(minor, currency) ?? "—"}
@@ -129,49 +176,10 @@ export const VenueOrderStatusPane: React.FC<VenueOrderStatusPaneProps> = ({
               muted: palette.secondaryText,
               line: palette.panelBorder,
             }}
-          />
-        ) : (
-          <>
-            <MoneyLine
-              label="Items"
-              value={money(live.totals.subtotalCents)}
-              palette={palette}
-            />
-            {live.totals.serviceChargeCents > 0 ? (
-              <MoneyLine
-                label="Service charge"
-                value={money(live.totals.serviceChargeCents)}
-                palette={palette}
-              />
-            ) : null}
-            <MoneyLine
-              label="Fees & tax"
-              value={money(live.totals.feesAndTaxCents)}
-              palette={palette}
-            />
-            {live.totals.tipCents > 0 ? (
-              <MoneyLine
-                label="Tip"
-                value={money(live.totals.tipCents)}
-                palette={palette}
-              />
-            ) : null}
-            <View style={[styles.rule, { backgroundColor: palette.panelBorder }]} />
-            <MoneyLine
-              label={awaitingPayment ? "Total" : "Paid"}
-              value={money(live.totals.totalCents)}
-              palette={palette}
-              strong
-            />
-            {live.totals.refundedAmountCents > 0 ? (
-              <MoneyLine
-                label="Refunded"
-                value={money(live.totals.refundedAmountCents)}
-                palette={palette}
-              />
-            ) : null}
-          </>
-        )}
+          >
+            {olderRows}
+          </MoneyReceipt>
+        ) : olderRows}
       </View>
 
       {live.refundRequestedAt !== null && live.refundDecision === null ? (

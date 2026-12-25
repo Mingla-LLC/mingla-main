@@ -11,7 +11,7 @@
 
 import type { DayExport, DayExportRow, DayPerson } from "../services/venueDayCloseService";
 import { csvCell, csvTextCell } from "./csvCell";
-import { exportCsvText, type ExportResult } from "./guestCsvExport";
+import type { ExportResult } from "./guestCsvExport";
 
 // ISO 4217 minor units that are not 2 (the same list the floor PDFs use).
 const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND",
@@ -107,6 +107,7 @@ export function dayCloseCsvFilename(venueName: string, businessDate: string): st
   return `${slug}-day-close-${businessDate}.csv`;
 }
 
-export function exportDayCloseCsv(data: DayExport): Promise<ExportResult> {
+export async function exportDayCloseCsv(data: DayExport): Promise<ExportResult> {
+  const { exportCsvText } = await import("./guestCsvDayOrder");
   return exportCsvText(serializeDayCloseCsv(data), dayCloseCsvFilename(data.venueName, data.businessDate), "Export the day");
 }

@@ -54,6 +54,7 @@ import {
 } from "@mingla/brand-rendering/venueOrdering/VenueOrderingNoticeCard";
 import { VenueOrderingStickyBar } from "@mingla/brand-rendering/venueOrdering/VenueOrderingStickyBar";
 import { VenueOrderReviewPane } from "@mingla/brand-rendering/venueOrdering/VenueOrderReviewPane";
+import { OrderMoneyReceipt } from "@mingla/brand-rendering/OrderMoneyReceipt";
 import { VenueOrderStatusPane } from "@mingla/brand-rendering/venueOrdering/VenueOrderStatusPane";
 
 import { BaseBottomSheet, BottomSheetTextInput } from "../ui/BaseBottomSheet";
@@ -470,6 +471,7 @@ export const ConsumerVenueOrderingSheet: React.FC<
           palette={palette}
           surface={surface}
           live={ordering.live}
+          MoneyReceipt={OrderMoneyReceipt}
           buyerName={ordering.cart.state.buyer.name}
           actionPending={ordering.actionPending}
           actionError={ordering.actionError}

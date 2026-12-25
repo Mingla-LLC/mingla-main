@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 
 import { radius, space, color } from "../../constants/designSystem";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
-import { exportCsvText } from "../../utils/guestCsvExport";
 import { currencyCodeOrNull, formatCurrency } from "../../utils/currency";
 import type { DiscountReportTotals } from "../../services/discountService";
 import { Button } from "../ui/Button";
+import { Toast } from "../ui/Toast";
 
 const loadDiscountService = () => import("../../services/discountService");
 const DISCOUNT_QUERY_ROOT = "brand-discounts";
@@ -42,40 +42,48 @@ export const DiscountReportView: React.FC<DiscountReportViewProps> = ({
   useEffect(() => {
     captureDiscountEvent("discount_report_viewed");
   }, []);
+  const [exportFailed, setExportFailed] = useState(false);
   const exportRows = async (): Promise<void> => {
-    const rows = await (
-      await loadDiscountService()
-    ).fetchDiscountReportBuyers(brandId, range.from, range.to);
-    const header = [
-      "Order ID",
-      "Buyer name",
-      "Buyer email",
-      "Buyer phone",
-      "Paid cents",
-      "Currency",
-      "Created at",
-    ];
-    const csv = [
-      header.map(escape).join(","),
-      ...rows.map((row) =>
-        [
-          row.orderId,
-          row.buyerName,
-          row.buyerEmail,
-          row.buyerPhone,
-          row.paidCents,
-          row.currency,
-          row.createdAt,
-        ]
-          .map(escape)
-          .join(","),
-      ),
-    ].join("\n");
-    await exportCsvText(
-      csv,
-      `discount-buyers-${new Date().toISOString().slice(0, 10)}.csv`,
-      `Export discount buyers`,
-    );
+    setExportFailed(false);
+    try {
+      const rows = await (
+        await loadDiscountService()
+      ).fetchDiscountReportBuyers(brandId, range.from, range.to);
+      const header = [
+        "Order ID",
+        "Buyer name",
+        "Buyer email",
+        "Buyer phone",
+        "Paid cents",
+        "Currency",
+        "Created at",
+      ];
+      const csv = [
+        header.map(escape).join(","),
+        ...rows.map((row) =>
+          [
+            row.orderId,
+            row.buyerName,
+            row.buyerEmail,
+            row.buyerPhone,
+            row.paidCents,
+            row.currency,
+            row.createdAt,
+          ]
+            .map(escape)
+            .join(","),
+        ),
+      ].join("\n");
+      const { exportCsvText } = await import("../../utils/guestCsvDayOrder");
+      await exportCsvText(
+        csv,
+        `discount-buyers-${new Date().toISOString().slice(0, 10)}.csv`,
+        `Export discount buyers`,
+      );
+    } catch (error) {
+      console.warn("[discounts] buyer CSV not exported", error);
+      setExportFailed(true);
+    }
   };
   if (query.isLoading) return <Text style={styles.state}>Loading report…</Text>;
   if (query.isError || !report)
@@ -114,6 +122,7 @@ export const DiscountReportView: React.FC<DiscountReportViewProps> = ({
           Buyer contact export requires an event manager, admin or owner.
         </Text>
       )}
+      <Toast visible={exportFailed} kind="error" message="Couldn't export. Tap to try again." onDismiss={() => setExportFailed(false)} />
     </View>
   );
 };

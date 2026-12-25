@@ -2,6 +2,10 @@
  * issue #3281 PR8 — Day-cell ordering for guest CSV export.
  * Kept out of guestCsvExport.ts so the shared __common chunk does not grow
  * (guests / door / reconciliation / finance all share that module).
+ *
+ * #5022: this file is the one door to the CSV writer. Every export loads it on
+ * press with import(), so the writer is in no page's first download. Importing
+ * guestCsvExport from a screen directly puts it back there.
  */
 
 import type { LiveEvent } from "../store/liveEventStore";
@@ -12,6 +16,8 @@ import {
   type ExportGuestRow,
   type ExportResult,
 } from "./guestCsvExport";
+
+export { exportCsvText, exportDoorSalesCsv, exportReconciliationCsv } from "./guestCsvExport";
 
 export type GuestCsvDayCellOrder = {
   ticketDays?: { eventDateIds: string[] }[];

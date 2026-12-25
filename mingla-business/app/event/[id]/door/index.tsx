@@ -299,7 +299,7 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
       // Cycle 13 v2 (D-CYCLE13-IMPL-6): honest toast per export result.
       // Native dismissed = silent (no false-positive success).
       // Loaded on press: the CSV writer stays out of the boot chunk (#3827, orch-1083).
-      const { exportDoorSalesCsv } = await import("../../../../src/utils/guestCsvExport");
+      const { exportDoorSalesCsv } = await import("../../../../src/utils/guestCsvDayOrder");
       const result = await exportDoorSalesCsv({ event, sales: eventSales });
       if (result.method === "downloaded") {
         showToast(`Downloaded ${eventSales.length} door sale(s).`);

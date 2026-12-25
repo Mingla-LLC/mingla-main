@@ -14,6 +14,7 @@ import {
 
 import {
   type BrandRenderingReactElement,
+  type BrandRenderingReactNode,
 } from "./PublicVenueTabs";
 
 export interface OrderMoneyWords {
@@ -22,6 +23,23 @@ export interface OrderMoneyWords {
   fullPrice: (amount: string) => string;
   nextPayment: (iso: string) => string;
 }
+
+export interface OrderMoneyReceiptProps {
+  money: OrderMoneyLines;
+  formatAmount: (minor: number, currency: string) => string;
+  colors: { text: string; muted: string; line: string };
+  words?: OrderMoneyWords;
+  testID?: string;
+}
+
+/**
+ * How a shared screen shows the lines. The guest app passes OrderMoneyReceipt;
+ * the web passes a door that loads it on use and shows `children` (the older
+ * rows) until then, or when it can't load.
+ */
+export type OrderMoneyReceiptSlot = (
+  props: OrderMoneyReceiptProps & { children: BrandRenderingReactNode },
+) => BrandRenderingReactElement;
 
 const ENGLISH: OrderMoneyWords = {
   label: (row, settled) => orderMoneyRowLabel(row, { buyer: true, settled }),
@@ -47,13 +65,7 @@ export function OrderMoneyReceipt({
   colors,
   words = ENGLISH,
   testID = "order-money-receipt",
-}: {
-  money: OrderMoneyLines;
-  formatAmount: (minor: number, currency: string) => string;
-  colors: { text: string; muted: string; line: string };
-  words?: OrderMoneyWords;
-  testID?: string;
-}): BrandRenderingReactElement {
+}: OrderMoneyReceiptProps): BrandRenderingReactElement {
   const rows = orderMoneyRows(money);
   const line = (row: OrderMoneyRow) => {
     const strong = row.kind === "total";

@@ -12,7 +12,7 @@ import type {
 
 import { useAuth } from "../context/AuthContext";
 
-const loadService = () => import("../services/orderMoneyService");
+const loadService = () => import("../components/money/orderMoneyChunk");
 
 /** `version` changes when an order does (its status, what was refunded). */
 export const orderMoneyKeys = {
