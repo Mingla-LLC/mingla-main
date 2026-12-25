@@ -18339,6 +18339,7 @@
         "supabase/migrations/20290402004000_issue_5022_loyalty_rewards.sql",
         "supabase/migrations/20290402005000_issue_5022_loyalty_calls.sql",
         "supabase/migrations/20290402006000_issue_5022_loyalty_care.sql",
+        "supabase/migrations/20290402007000_issue_5022_loyalty_feature_guide.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20620,6 +20621,7 @@
         "supabase/migrations/20290402004000_issue_5022_loyalty_rewards.sql",
         "supabase/migrations/20290402005000_issue_5022_loyalty_calls.sql",
         "supabase/migrations/20290402006000_issue_5022_loyalty_care.sql",
+        "supabase/migrations/20290402007000_issue_5022_loyalty_feature_guide.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -23207,6 +23209,8 @@
         "supabase/migrations/__tests__/issue_5022_loyalty_calls.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_loyalty_earning.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_loyalty_earning.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_5022_loyalty_feature_guide.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_5022_loyalty_feature_guide.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_loyalty_fixture.sql",
         "supabase/migrations/__tests__/issue_5022_loyalty_programs.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_loyalty_programs.implementor.pg17.test.sql.ci-suite.json",
@@ -27475,6 +27479,7 @@
         "supabase/migrations/20290402004000_issue_5022_loyalty_rewards.sql",
         "supabase/migrations/20290402005000_issue_5022_loyalty_calls.sql",
         "supabase/migrations/20290402006000_issue_5022_loyalty_care.sql",
+        "supabase/migrations/20290402007000_issue_5022_loyalty_feature_guide.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -30062,6 +30067,8 @@
         "supabase/migrations/__tests__/issue_5022_loyalty_calls.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_loyalty_earning.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_loyalty_earning.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_5022_loyalty_feature_guide.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_5022_loyalty_feature_guide.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_loyalty_fixture.sql",
         "supabase/migrations/__tests__/issue_5022_loyalty_programs.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_loyalty_programs.implementor.pg17.test.sql.ci-suite.json",
@@ -57394,5 +57401,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "5e9f6f5c9bb46a9a5f50200c4a23af7e6fc4401e2590eb1a5f4e1fedf8b5a991"
+  "phase3eContractSha256": "8bbfe29a14ba82c50c02f1e1449a145c0e09f46a65ef2b10b317c71d97cb6cdf"
 }
