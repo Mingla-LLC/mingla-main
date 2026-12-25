@@ -21,7 +21,9 @@ INSERT INTO auth.users (id, email, aud, role) SELECT pg_temp.id(w), 'ca-' || w |
 INSERT INTO public.profiles (id, first_name, timezone, created_at) SELECT pg_temp.id(w), CASE WHEN w <> 'noname' THEN initcap(w) END, 'Africa/Lagos', now() - interval '90 days' FROM words
   ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.first_name, timezone = EXCLUDED.timezone, created_at = EXCLUDED.created_at;
 INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('ca-ada@people.local', 'owner', 'active', now());
-INSERT INTO public.creator_accounts (id, email, display_name) VALUES (pg_temp.id('ann'), 'ca-ann@people.local', 'Ann Adeyemi'), (pg_temp.id('ada'), 'ca-ada@people.local', 'Ada') ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name;
+-- Making Ann an admin (CA-11) puts her on every brand there is, another suite's too, so she says which is hers.
+INSERT INTO public.creator_accounts (id, email, display_name, default_brand_id) VALUES (pg_temp.id('ann'), 'ca-ann@people.local', 'Ann Adeyemi', pg_temp.id('lantern')), (pg_temp.id('ada'), 'ca-ada@people.local', 'Ada', NULL)
+  ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, default_brand_id = EXCLUDED.default_brand_id;
 INSERT INTO public.brands (id, account_id, name, slug, default_timezone, created_at) VALUES (pg_temp.id('lantern'), pg_temp.id('ann'), 'Lantern Room', 'CA-Lantern', 'Africa/Lagos', now() - interval '90 days');
 INSERT INTO public.brand_team_members (brand_id, user_id, role, invited_at, accepted_at) VALUES (pg_temp.id('lantern'), pg_temp.id('ann'), 'brand_owner', now(), now());
 CREATE FUNCTION pg_temp.event(e text, starts interval, published interval DEFAULT '40 days') RETURNS void LANGUAGE sql AS $f$
@@ -115,14 +117,20 @@ UPDATE public.notification_outbox SET status = 'done' WHERE category_key = 'cust
 SELECT pg_temp.eq(pg_temp.tick('2 minutes')->>'sent', '8', 'CA-3 then the rest');
 SELECT pg_temp.clear();
 
--- CA-4 the wait
-SELECT pg_temp.eq(to_char(private.custom_alert_due_v1(w, t::timestamptz, pg_temp.id(who), NULL, NULL) AT TIME ZONE 'UTC', 'DD HH24:MI'), want, 'CA-4 ' || w || ' ' || t || ' ' || who) FROM (VALUES
+-- CA-4 the wait. Someone follows the brand at that moment, and the start says when they are due.
+CREATE FUNCTION pg_temp.due(w text, t timestamptz, who text) RETURNS timestamptz LANGUAGE plpgsql AS $f$ DECLARE a public.custom_alerts%ROWTYPE; v timestamptz; BEGIN
+  a.app := 'explorer'; a.starts := 'followed_host'; a.wait := w; a.conditions := '{}'; a.opens := 'explore';
+  DELETE FROM public.brand_follows WHERE user_id = pg_temp.id(who) AND brand_id = pg_temp.id('lantern');
+  INSERT INTO public.brand_follows (user_id, brand_id, created_at) VALUES (pg_temp.id(who), pg_temp.id('lantern'), t);
+  SELECT s.due_at INTO STRICT v FROM private.custom_alert_starts_v1(a, t - interval '1 second', t) s WHERE s.user_id = pg_temp.id(who);
+  DELETE FROM public.brand_follows WHERE user_id = pg_temp.id(who) AND brand_id = pg_temp.id('lantern'); RETURN v; END $f$;
+SELECT pg_temp.eq(to_char(pg_temp.due(w, t::timestamptz, who) AT TIME ZONE 'UTC', 'DD HH24:MI'), want, 'CA-4 ' || w || ' ' || t || ' ' || who) FROM (VALUES
   ('now', '2029-06-10 12:00Z', 'ben', '10 12:00'), ('1h', '2029-06-10 12:00Z', 'ben', '10 13:00'), ('2d', '2029-06-10 12:00Z', 'ben', '12 12:00'), ('3d', '2029-06-10 12:00Z', 'ben', '13 12:00'), ('7d', '2029-06-10 12:00Z', 'ben', '17 12:00'),
   ('morning', '2029-06-10 12:00Z', 'ben', '11 08:00'), ('morning', '2029-06-10 03:00Z', 'ben', '10 08:00'), ('morning', '2029-06-10 23:30Z', 'ben', '11 08:00'), ('morning', '2029-06-10 08:00Z', 'ben', '11 08:00')) v(w, t, who, want);
 UPDATE public.profiles SET timezone = 'America/New_York' WHERE id = pg_temp.id('cat');
-SELECT pg_temp.eq(to_char(private.custom_alert_due_v1('morning', '2029-06-10 12:00Z', pg_temp.id('cat'), pg_temp.id('lantern'), NULL) AT TIME ZONE 'UTC', 'DD HH24:MI'), '10 13:00', 'CA-4 the morning where the person is, not where the brand is');
+SELECT pg_temp.eq(to_char(pg_temp.due('morning', '2029-06-10 12:00Z', 'cat') AT TIME ZONE 'UTC', 'DD HH24:MI'), '10 13:00', 'CA-4 the morning where the person is, not where the brand is');
 UPDATE public.profiles SET timezone = NULL WHERE id = pg_temp.id('cat');
-SELECT pg_temp.eq(to_char(private.custom_alert_due_v1('morning', '2029-06-10 12:00Z', pg_temp.id('cat'), pg_temp.id('lantern'), NULL) AT TIME ZONE 'UTC', 'DD HH24:MI'), '11 08:00', 'CA-4 and the brand''s when we do not know');
+SELECT pg_temp.eq(to_char(pg_temp.due('morning', '2029-06-10 12:00Z', 'cat') AT TIME ZONE 'UTC', 'DD HH24:MI'), '11 08:00', 'CA-4 and the brand''s when we do not know');
 SELECT pg_temp.alert('{"wait": "2d"}') AS a \gset
 SELECT pg_temp.joins('ben') \g /dev/null
 SELECT pg_temp.tick(), pg_temp.tick('47 hours') \g /dev/null
@@ -223,8 +231,8 @@ SELECT pg_temp.clear();
 -- CA-8 one broken alert
 SELECT pg_temp.alert('{"name": "Broken", "conditions": ["follows_nobody"]}') AS bad \gset
 SELECT pg_temp.alert('{"name": "Fine", "starts": "saved"}') AS good \gset
-SELECT pg_get_functiondef('private.custom_cond_explorer_follows_nobody_v1(public.custom_alert_people,timestamptz)'::regprocedure) AS was \gset
-CREATE OR REPLACE FUNCTION private.custom_cond_explorer_follows_nobody_v1(p public.custom_alert_people, p_at timestamptz) RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = '' AS $f$ BEGIN RAISE EXCEPTION 'broken on purpose'; END $f$;
+SELECT pg_get_functiondef('private.custom_cond_explorer_follows_nobody_v1(public.custom_alert_people[])'::regprocedure) AS was \gset
+CREATE OR REPLACE FUNCTION private.custom_cond_explorer_follows_nobody_v1(p_people public.custom_alert_people[]) RETURNS SETOF bigint LANGUAGE plpgsql STABLE SET search_path = '' AS $f$ BEGIN RAISE EXCEPTION 'broken on purpose'; END $f$;
 SELECT pg_temp.joins('ben', '3 minutes'), pg_temp.joins('cat', '2 minutes'), pg_temp.saves('dan', 'place-1', '1 minute') \g /dev/null
 SELECT pg_temp.eq((SELECT t->>'failed' || ' ' || (t->>'sent') FROM (SELECT pg_temp.tick() AS t) x), '1 1', 'CA-8 one fails, the other still sends');
 SELECT pg_temp.tick('1 minute') \g /dev/null
@@ -234,13 +242,13 @@ SELECT pg_temp.tick('2 minutes') \g /dev/null
 SELECT pg_temp.eq((SELECT failures || ' ' || state FROM public.custom_alerts WHERE id = :'bad') || ' ' || pg_temp.people(:'bad'), '0 on ben sent, cat sent', 'CA-8 it worked again: the count starts over and nobody was lost');
 SELECT pg_temp.gone();
 SELECT pg_temp.saves('eve', 'place-1'), pg_temp.joins('fay', '30 seconds'), pg_temp.joins('eve') \g /dev/null
-ALTER FUNCTION private.custom_cond_explorer_follows_nobody_v1(public.custom_alert_people, timestamptz) RENAME TO moved_away;
+ALTER FUNCTION private.custom_cond_explorer_follows_nobody_v1(public.custom_alert_people[]) RENAME TO moved_away;
 SELECT pg_temp.tick(make_interval(mins => n)) FROM generate_series(3, 5) n \g /dev/null
 SELECT pg_temp.eq((SELECT state || ' ' || paused_reason FROM public.custom_alerts WHERE id = :'bad') || ' ' || pg_temp.people(:'bad'), 'needs_fixing condition_moved ben sent, cat sent, fay dropped needs_fixing, eve dropped needs_fixing', 'CA-8 three runs in a row: it pauses, says why, and nobody is left waiting');
 SELECT pg_temp.eq((SELECT string_agg(state, ',') FROM public.custom_alerts WHERE id = :'good'), 'on', 'CA-8 the other carries on');
 SELECT pg_temp.eq((SELECT (x - 'at')::text FROM jsonb_array_elements(public.admin_push_home_v1()->'attention') x WHERE x->>'id' = :'bad'), jsonb_build_object('kind', 'custom_alert', 'id', :'bad', 'title', 'Broken', 'problem', 'needs_fixing', 'detail', 'condition_moved', 'campaign_id', NULL)::text, 'CA-8 and it shows under Needs attention');
 SELECT pg_temp.eq((SELECT count(*)::text FROM public.community_audit_log WHERE action = 'pause_custom_alert' AND entity_id = :'bad'), '1', 'CA-8 the log says so once');
-ALTER FUNCTION private.moved_away(public.custom_alert_people, timestamptz) RENAME TO custom_cond_explorer_follows_nobody_v1;
+ALTER FUNCTION private.moved_away(public.custom_alert_people[]) RENAME TO custom_cond_explorer_follows_nobody_v1;
 SELECT pg_temp.ok((SELECT a->>'state' = 'on' AND a->'paused_reason' = 'null' FROM (SELECT pg_temp.edit(:'bad', '{"state": "on"}') AS a) x), 'CA-8 fixed and turned on again');
 ALTER FUNCTION private.custom_start_joined_v1(timestamptz, timestamptz, text) RENAME TO moved_away;
 SELECT pg_temp.tick(make_interval(mins => n)) FROM generate_series(6, 8) n \g /dev/null
@@ -253,6 +261,30 @@ ALTER TABLE public.custom_alerts DROP CONSTRAINT custom_alerts_opens;
 UPDATE public.custom_alerts SET opens = 'old_page';
 SELECT pg_temp.tick(make_interval(mins => n)) FROM generate_series(1, 3) n \g /dev/null
 SELECT pg_temp.eq((SELECT paused_reason FROM public.custom_alerts WHERE id = :'a'), 'opens_moved', 'CA-8 a page that is gone');
+SELECT pg_temp.clear();
+
+-- CA-8 a search that takes too long. The job gives the tick 10 seconds; here it is less, so that this ends.
+SELECT pg_temp.alert('{"name": "Slow"}') AS bad \gset
+SELECT pg_temp.alert('{"name": "Fine", "starts": "saved"}') AS good \gset
+UPDATE public.custom_alerts SET looked_until = now() - interval '1 hour' WHERE id = :'bad';
+SELECT pg_get_functiondef('private.custom_start_joined_v1(timestamptz,timestamptz,text)'::regprocedure) AS was \gset
+CREATE OR REPLACE FUNCTION private.custom_start_joined_v1(p_from timestamptz, p_to timestamptz, p_wait text) RETURNS TABLE (user_id uuid, start_key text, brand_id uuid, event_id uuid, started_at timestamptz) LANGUAGE sql STABLE SET search_path = '' AS $f$
+  SELECT p.id, 'joined:' || p.id, NULL::uuid, NULL::uuid, p.created_at FROM public.profiles p, (SELECT count(*) AS n FROM generate_series(1, 1000000000)) long WHERE p.created_at > p_from AND long.n > 0 $f$;
+SELECT pg_temp.joins('ben', '3 minutes'), pg_temp.saves('dan', 'place-1', '1 minute') \g /dev/null
+SET LOCAL statement_timeout = '400ms';
+SELECT clock_timestamp() AS began \gset
+SELECT pg_temp.tick() AS t \gset
+SELECT pg_temp.ok(clock_timestamp() - :'began'::timestamptz < interval '2 seconds', 'CA-8 one endless search: the run ends when its time is up');
+SELECT pg_temp.eq((:'t'::jsonb->>'failed') || ' ' || (SELECT string_agg(name || ' ' || failures || ' ' || state, ', ' ORDER BY name) FROM public.custom_alerts), '1 Fine 0 on, Slow 1 on', 'CA-8 it counts as a failure of that alert, not of the one that was not reached');
+SELECT pg_temp.tick('1 minute') AS t \gset
+SELECT pg_temp.eq((:'t'::jsonb->>'failed') || ' ' || pg_temp.people(:'good'), '1 dan waiting', 'CA-8 the next minute it is tried again, after the others');
+SELECT pg_temp.eq((SELECT failures || ' ' || state || ' ' || (looked_until = now() - interval '1 hour') FROM public.custom_alerts WHERE id = :'bad'), '2 on true', 'CA-8 and it will look from where it had come to, so nobody is lost');
+SELECT pg_temp.tick('2 minutes') \g /dev/null
+SELECT pg_temp.eq((SELECT state || ' ' || paused_reason FROM public.custom_alerts WHERE id = :'bad') || ', ' || (SELECT metadata->>'error' FROM public.community_audit_log WHERE action = 'pause_custom_alert' AND entity_id = :'bad'),
+  'needs_fixing kept_failing, canceling statement due to statement timeout', 'CA-8 after the third time it pauses, and the log says it took too long');
+SELECT pg_temp.eq(pg_temp.tick('3 minutes')->>'sent' || ' ' || pg_temp.people(:'good'), '1 dan sent', 'CA-8 and the others go on');
+SET LOCAL statement_timeout = 0;
+:was;
 SELECT pg_temp.clear();
 
 -- CA-9 who is dropped, and when
@@ -312,8 +344,21 @@ SELECT pg_temp.eq(public.admin_custom_alert_count_v1('{"app": "explorer", "start
 SELECT pg_temp.saves('ben', 'place-' || n, make_interval(hours => 12 * n)) FROM generate_series(1, 20) n \g /dev/null
 SELECT pg_temp.eq(public.admin_custom_alert_count_v1(jsonb_build_object('app', 'explorer', 'starts', 'saved', 'wait', 'now', 'conditions', '[]'::jsonb, 'how_often', h))->>'fits', want, 'CA-10 twenty saves in ten days, ' || h) FROM (VALUES ('once', '1'), ('weekly', '2'), ('each', '13')) v(h, want);
 SELECT pg_temp.eq(pg_temp.err(format('SELECT public.admin_custom_alert_count_v1(%L)', c)), '22023 ' || want, 'CA-10 ' || want) FROM (VALUES ('{"app": "explorer", "starts": "moon", "wait": "now"}', 'invalid_starts'), ('{"app": "explorer", "starts": "joined", "wait": "now", "conditions": ["no_bank"]}', 'invalid_conditions')) v(c, want);
-CREATE OR REPLACE FUNCTION private.custom_cond_explorer_follows_nobody_v1(p public.custom_alert_people, p_at timestamptz) RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = '' AS $f$ BEGIN PERFORM pg_catalog.pg_sleep(1); RETURN true; END $f$;
-SELECT pg_temp.eq(public.admin_custom_alert_count_v1('{"app": "explorer", "starts": "joined", "wait": "now", "conditions": ["follows_nobody"], "how_often": "once"}')::text, '{"fits": null, "reached": null, "happened": 25, "people_per_day": null}', 'CA-10 over five seconds it says what it has, not an error');
+-- Its own limit: 2.5 seconds, below the 3 of any other Admin call. Here it is less, so that this ends.
+CREATE FUNCTION pg_temp.limit_on(path text) RETURNS text LANGUAGE plpgsql AS $f$ DECLARE v text; BEGIN PERFORM set_config('request.path', path, true); SET LOCAL ROLE authenticated; PERFORM public.pgrst_pre_request();
+  v := current_setting('statement_timeout'); RESET ROLE; PERFORM set_config('statement_timeout', '0', true); RETURN v; END $f$;
+SELECT pg_temp.eq(pg_temp.limit_on('/rpc/admin_custom_alert_count_v1') || ' ' || pg_temp.limit_on('/rpc/admin_custom_alert_save_v1') || ' ' || pg_temp.limit_on('/rpc/other'), '2500ms 3s 0', 'CA-10 the count has less than the 3 seconds of the rest, nothing has more');
+CREATE OR REPLACE FUNCTION private.custom_cond_explorer_follows_nobody_v1(p_people public.custom_alert_people[]) RETURNS SETOF bigint LANGUAGE sql STABLE SET search_path = '' AS $f$ SELECT count(*) FROM generate_series(1, 1000000000) $f$;
+SET LOCAL statement_timeout = '400ms';
+SELECT pg_temp.eq(public.admin_custom_alert_count_v1('{"app": "explorer", "starts": "joined", "wait": "now", "conditions": ["follows_nobody"], "how_often": "once"}')::text, jsonb_build_object('happened', :happened, 'reached', :happened, 'fits', NULL, 'people_per_day', NULL)::text, 'CA-10 one condition that never ends: it says what it has, not an error');
+SET LOCAL statement_timeout = 0;
+:was;
+SELECT pg_get_functiondef('private.custom_start_joined_v1(timestamptz,timestamptz,text)'::regprocedure) AS was \gset
+CREATE OR REPLACE FUNCTION private.custom_start_joined_v1(p_from timestamptz, p_to timestamptz, p_wait text) RETURNS TABLE (user_id uuid, start_key text, brand_id uuid, event_id uuid, started_at timestamptz) LANGUAGE sql STABLE SET search_path = '' AS $f$
+  SELECT NULL::uuid, count(*)::text, NULL::uuid, NULL::uuid, p_to FROM generate_series(1, 1000000000) $f$;
+SET LOCAL statement_timeout = '400ms';
+SELECT pg_temp.eq(public.admin_custom_alert_count_v1('{"app": "explorer", "starts": "joined", "wait": "now", "how_often": "once"}')::text, '{"fits": null, "reached": null, "happened": null, "people_per_day": null}', 'CA-10 a search that never ends: four times nothing, still an answer');
+SET LOCAL statement_timeout = 0;
 :was;
 SELECT pg_temp.eq((SELECT count(*)::text FROM public.custom_alert_people), '0', 'CA-10 counting changes nothing');
 SELECT pg_temp.clear();
@@ -349,11 +394,22 @@ DELETE FROM public.notifications WHERE type = 'custom_alert';
 SELECT pg_temp.clear();
 SELECT pg_temp.eq(pg_temp.tick()::text, '{"idle": true}', 'CA-12 nothing on: out after one read');
 
--- CA-13 it runs in the job that sends scheduled pushes
+-- CA-13 the job that sends scheduled pushes runs it, after the pushes have gone
+SELECT pg_temp.eq((SELECT command FROM cron.job WHERE jobname = 'issue_4383_communications_due'), 'BEGIN; SELECT public.issue_4383_fire_due_communications(); COMMIT; SET statement_timeout = ''10s''; SELECT private.custom_alerts_minute_v1();',
+  'CA-13 first the pushes, for good; then custom alerts, ten seconds at most');
 SELECT pg_temp.alert('{}') AS a \gset
 SELECT pg_temp.joins('ben') \g /dev/null
 SELECT public.issue_4383_fire_due_communications() \g /dev/null
-SELECT pg_temp.eq(pg_temp.people(:'a'), 'ben sent', 'CA-13 the minute job runs it');
+SELECT pg_temp.eq(pg_temp.people(:'a'), 'nobody', 'CA-13 the push half does not look for anyone');
+UPDATE public.push_settings SET lane_on = true;
+SELECT vault.create_secret('http://ca.example.test', 'supabase_url') WHERE NOT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'supabase_url') \g /dev/null
+SELECT vault.create_secret('ca-key', 'service_role_key') WHERE NOT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'service_role_key') \g /dev/null
+DELETE FROM net.http_request_queue;
+SELECT private.custom_alerts_minute_v1() \g /dev/null
+SELECT pg_temp.eq(pg_temp.people(:'a') || ' ' || (SELECT count(*) FROM net.http_request_queue WHERE url LIKE '%/notify-outbox-drain'), 'ben sent 1', 'CA-13 the other half does, and starts the news lane for them');
+SELECT private.custom_alerts_minute_v1() \g /dev/null
+SELECT pg_temp.eq((SELECT count(*)::text FROM net.http_request_queue WHERE url LIKE '%/notify-outbox-drain'), '1', 'CA-13 nobody new, no second start');
+UPDATE public.push_settings SET lane_on = false;
 
 -- CA-14 the tidy-up
 UPDATE public.custom_alert_people SET done_at = now() - interval '14 months';

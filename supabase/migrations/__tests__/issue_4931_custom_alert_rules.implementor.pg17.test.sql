@@ -40,15 +40,17 @@ CREATE FUNCTION pg_temp.follow(who text, b text, ago interval) RETURNS void LANG
 CREATE FUNCTION pg_temp.save(who text, what text, ago interval) RETURNS void LANGUAGE sql AS $f$
   INSERT INTO public.saved_card (id, profile_id, experience_id, card_data, created_at) VALUES (pg_temp.id(who || '+' || what), pg_temp.id(who), CASE WHEN what LIKE 'place%' THEN what ELSE pg_temp.id(what)::text END, '{}', now() - ago) $f$;
 
--- Who a start finds between `since` and `until` ago: "person brand/event @minutes ago".
+-- Who a start finds between `since` and `until` ago: "person brand/event". Only the people of this file: another
+-- suite may have left its own behind. Every brand and event made here belongs to one of them, so nothing of this file is missed.
+CREATE FUNCTION pg_temp.ours(u uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT EXISTS (SELECT 1 FROM words WHERE pg_temp.id(w) = u) $f$;
 CREATE FUNCTION pg_temp.word(i uuid) RETURNS text LANGUAGE sql AS $f$ SELECT COALESCE((SELECT w FROM words WHERE pg_temp.id(w) = i), (SELECT name FROM public.brands WHERE id = i), (SELECT title FROM public.events WHERE id = i), '-') $f$;
 CREATE FUNCTION pg_temp.found(s text, since interval, until interval DEFAULT '0', wait text DEFAULT 'now') RETURNS text LANGUAGE plpgsql AS $f$ DECLARE v text; BEGIN
-  EXECUTE format('SELECT string_agg(concat_ws('' '', pg_temp.word(user_id), pg_temp.word(brand_id) || ''/'' || pg_temp.word(event_id)), '', '' ORDER BY pg_temp.word(user_id), pg_temp.word(event_id), start_key) FROM private.custom_start_%s_v1(now() - $1, now() - $2, $3)', s)
+  EXECUTE format('SELECT string_agg(concat_ws('' '', pg_temp.word(user_id), pg_temp.word(brand_id) || ''/'' || pg_temp.word(event_id)), '', '' ORDER BY pg_temp.word(user_id), pg_temp.word(event_id), start_key) FROM private.custom_start_%s_v1(now() - $1, now() - $2, $3) WHERE pg_temp.ours(user_id)', s)
     INTO v USING since, until, wait; RETURN COALESCE(v, 'nobody'); END $f$;
 -- Does this person fit? The key is what the start gave.
 CREATE FUNCTION pg_temp.fits(app text, cond text, who text, key text, b text, e text, ago interval DEFAULT '0') RETURNS boolean LANGUAGE plpgsql AS $f$ DECLARE v boolean; p public.custom_alert_people%ROWTYPE; BEGIN
-  p.user_id := pg_temp.id(who); p.start_key := key; p.brand_id := pg_temp.id(b); p.event_id := pg_temp.id(e); p.started_at := now() - ago;
-  EXECUTE format('SELECT private.custom_cond_%s_%s_v1($1, now())', app, cond) INTO v USING p; RETURN v; END $f$;
+  p.id := 7; p.user_id := pg_temp.id(who); p.start_key := key; p.brand_id := pg_temp.id(b); p.event_id := pg_temp.id(e); p.started_at := now() - ago; p.due_at := now();
+  EXECUTE format('SELECT EXISTS (SELECT 1 FROM private.custom_cond_%s_%s_v1(ARRAY[$1]) i WHERE i = 7)', app, cond) INTO v USING p; RETURN v; END $f$;
 CREATE TEMP TABLE tried (app text, cond text);
 CREATE FUNCTION pg_temp.both(app text, cond text, yes boolean, no boolean, why text) RETURNS void LANGUAGE sql AS $f$
   INSERT INTO tried VALUES (app, cond); SELECT pg_temp.ok(yes IS TRUE AND no IS FALSE, 'CR ' || app || ' ' || cond || ': ' || why) $f$;
@@ -72,11 +74,11 @@ INSERT INTO public.event_dates (id, event_id, start_at, end_at, timezone, status
   ('dropped', 1, :'nine'::timestamptz + interval '1 day', 'cancelled'), ('rushed', 1, :'nine'::timestamptz + interval '1 day', 'active')) v(e, d, t, st);
 UPDATE public.events SET published_at = :'nine'::timestamptz + interval '1 minute' WHERE title = 'rushed';
 CREATE FUNCTION pg_temp.coming(wait text, a timestamptz, b timestamptz) RETURNS text LANGUAGE sql AS $f$
-  SELECT COALESCE(string_agg(pg_temp.word(user_id) || ' ' || pg_temp.word(event_id) || ' ' || to_char(started_at AT TIME ZONE 'Africa/Lagos', 'HH24:MI'), ', ' ORDER BY start_key), 'nobody') FROM private.custom_start_event_coming_up_v1(a, b, wait) $f$;
+  SELECT COALESCE(string_agg(pg_temp.word(user_id) || ' ' || pg_temp.word(event_id) || ' ' || to_char(started_at AT TIME ZONE 'Africa/Lagos', 'HH24:MI'), ', ' ORDER BY start_key), 'nobody') FROM private.custom_start_event_coming_up_v1(a, b, wait) WHERE pg_temp.ours(user_id) $f$;
 SELECT pg_temp.eq(pg_temp.coming('before_1d', :'nine'::timestamptz - interval '1 minute', :'nine'), 'eve dinner 09:00', 'CR event_coming_up: 9:00 AM the day before, late evening included; not a cancelled date, nor one published after 9');
 SELECT pg_temp.eq(pg_temp.coming('before_2d', :'nine'::timestamptz - interval '1 minute', :'nine'), 'eve dinner 09:00', 'CR event_coming_up: two days before, 1:00 AM included');
 SELECT pg_temp.eq(pg_temp.coming('before_1d', :'nine', :'nine'::timestamptz + interval '3 hours'), 'nobody', 'CR event_coming_up: once the moment has passed, nobody');
-SELECT pg_temp.eq((SELECT count(DISTINCT start_key)::text FROM private.custom_start_event_coming_up_v1(:'nine'::timestamptz - interval '3 days', :'nine'::timestamptz + interval '3 days', 'before_1d')), '2', 'CR event_coming_up: each date of an event is its own start');
+SELECT pg_temp.eq((SELECT count(DISTINCT start_key)::text FROM private.custom_start_event_coming_up_v1(:'nine'::timestamptz - interval '3 days', :'nine'::timestamptz + interval '3 days', 'before_1d') WHERE pg_temp.ours(user_id)), '2', 'CR event_coming_up: each date of an event is its own start');
 
 SELECT pg_temp.follow('fan1', 'old', '10 minutes'), pg_temp.follow('ann', 'old', '10 minutes'), pg_temp.follow('fan2', 'deleted', '10 minutes'), pg_temp.follow('fan3', 'old', '3 hours') \g /dev/null
 SELECT pg_temp.eq(pg_temp.found('brand_followed', '1 hour'), 'ann old/-', 'CR brand_followed: the owner hears it, not of following their own brand');
@@ -162,8 +164,9 @@ SELECT pg_temp.both('explorer', 'no_ticket', pg_temp.fits('explorer', 'no_ticket
 SELECT pg_temp.ok(NOT pg_temp.fits('explorer', 'no_ticket', 'fan1', 'k', NULL, NULL), 'CR explorer no_ticket: a guest list counts');
 SELECT pg_temp.both('explorer', 'follows_nobody', pg_temp.fits('explorer', 'follows_nobody', 'cat', 'k', NULL, NULL), pg_temp.fits('explorer', 'follows_nobody', 'fan1', 'k', NULL, NULL), 'follows no host');
 
+UPDATE public.seeding_cities SET is_live_for_consumers = false WHERE is_live_for_consumers;
 INSERT INTO public.seeding_cities (google_place_id, name, country, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng, is_live_for_consumers) VALUES
-  ('cr-lagos', 'Lagos', 'Nigeria', 6.5, 3.4, 6.3, 3.1, 6.8, 3.7, true), ('cr-raleigh', 'Raleigh', 'United States', 35.8, -78.6, 35.6, -78.9, 36.0, -78.4, true);
+  ('cr-lagos', 'Lagos', 'Nigeria (test)', 6.5, 3.4, 6.3, 3.1, 6.8, 3.7, true), ('cr-raleigh', 'Raleigh', 'United States (test)', 35.8, -78.6, 35.6, -78.9, 36.0, -78.4, true);
 INSERT INTO public.user_map_settings (user_id, approximate_lat, approximate_lng) VALUES (pg_temp.id('cat'), 6.45, 3.4), (pg_temp.id('dan'), 6.45, 3.4);
 -- Dan is in Lagos and chose Raleigh.
 INSERT INTO public.preferences (profile_id, use_gps_location, custom_lat, custom_lng) VALUES (pg_temp.id('dan'), false, 35.8, -78.6);
@@ -192,6 +195,34 @@ SELECT pg_temp.both('explorer', 'first_event', pg_temp.fits('explorer', 'first_e
 SELECT pg_temp.both('explorer', 'no_ticket_from_them', pg_temp.fits('explorer', 'no_ticket_from_them', 'cat', 'k', 'quiet', NULL), pg_temp.fits('explorer', 'no_ticket_from_them', 'cat', 'k', 'old', NULL), 'no ticket for any of their events');
 UPDATE public.events SET visibility = 'hidden' WHERE brand_id = pg_temp.id('busy');
 SELECT pg_temp.both('explorer', 'host_event_live', pg_temp.fits('explorer', 'host_event_live', 'cat', 'k', 'old', NULL), pg_temp.fits('explorer', 'host_event_live', 'cat', 'k', 'busy', NULL), 'one that anybody can find');
+
+-- ── One person or everyone ─────────────────────────────────────────────────────────────────────────
+-- The runner asks about one person, the count about everyone. For each start with none, each one and all of its conditions.
+CREATE TEMP TABLE asked AS SELECT l.app, l.starts, c.conds, 0 AS people, 0 AS fits FROM private.custom_alert_lists_v1() l
+  CROSS JOIN LATERAL (SELECT '{}'::text[] AS conds UNION ALL SELECT ARRAY[x] FROM unnest(l.conditions) x UNION ALL SELECT l.conditions) c;
+UPDATE public.profiles SET created_at = now() - interval '1 day' WHERE id IN (pg_temp.id('gus'), pg_temp.id('hal'));
+CREATE FUNCTION pg_temp.same() RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE k record; a public.custom_alerts%ROWTYPE; v public.custom_alert_people[]; p public.custom_alert_people; v_all text; v_one text; w text; BEGIN
+  FOR k IN SELECT * FROM asked LOOP
+    a.app := k.app; a.starts := k.starts; a.conditions := k.conds; a.wait := CASE k.starts WHEN 'event_coming_up' THEN 'before_7d' ELSE '1h' END; a.opens := 'x';
+    SELECT array_agg(ROW(s.n, NULL, s.user_id, s.start_key, s.brand_id, s.event_id, s.started_at, s.due_at, NULL, NULL, NULL, NULL, NULL)::public.custom_alert_people) INTO v
+      FROM (SELECT row_number() OVER (ORDER BY x.start_key, x.user_id) AS n, x.* FROM private.custom_alert_starts_v1(a, now() - interval '45 days', now() + interval '20 days') x WHERE pg_temp.ours(x.user_id)) s;
+    SELECT string_agg(x.id || COALESCE(' ' || x.why, ''), ',' ORDER BY x.id) INTO v_all FROM private.custom_alert_why_not_v1(a, v) x;
+    v_one := NULL;
+    FOREACH p IN ARRAY v LOOP
+      SELECT x.id || COALESCE(' ' || x.why, '') INTO STRICT w FROM private.custom_alert_why_not_v1(a, ARRAY[p]) x; v_one := concat_ws(',', v_one, w);
+    END LOOP;
+    IF v_all IS DISTINCT FROM v_one THEN RETURN k.starts || ' ' || k.conds::text || ': together ' || v_all || ', one by one ' || v_one; END IF;
+    UPDATE asked SET people = cardinality(v), fits = (SELECT count(*) FROM private.custom_alert_why_not_v1(a, v) x WHERE x.why IS NULL) WHERE app = k.app AND starts = k.starts AND conds = k.conds;
+  END LOOP; RETURN 'the same'; END $f$;
+SELECT pg_temp.eq(pg_temp.same(), 'the same', 'CR everyone at once and one at a time get the same answers');
+SELECT pg_temp.eq((SELECT string_agg(starts, ',' ORDER BY starts) FROM asked WHERE conds = '{}' AND (people < 2 OR fits = 0)), NULL, 'CR and every start had people to compare');
+-- What the team said about an account comes first, then its addresses.
+INSERT INTO public.admin_internal_accounts (user_id, is_internal, reason, marked_by) VALUES (pg_temp.id('fan2'), false, 'test', 'test');
+UPDATE auth.users SET email = 'test.' || email WHERE id IN (pg_temp.id('fan1'), pg_temp.id('fan2'));
+SELECT pg_temp.eq((SELECT string_agg(w, ',' ORDER BY w) FROM words WHERE public.admin_account_is_internal(pg_temp.id(w))), 'fan1,test', 'CR a test address counts, unless the team said otherwise');
+SELECT pg_temp.eq((SELECT string_agg(pg_temp.word(x), ',' ORDER BY pg_temp.word(x)) FROM public.admin_internal_accounts_v1(ARRAY(SELECT pg_temp.id(w) FROM words)) x), 'fan1,test', 'CR and the list gives the same as one at a time');
+SELECT pg_temp.ok(public.admin_account_is_internal(NULL) IS FALSE AND public.admin_account_is_internal(gen_random_uuid()) IS FALSE, 'CR nobody is not an internal account');
 
 -- ── The list ───────────────────────────────────────────────────────────────────────────────────────
 SELECT pg_temp.eq((SELECT string_agg(DISTINCT l.app || ' ' || c, ', ') FROM private.custom_alert_lists_v1() l, unnest(l.conditions) c WHERE NOT EXISTS (SELECT 1 FROM tried t WHERE t.app = l.app AND t.cond = c)), NULL, 'CR every condition on the list was tried here');
