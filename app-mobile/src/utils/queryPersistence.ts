@@ -15,6 +15,9 @@ const NEVER_PERSIST_ROOT_KEYS = new Set([
   "venueOfferCheckout",
   // #4490 Explorer W6b — the deck's venue-type chips for a place.
   "hostedVenueTypes",
+  // #5022 — whether a page counts toward a loyalty card is asked fresh, so a
+  // host who switches loyalty off leaves no line behind on the device.
+  "loyaltyOffer",
 ]);
 
 const USER_ID_POSITIONS: Record<string, number[]> = {

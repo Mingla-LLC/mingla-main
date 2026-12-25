@@ -1,0 +1,336 @@
+/**
+ * #5022 — the thinking behind the loyalty screens, with no React in it: which
+ * words go with which numbers, how long a held reward has left, and what became
+ * of it. Words are named by key from the `loyalty` namespace; the server's own
+ * English lines are never read.
+ */
+import type {
+  LoyaltyCardRow,
+  LoyaltyDeal,
+  LoyaltyGuestCard,
+  LoyaltyGuestReward,
+  LoyaltyOffer,
+} from "@mingla/loyalty-contract";
+
+export interface LoyaltyWords {
+  key: string;
+  params?: Record<string, string | number>;
+}
+
+/** A date that ends in its own full stop ("2027 г.") doesn't get a second one. */
+export function oneFullStop(text: string): string {
+  return text.replace(/([^.])\.\.(?=\s|$)/g, "$1.");
+}
+
+const NBSP = "\u00a0";
+/** Holds two letters together without showing. */
+const JOIN = "\u2060";
+const KATAKANA = /[\u30a1-\u30fa\u30fc]{2,8}/g;
+const HANGUL = /\S*[\uac00-\ud7a3]\S*/g;
+const THAI = /[\u0e00-\u0e7f]/;
+const NO_SPACES = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+/** "3 visits": the number stays with the word it counts. */
+const NUMBER_THEN_WORD = /(?<=^| )(\d[\d.,]*) (?=\p{L})/gu;
+
+const joined = (word: string): string => [...word].join(JOIN);
+
+/** Japanese and Chinese: a borrowed word stays whole, and so do the last letters. */
+function keepLastLetters(text: string): string {
+  const letters = [...text];
+  const tail = Math.min(6, Math.floor(letters.length / 2));
+  const end = letters.slice(-tail).join("");
+  const at = letters.length - tail;
+  // A word in Latin letters is already whole; it takes the one before it along.
+  if (/[A-Za-z]/.test(end)) return text.replace(/ (?=[^ ]*$)/, NBSP).replace(KATAKANA, joined);
+  return [...text.matchAll(KATAKANA)]
+    .reduceRight(
+      (all, run) => {
+        for (let i = run.index + run[0].length - 1; i > run.index; i -= 1) all[i] = JOIN + all[i];
+        return all;
+      },
+      letters.map((letter, i) => (i > at ? JOIN + letter : letter)),
+    )
+    .join("")
+    .replace(/\u2060{2,}/g, JOIN);
+}
+
+/**
+ * Keeps the end of a sentence together, so its last line is never one or two
+ * stray words: joins words from the end until they fill half a line,
+ * and never more than about two thirds. Japanese and Chinese have no spaces:
+ * their last few letters stay together. A Korean word is never cut in two.
+ */
+export function keepLastWords(text: string, lineChars: number): string {
+  if (NO_SPACES.test(text)) return keepLastLetters(text);
+  const enough = lineChars * 0.5;
+  const most = lineChars * 0.7;
+  return text
+    .split("\n")
+    .map((line) => {
+      const words = line.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
+      let end = words.pop() ?? "";
+      while (words.length > 1 && end.length < enough) {
+        const longer = `${words[words.length - 1]}${NBSP}${end}`;
+        if (longer.length > most) break;
+        end = longer;
+        words.pop();
+      }
+      return [...words, end].join(" ");
+    })
+    .join("\n")
+    .replace(HANGUL, joined);
+}
+
+/** The longest unbreakable run in a text, in units of its font size. */
+export function widestWordEm(text: string): number {
+  return Math.max(
+    0,
+    ...text.split(/[\s-]+/).map((word) => {
+      if (NO_SPACES.test(word)) {
+        return Math.max(1, ...(word.match(KATAKANA) ?? []).map((run) => run.length));
+      }
+      const letters = [...word].length * (/[\uac00-\ud7a3]/.test(word) ? 0.95 : 0.62);
+      // Thai has no spaces either; the phone knows its words, and none is this long.
+      return THAI.test(word) ? Math.min(8, letters) : letters;
+    }),
+  );
+}
+
+/** A date stays on one line, in the same digits as the numbers around it. */
+const DATE_DIGITS = { numberingSystem: "latn" } as const;
+const wholeDate = (text: string): string => {
+  if (NO_SPACES.test(text)) return [...text].join(JOIN);
+  // A Korean date is wide, and reads fine across two lines between its words.
+  return /[\uac00-\ud7a3]/.test(text) ? text : text.replace(/\s/g, NBSP);
+};
+
+/** "6th" in English; other languages place the bare number in their own words. */
+export function nthVisit(n: number, language: string): string {
+  if (language !== "en") return String(n);
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+}
+
+/** Dates arrive as YYYY-MM-DD on the host's calendar: never shifted by a zone. */
+export function loyaltyDay(ymd: string, locale: string, thisYear?: number): string {
+  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
+  const other = thisYear !== undefined && y !== thisYear;
+  return wholeDate(
+    new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, {
+      ...DATE_DIGITS,
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+      ...(other ? { year: "numeric" } : {}),
+    }),
+  );
+}
+
+/** A moment (ISO with a time) on the reader's own clock. */
+export function loyaltyMoment(iso: string, locale: string, thisYear?: number): string {
+  const at = new Date(iso);
+  const other = thisYear !== undefined && at.getFullYear() !== thisYear;
+  return wholeDate(
+    at.toLocaleDateString(locale, {
+      ...DATE_DIGITS,
+      month: "short",
+      day: "numeric",
+      ...(other ? { year: "numeric" } : {}),
+    }),
+  );
+}
+
+export function lastSeenText(updatedAt: number, nowMs: number, locale: string): string {
+  const at = new Date(updatedAt);
+  const sameDay = at.toDateString() === new Date(nowMs).toDateString();
+  return at.toLocaleString(locale, {
+    ...DATE_DIGITS,
+    ...(sameDay ? {} : { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** What the card gives, from the deal's own numbers. */
+export function dealWords(deal: LoyaltyDeal, language: string): LoyaltyWords | null {
+  if (deal.kind === "visits") {
+    const reward = deal.rewards[0];
+    if (!reward || deal.visitsNeeded === null) return null;
+    return {
+      key: "onVisit",
+      params: { reward: reward.title, nth: nthVisit(deal.visitsNeeded, language) },
+    };
+  }
+  const nearest = [...deal.rewards]
+    .filter((reward) => reward.price !== null)
+    .sort((a, b) => Number(a.price) - Number(b.price))[0];
+  if (!nearest) return null;
+  return { key: "atPoints", params: { reward: nearest.title, n: Number(nearest.price) } };
+}
+
+export function visitsWords(n: number): LoyaltyWords {
+  return n === 1 ? { key: "visitsToGoOne" } : { key: "visitsToGo", params: { n } };
+}
+
+/** The line under a card's name in the list. */
+export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
+  switch (row.state) {
+    case "ready":
+      return { key: "ready" };
+    case "held":
+      return { key: "inUse" };
+    case "closed":
+      return { key: "closed" };
+    case "host_left":
+      return { key: "hostLeft" };
+    case "collecting":
+    case "closing": {
+      // The dots are drawn from have and need, so the words come from them too.
+      const counted = row.kind != null && row.have != null && row.need != null;
+      const left = counted ? Math.max(0, Number(row.need) - Number(row.have)) : row.toGo;
+      const unit = counted ? row.kind : row.toGoUnit;
+      if (left == null || unit == null) {
+        return { key: row.state === "closing" ? "closing" : "cardTitle" };
+      }
+      return unit === "visits" ? visitsWords(left) : { key: "pointsToGo", params: { n: left } };
+    }
+    default: {
+      const never: never = row.state;
+      return never;
+    }
+  }
+}
+
+/** Where someone is on a program, from the numbers an event or brand page gets. */
+export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
+  // An older server sends only its own English line.
+  if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
+  const left = mine.need - mine.have;
+  if (mine.kind === "visits") return left > 0 ? visitsWords(left) : { key: "ready" };
+  return left > 0 ? { key: "pointsToGo", params: { n: left } } : { key: "ready" };
+}
+
+/** A host's title inside an English sentence: "for a free cocktail", not "for A free cocktail". */
+export function insideSentence(title: string, language: string): string {
+  if (!/^en\b/.test(language)) return title;
+  return title.replace(/^(An?|The|Free) (?=\S)/, (word) => word.toLowerCase());
+}
+
+export function rewardsReadyWords(n: number): LoyaltyWords | null {
+  if (n <= 0) return null;
+  return n === 1 ? { key: "rewardReadyOne" } : { key: "rewardsReady", params: { n } };
+}
+
+/** The event a ticket can still earn for: paid or going, and not over yet. */
+export function loyaltyTicketEventId(
+  order: { eventId: string; paymentStatus: string; cancelledAt: string | null } | null,
+  rsvp: { eventId: string; status: string } | null,
+  endsAt: string | null,
+  nowMs: number = Date.now(),
+): string | null {
+  if (endsAt !== null && Date.parse(endsAt) < nowMs) return null;
+  if (order !== null) {
+    const live = order.paymentStatus === "paid" || order.paymentStatus === "partial_refund";
+    return live && order.cancelledAt === null ? order.eventId : null;
+  }
+  return rsvp !== null && rsvp.status === "going" ? rsvp.eventId : null;
+}
+
+// ── A held reward ──────────────────────────────────────────────────────────
+
+/**
+ * Milliseconds left, on the server's clock: its `now`, plus the time that has
+ * passed here since that answer landed. A phone set to the wrong time changes
+ * nothing.
+ */
+export function holdLeftMs(
+  heldUntil: string,
+  serverNow: string,
+  answeredAtMs: number,
+  phoneNowMs: number,
+): number {
+  const serverNowNow = Date.parse(serverNow) + Math.max(0, phoneNowMs - answeredAtMs);
+  return Math.max(0, Date.parse(heldUntil) - serverNowNow);
+}
+
+/** "9:05" */
+export function clockText(ms: number): string {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export type HoldEnding = "given" | "ran_out" | "refused";
+
+/**
+ * What became of a reward this phone last saw held. Null while it's still held,
+ * or when it's too long ago to be news. The server says how it ended; a server
+ * that doesn't say yet leaves it to the state and the clock.
+ */
+export function holdEnding(
+  last: Pick<LoyaltyGuestReward, "rewardId" | "heldUntil">,
+  card: Pick<LoyaltyGuestCard, "rewards" | "now"> & Partial<Pick<LoyaltyGuestCard, "lastHold">>,
+): HoldEnding | null {
+  const current = card.rewards.find((reward) => reward.rewardId === last.rewardId);
+  if (current?.state === "held" || last.heldUntil === null) return null;
+  const heldUntil = Date.parse(last.heldUntil);
+  const now = Date.parse(card.now);
+  if (now - heldUntil > 24 * 60 * 60 * 1000) return null;
+  if (card.lastHold?.rewardId === last.rewardId) return card.lastHold.ended;
+  if (current?.state === "used") return "given";
+  return now >= heldUntil ? "ran_out" : "refused";
+}
+
+// ── Missing a stamp ────────────────────────────────────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ASK_BACK_DAYS = 30;
+
+/** The days someone can ask about, newest first. */
+export function daysToAskAbout(
+  card: Pick<LoyaltyGuestCard, "programs" | "requests" | "visits">,
+  now: Date,
+): string[] {
+  const taken = new Set([
+    ...card.programs.flatMap((program) => program.stampDays),
+    ...card.visits.filter((visit) => visit.stamp).map((visit) => visit.on),
+    ...card.requests.filter((ask) => ask.answer !== "not_found").map((ask) => ask.visitOn),
+  ]);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Array.from({ length: ASK_BACK_DAYS }, (_, back) =>
+    new Date(today - back * DAY_MS).toISOString().slice(0, 10),
+  ).filter((day) => !taken.has(day));
+}
+
+// ── Refusals ───────────────────────────────────────────────────────────────
+
+/** The refusals a guest can meet; anything else gets the plain fallback. */
+const GUEST_REFUSALS = new Set([
+  "not_available",
+  "day_taken",
+  "too_late",
+  "already_asked",
+  "expired",
+  "blackout",
+  "not_enough_points",
+  "already_held",
+  "already_used",
+  "clock_stopped",
+  "busy",
+]);
+
+export function refusalKey(code: string | null): string {
+  if (code === "not_signed_in") return "signedOutTitle";
+  return code !== null && GUEST_REFUSALS.has(code) ? `refused_${code}` : "refused_other";
+}
+
+/** White words on a host's own colour: how much black goes over it. */
+export function heroShade(color: string | null): number {
+  const match = /^#([0-9a-f]{6})$/i.exec(color ?? "");
+  if (match === null) return 0;
+  const value = parseInt(match[1], 16);
+  const light =
+    (0.299 * (value >> 16) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255)) / 255;
+  return light > 0.3 ? 0.6 : 0;
+}

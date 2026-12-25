@@ -40,6 +40,11 @@ const mockShell: { callbacks: { onClose: () => void } | null } = {
   callbacks: null,
 };
 
+// #5022 — the loyalty line has its own suite; here it draws nothing.
+jest.mock("../../components/loyalty/LoyaltyOfferLine", () => ({
+  LoyaltyOfferLine: () => null,
+  loyaltyLineColors: () => ({}),
+}));
 jest.mock("react-native", () => {
   const React = require("react");
   const host =

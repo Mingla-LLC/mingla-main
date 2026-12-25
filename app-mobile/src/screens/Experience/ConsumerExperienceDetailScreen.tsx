@@ -108,6 +108,7 @@ import { color2FromColumn } from "@mingla/offering-rendering/themeResolver";
 
 import { Icon } from "../../components/ui/Icon";
 import { PresentedByFollowAndMessage } from "../../components/brandEnquiry/PresentedByFollowAndMessage";
+import { LoyaltyOfferLine, loyaltyLineColors } from "../../components/loyalty/LoyaltyOfferLine";
 import {
   BaseBottomSheet,
   BottomSheetScrollView,
@@ -1597,20 +1598,28 @@ export default function ConsumerExperienceDetailScreen({
   // #4111 Wave D (D6) — Follow + Message; Message opens the sheet with this
   // experience picked.
   const presentedByFollow = (
-    <PresentedByFollowAndMessage
-      brandId={offeringBrand.id}
-      brandName={offeringBrand.name}
-      brandSlug={seed.brandSlug ?? null}
-      palette={palette}
-      theme={theme}
-      offering={{
-        id: seed.eventId,
-        title: seed.title,
-        kind: "experience",
-        startsAt: null,
-        when: "upcoming",
-      }}
-    />
+    <>
+      <PresentedByFollowAndMessage
+        brandId={offeringBrand.id}
+        brandName={offeringBrand.name}
+        brandSlug={seed.brandSlug ?? null}
+        palette={palette}
+        theme={theme}
+        offering={{
+          id: seed.eventId,
+          title: seed.title,
+          kind: "experience",
+          startsAt: null,
+          when: "upcoming",
+        }}
+      />
+      {/* #5022 — only when this experience counts toward the host's loyalty card. */}
+      <LoyaltyOfferLine
+        brandId={offeringBrand.id}
+        eventId={seed.eventId}
+        colors={loyaltyLineColors(palette)}
+      />
+    </>
   );
 
   // State banner driven by the resolved CTA (one owner — resolveOfferingCta).

@@ -63,6 +63,7 @@ import {
   viewerNameFromUser,
 } from "../brandContact/useBrandMessage";
 import { useStayInLoop } from "../brandContact/useStayInLoop";
+import { BuyerLoyaltySlot, buyerLoyaltyColors } from "../buyer/BuyerLoyaltySlot";
 import { ShareModal } from "../ui/ShareModal";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Toast } from "../ui/Toast";
@@ -692,6 +693,13 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
         chromeTopOffset={insets.top + 8}
         contentBottomInset={insets.bottom + 24}
         foot={
+          <>
+          {/* #5022 — only when this host has a loyalty card. */}
+          <BuyerLoyaltySlot
+            brandId={brand.id}
+            eventId={null}
+            colors={buyerLoyaltyColors(palette)}
+          />
           <React.Suspense fallback={null}>
           <BrandPageFoot
             ref={footRef}
@@ -709,6 +717,7 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
             }
           />
           </React.Suspense>
+          </>
         }
         callbacks={{
           onClose: handleClose,

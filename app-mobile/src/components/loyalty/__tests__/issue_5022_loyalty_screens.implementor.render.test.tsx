@@ -1,0 +1,507 @@
+// MINGLA-INVARIANT: I-5022-OFF-IS-INVISIBLE | issue #5022 | with loyalty off, the calls missing, a refusal or a failed read, Explorer shows no Profile row and no "Counts toward your loyalty card" line, and never an error for them.
+// MINGLA-INVARIANT: I-5022-REFUSAL-BY-CODE | issue #5022 | a loyalty refusal is shown in the reader's language by its code; the server's English message never reaches a screen.
+/**
+ * #5022 — the Explorer loyalty screens over the real service and hooks; only
+ * the network answer is faked.
+ *
+ * Runs under app-mobile/jest.issue2774.render.cjs (`--maxWorkers=2` locally).
+ * FAILS ON REVERT: throw instead of answering "no cards" when the calls are
+ * missing, show `message` for a refusal, or let the hold wait for a network ->
+ * red.
+ */
+import React from "react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import examples from "../../../../../packages/loyalty-contract/src/examples.json";
+
+const TestRenderer =
+  // @ts-expect-error react-test-renderer ships without declarations here.
+  require("react-test-renderer") as typeof import("react-test-renderer");
+const { act } = TestRenderer;
+Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
+
+const USER = "50220000-0000-4000-8000-0000000000aa";
+const CARD = (examples as any).answers.loyalty_card.card.cardId as string;
+
+jest.mock("react-i18next", () => {
+  const words = jest.requireActual("../../../i18n/locales/en/loyalty.json");
+  const t = (key: string, options: Record<string, unknown> = {}): string =>
+    String(words[key] ?? `MISSING:${key}`).replace(/{{\s*(\w+)\s*}}/g, (match, name) =>
+      name in options ? String(options[name]) : match,
+    );
+  return { useTranslation: () => ({ t }) };
+});
+jest.mock("../../../i18n", () => ({ __esModule: true, default: { language: "en" } }));
+jest.mock("../../../utils/localeUtils", () => ({ getUserLocale: () => "en-US" }));
+const mockRpc = jest.fn();
+jest.mock("../../../services/supabase", () => ({
+  supabase: { rpc: (...args: unknown[]) => mockRpc(...args) },
+}));
+const mockState = { user: { id: "50220000-0000-4000-8000-0000000000aa" } as { id: string } | null };
+jest.mock("../../../store/appStore", () => ({
+  useAppStore: (pick: (state: unknown) => unknown) => pick(mockState),
+}));
+const mockPush = jest.fn();
+const mockDismissAll = jest.fn();
+const mockHold = jest.fn(async (_path: string) => undefined);
+jest.mock("../../forms/formsStartup", () => ({ setPendingFormRoute: (path: string) => mockHold(path) }));
+const mockParams: { cardId: string; program?: string } = { cardId: "50220000-0000-4000-8000-000000000002" };
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), canGoBack: () => true, dismissAll: mockDismissAll }),
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock("../../../hooks/useReturnToStartOnSignOut", () => ({
+  ...jest.requireActual("../../../hooks/useReturnToStartOnSignOut"),
+  useReturnToStartOnSignOut: () => undefined,
+}));
+jest.mock("../../../hooks/usePullToRefresh", () => ({ usePullToRefresh: () => ({}) }));
+jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
+jest.mock("../../ui/GlassCard", () => ({
+  GlassCard: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock("../../ui/BaseBottomSheet", () => ({
+  BaseBottomSheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) =>
+    visible ? children : null,
+  BottomSheetTextInput: () => null,
+}));
+jest.mock("@mingla/offering-rendering", () => ({}));
+
+const { LoyaltyCardsRow } = require("../LoyaltyCardsRow");
+const { LoyaltyCardsScreen } = require("../LoyaltyCardsScreen");
+const { StampDots } = require("../LoyaltyHero");
+const { LoyaltyCardScreen } = require("../LoyaltyCardScreen");
+const { LoyaltyDealScreen } = require("../LoyaltyDealScreen");
+const { LoyaltyOfferLine } = require("../LoyaltyOfferLine");
+const { loyaltyKeys, loyaltyOfferKeys } = require("../../../hooks/queryKeys");
+const { shouldDehydrateMinglaQuery, shouldRemoveForAuthChange } = require("../../../utils/queryPersistence");
+
+type Renderer = import("react-test-renderer").ReactTestRenderer;
+type Node = import("react-test-renderer").ReactTestInstance;
+type Answer = unknown | ((args: any) => unknown);
+
+let answers: Record<string, Answer>;
+let client: QueryClient;
+const mounted: Renderer[] = [];
+const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: new Date("2026-12-24T20:00:00Z") });
+  answers = copy((examples as any).answers);
+  (answers.loyalty_card as any).card.now = new Date().toISOString();
+  mockState.user = { id: USER };
+  mockPush.mockReset();
+  mockDismissAll.mockReset();
+  mockHold.mockClear();
+  mockRpc.mockReset().mockImplementation(async (name: string, args: unknown) => {
+    const answer = answers[name];
+    const value = typeof answer === "function" ? answer(args) : answer;
+    if (value instanceof Error) return { data: null, error: { code: value.name, message: value.message } };
+    return { data: copy(value), error: null };
+  });
+  client = new QueryClient({ defaultOptions: { queries: { retryDelay: 1, gcTime: Infinity } } });
+});
+afterEach(() => {
+  while (mounted.length) {
+    const one = mounted.pop() as Renderer;
+    act(() => one.unmount());
+  }
+  client.clear();
+  onlineManager.setOnline(true);
+  jest.useRealTimers();
+});
+
+const settle = async (ms = 50): Promise<void> => {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+};
+async function show(element: React.ReactElement): Promise<Renderer> {
+  let renderer: Renderer | undefined;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+    );
+  });
+  mounted.push(renderer as Renderer);
+  await settle();
+  return renderer as Renderer;
+}
+function text(renderer: Renderer): string {
+  return renderer.root
+    .findAll((node: Node) => typeof node.type === "string" && node.children.some((c) => typeof c === "string"))
+    .map((node: Node) => node.children.filter((c) => typeof c === "string").join(""))
+    .join(" | ")
+    .replace(/\u00a0/g, " ");
+}
+const find = (renderer: Renderer, testID: string): Node[] =>
+  renderer.root.findAll((node: Node) => node.props.testID === testID && typeof node.props.onPress === "function");
+const byLabel = (renderer: Renderer, label: string): Node[] =>
+  renderer.root.findAll(
+    (node: Node) =>
+      String(node.props.accessibilityLabel ?? "").replace(/\u00a0/g, " ") === label &&
+      typeof node.props.onPress === "function",
+  );
+const press = async (node: Node): Promise<void> => {
+  await act(async () => {
+    node.props.onPress();
+  });
+  await settle();
+};
+const missingCall = (): Error => Object.assign(new Error("no function"), { name: "PGRST202" });
+const broken = (): Error => Object.assign(new Error("SERVER BROKE"), { name: "500" });
+const colors = { card: "#111", border: "#222", text: "#fff", textSoft: "#ccc" };
+const row = <LoyaltyCardsRow userId={USER} onOpen={() => undefined} />;
+const line = <LoyaltyOfferLine brandId="b1" eventId="e1" colors={colors} />;
+
+/** The page settles, the question is asked, the answer lands. */
+async function showLine(): Promise<Renderer> {
+  const screen = await show(line);
+  await settle(1_000);
+  await settle();
+  expect(mockRpc).toHaveBeenCalledWith("loyalty_offer", { p_brand_id: "b1", p_event_id: "e1" });
+  return screen;
+}
+
+describe("off means invisible", () => {
+  const nothing: [string, Answer][] = [
+    ["switched off or no card", { ok: true, cards: [], rewardsReady: 0 }],
+    ["a database without the calls", missingCall()],
+    ["a failed read", broken()],
+    ["a refusal", { ok: false, code: "off", message: "SERVER WORDS" }],
+  ];
+  it.each(nothing)("the Profile row is nothing for %s", async (_why, answer) => {
+    answers.my_loyalty_cards = answer;
+    const screen = await show(row);
+    expect(screen.toJSON()).toBeNull();
+  });
+  it("the Profile row says how many rewards are ready", async () => {
+    const screen = await show(row);
+    expect(text(screen)).toContain("Loyalty cards");
+    expect(find(screen, "profile-loyalty-row").length).toBeGreaterThan(0);
+  });
+  it.each<[string, Answer]>([
+    ["no offer", { ok: true, offer: null }],
+    ["a database without the call", missingCall()],
+    ["a failed read", broken()],
+    ["a refusal", { ok: false, code: "off", message: "SERVER WORDS" }],
+  ])("the page line is nothing for %s", async (_why, answer) => {
+    answers.loyalty_offer = answer;
+    expect((await showLine()).toJSON()).toBeNull();
+  });
+  it("the page line is nothing when this event doesn't count", async () => {
+    (answers.loyalty_offer as any).offer.counts = false;
+    expect((await showLine()).toJSON()).toBeNull();
+  });
+  it("the page line tells a holder where they are, from the offer alone", async () => {
+    const offer = (answers.loyalty_offer as any).offer;
+    offer.mine.line = "SERVER WORDS";
+    offer.mine.rewardTitle = "A free glass of wine";
+    const words = text(await showLine());
+    expect(words).toContain("3 visits to go for a free glass of wine");
+    expect(words).not.toContain("SERVER WORDS");
+    expect(mockRpc.mock.calls.some(([name]) => name === "my_loyalty_cards")).toBe(false);
+    // Their stamps keep the deal they started on, so today's reward isn't promised to them.
+    expect(words).not.toContain(offer.programs[0].rewards[0].title);
+  });
+  it.each([null, undefined])("the page line doesn't guess a reward the server leaves as %s", async (rewardTitle) => {
+    const offer = (answers.loyalty_offer as any).offer;
+    offer.mine.rewardTitle = rewardTitle;
+    const words = text(await showLine());
+    expect(words).toContain("3 visits to go");
+    expect(words).not.toContain("to go for");
+    expect(words).not.toContain(offer.programs[0].rewards[0].title);
+  });
+  it("the page line names a points reward, and says when it can be used", async () => {
+    const { mine } = (answers.loyalty_offer as any).offer;
+    Object.assign(mine, { kind: "points", have: 160, need: 200, rewardTitle: "$10 off" });
+    expect(text(await showLine())).toContain("40 points to go for $10 off");
+    mine.have = 210;
+    client.clear();
+    expect(text(await showLine())).toContain("$10 off · Ready to use");
+  });
+  it("the page line still finds the progress when the server doesn't send the numbers", async () => {
+    const { mine } = (answers.loyalty_offer as any).offer;
+    for (const key of ["kind", "have", "need"]) delete mine[key];
+    expect(text(await showLine())).toContain("A free cocktail · 3 visits to go");
+  });
+  it("the page line speaks from the numbers, never the server's own line", async () => {
+    const offer = (answers.loyalty_offer as any).offer;
+    offer.line = "SERVER WORDS";
+    offer.mine = null;
+    const words = text(await showLine());
+    expect(words).toContain("Counts toward your loyalty card");
+    expect(words).toContain("visit");
+    expect(words).not.toContain("SERVER WORDS");
+  });
+});
+
+describe("the list", () => {
+  it("keeps the server's order and opens a card", async () => {
+    const rows = (answers.my_loyalty_cards as any).cards;
+    const words = text(await show(<LoyaltyCardsScreen />));
+    expect(words.indexOf(rows[0].brandName)).toBeLessThan(words.indexOf(rows[1].brandName));
+    await press(find(mounted[0], `loyalty-card-${rows[0].cardId}`)[0]);
+    expect(mockPush).toHaveBeenCalledWith(`/loyalty/${rows[0].cardId}`);
+  });
+  const dots = (screen: Renderer): number =>
+    screen.root.findAll((node: Node) => node.type === StampDots).length;
+  it("draws the stamps so far under a visits card, and nothing when the numbers aren't there", async () => {
+    const screen = await show(<LoyaltyCardsScreen />);
+    expect(text(screen)).toContain("A free cocktail · 3 visits to go");
+    expect(dots(screen)).toBe(1); // The ready points card has its label instead.
+    const rows = (answers.my_loyalty_cards as any).cards;
+    for (const key of ["kind", "have", "need"]) delete rows[1][key];
+    client.clear();
+    const older = await show(<LoyaltyCardsScreen />);
+    expect(text(older)).toContain("A free cocktail · 3 visits to go");
+    expect(dots(older)).toBe(0);
+  });
+  it("says the same number as its dots, whatever else the server sends", async () => {
+    Object.assign((answers.my_loyalty_cards as any).cards[1], { state: "closing", toGo: 1 });
+    const screen = await show(<LoyaltyCardsScreen />);
+    const { have, need } = screen.root.findAll((node: Node) => node.type === StampDots)[0].props;
+    expect(text(screen)).toContain(`${need - have} visits to go`);
+    expect(text(screen)).not.toContain("1 visit to go");
+  });
+  it.each([
+    ["the list", () => <LoyaltyCardsScreen />, "/loyalty"],
+    ["a card", () => <LoyaltyCardScreen />, `/loyalty/${CARD}`],
+    ["a deal", () => <LoyaltyDealScreen />, `/loyalty/${CARD}`],
+  ])("signed out, %s offers the sign-in and is held for afterwards", async (_name, screen, path) => {
+    mockState.user = null;
+    let saved: () => void = () => undefined;
+    mockHold.mockImplementationOnce(() => new Promise<undefined>((done) => { saved = () => done(undefined); }));
+    await press(byLabel(await show(screen()), "Sign in")[0]);
+    expect(mockHold).toHaveBeenCalledWith(path);
+    // Leaving before it is saved would lose the way back.
+    expect(mockDismissAll).not.toHaveBeenCalled();
+    saved();
+    await settle();
+    expect(mockDismissAll).toHaveBeenCalledTimes(1);
+  });
+  it("is empty, signed out, or didn't load with a way to try again", async () => {
+    answers.my_loyalty_cards = { ok: true, cards: [], rewardsReady: 0 };
+    expect(text(await show(<LoyaltyCardsScreen />))).toContain("Nothing here. Go out more.");
+    client.clear();
+    mockState.user = null;
+    expect(text(await show(<LoyaltyCardsScreen />))).toContain("Sign in to see your loyalty cards");
+    mockState.user = { id: USER };
+    answers.my_loyalty_cards = broken();
+    const failed = await show(<LoyaltyCardsScreen />);
+    expect(text(failed)).toContain("This didn't load");
+    expect(text(failed)).not.toContain("SERVER BROKE");
+    answers.my_loyalty_cards = copy((examples as any).answers.my_loyalty_cards);
+    await press(byLabel(failed, "Try again")[0]);
+    expect(text(failed)).toContain((examples as any).answers.my_loyalty_cards.cards[0].brandName);
+  });
+  it("with no signal and nothing saved says so plainly", async () => {
+    onlineManager.setOnline(false);
+    answers.my_loyalty_cards = broken();
+    expect(text(await show(<LoyaltyCardsScreen />))).toContain("You're offline");
+  });
+});
+
+const READY = {
+  rewardId: "r-1",
+  title: "A free cocktail",
+  worthMinor: 1400,
+  state: "ready",
+  checkId: true,
+  swapTitle: "A free soft drink",
+  pointsPrice: null,
+  expiresAt: "2027-02-20T12:00:00Z",
+  heldUntil: null,
+  usedAt: null,
+  canSayMissing: false,
+};
+const withReward = (reward: object): void => {
+  const card = (answers.loyalty_card as any).card;
+  card.rewards = [{ ...READY, programId: card.programs[0].programId, ...reward }];
+};
+const HELD = { state: "held", heldUntil: "2026-12-24T20:10:00Z" };
+
+describe("the card", () => {
+  it("reads the stamps out as one sentence", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const screen = await show(<LoyaltyCardScreen />);
+    const visits = card.programs[0];
+    expect(
+      screen.root.findAll(
+        (node: Node) =>
+          node.props.accessibilityLabel ===
+          `${visits.have} of ${visits.need} visits stamped. ${visits.deal.rewards[0].title} when it's full.`,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("uses a reward: asks first, then shows staff the reward, the time and the ID check", async () => {
+    withReward({});
+    answers.loyalty_reward_use = () => {
+      withReward(HELD);
+      return { ok: true, reward: (answers.loyalty_card as any).card.rewards[0], now: new Date().toISOString() };
+    };
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "Use: A free cocktail")[0]);
+    expect(mockRpc.mock.calls.some(([name]) => name === "loyalty_reward_use")).toBe(false);
+    expect(text(screen)).toContain("If you're under age you get this instead: A free soft drink.");
+    await press(find(screen, "loyalty-start-use")[0]);
+    expect(mockRpc).toHaveBeenCalledWith("loyalty_reward_use", { p_reward_id: "r-1" });
+    const words = text(screen);
+    expect(words).toContain("Show this to the staff");
+    expect(words).toContain("Check ID first");
+    expect(words).toMatch(/\b(10:00|9:5\d)\b/);
+  });
+
+  it("says a refusal by its code, in the sheet, and never the server's words", async () => {
+    withReward({});
+    answers.loyalty_reward_use = { ok: false, code: "blackout", message: "SERVER WORDS" };
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "Use: A free cocktail")[0]);
+    await press(find(screen, "loyalty-start-use")[0]);
+    expect(text(screen)).toContain("This reward can't be used today.");
+    expect(text(screen)).not.toContain("SERVER WORDS");
+  });
+
+  it("never lines a hold up for later: with no signal it fails now and stays failed", async () => {
+    withReward({});
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "Use: A free cocktail")[0]);
+    onlineManager.setOnline(false);
+    answers.loyalty_reward_use = broken();
+    await press(find(screen, "loyalty-start-use")[0]);
+    expect(text(screen)).toContain("That didn't work.");
+    const tries = (): number => mockRpc.mock.calls.filter(([name]) => name === "loyalty_reward_use").length;
+    expect(tries()).toBe(1);
+    onlineManager.setOnline(true);
+    await settle(5_000);
+    expect(tries()).toBe(1);
+  });
+
+  it.each([
+    ["given", { state: "used", heldUntil: null, usedAt: "2026-12-24T20:01:00Z", canSayMissing: true }, "Enjoy it"],
+    ["refused", {}, "Staff couldn't give it this time"],
+  ])("says when staff have it %s", async (_what, after, title) => {
+    withReward(HELD);
+    const screen = await show(<LoyaltyCardScreen />);
+    withReward(after);
+    (answers.loyalty_card as any).card.now = "2026-12-24T20:01:00Z";
+    await press(find(screen, "loyalty-check-now")[0]);
+    expect(text(screen)).toContain(title);
+  });
+  it("believes the server about how it ended", async () => {
+    withReward(HELD);
+    const screen = await show(<LoyaltyCardScreen />);
+    // Back on the card a minute after the time was up, but staff had said no before that.
+    withReward({});
+    const card = (answers.loyalty_card as any).card;
+    card.now = "2026-12-24T20:11:00Z";
+    card.lastHold = { rewardId: "r-1", title: "A free cocktail", ended: "refused", at: "2026-12-24T20:09:00Z" };
+    await press(find(screen, "loyalty-check-now")[0]);
+    expect(text(screen)).toContain("Staff couldn't give it this time");
+    expect(text(screen)).not.toContain("Time ran out");
+  });
+
+  it("asks again by itself when the time is up, and says it ran out", async () => {
+    withReward(HELD);
+    const screen = await show(<LoyaltyCardScreen />);
+    withReward({});
+    (answers.loyalty_card as any).card.now = "2026-12-24T20:10:01Z";
+    await settle(10 * 60_000 + 1_500);
+    await settle(); // The read it asked for lands.
+    expect(text(screen)).toContain("Time ran out");
+    expect(text(screen)).toContain("This is back on your card: A free cocktail.");
+  });
+
+  it("offers nothing to use once the host has left", async () => {
+    withReward({});
+    Object.assign((answers.loyalty_card as any).card, { hostLeft: true, state: "host_left" });
+    const screen = await show(<LoyaltyCardScreen />);
+    expect(text(screen)).toContain("This host has left Mingla");
+    expect(byLabel(screen, "Use: A free cocktail")).toHaveLength(0);
+  });
+
+  it("asks the host about a missing stamp with the day, and shows a refusal", async () => {
+    answers.loyalty_request = { ok: false, code: "already_asked", message: "SERVER WORDS" };
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "Missing a stamp?")[0]);
+    await press(find(screen, "loyalty-day-2026-12-22")[0]);
+    await press(find(screen, "loyalty-ask-host")[0]);
+    expect(mockRpc).toHaveBeenCalledWith("loyalty_request", {
+      p_action: "ask",
+      p_card_id: CARD,
+      p_on: "2026-12-22",
+      p_words: null,
+    });
+    expect(text(screen)).toContain("You've already asked about that day.");
+  });
+
+  it("is plain about a card that isn't there", async () => {
+    answers.loyalty_card = missingCall();
+    expect(text(await show(<LoyaltyCardScreen />))).toContain("This card isn't available");
+  });
+});
+
+it("the deal hides nothing: what counts, how long, the days it can't be used, the promise", async () => {
+  (answers.loyalty_card as any).card.programs[0].deal.blackoutDays = ["2026-12-31"];
+  const words = text(await show(<LoyaltyDealScreen />));
+  for (const part of ["What counts", "Good for", "Can't be used on", "Dec 31", "12 months from your last visit", "This is locked in for you"]) {
+    expect(words).toContain(part);
+  }
+});
+
+it("money reads the short way, like the rewards beside it", async () => {
+  mockParams.program = (answers.loyalty_card as any).card.programs[1].programId;
+  const words = text(await show(<LoyaltyDealScreen />));
+  mockParams.program = undefined;
+  expect(words).toContain("$1");
+  expect(words).not.toMatch(/US\$|\$1\.00/);
+});
+
+describe("every word on these screens", () => {
+  it("gives a reward's words more room as text grows, so its button can go below", async () => {
+    const { Dimensions } = require("react-native");
+    const usual = Dimensions.get("window");
+    const room = async (fontScale: number): Promise<number> => {
+      act(() => Dimensions.set({ window: { ...usual, fontScale } }));
+      client.clear();
+      const screen = await show(<LoyaltyCardScreen />);
+      const sizes = screen.root
+        .findAll((node: Node) => typeof node.type === "string" && node.props.style?.flexBasis !== undefined)
+        .map((node: Node) => parseFloat(node.props.style.flexBasis));
+      expect(sizes.length).toBeGreaterThan(0);
+      return Math.min(...sizes);
+    };
+    const normal = await room(1);
+    expect(await room(1.5)).toBe(normal * 1.5);
+    // Small text never squeezes them.
+    expect(await room(0.8)).toBe(normal);
+    act(() => Dimensions.set({ window: usual }));
+  });
+  it("starts on the same side, whatever the language", async () => {
+    const screen = await show(<LoyaltyCardScreen />);
+    const words = screen.root.findAll(
+      (node: Node) => typeof node.type === "string" && node.children.some((c) => typeof c === "string"),
+    );
+    expect(words.length).toBeGreaterThan(10);
+    const loose = words.filter((node: Node) => !/textAlign/.test(String(node.props.className)));
+    expect(loose).toHaveLength(0);
+    // What keeps words together on screen is not read out.
+    const labels = screen.root.findAll((node: Node) => typeof node.type === "string").map((node: Node) => String(node.props["aria-label"] ?? ""));
+    expect(labels).toContain("210 points");
+  });
+});
+
+describe("what stays on the phone", () => {
+  const query = (queryKey: unknown) => ({ queryKey, state: { status: "success", data: {} } });
+  it("goes with the person who signed out, and offers are never written down", () => {
+    for (const key of [loyaltyKeys.cards(USER), loyaltyKeys.card(USER, CARD)]) {
+      expect(shouldRemoveForAuthChange(key, null)).toBe(true);
+      expect(shouldRemoveForAuthChange(key, "50220000-0000-4000-8000-0000000000bb")).toBe(true);
+      expect(shouldRemoveForAuthChange(key, USER)).toBe(false);
+    }
+    expect(shouldDehydrateMinglaQuery(query(loyaltyKeys.cards(USER)) as never, USER)).toBe(true);
+    expect(shouldDehydrateMinglaQuery(query(loyaltyOfferKeys.offer(USER, "b1", "e1")) as never, USER)).toBe(false);
+  });
+});

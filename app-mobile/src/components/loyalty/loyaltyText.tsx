@@ -1,0 +1,57 @@
+/**
+ * #5022 — every word on the loyalty screens goes through here, so three things
+ * hold in all 29 languages and at any text size:
+ * - A sentence never ends in one or two stray words (the phone's own balancing,
+ *   helped by keeping the last words together).
+ * - A word that fits on a line of its own is never split: very large text stops
+ *   growing where the longest word would no longer fit.
+ * - Every line starts on the same side. The app lays all languages out left to
+ *   right unless an Arabic or Hebrew phone mirrors the whole screen, and "left"
+ *   mirrors with it; without it Android picks a side per line, by its first letter.
+ */
+import React from "react";
+import {
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  type TextProps,
+  type TextStyle,
+} from "react-native";
+
+import { keepLastWords, widestWordEm } from "../../utils/loyaltyModel";
+
+/** The page's margins plus a box's own padding, on both sides. */
+const INSETS = 76;
+/** Headings are big already; they grow a little, the words under them grow freely. */
+const HEADING_SIZE = 24;
+const HEADING_GROWTH = 1.2;
+
+export function LoyaltyText({ children, style, ...props }: TextProps): React.ReactElement {
+  const { width, fontScale } = useWindowDimensions();
+  const flat: TextStyle = StyleSheet.flatten(style) ?? {};
+  const size = flat.fontSize ?? 15;
+  const parts = React.Children.toArray(children);
+  const words = parts.every((part) => typeof part === "string" || typeof part === "number")
+    ? parts.join("")
+    : null;
+  const room = Math.max(120, width - INSETS);
+  const fits = room / (size * Math.max(1, widestWordEm(words ?? "")));
+  const most = Math.max(1, size >= HEADING_SIZE ? Math.min(HEADING_GROWTH, fits) : fits);
+  const lineChars = room / (size * Math.min(fontScale, most) * 0.5);
+  const shown = words === null ? null : keepLastWords(words, lineChars);
+  return (
+    <Text
+      // Spoken without the invisible marks that keep words together.
+      accessibilityLabel={shown !== words ? (words ?? undefined) : undefined}
+      lineBreakStrategyIOS="standard"
+      textBreakStrategy="balanced"
+      maxFontSizeMultiplier={most}
+      {...props}
+      style={[styles.start, style]}
+    >
+      {shown ?? children}
+    </Text>
+  );
+}
+
+const styles = StyleSheet.create({ start: { textAlign: "left" } });

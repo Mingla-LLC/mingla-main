@@ -1,0 +1,240 @@
+/**
+ * #5022 — which words go with which numbers, a held reward's clock, and what
+ * became of it. Pure; no React.
+ * FAILS ON REVERT: count the hold on the phone's own clock, or read a refusal's
+ * server words, and these go red.
+ */
+import examples from "../../../../packages/loyalty-contract/src/examples.json";
+import {
+  cardRowWords,
+  clockText,
+  daysToAskAbout,
+  dealWords,
+  holdEnding,
+  holdLeftMs,
+  insideSentence,
+  keepLastWords,
+  loyaltyDay,
+  loyaltyTicketEventId,
+  nthVisit,
+  oneFullStop,
+  progressWords,
+  refusalKey,
+  rewardsReadyWords,
+  widestWordEm,
+} from "../loyaltyModel";
+
+const copy = require("../../i18n/locales/en/loyalty.json") as Record<string, string>;
+const card = (examples as any).answers.loyalty_card.card;
+const row = (examples as any).answers.my_loyalty_cards.cards[1];
+const at = (iso: string): number => Date.parse(iso);
+
+describe("a held reward's time", () => {
+  const until = "2026-12-24T20:10:00Z";
+  const serverNow = "2026-12-24T20:00:00Z";
+
+  it("counts from the server's now, not from this phone's clock", () => {
+    // This phone is three hours fast. The guest still has all ten minutes.
+    const answeredAt = at("2026-12-24T23:00:00Z");
+    expect(holdLeftMs(until, serverNow, answeredAt, answeredAt)).toBe(600_000);
+    expect(holdLeftMs(until, serverNow, answeredAt, answeredAt + 61_000)).toBe(539_000);
+  });
+
+  it("never goes below nothing, and a clock set back never adds time", () => {
+    const answeredAt = at(serverNow);
+    expect(holdLeftMs(until, serverNow, answeredAt, answeredAt + 3_600_000)).toBe(0);
+    expect(holdLeftMs(until, serverNow, answeredAt, answeredAt - 3_600_000)).toBe(600_000);
+  });
+
+  it("reads as a clock", () => {
+    expect(clockText(600_000)).toBe("10:00");
+    expect(clockText(5_400)).toBe("0:06");
+    expect(clockText(0)).toBe("0:00");
+  });
+});
+
+describe("what became of a held reward", () => {
+  const last = { rewardId: "r1", heldUntil: "2026-12-24T20:10:00Z" };
+  const reward = (state: string) => ({ ...card.rewards[0], rewardId: "r1", state });
+  const now = (time: string) => `2026-12-24T${time}:00Z`;
+
+  it("is nothing while it is still held", () => {
+    expect(holdEnding(last, { rewards: [reward("held")], now: now("20:05") })).toBeNull();
+  });
+  it("was given", () => {
+    expect(holdEnding(last, { rewards: [reward("used")], now: now("20:05") })).toBe("given");
+  });
+  it("was refused when it came back before its time was up", () => {
+    expect(holdEnding(last, { rewards: [reward("ready")], now: now("20:05") })).toBe("refused");
+  });
+  it("ran out when it came back after", () => {
+    expect(holdEnding(last, { rewards: [reward("ready")], now: now("20:10") })).toBe("ran_out");
+  });
+  it("still says so for a points reward, which leaves the list", () => {
+    expect(holdEnding(last, { rewards: [], now: now("20:11") })).toBe("ran_out");
+  });
+  it("takes the server's word over the clock, for this reward only", () => {
+    const lastHold = { rewardId: "r1", title: "x", ended: "refused" as const, at: now("20:09") };
+    expect(holdEnding(last, { rewards: [], now: now("20:11"), lastHold })).toBe("refused");
+    expect(holdEnding(last, { rewards: [], now: now("20:11"), lastHold: { ...lastHold, rewardId: "r2" } })).toBe("ran_out");
+  });
+  it("is not news two days later", () => {
+    expect(holdEnding(last, { rewards: [], now: "2026-12-26T21:00:00Z" })).toBeNull();
+  });
+});
+
+describe("words from numbers", () => {
+  it("says the deal from its own numbers", () => {
+    expect(dealWords(card.programs[0].deal, "en")).toEqual({
+      key: "onVisit",
+      params: { reward: card.programs[0].deal.rewards[0].title, nth: "6th" },
+    });
+  });
+  it("gives English its endings and other languages the bare number", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 112].map((n) => nthVisit(n, "en"))).toEqual([
+      "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "112th",
+    ]);
+    expect(nthVisit(3, "pl")).toBe("3");
+  });
+  it("has a word for every state a card can be in, and says one as one", () => {
+    for (const state of ["ready", "held", "closed", "host_left", "closing", "collecting"]) {
+      for (const toGo of [null, 1, 3]) {
+        const words = cardRowWords({ ...row, have: null, need: null, state, toGo, toGoUnit: toGo === null ? null : "visits" });
+        expect(typeof copy[words.key]).toBe("string");
+      }
+    }
+    expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).key).toBe("visitsToGoOne");
+    expect(rewardsReadyWords(0)).toBeNull();
+    expect(rewardsReadyWords(1)?.key).toBe("rewardReadyOne");
+  });
+  it("puts a host's title inside an English sentence without touching names", () => {
+    expect(insideSentence("A free cocktail", "en")).toBe("a free cocktail");
+    expect(insideSentence("Free entry", "en-GB")).toBe("free entry");
+    for (const title of ["$10 off", "Lantern Room special", "Aperol spritz", "A", "VIP table"]) {
+      expect(insideSentence(title, "en")).toBe(title);
+    }
+    expect(insideSentence("A free cocktail", "ru")).toBe("A free cocktail");
+  });
+  it("counts what is left from the same numbers as the dots", () => {
+    const at3of6 = { ...row, kind: "visits", have: 3, need: 6, toGoUnit: "visits" };
+    for (const state of ["collecting", "closing"]) {
+      expect(cardRowWords({ ...at3of6, state, toGo: 1 })).toEqual({ key: "visitsToGo", params: { n: 3 } });
+    }
+    expect(cardRowWords({ ...at3of6, state: "collecting", kind: "points", have: 160, need: 200, toGo: 9 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
+    // A server that sends no numbers still gets its own count.
+    expect(cardRowWords({ ...at3of6, state: "collecting", have: null, need: null, toGo: 1 }).key).toBe("visitsToGoOne");
+  });
+  it("keeps a day on the host's calendar and on one line", () => {
+    expect(loyaltyDay("2026-12-31", "en-US", 2026)).toBe("Dec\u00a031");
+    expect(loyaltyDay("2027-01-01", "en-US", 2026)).toBe("Jan\u00a01,\u00a02027");
+  });
+  it("never ends on one or two stray words, and never glues more than fits", () => {
+    const tail = (text: string, chars: number): string =>
+      keepLastWords(text, chars).split(" ").pop()!.replace(/\u00a0/g, " ");
+    expect(tail("They find your name on their list and mark it given.", 45)).toBe("list and mark it given.");
+    expect(tail("You can leave this screen. The time keeps running.", 45)).toBe("The time keeps running.");
+    for (const text of Object.values(copy)) {
+      for (const chars of [16, 24, 45]) {
+        const end = tail(text, chars);
+        expect(end.length <= chars * 0.7 || !end.includes(" ")).toBe(true);
+        // Only the spaces change.
+        expect(keepLastWords(text, chars).replace(/\u00a0/g, " ")).toBe(text.replace(/\u00a0/g, " "));
+      }
+    }
+  });
+  it("keeps a number with the word it counts, and a Japanese date whole", () => {
+    expect(keepLastWords("A free cocktail · 3 visits to go", 20)).toContain("3\u00a0visits");
+    expect(keepLastWords("Good for 60 days once it is full and more", 40)).toContain("60\u00a0days");
+    expect(loyaltyDay("2027-03-24", "ko-KR", 2026)).toBe("2027년 3월 24일");
+    expect(loyaltyDay("2027-03-24", "ja-JP", 2026)).toBe([..."2027年3月24日"].join("\u2060"));
+  });
+  it("keeps a borrowed Japanese word whole", () => {
+    expect(keepLastWords("ポイントカード", 12)).toBe([..."ポイントカード"].join("\u2060"));
+    expect(keepLastWords("使えます", 12)).toBe("使えま\u2060す");
+  });
+  it("never cuts a Korean word in two", () => {
+    const shown = keepLastWords("그 전에 방문하면 연장돼요.", 24);
+    expect(shown).toContain([..."방문하면"].join("\u2060"));
+    expect(keepLastWords("Mingla를 떠났어요", 24)).toContain([..."Mingla를"].join("\u2060"));
+    expect(shown.replace(/\u2060/g, "").replace(/\u00a0/g, " ")).toBe("그 전에 방문하면 연장돼요.");
+  });
+  it("changes nothing a reader sees in Japanese or Chinese", () => {
+    for (const text of ["来場：あなたの特典内容", "スタッフの前で操作してください。制限時間は10分です。", "渡したと記録しました：A free cocktail。", "重试", "使"]) {
+      expect(keepLastWords(text, 12).replace(/\u2060/g, "").replace(/\u00a0/g, " ")).toBe(text);
+    }
+    expect(keepLastWords("来場：あなたの特典内容", 12)).toMatch(/特\u2060典\u2060内\u2060容$/);
+  });
+  it("knows how wide the longest word is", () => {
+    expect(widestWordEm("Сначала проверьте документ")).toBeCloseTo(9 * 0.62);
+    expect(widestWordEm("ポイントカード")).toBe(7);
+    expect(widestWordEm("คุณกำลังใช้รางวัลอยู่ทำรายการนั้นให้เสร็จก่อน")).toBe(8);
+    expect(widestWordEm("")).toBe(0);
+  });
+  it("has no doubled full stop after a date that ends in one", () => {
+    expect(oneFullStop("до 14 дек. 2027 г.. Любой визит")).toBe("до 14 дек. 2027 г. Любой визит");
+    expect(oneFullStop("Wait...")).toBe("Wait...");
+  });
+  it("says where someone is from the offer's numbers, and nothing without them", () => {
+    const mine = { cardId: "c", line: "SERVER WORDS", kind: "visits" as const, have: 5, need: 6 };
+    expect(progressWords(mine)).toEqual({ key: "visitsToGoOne" });
+    expect(progressWords({ ...mine, kind: "points", have: 160, need: 200 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
+    expect(progressWords({ ...mine, kind: "points", have: 210, need: 200 })).toEqual({ key: "ready" });
+    expect(progressWords({ cardId: "c", line: "x" } as never)).toBeNull();
+    expect(progressWords(null)).toBeNull();
+  });
+});
+
+describe("refusals", () => {
+  it("has the reader's words for every code the server can send", () => {
+    for (const code of Object.keys((examples as any).refusals)) {
+      expect(typeof copy[refusalKey(code)]).toBe("string");
+    }
+  });
+  it("falls back plainly on a code it doesn't know, or none at all", () => {
+    expect(refusalKey("busy")).toBe("refused_busy");
+    expect(refusalKey("something_new")).toBe("refused_other");
+    expect(refusalKey(null)).toBe("refused_other");
+  });
+});
+
+describe("days to ask about", () => {
+  const now = new Date(2026, 11, 24, 12);
+  const base = { programs: [], visits: [], requests: [] };
+  it("offers thirty days, newest first", () => {
+    const days = daysToAskAbout(base, now);
+    expect(days).toHaveLength(30);
+    expect(days[0]).toBe("2026-12-24");
+    expect(days[29]).toBe("2026-11-25");
+  });
+  it("leaves out stamped days and days already asked, but not a day that wasn't found", () => {
+    const days = daysToAskAbout(
+      {
+        programs: [{ ...card.programs[0], stampDays: ["2026-12-20"] }],
+        visits: [],
+        requests: [
+          { ...card.requests[0], visitOn: "2026-12-19", answer: null },
+          { ...card.requests[0], visitOn: "2026-12-18", answer: "not_found" },
+        ],
+      },
+      now,
+    );
+    expect(days).not.toContain("2026-12-20");
+    expect(days).not.toContain("2026-12-19");
+    expect(days).toContain("2026-12-18");
+  });
+});
+
+describe("the ticket's event", () => {
+  const order = { eventId: "e1", paymentStatus: "paid", cancelledAt: null };
+  const later = "2099-01-01T00:00:00Z";
+  it("is the paid order's, or the going RSVP's", () => {
+    expect(loyaltyTicketEventId(order, null, later)).toBe("e1");
+    expect(loyaltyTicketEventId(null, { eventId: "e2", status: "going" }, later)).toBe("e2");
+  });
+  it("is nothing once refunded, cancelled, not going or over", () => {
+    expect(loyaltyTicketEventId({ ...order, paymentStatus: "refunded" }, null, later)).toBeNull();
+    expect(loyaltyTicketEventId({ ...order, cancelledAt: later }, null, later)).toBeNull();
+    expect(loyaltyTicketEventId(null, { eventId: "e2", status: "maybe" }, later)).toBeNull();
+    expect(loyaltyTicketEventId(order, null, "2020-01-01T00:00:00Z")).toBeNull();
+  });
+});

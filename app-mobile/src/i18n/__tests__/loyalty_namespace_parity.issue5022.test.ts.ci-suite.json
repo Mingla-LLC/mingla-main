@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/i18n/__tests__/loyalty_namespace_parity.issue5022.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5022-loyalty-namespace-parity",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}
