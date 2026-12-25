@@ -57,13 +57,13 @@ function keepLastLetters(text: string): string {
 
 /**
  * Keeps the end of a sentence together, so its last line is never one or two
- * stray words: joins words from the end until they fill two fifths of a line,
+ * stray words: joins words from the end until they fill half a line,
  * and never more than about two thirds. Japanese and Chinese have no spaces:
  * their last few letters stay together. A Korean word is never cut in two.
  */
 export function keepLastWords(text: string, lineChars: number): string {
   if (NO_SPACES.test(text)) return keepLastLetters(text);
-  const enough = lineChars * 0.4;
+  const enough = lineChars * 0.5;
   const most = lineChars * 0.7;
   return text
     .split("\n")
@@ -99,8 +99,11 @@ export function widestWordEm(text: string): number {
 
 /** A date stays on one line, in the same digits as the numbers around it. */
 const DATE_DIGITS = { numberingSystem: "latn" } as const;
-const wholeDate = (text: string): string =>
-  NO_SPACES.test(text) ? [...text].join(JOIN) : text.replace(/\s/g, NBSP);
+const wholeDate = (text: string): string => {
+  if (NO_SPACES.test(text)) return [...text].join(JOIN);
+  // A Korean date is wide, and reads fine across two lines between its words.
+  return /[\uac00-\ud7a3]/.test(text) ? text : text.replace(/\s/g, NBSP);
+};
 
 /** "6th" in English; other languages place the bare number in their own words. */
 export function nthVisit(n: number, language: string): string {

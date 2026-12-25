@@ -113,8 +113,8 @@ describe("words from numbers", () => {
   it("never ends on one or two stray words, and never glues more than fits", () => {
     const tail = (text: string, chars: number): string =>
       keepLastWords(text, chars).split(" ").pop()!.replace(/\u00a0/g, " ");
-    expect(tail("They find your name on their list and mark it given.", 45)).toBe("and mark it given.");
-    expect(tail("You can leave this screen. The time keeps running.", 45)).toBe("time keeps running.");
+    expect(tail("They find your name on their list and mark it given.", 45)).toBe("list and mark it given.");
+    expect(tail("You can leave this screen. The time keeps running.", 45)).toBe("The time keeps running.");
     for (const text of Object.values(copy)) {
       for (const chars of [16, 24, 45]) {
         const end = tail(text, chars);
@@ -127,6 +127,7 @@ describe("words from numbers", () => {
   it("keeps a number with the word it counts, and a Japanese date whole", () => {
     expect(keepLastWords("A free cocktail · 3 visits to go", 20)).toContain("3\u00a0visits");
     expect(keepLastWords("Good for 60 days once it is full and more", 40)).toContain("60\u00a0days");
+    expect(loyaltyDay("2027-03-24", "ko-KR", 2026)).toBe("2027년 3월 24일");
     expect(loyaltyDay("2027-03-24", "ja-JP", 2026)).toBe([..."2027年3月24日"].join("\u2060"));
   });
   it("keeps a borrowed Japanese word whole", () => {

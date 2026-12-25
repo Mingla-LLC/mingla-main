@@ -4,7 +4,7 @@
  * things to say when something went wrong.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyGuestCard, LoyaltyGuestReward } from "@mingla/loyalty-contract";
 
@@ -436,6 +436,8 @@ function Dates({
   );
 }
 
+const REWARD_WORDS = 130;
+
 function RewardRow({
   title,
   body,
@@ -453,9 +455,11 @@ function RewardRow({
 }): React.ReactElement {
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
+  // Bigger words need more room; the button goes under them when there isn't enough.
+  const flexBasis = REWARD_WORDS * Math.max(1, useWindowDimensions().fontScale);
   return (
     <View style={styles.reward}>
-      <View accessible={action === undefined} style={styles.rewardWords}>
+      <View accessible={action === undefined} style={[styles.rewardWords, { flexBasis }]}>
         <Text style={plain ? [styles.body, { color: c.textSoft }] : [styles.title, { color: c.text }]}>
           {title}
         </Text>
@@ -524,7 +528,7 @@ const styles = StyleSheet.create({
     rowGap: 10,
   },
   // Wide enough to read: a long button in another language drops underneath.
-  rewardWords: { flexBasis: 130, flexGrow: 1, flexShrink: 1 },
+  rewardWords: { flexGrow: 1, flexShrink: 1 },
   title: { flexShrink: 1, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   body: { flexShrink: 1, fontSize: 15, lineHeight: 21 },
   link: { alignSelf: "flex-start", justifyContent: "center", minHeight: 36 },
