@@ -7,8 +7,13 @@
 -- FAILS-ON-REVERT: drop the loyalty_sources_counted trigger and C-AGAIN fails;
 -- trust an event_scanners row alone in loyalty_may_give and R-LEFTOVER fails;
 -- drop loyalty_on_now from loyalty_must_give and R-OVER fails; drop
--- loyalty_must_fit from cancel_close, start or resume and T-CANCEL, T-START or
--- T-RESUME fails; leave guests' own deals, closing programs or the measured
+-- loyalty_must_fit from start and T-START fails; refuse a resume or a called-off
+-- closing that raises nothing and T-RESUME, T-MINGLA, T-CANCEL or G-RESUME fails;
+-- leave ready rewards, used ones that can come back, or the rounds behind each
+-- other out of loyalty_program_share and U-READY, U-USED or U-CHAIN fails; count
+-- one that can't open again and U-EXACT fails; move dates from the stop alone in
+-- loyalty_start_clock and W-STOP-INSIDE fails; let a stop or the switch end before
+-- it began and W-SAME-MOMENT fails; lock a guest before their account and Q-ORDER fails; leave guests' own deals, closing programs or the measured
 -- spend out of loyalty_card_share and G-RATCHET, G-CLOSING or G-ADD fails; drop
 -- PT409 from a handler and B-PT409 or B-ALL-FOUR fails; go back to a sweep of
 -- eight days and W-FOUND fails; drop loyalty_flag_moved and W-PAUSED fails; hold a day to today's prices or give in one pass and W-ROOM or W-MAKES-ROOM fails; read
@@ -181,12 +186,14 @@ BEGIN
   UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 minute' WHERE id = pg_temp.prog('t', 'visits');
   PERFORM pg_temp.eq('T-FITS once nobody can earn on the first', pg_temp.stage('t', 'points', 'start')->>'ok', 'true');
   UPDATE public.loyalty_programs SET last_earn_at = now() + interval '90 days' WHERE id = pg_temp.prog('t', 'visits');
-  PERFORM pg_temp.eq('T-CANCEL', pg_temp.stage('t', 'visits', 'cancel_close')->>'code' || (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('t', 'visits')), 'over_thirtyclosing');
-  -- Stopped programs still count, so the way in is a second one that is allowed only while the first is gone.
+  -- 37% now, and a closing program is part of it: calling the closing off gives no more, so it goes through.
+  PERFORM pg_temp.eq('T-CANCEL', pg_temp.stage('t', 'visits', 'cancel_close')->'program'->>'stage', 'live');
+  -- So is a stopped one.
   UPDATE public.loyalty_programs SET stage = 'stopped', stopped_by = 'host' WHERE id = pg_temp.prog('t', 'visits');
-  PERFORM pg_temp.eq('T-RESUME', pg_temp.stage('t', 'visits', 'resume')->>'code', 'over_thirty');
-  UPDATE public.loyalty_programs SET stopped_by = 'mingla' WHERE id = pg_temp.prog('t', 'visits');
-  PERFORM pg_temp.eq('T-MINGLA', pg_temp.as_a('boss', format('public.loyalty_admin(''resume'', ''Asked'', %L)', pg_temp.u('t')))->>'code', 'over_thirty');
+  PERFORM pg_temp.eq('T-RESUME', pg_temp.stage('t', 'visits', 'resume')->>'ok', 'true');
+  UPDATE public.loyalty_programs SET stage = 'stopped', stopped_by = 'mingla' WHERE id = pg_temp.prog('t', 'visits');
+  PERFORM pg_temp.eq('T-MINGLA', pg_temp.as_a('boss', format('public.loyalty_admin(''resume'', ''Asked'', %L)', pg_temp.u('t')))->>'ok', 'true');
+  PERFORM pg_temp.eq('T-MINGLA-LIVE', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('t', 'visits')), 'live');
   PERFORM pg_temp.eq('T-SAVE', pg_temp.save('t', pg_temp.draft('points', NULL, 70, '{"usualSpendMinor":2500}'))->>'code', 'over_thirty');
   -- Past 30% already: anything that does not give more is still allowed.
   PERFORM pg_temp.eq('T-LOWER', pg_temp.save('t', pg_temp.draft('points', NULL, 90, '{"usualSpendMinor":2500}'))->>'ok', 'true');
@@ -239,7 +246,11 @@ BEGIN
   PERFORM pg_temp.crowd('gd', 'gd', 25, 1000);
   PERFORM pg_temp.eq('G-REAL', pg_temp.shown('gd'), '4667=4667');
   PERFORM pg_temp.eq('G-ADD', pg_temp.save('gd', pg_temp.draft('points', NULL, 100))->>'code', 'over_thirty');
-  PERFORM pg_temp.stage('gd', 'visits', 'stop'); PERFORM pg_temp.eq('G-RESUME', pg_temp.stage('gd', 'visits', 'resume')->>'code', 'over_thirty');
+  PERFORM pg_temp.stage('gd', 'visits', 'stop'); PERFORM pg_temp.eq('G-STOPPED-ADD a second program while the first is stopped', pg_temp.save('gd', pg_temp.draft('points', NULL, 100))->>'code', 'over_thirty');
+  PERFORM pg_temp.eq('G-RESUME undoing a stop gives no more than before', pg_temp.stage('gd', 'visits', 'resume')->>'ok', 'true');
+  PERFORM pg_temp.stage('gd', 'visits', 'close'); PERFORM pg_temp.eq('G-CLOSING-ADD', pg_temp.save('gd', pg_temp.draft('points', NULL, 100))->>'code', 'over_thirty');
+  PERFORM pg_temp.eq('G-CANCEL', pg_temp.stage('gd', 'visits', 'cancel_close')->>'ok', 'true');
+  PERFORM pg_temp.eq('G-UP a deal that gives more is still refused', pg_temp.save('gd', pg_temp.vd(3, 1500, 1000))->>'code', 'over_thirty');
   PERFORM pg_temp.eq('G-DOWN a host can always give less', pg_temp.save('gd', pg_temp.vd(8, 1400, 1000))->>'ok', 'true');
 
   -- Made for free events, then people paid. Five are not yet twenty.
@@ -257,6 +268,46 @@ BEGIN
   -- All six rewards swapped, again and again.
   PERFORM pg_temp.brand('gh'); PERFORM pg_temp.live('gh', pg_temp.six(0)); FOR i IN 1..3 LOOP PERFORM pg_temp.eq('G-SWAP ' || i, pg_temp.save('gh', pg_temp.six(i))->>'ok', 'true'); END LOOP;
   r := pg_temp.save('gh', pg_temp.six(4)); PERFORM pg_temp.eq('G-SWAPS', (r->>'code') || '/' || (r->>'message'), 'too_many_rewards/' || public.loyalty_refusal_words('too_many_rewards'));
+END $t$;
+
+-- ── Thirty percent, on what could be handed back ────────────────────────────
+CREATE FUNCTION pg_temp.now_holds(p_brand text) RETURNS text LANGUAGE sql AS $f$
+  SELECT b.round || ':' || b.amount || '/' || (b.promise->>'visitsNeeded') || '/' || (b.promise->'rewards'->0->>'worthMinor') FROM public.loyalty_balances b
+   WHERE b.holder_id = pg_temp.holder(p_brand, 'uma') AND b.program_id = pg_temp.prog(p_brand, 'visits') $f$;
+DO $t$
+DECLARE v uuid; t text;
+BEGIN
+  -- Three visits for $14. The third is tonight.
+  PERFORM pg_temp.person('uma'); PERFORM pg_temp.brand('ua'); PERFORM pg_temp.live('ua', pg_temp.vd(3, 1400)); PERFORM pg_temp.event('uae', 'ua', interval '1 hour', 2800); PERFORM pg_temp.stamps('ua', 'uma', 2, 3);
+  PERFORM pg_temp.save('ua', pg_temp.vd(12, 1400)); PERFORM pg_temp.buy('uao', 'uae', 'uma', 1, 2800); PERFORM pg_temp.come('uao1'); PERFORM pg_temp.work(); v := pg_temp.reward('ua', 'uma');
+  PERFORM pg_temp.eq('U-READY a reward that is ready can go back to its round', pg_temp.save('ua', pg_temp.vd(12, 10000))->>'code', 'over_thirty');
+  PERFORM pg_temp.eq('U-GIVEN', pg_temp.give('ua_owner', 'uae', v), 'true');
+  PERFORM pg_temp.eq('U-USED so can one that staff can still put back', pg_temp.save('ua', pg_temp.vd(12, 10000))->>'code', 'over_thirty');
+  PERFORM pg_temp.eq('U-FAIR a change that stays under 30% either way is fine', pg_temp.save('ua', pg_temp.vd(12, 2500))->>'ok', 'true');
+  -- Both undone: what the guest would hold had tonight never happened.
+  PERFORM pg_temp.eq('U-UNDO', pg_temp.give('ua_owner', 'uae', v, 'undo'), 'true'); PERFORM pg_temp.uncome('uao1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('U-AS-IF-NEVER', pg_temp.now_holds('ua'), '1:2/3/2500'); PERFORM pg_temp.eq('U-SHOWN', pg_temp.shown('ua'), '2976=2976');
+
+  -- Used eight days ago it can't come back, unless the guest said in time that they never got it.
+  PERFORM pg_temp.brand('ub'); PERFORM pg_temp.live('ub', pg_temp.vd(3, 1400)); PERFORM pg_temp.stamps('ub', 'uma', 3); PERFORM pg_temp.save('ub', pg_temp.vd(12, 1400)); v := pg_temp.reward('ub', 'uma');
+  UPDATE public.loyalty_balances SET promise = public.loyalty_deal(public.loyalty_version_now(program_id)) WHERE holder_id = pg_temp.holder('ub', 'uma');
+  UPDATE public.loyalty_rewards SET state = 'used', used_at = now() - interval '6 days' WHERE id = v; PERFORM pg_temp.eq('U-SIX-DAYS', pg_temp.save('ub', pg_temp.vd(12, 10000), NULL, true)->>'code', 'over_thirty');
+  UPDATE public.loyalty_rewards SET used_at = now() - interval '8 days', missing_at = now() - interval '2 days' WHERE id = v; PERFORM pg_temp.eq('U-MISSING', pg_temp.save('ub', pg_temp.vd(12, 10000), NULL, true)->>'code', 'over_thirty');
+  UPDATE public.loyalty_rewards SET missing_at = NULL WHERE id = v; PERFORM pg_temp.eq('U-SETTLED', pg_temp.save('ub', pg_temp.vd(12, 10000), NULL, true)->>'ok', 'true');
+
+  -- Two rewards from earlier rounds: opened one after the other, the guest has the best of all three deals.
+  FOREACH t IN ARRAY ARRAY['uc','ud'] LOOP
+    PERFORM pg_temp.brand(t); PERFORM pg_temp.live(t, pg_temp.vd(6, 7500, 10000)); PERFORM pg_temp.stamps(t, 'uma', 1, 30); PERFORM pg_temp.save(t, pg_temp.vd(12, 2000, 10000)); PERFORM pg_temp.stamps(t, 'uma', 5, 20);
+    PERFORM pg_temp.save(t, pg_temp.vd(3, 2000, 10000)); PERFORM pg_temp.stamps(t, 'uma', 1, 19); PERFORM pg_temp.save(t, pg_temp.vd(12, 500, 10000)); PERFORM pg_temp.stamps(t, 'uma', 2, 17);
+  END LOOP;
+  PERFORM pg_temp.eq('U-CHAIN', pg_temp.shown('uc'), '2500=2500');
+  PERFORM pg_temp.eq('U-CHAIN-ADD', pg_temp.save('uc', pg_temp.draft('points', NULL, 100, '{"usualSpendMinor":10000,"rewards":[{"key":null,"kind":"item","title":"A sticker","worthMinor":1700,"price":100}]}'))->>'code', 'over_thirty');
+  FOR i IN 17..20 LOOP PERFORM pg_temp.hand('uc', 'uma', current_date - i, 'remove'); END LOOP;
+  PERFORM pg_temp.eq('U-CHAIN-UNDONE it was all counted before', pg_temp.now_holds('uc') || ' ' || pg_temp.shown('uc'), '2:2/12/500 2500=2500');
+  PERFORM pg_temp.eq('U-CHAIN-BEST three visits for the first reward', (SELECT (promise->>'visitsNeeded') || '/' || worth_minor FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('uc', 'uma') AND state = 'ready'), '3/7500');
+  -- The later one is used for good, so the first can never open again: it is not counted.
+  UPDATE public.loyalty_rewards SET state = 'used', used_at = now() - interval '9 days' WHERE holder_id = pg_temp.holder('ud', 'uma') AND round = 2;
+  PERFORM pg_temp.eq('U-EXACT', pg_temp.shown('ud'), '42=42');
 END $t$;
 
 -- ── Nothing earned is lost, however late it is found ────────────────────────
@@ -311,6 +362,26 @@ BEGIN
   PERFORM pg_temp.ok('W-LOOKED every card is compared again', NOT EXISTS (SELECT 1 FROM public.loyalty_card_rounds WHERE checked_on IS NOT NULL));
   v_ends := (SELECT expires_at FROM public.loyalty_rewards WHERE id = v); UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
   PERFORM pg_temp.ok('W-AGAIN on when it was on moves nothing', (SELECT expires_at = v_ends FROM public.loyalty_rewards WHERE id = v));
+
+  -- The clock stopped from day 12 to day 18 of 20 days off: ten days left are still ten.
+  PERFORM pg_temp.brand('wj'); PERFORM pg_temp.live('wj', pg_temp.draft('visits', 3)); PERFORM pg_temp.stamps('wj', 'wes', 3); v := pg_temp.reward('wj', 'wes');
+  UPDATE public.loyalty_rewards SET expires_at = now() + interval '8 days' WHERE id = v;
+  UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; UPDATE public.loyalty_off_times SET off_at = now() - interval '18 days' WHERE on_at IS NULL;
+  UPDATE public.loyalty_rewards SET expires_at = now() - interval '8 days' WHERE id = v; UPDATE public.loyalty_cards SET clock_stopped_since = now() - interval '6 days' WHERE id = pg_temp.card('wj');
+  PERFORM public.loyalty_start_clock(pg_temp.card('wj'));
+  UPDATE public.loyalty_off_times SET off_at = off_at - interval '2 days' WHERE on_at IS NULL; UPDATE public.loyalty_pauses SET from_at = from_at - interval '2 days', to_at = to_at - interval '2 days' WHERE card_id = pg_temp.card('wj');
+  UPDATE public.loyalty_rewards SET expires_at = expires_at - interval '2 days' WHERE id = v;
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
+  PERFORM pg_temp.eq('W-STOP-INSIDE', (SELECT (expires_at - now())::text FROM public.loyalty_rewards WHERE id = v), '10 days');
+  -- A call that began a moment before the one it follows.
+  UPDATE public.loyalty_cards SET clock_stopped_since = now() + interval '1 second' WHERE id = pg_temp.card('wj'); PERFORM public.loyalty_start_clock(pg_temp.card('wj'));
+  PERFORM pg_temp.eq('W-SAME-MOMENT started', (SELECT count(*)::text FROM public.loyalty_pauses WHERE card_id = pg_temp.card('wj') AND from_at = to_at AND from_at > now()), '1');
+  PERFORM public.loyalty_stop_clock(pg_temp.card('wj')); PERFORM pg_temp.eq('W-SAME-MOMENT stopped', (SELECT (clock_stopped_since - now())::text FROM public.loyalty_cards WHERE id = pg_temp.card('wj')), '00:00:01');
+  PERFORM public.loyalty_start_clock(pg_temp.card('wj')); DELETE FROM public.loyalty_pauses WHERE card_id = pg_temp.card('wj');
+  UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; UPDATE public.loyalty_off_times SET off_at = now() + interval '1 second' WHERE on_at IS NULL;
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
+  PERFORM pg_temp.eq('W-SAME-MOMENT switched', (SELECT count(*) FILTER (WHERE on_at IS NULL) || ' ' || count(*) FILTER (WHERE on_at = off_at AND on_at > now()) FROM public.loyalty_off_times), '0 1');
+  PERFORM pg_temp.eq('W-SAME-MOMENT nothing moved', (SELECT (expires_at - now())::text FROM public.loyalty_rewards WHERE id = v), '10 days');
 
   -- Checked in while the host was paused: the same answer live, at the door and on the sweep.
   PERFORM pg_temp.brand('wd'); PERFORM pg_temp.live('wd', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wde', 'wd');
@@ -576,11 +647,18 @@ BEGIN
   PERFORM pg_temp.eq('B-ALL-FOUR', (SELECT string_agg(DISTINCT p.proname, ' ') FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, '\mWHEN\s+((?:(?!\mTHEN\M).)*?)\s+THEN\M', 'g') m
       WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(my_)?loyalty_' AND m[1] ~ 'deadlock_detected|lock_not_available|serialization_failure|PT409|40001|40P01|55P03'
         AND NOT (m[1] ~ 'deadlock_detected|40P01' AND m[1] ~ 'lock_not_available|55P03' AND m[1] ~ 'serialization_failure|40001' AND m[1] ~ 'PT409')), NULL);
-  PERFORM pg_temp.eq('B-HANDLERS all twelve of them', (SELECT count(*)::text FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, 'SQLSTATE ''PT409''', 'g') m WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^loyalty_'), '12');
+  PERFORM pg_temp.eq('B-HANDLERS all thirteen of them', (SELECT count(*)::text FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, 'SQLSTATE ''PT409''', 'g') m WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^loyalty_'), '13');
   PERFORM pg_temp.eq('B-EVERY call that changes something takes another go', (SELECT string_agg(p.proname, ' ' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^loyalty_.*_once$'
       AND EXISTS (SELECT 1 FROM pg_proc w WHERE w.pronamespace = p.pronamespace AND w.proname || '_once' = p.proname AND w.prosrc LIKE '%deadlock_detected OR lock_not_available%' AND has_function_privilege('authenticated', w.oid, 'EXECUTE'))
       AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')),
     'loyalty_admin_once loyalty_attendance_once loyalty_door_card_once loyalty_entry_by_hand_once loyalty_program_save_once loyalty_program_stage_once loyalty_request_once loyalty_reward_give_once loyalty_reward_missing_once loyalty_reward_use_once');
+
+  -- Everyone takes turns in one order: a guest's account, then the guest, as deleting an account does; and
+  -- the switch takes the cards' rounds before the cards, as the daily look does.
+  PERFORM pg_temp.eq('Q-ORDER', (SELECT string_agg(p.proname, ' ' ORDER BY p.proname) FROM pg_proc p
+      CROSS JOIN LATERAL (SELECT z.t, min(z.n) FILTER (WHERE z.t LIKE '%loyalty_lock_account(%') OVER () AS account, z.n FROM regexp_split_to_table(p.prosrc, ';') WITH ORDINALITY z(t, n)) q
+     WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'loyalty\_%' AND q.t ~ 'loyalty_holders[^;]*FOR UPDATE' AND q.t !~ 'FOR KEY SHARE OF u FOR UPDATE' AND COALESCE(q.account > q.n, true)), NULL);
+  PERFORM pg_temp.ok('Q-ORDER the switch', (SELECT strpos(prosrc, 'public.loyalty_card_rounds ORDER BY card_id FOR UPDATE') BETWEEN 1 AND strpos(prosrc, 'loyalty_lock_card(') FROM pg_proc WHERE proname = 'loyalty_flag_moved'));
 
   -- A price that has already gone up stays up when the clock stops.
   PERFORM pg_temp.brand('sc'); PERFORM pg_temp.live('sc', pg_temp.draft('points', NULL, 200)); PERFORM pg_temp.person('sam');

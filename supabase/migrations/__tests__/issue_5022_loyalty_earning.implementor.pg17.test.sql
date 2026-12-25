@@ -243,6 +243,16 @@ BEGIN
   PERFORM pg_temp.refund('k_ad', 3000, false); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('A-ALL nothing stayed, so nothing is kept', pg_temp.has('b', 'k_add') || ' ' || pg_temp.has('b', 'k_add', 'points'), '0 0');
 
+  -- One ticket by name, then half of the $90 still paid, with nothing named: half of the other ticket.
+  PERFORM pg_temp.person('k_mix'); PERFORM pg_temp.buy('k_mx', 'e1', 'k_mix', 2, 3000); PERFORM pg_temp.extra('k_mx', 'e1', 6000); PERFORM pg_temp.scan('k_mx1'); PERFORM pg_temp.scan('k_mx2');
+  PERFORM pg_temp.give_back('k_mx', 1, 0); PERFORM pg_temp.refund('k_mx', 4500, false); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-NAMED-THEN-NOT', pg_temp.has('b', 'k_mix') || ' ' || pg_temp.has('b', 'k_mix', 'points'), '1 15');
+  -- One of two is paid back, then the other's check-in is undone: the refund is that one's now.
+  PERFORM pg_temp.person('k_two'); PERFORM pg_temp.buy('k_tw', 'e1', 'k_two', 2, 3000); PERFORM pg_temp.come('k_tw1', interval '2 minutes'); PERFORM pg_temp.come('k_tw2', interval '1 minute'); PERFORM pg_temp.refund('k_tw', 3000); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-ONE-BACK', pg_temp.has('b', 'k_two', 'points')::text, '30');
+  PERFORM pg_temp.uncome('k_tw1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-REFUND-MOVES', pg_temp.has('b', 'k_two') || ' ' || pg_temp.has('b', 'k_two', 'points'), '1 30');
+
   -- The add-on first, then half of what is left with nothing named.
   PERFORM pg_temp.person('k_hlf'); PERFORM pg_temp.buy('k_hf', 'e1', 'k_hlf', 1, 4000); PERFORM pg_temp.extra('k_hf', 'e1', 4000); PERFORM pg_temp.scan('k_hf1');
   PERFORM pg_temp.give_back('k_hf', 0, 1); PERFORM pg_temp.refund('k_hf', 2000, false); PERFORM pg_temp.work();
