@@ -829,6 +829,11 @@ BEGIN
   PERFORM pg_temp.save('vt', pg_temp.vd(12, 500, 10000)); PERFORM pg_temp.uncome('vto1'); PERFORM pg_temp.work(); PERFORM pg_temp.eq('U-OPEN', pg_temp.all_of('vt', 'iv1'), '1:2/3/A free cocktail2500 next 1 rewards -');
   PERFORM pg_temp.save('vt', pg_temp.vd(6, 1000, 10000)); PERFORM pg_temp.eq('U-OPEN-SAVE', pg_temp.all_of('vt', 'iv1'), '1:2/3/A free cocktail2500 next 1 rewards -');
   PERFORM pg_temp.come('vto1'); PERFORM pg_temp.work(); PERFORM pg_temp.eq('U-SCANNED three for the next one, as promised, and the better parts since', pg_temp.all_of('vt', 'iv1'), '2:0/3/A free cocktail2500 next 0 rewards 1/ready/3/2500');
+  -- What counts goes by the newest round begun too: a night that counted before the undo still does.
+  PERFORM pg_temp.brand('vc'); PERFORM pg_temp.event('vca', 'vc', interval '1 hour', 10000); PERFORM pg_temp.event('vcb', 'vc', interval '1 hour', 10000);
+  PERFORM pg_temp.live('vc', pg_temp.vd(3, 2500, 10000) || jsonb_build_object('counts', jsonb_build_object('all', false, 'eventIds', jsonb_build_array(pg_temp.u('vca')), 'ticketTypeIds', '[]'::jsonb)));
+  PERFORM pg_temp.stamps('vc', 'iv1', 3, 3); PERFORM pg_temp.save('vc', pg_temp.vd(3, 2500, 10000) || '{"counts":{"all":true,"eventIds":[],"ticketTypeIds":[]}}'); PERFORM pg_temp.hand('vc', 'iv1', current_date - 3, 'remove');
+  PERFORM pg_temp.buy('vco', 'vcb', 'iv1', 1, 10000); PERFORM pg_temp.come('vco1'); PERFORM pg_temp.work(); PERFORM pg_temp.eq('U-COUNTS', pg_temp.all_of('vc', 'iv1'), '2:0/3/A free cocktail2500 next 0 rewards 1/ready/3/2500');
   -- Card gone quiet for a year: the round it was on is forgotten with the rest.
   PERFORM pg_temp.uncome('vto1'); PERFORM pg_temp.work(); PERFORM pg_temp.later('vt', interval '360 days'); PERFORM public.loyalty_care(ARRAY[pg_temp.card('vt')]); PERFORM pg_temp.later('vt', interval '15 days'); PERFORM public.loyalty_care(ARRAY[pg_temp.card('vt')]);
   PERFORM pg_temp.eq('U-QUIET', (SELECT ahead::text FROM public.loyalty_balances WHERE holder_id = pg_temp.holder('vt', 'iv1')), '[]');
