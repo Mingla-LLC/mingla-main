@@ -98,13 +98,15 @@ END $f$;
 
 -- An event that started p_ago ago (negative is still to come), with one ticket type.
 CREATE FUNCTION pg_temp.event(p_tag text, p_brand text, p_ago interval DEFAULT interval '1 hour', p_price integer DEFAULT 2000, p_type text DEFAULT 'event') RETURNS uuid LANGUAGE plpgsql AS $f$
-DECLARE v uuid := gen_random_uuid(); v_type uuid := gen_random_uuid(); v_date uuid := gen_random_uuid(); v_currency text;
+DECLARE v uuid := gen_random_uuid(); v_type uuid := gen_random_uuid(); v_date uuid := gen_random_uuid(); v_currency text; v_start timestamptz := now() - p_ago;
 BEGIN
+  -- Tonight's event is on today's date, even just after midnight.
+  IF p_ago > interval '0' AND p_ago < interval '12 hours' THEN v_start := GREATEST(v_start, date_trunc('day', now(), 'UTC')); END IF;
   SELECT default_currency INTO v_currency FROM public.brands WHERE id = pg_temp.u(p_brand);
   INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, is_multi_date, is_recurring, currency)
   VALUES (v, pg_temp.u(p_brand), 'Night ' || p_tag, 'loy-' || p_tag || '-' || v, p_type, 'live', 'public', 'UTC', false, false, v_currency);
   INSERT INTO public.event_dates(id, event_id, start_at, end_at, timezone, is_master, occurrence_key)
-  VALUES (v_date, v, now() - p_ago, now() - p_ago + interval '4 hours', 'UTC', true, 'one');
+  VALUES (v_date, v, v_start, v_start + interval '4 hours', 'UTC', true, 'one');
   INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, quantity_total, is_unlimited, available_online, available_in_person)
   VALUES (v_type, v, 'Entry', p_price, v_currency, 5000, false, true, true);
   INSERT INTO k VALUES (p_tag, v), (p_tag || ':type', v_type), (p_tag || ':date', v_date);
