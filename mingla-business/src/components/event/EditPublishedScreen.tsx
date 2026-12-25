@@ -85,7 +85,15 @@ import {
   scheduleSaveVerdict,
   type ScheduleSaveVerdict,
 } from "../../services/refundAllPlan";
-import { holdersUnknownCopy, refundAllBlockCopy } from "./refundAllBlockCopy";
+import {
+  holdersUnknownCopy,
+  refundAllBlockCopy,
+  refundAllRefusedCopy,
+  alreadySavedNote,
+  lowerTermsAfterRefundsCopy,
+  type SavedLeg,
+} from "./refundAllBlockCopy";
+import { liveEditRuleCopy } from "../../utils/liveEditRuleCopy";
 import type { OrderRecord } from "../../store/orderStore";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import {
@@ -219,6 +227,7 @@ import {
   type AtomicPublishedEventPatch,
   patchPublishedEventAtomically,
   patchPublishedEventTheme,
+  preflightRefundAllSave,
 } from "../../services/businessEvents";
 import { refreshBrandTaxRegistrationAttestation } from "../../services/pricingSwitchesService";
 // issue #3284 — the one gated write owner for event refund terms.
@@ -495,9 +504,21 @@ interface ModalState {
 interface AcknowledgedSave {
   /** The edit still to save (legs already written are left out). */
   patch: Partial<EditableLiveEventFields>;
-  savedToast: string;
+  /**
+   * issue #3281 (bundle 7c) — the refunds, run as the last thing before the
+   * save, with the very call it will make: every other check and leg of the
+   * edit has passed by then. False: it stopped and told the host why.
+   */
+  refundFirst: (save: {
+    patch: AtomicPublishedEventPatch;
+    reason: string;
+    clientRevision: number;
+    /** Legs of this edit already saved on their own (they stay saved). */
+    alreadySaved: readonly SavedLeg[];
+  }) => Promise<boolean>;
+  savedToast: () => string;
   /** The words when it doesn't save (reported, with a reference). */
-  failedFallback: string;
+  failedFallback: () => string;
 }
 
 // issue #3281 (bundle 5) — what a schedule save changes, for its dialogs' words.
@@ -1132,15 +1153,11 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
   // patch; after a server refusal, without the legs already written), which
   // "Refund all & change" saves with the acknowledgement. handleConfirmSave (below) runs that save.
   const pendingSavePatchRef = useRef<Partial<EditableLiveEventFields> | null>(null);
+  // issue #3281 (bundle 7c) — what that stopped save had already written.
+  const pendingSavedLegsRef = useRef<readonly SavedLeg[]>([]);
   const acknowledgedSaveRef = useRef<(reason: string, ack: AcknowledgedSave) => Promise<void>>(
     async () => undefined,
   );
-  // issue #3281 (bundle 5) — buildRejectDialog is defined below and depends on
-  // the refund-all dialogs, so the refund-all run reaches it through this ref.
-  const buildRejectDialogRef = useRef<
-    (result: Extract<UpdateLiveEventResult, { ok: false }>) => RejectDialogContent | null
-  >(() => null);
-
   // issue #3281 (bundle 5) — the dialogs start runRefundAllAndProceed (defined
   // below, and it re-shows them), so they call it through this ref.
   const runRefundAllRef = useRef<
@@ -1197,10 +1214,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
 
   // ORCH-1047 — "Refund all & proceed": refund every buyer for this event in
   // full, then re-apply the schedule change with the server's
-  // acknowledge_sold_impact bypass. Operator-chosen partial-failure policy:
-  // change anyway, and surface any buyer whose refund failed so they can be
-  // refunded manually in Orders. This fires REAL refunds — it is only reachable
-  // behind the hold-to-confirm destructive dialog.
+  // acknowledge_sold_impact bypass. All or nothing: if any refund fails, the
+  // schedule stays as it is and the host is told who still needs refunding.
+  // This fires REAL refunds — it is only reachable behind the hold-to-confirm
+  // destructive dialog.
   const refundAllAndProceedOnce = useCallback(
     async (
       reason: string,
@@ -1252,91 +1269,113 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         );
         return;
       }
-      // issue #3281 (bundle 5) — the rest of the edit must pass its own rules
-      // (a ticket's price with sales, its capacity) before any money moves;
-      // only the schedule's sold-ticket rule is the acknowledgement's.
-      const restOfEdit = validateLiveEventFieldUpdate(
-        liveEvent,
-        patch,
-        { ...soldCountCtx, soldCountForEvent: 0 },
-        reason,
-        !reasonOptional,
-      );
-      if (!restOfEdit.ok) {
+      // issue #3281 (bundle 7c) — the refunds run inside the editor's own save,
+      // right before its last call: by then the rest of the edit has passed its
+      // own rules (a sold ticket's price, its capacity), the legs saved on
+      // their own are in (refund terms, visibility, the cover's check), and the
+      // server is asked about the exact save that follows.
+      const { refundable } = verdict.plan;
+      let refundedCount = 0;
+      const stop = (): false => {
         setSubmitting(false);
         setModal((prev) => ({ ...prev, visible: false }));
-        const pendingReject = buildRejectDialogRef.current(restOfEdit);
-        if (pendingReject !== null) {
+        return false;
+      };
+      const refundFirst: AcknowledgedSave["refundFirst"] = async (save) => {
+        if (refundable.length === 0) return true;
+        // Refund terms and visibility save on their own, before this: when the
+        // rest stops here, the host is told those are live.
+        const savedNote = alreadySavedNote(save.alreadySaved);
+        // #4830 page-size pass — the refund service loads on this confirmed
+        // intent (out of the eager web __common chunk); a failed load stops the
+        // save like any other error before money moves.
+        const { refundAllEventOrders, refundAllRequests } = await import(
+          "../../services/orderRefundService"
+        );
+        // Anything but a plain yes means no refund is sent.
+        let check: Awaited<ReturnType<typeof preflightRefundAllSave>>;
+        try {
+          check = await preflightRefundAllSave(
+            serverEventId,
+            save.patch,
+            save.reason,
+            save.clientRevision,
+            refundAllRequests({ refundable }),
+          );
+        } catch (error) {
+          // #4677 A — the cause goes to reporting; the host gets the words.
+          showToast(
+            savedNote + describeReportedError({
+              cause: error,
+              screen: "event_live_edit_refund_all_check",
+              fallback:
+                error instanceof Error && error.message.includes("permission_denied")
+                  ? "You need permission to refund buyers and to edit this event. Nothing was refunded."
+                  : "Couldn't check that this change can be saved. Nothing was refunded. Try again.",
+            }),
+          );
+          return stop();
+        }
+        if (!check.ok) {
+          const copy = refundAllRefusedCopy(
+            check,
+            refundable.find((o) => o.id === check.orderId)?.buyer.name ?? null,
+            liveEvent.format,
+          );
           setTimeout(
-            () => setRejectDialog(pendingReject),
+            () =>
+              setRejectDialog({
+                title: copy.title,
+                body: savedNote + copy.body,
+                primaryLabel: copy.primaryLabel,
+                primaryAction: () => {
+                  setRejectDialog(null);
+                  if (copy.primaryLabel === "Open Orders") {
+                    // orch-strict-grep-allow route-by-event-type — EditPublishedScreen.tsx edits events only; liveEvent.id is always an event id (ORCH-0859 [Tr2] REWORK 5b)
+                    router.push(`/event/${liveEvent.id}/orders` as never);
+                  }
+                },
+              }),
             REJECT_DIALOG_HANDOFF_MS,
           );
+          return stop();
         }
-        return;
-      }
-      let refundsMoved = false;
-      let refund: { refundedOrderIds: string[]; failed: Array<{ buyerName: string; error: string }> } = {
-        refundedOrderIds: [],
-        failed: [],
+        // issue #3281 (bundle 5) — the plan this verdict made from the fresh
+        // read: only its refundable orders are sent.
+        const refund = await refundAllEventOrders({ refundable }, save.reason);
+        refundedCount = refund.refundedOrderIds.length;
+        // issue #3281 (bundle 5) — money may have moved: the next read (a
+        // retry, the Orders screen) must see what was refunded.
+        void queryClient.invalidateQueries({
+          queryKey: eventOrdersKeys.detail(serverEventId),
+        });
+        // All-or-nothing (buyer protection): if ANY refund failed, do NOT change
+        // the schedule — moving the event would strand the un-refunded buyers.
+        // Abort, leave the schedule untouched, and report who still needs a
+        // refund + the actual Stripe reason so the operator can act.
+        if (refund.failed.length > 0) {
+          const names = refund.failed.map((f) => f.buyerName).join(", ");
+          const why = refund.failed[0]?.error ?? "";
+          showToast(
+            `${savedNote}Refunds incomplete — ${refund.failed.length} failed (${names}). Schedule NOT changed. ${why}`.trim(),
+          );
+          return stop();
+        }
+        return true;
       };
-      try {
-        if (verdict.plan.refundable.length > 0) {
-          // #4830 page-size pass — the refund service loads on this confirmed
-          // intent (out of the eager web __common chunk); a failed load lands in
-          // the catch below like any refund error.
-          const { refundAllEventOrders } = await import("../../services/orderRefundService");
-          // issue #3281 (bundle 5) — the plan this verdict made from the
-          // fresh read: only its refundable orders are sent.
-          refund = await refundAllEventOrders(verdict.plan, reason);
-          refundsMoved = refund.refundedOrderIds.length > 0;
-          // issue #3281 (bundle 5) — money may have moved: the next read (a
-          // retry, the Orders screen) must see what was refunded.
-          void queryClient.invalidateQueries({
-            queryKey: eventOrdersKeys.detail(serverEventId),
-          });
-        }
-      } catch (error) {
-        setSubmitting(false);
-        setModal((prev) => ({ ...prev, visible: false }));
-        // #4677 A — the cause goes to reporting; the host gets the words.
-        showToast(
-          describeReportedError({
-            cause: error,
-            screen: "event_live_edit_refund_and_save",
-            fallback: refundsMoved
-              ? "Refunds went through, but the schedule change didn't save. Check Orders."
-              : "The schedule change didn't save. Nothing was refunded. Try again.",
-          }),
-        );
-        return;
-      }
-      // All-or-nothing (buyer protection): if ANY refund failed, do NOT change
-      // the schedule — moving the event would strand the un-refunded buyers.
-      // Abort, leave the schedule untouched, and report who still needs a
-      // refund + the actual Stripe reason so the operator can act.
-      if (refund.failed.length > 0) {
-        setSubmitting(false);
-        setModal((prev) => ({ ...prev, visible: false }));
-        const names = refund.failed.map((f) => f.buyerName).join(", ");
-        const why = refund.failed[0]?.error ?? "";
-        showToast(
-          `Refunds incomplete — ${refund.failed.length} failed (${names}). Schedule NOT changed. ${why}`.trim(),
-        );
-        return;
-      }
-      // Every buyer refunded → now it's safe to apply the change. issue #3281
-      // (bundle 5) — the whole edit, through the editor's own save (every leg,
-      // core included), with the acknowledgement.
-      const okCount = refund.refundedOrderIds.length;
+      // issue #3281 (bundle 5) — the whole edit, through the editor's own save
+      // (every leg, core included), with the acknowledgement.
       await acknowledgedSaveRef.current(reason, {
         patch,
-        savedToast:
-          okCount === 0
+        refundFirst,
+        savedToast: () =>
+          refundedCount === 0
             ? "Schedule updated."
-            : `Refunded all ${okCount} buyer${okCount === 1 ? "" : "s"}. Schedule updated.`,
-        failedFallback: refundsMoved
-          ? "Refunds went through, but the schedule change didn't save. Check Orders."
-          : "The schedule change didn't save. Nothing was refunded. Try again.",
+            : `Refunded all ${refundedCount} buyer${refundedCount === 1 ? "" : "s"}. Schedule updated.`,
+        failedFallback: () =>
+          refundedCount > 0
+            ? "Refunds went through, but the schedule change didn't save. Check Orders."
+            : "The schedule change didn't save. Nothing was refunded. Try again.",
       });
     },
     [
@@ -1345,9 +1384,8 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       liveEvent,
       queryClient,
       readFreshServerOrders,
-      reasonOptional,
+      router,
       showToast,
-      soldCountCtx,
     ],
   );
 
@@ -1496,14 +1534,11 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     ],
   );
 
-  useEffect(() => {
-    buildRejectDialogRef.current = buildRejectDialog;
-  }, [buildRejectDialog]);
-
   const handleConfirmSave = useCallback(
     async (reason: string, ack?: AcknowledgedSave): Promise<void> => {
-      // issue #3281 (bundle 5) — `ack`: the save "Refund all & change" resumes
-      // once every buyer is refunded; its run already holds `submitting`.
+      // issue #3281 (bundle 5) — `ack`: the save "Refund all & change" runs,
+      // which refunds every buyer on the way (bundle 7c); its run already holds
+      // `submitting`.
       if (submitting && ack === undefined) return;
       // ORCH-1047 — stash the reason so "Refund all & proceed" (fired from the
       // deferred reject dialog) can reuse it for the refunds + re-save.
@@ -1511,6 +1546,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       setSubmitting(true);
       if (ack === undefined) {
         pendingSavePatchRef.current = null;
+        pendingSavedLegsRef.current = [];
         await sleep(SAVE_PROCESSING_MS);
       }
       // issue #3284 — `let`: the refund leg below strips the refund terms once the
@@ -1705,6 +1741,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       // so on every failure the REST of the patch is deliberately not sent either:
       // the organiser fixes the terms (their edit stays in local state) and saves
       // again, instead of half the save landing.
+      const alreadySaved: SavedLeg[] = ack === undefined ? [] : [...pendingSavedLegsRef.current];
       if (patch.refundPolicy !== undefined) {
         const refundResult = await setOfferingRefundPolicy(
           liveEvent.serverEventId,
@@ -1714,6 +1751,23 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         if (!refundResult.ok) {
           setSubmitting(false);
           setModal((prev) => ({ ...prev, visible: false }));
+          if (
+            ack !== undefined &&
+            refundResult.reason === "refund_policy_downgrade_with_sales"
+          ) {
+            // issue #3281 (bundle 7c) — the buyers are still paid here, since
+            // refunds come last: lower terms need a save of their own after.
+            const copy = lowerTermsAfterRefundsCopy();
+            setTimeout(
+              () =>
+                setRejectDialog({
+                  ...copy,
+                  primaryAction: () => setRejectDialog(null),
+                }),
+              REJECT_DIALOG_HANDOFF_MS,
+            );
+            return;
+          }
           if (refundResult.reason === "refund_policy_downgrade_with_sales") {
             const pendingReject = buildRejectDialog({
               ok: false,
@@ -1730,6 +1784,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           return;
         }
         invalidateServerEventCaches();
+        alreadySaved.push("refund_terms");
         const { refundPolicy: _writtenRefundPolicy, ...restOfPatch } = patch;
         patch = restOfPatch;
         // [TRANSITIONAL] issue #3284 — NON-ATOMIC TAIL. The refund terms are now
@@ -1799,11 +1854,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         if (!outcome.ok) {
           setSubmitting(false);
           setModal((prev) => ({ ...prev, visible: false }));
-          showToast(outcome.toast);
+          // Refund terms may just have been saved by this same run.
+          showToast((ack === undefined ? "" : alreadySavedNote(alreadySaved)) + outcome.toast);
           return;
         }
         issue2009VisibilitySuccessToast = outcome.successToast;
         visibilityWritten = true;
+        alreadySaved.push("visibility");
         invalidateServerEventCaches();
       }
 
@@ -1934,11 +1991,25 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           );
           atomicPatch.cover = { selectionRef: attested.selectionRef };
         }
+        const clientRevision = (liveEvent.clientRevision ?? 0) + 1;
+        // issue #3281 (bundle 7c) — "Refund all & change": nothing is left but
+        // this save, so ask whether it will go through, then refund.
+        if (
+          ack !== undefined &&
+          !(await ack.refundFirst({
+            patch: atomicPatch,
+            reason: validation.trimmedReason,
+            clientRevision,
+            alreadySaved,
+          }))
+        ) {
+          return;
+        }
         const atomicSaved = await patchPublishedEventAtomically(
           liveEvent.serverEventId,
           atomicPatch,
           validation.trimmedReason,
-          (liveEvent.clientRevision ?? 0) + 1,
+          clientRevision,
         );
         buyerNoticeToast = savedToastFor?.(atomicSaved.buyer_notice) ?? null;
         invalidateServerEventCaches();
@@ -1970,10 +2041,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         // moved (the refund-all run's words), never open its dialog again.
         if (ack !== undefined) {
           showToast(
-            describeReportedError({
+            alreadySavedNote(alreadySaved) + describeReportedError({
               cause: error,
               screen: "event_live_edit_refund_and_save",
-              fallback: ack.failedFallback,
+              fallback: ack.failedFallback(),
             }),
           );
           return;
@@ -2025,6 +2096,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             // are already written), for the dialog's save.
             const { visibility: _visibilityWritten, ...withoutVisibility } = patch;
             pendingSavePatchRef.current = visibilityWritten ? withoutVisibility : patch;
+            pendingSavedLegsRef.current = alreadySaved;
             const pendingReject = buildScheduleDialog(verdict, scheduleChange);
             setTimeout(
               () => setRejectDialog(pendingReject),
@@ -2033,59 +2105,20 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             return;
           }
         }
+        const ruleCopy = liveEditRuleCopy(code, liveEvent.format === "online");
         const message =
-          code.includes("tax_registration_required")
-            ? "Set up an active tax registration in Brand > Payments before passing tax to buyers."
-            : code.includes("ticket_change_with_sales") ||
-          code.includes("ticket_delete_with_sales")
-            ? "Refund affected buyers before changing or removing that ticket."
-            : code.includes("city_required")
-              ? // issue #2333 — this arm was UNCONDITIONAL, so an online host was told
-                // to "Pick the venue address from the suggestions", naming a field the
-                // online Where step never renders (CreatorStep3Where.tsx:138-140 gates
-                // the ONLY writer of city behind in_person|hybrid). A dead end dressed
-                // as an instruction. After migration 20270427002334 an online event no
-                // longer reaches this guard at all, but a LEGACY online row whose
-                // theme.business_event.format is missing still can — and that host has
-                // no address field either. Branch on the live event's format so the
-                // copy is true for whoever actually sees it; the in_person/hybrid
-                // string is unchanged.
-                // #4677 A — no code on screen: plain words, a reference, reported.
-                liveEvent.format === "online"
-                ? describeReportedError({
-                    cause: code,
-                    code: "city_required",
-                    screen: "event_live_edit",
-                    fallback: "This online event can't be updated right now.",
-                  })
-                : "Pick the venue address from the suggestions so we have a city."
-              : code.includes("party_types_required")
-                ? "Pick at least one event type before saving."
-                : code.includes("party_types_not_canonical") ||
-                    code.includes("vibe_tags_not_canonical") ||
-                    code.includes("music_genres_not_canonical")
-                  ? "One of the selected tags is no longer supported. Pick again."
-                  : code.includes("event_date_dst_invalid")
-                    ? "That local time doesn't exist or occurs twice. Pick another time."
-                    : code.includes("event_date_required")
-                      ? "Set the event date before saving."
-                      : code.includes("event_end_must_differ_from_start")
-                        ? "End time must differ from start time."
-                        : code.includes("when_mode_drops_active_date") ||
-                            code.includes("recurrence_drops_occurrence") ||
-                            code.includes("multi_date_remove_with_sales")
-                          ? "This change would drop a date with active tickets. Cancel or refund those tickets first."
-                          : code.includes("schedule_change_with_sales")
-                            ? "This event has sold tickets. Refund those buyers before changing its time."
-                            : code.includes("stale_client_revision") ||
-                                code.includes("event_not_editable_race")
-                              ? "Someone else updated this event. Tap to reload."
-                              : code.includes("insufficient_event_permission")
-                                ? "You don't have permission to edit this event."
-                                : code.includes("event_not_editable_status") ||
-                                    code.includes("event_deleted")
-                                  ? "This event can't be edited — it may be ended or cancelled."
-                                  : describeUnmappedEditGuard(code);
+          ruleCopy !== null
+            ? ruleCopy
+            : code.includes("when_mode_drops_active_date") ||
+                code.includes("recurrence_drops_occurrence") ||
+                code.includes("multi_date_remove_with_sales")
+              ? "This change would drop a date with active tickets. Cancel or refund those tickets first."
+              : code.includes("schedule_change_with_sales")
+                ? "This event has sold tickets. Refund those buyers before changing its time."
+                : code.includes("stale_client_revision") ||
+                    code.includes("event_not_editable_race")
+                  ? "Someone else updated this event. Tap to reload."
+                  : describeUnmappedEditGuard(code);
         showToast(message);
         return;
       }
@@ -2111,7 +2144,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         // `??`. issue #2009 SPEC §6: a visibility-ONLY save names the label.
         if (ack !== undefined) {
           // issue #3281 (bundle 5) — the refund-all run's words.
-          showToast(ack.savedToast);
+          showToast(ack.savedToast());
         } else if (buyerNoticeToast !== null) {
           // issue #3827 — an email was scheduled: say so, with the count.
           showToast(buyerNoticeToast);
@@ -2150,7 +2183,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         // `??`. issue #2009 SPEC §6: a visibility-ONLY save names the label.
         if (ack !== undefined) {
           // issue #3281 (bundle 5) — the refund-all run's words.
-          showToast(ack.savedToast);
+          showToast(ack.savedToast());
         } else if (buyerNoticeToast !== null) {
           // issue #3827 — an email was scheduled: say so, with the count.
           showToast(buyerNoticeToast);
