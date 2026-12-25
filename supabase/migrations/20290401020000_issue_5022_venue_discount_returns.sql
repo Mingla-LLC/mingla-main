@@ -237,6 +237,8 @@ SELECT pg_temp.issue_5022_patch(
               AND OLD.payment_status='pending' AND NEW.confirmed_at IS NULL));$new$
 );
 
+DROP FUNCTION pg_temp.issue_5022_patch(regprocedure, text, text);
+
 COMMIT;
 
 -- Reverse (local use only): drop the four triggers and the two functions and
