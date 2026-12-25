@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/ticket-pdf-fetch/__tests__/issue_3281_held_tickets_pdf.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-3281-held-tickets-pdf",
+  "profile": "deno-2-unit"
+}
