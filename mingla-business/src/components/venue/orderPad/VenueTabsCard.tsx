@@ -119,8 +119,10 @@ export function VenueTabsCard({
                 </Text>
                 <Text style={styles.meta}>
                   {tabRoundsLabel(tab)}
-                  {tab.phoneBillFailed === true
+                  {tab.phoneBillEnded === "failed"
                     ? " · bill didn't go through"
+                    : tab.phoneBillEnded === "paid"
+                    ? " · bill changed"
                     : tab.tabState === "settling" ? " · bill sent" : ""}
                 </Text>
               </View>

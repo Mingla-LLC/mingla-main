@@ -30,6 +30,7 @@ jest.mock("../../../../services/supabase", () => ({
       const chain = {
         select: () => chain,
         eq: (key: string, want: unknown) => { rows = rows.filter((r) => value(r, key) === want); return chain; },
+        neq: (key: string, not: unknown) => { rows = rows.filter((r) => value(r, key) !== not); return chain; },
         in: (key: string, want: unknown[]) => { rows = rows.filter((r) => want.includes(value(r, key))); return chain; },
         then: (done: (answer: unknown) => unknown) =>
           done(mockOrdersFail ? { data: null, error: { message: "no answer" } } : { data: rows, error: null }),
@@ -280,6 +281,55 @@ describe("#5022 P8 a bill that failed is never offered to the phone again", () =
     const step = await open("step", raw);
     for (const id of FORM) expect(byId(step, id)).toBeDefined();
     expect(byId(step, "venue-order-pad-tab-paid-here")).toBeUndefined();
+  });
+});
+
+describe("#5022 P10 a round was cancelled, then the guest paid the old link", () => {
+  const PAID = "They paid an earlier bill, and that money goes back to them.";
+  // The server prices the tab afresh once the old bill is paid.
+  const changed = row({ ...BILL, subtotalCents: 2000, serviceChargeCents: 200, feesAndTaxCents: 180, tipCents: 400, totalCents: 2780 }, {
+    tabState: "settling", roundCount: 1, outstandingSubtotalCents: 2000,
+    outstandingServiceChargeCents: 200, outstandingTipCents: 400, outstandingTotalCents: 2600,
+  });
+  const nothingOwed = { ...changed, roundCount: 0, outstandingSubtotalCents: 0,
+    outstandingServiceChargeCents: 0, outstandingTipCents: 0, outstandingTotalCents: 0 };
+  const byId = (tree: Awaited<ReturnType<typeof open>>, id: string): Node | undefined =>
+    tree.root.findAll((n) => n.props.testID === id)[0];
+  const press = (tree: Awaited<ReturnType<typeof open>>, id: string): void =>
+    TestRenderer.act(() => { (byId(tree, id)!.props.onPress as () => void)(); });
+  beforeEach(() => {
+    mockOrders = [{ session_id: "session-1", brand_id: "brand-1", tab_settlement: "true", money_path: "mingla", payment_status: "paid" }];
+  });
+
+  test.each(["paid", "partial_refund", "refunded"])("%s: sending is off with the reason, taking the money works", async (payment_status) => {
+    mockOrders[0]!.payment_status = payment_status;
+    const tree = await open("card", changed);
+    const copy = tree.root.findAll((n) => n.type === Text).map(textOf);
+    expect(copy).toContain("1 round · bill changed");
+    expect(copy).toContain(`${PAID} The tab is now $26.00. Take payment here, then close the tab.`);
+    // Nothing is on their phone any more, so no phone amount is shown.
+    expect(copy.join(" ")).not.toContain("On their phone");
+    press(tree, "venue-tab-close-session-1");
+    const send = byId(tree, "venue-tab-settle-bill_to_phone-session-1")!;
+    expect(send.props.disabled).toBe(true);
+    expect(textOf(send)).toContain(`${PAID} It can't be sent again.`);
+    press(tree, "venue-tab-settle-venue_collected-session-1");
+    expect(mockClose.mock.calls[0]?.[0]).toEqual({ sessionId: "session-1", method: "venue_collected" });
+  });
+
+  test("the bill step has no form or send button", async () => {
+    const tree = await open("step", changed);
+    for (const id of ["venue-order-pad-tab-bill-name", "venue-order-pad-tab-bill-email", "venue-order-pad-tab-bill-send"]) {
+      expect(byId(tree, id)).toBeUndefined();
+    }
+    expect(textOf(byId(tree, "venue-order-pad-tab-owed")!)).toBe("$26.00");
+    expect(textOf(byId(tree, "venue-order-pad-tab-bill-off")!)).toBe(`${PAID} It can't be sent again.`);
+    expect(byId(tree, "venue-order-pad-tab-paid-here")?.props.label).toBe("You took the money");
+  });
+
+  test("the words fit someone who can't close tabs, and a tab owing nothing", async () => {
+    expect(await copyOf("card", changed, false)).toContain(`${PAID} The tab is now $26.00. Ask a manager to take payment.`);
+    expect(await copyOf("card", nothingOwed)).toContain(`${PAID} Nothing is owed now, so close the tab.`);
   });
 });
 
