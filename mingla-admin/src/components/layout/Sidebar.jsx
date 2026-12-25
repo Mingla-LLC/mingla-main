@@ -142,8 +142,8 @@ const ICON_MAP = {
   FileText,
   LayoutTemplate,
   ShieldCheck, // #4962: Email health
+  ScanSearch, // #5023: Host city report
   MapPinCheck,
-  ScanSearch,
 };
 
 // Two letters for the footer avatar, from the sign-in email: "seth.ogieva@…"
