@@ -1,4 +1,3 @@
-// MINGLA-INVARIANT: I-4764-SHEETS-FIT-OR-SCROLL | issue #4764 | A bottom sheet whose content can grow is sized to that content and scrolls past the maximum height; its content is never cut off at a fixed share of the screen.
 /**
  * #4764 — FitSheet measures its body and opens the sheet exactly that tall.
  *
