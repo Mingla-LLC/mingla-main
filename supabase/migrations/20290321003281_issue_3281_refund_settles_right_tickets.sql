@@ -28,7 +28,10 @@
 --    the full quantity; they are read as one.
 -- 4. Two one-ticket refunds recorded at the same moment could choose the same
 --    ticket, and the second was dropped silently. The order is now locked
---    before choosing, after the refund row, as in every other settling path.
+--    before choosing: after the refund row, as in every other settling path,
+--    and before the attempt is written, because that write can lock an
+--    instalment (issue_4522_refund_payout_hold) and instalments come after
+--    the order everywhere else.
 --
 -- In all four pickers a line's own tickets go before old tickets that carry no
 -- line, so an unlabelled ticket is left for the line that needs it.
@@ -230,7 +233,17 @@ $old$,
   WHERE id = p_order_id;
 $new$);
 
--- 3 and 4. The Stripe path sets aside each line's own tickets, once.
+-- 3 and 4. The Stripe path locks the order, then sets aside each line's own
+-- tickets, once.
+SELECT pg_temp.issue_3281_settle_patch(
+  'public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)',
+  $old$  UPDATE public.ticket_refund_attempts SET buyer_refund_id=p_buyer_refund_id,$old$,
+  $new$  -- issue #3281: two refunds recorded together must not choose one ticket.
+  -- Before the attempt is written: that write's payout hold locks the
+  -- instalment, which every other writer locks after the order.
+  PERFORM 1 FROM public.refunds WHERE id=v.refund_id FOR UPDATE;
+  PERFORM 1 FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE;
+  UPDATE public.ticket_refund_attempts SET buyer_refund_id=p_buyer_refund_id,$new$);
 SELECT pg_temp.issue_3281_settle_patch(
   'public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)',
   $old$  FOR q IN SELECT rli.ticket_type_id,rli.quantity FROM public.refund_line_items rli WHERE rli.refund_id=v.refund_id LOOP
@@ -240,9 +253,7 @@ SELECT pg_temp.issue_3281_settle_patch(
       ORDER BY t.created_at,t.id LIMIT q.quantity ON CONFLICT DO NOTHING;
   END LOOP;
 $old$,
-  $new$  -- issue #3281: two refunds recorded together must not choose one ticket.
-  PERFORM 1 FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE;
-  -- issue #3281: a line has one row per instalment, each with its full quantity.
+  $new$  -- issue #3281: a line has one row per instalment, each with its full quantity.
   FOR q IN SELECT rli.order_line_item_id,rli.ticket_type_id,max(rli.quantity) AS quantity
              FROM public.refund_line_items rli WHERE rli.refund_id=v.refund_id
             GROUP BY rli.order_line_item_id,rli.ticket_type_id ORDER BY rli.order_line_item_id LOOP

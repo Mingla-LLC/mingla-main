@@ -146,7 +146,7 @@ END $$;
 
 -- Refund these quantities ({line: quantity}) and settle, the way p_path does.
 CREATE FUNCTION pg_temp.rt_refund(p_path text, p_order uuid, p_want jsonb) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE r jsonb; v_refund uuid; v_cents integer; v_ref text := 're_dash_' || gen_random_uuid(); i integer;
+DECLARE r jsonb; v_refund uuid; v_cents integer; v_ref text := 're_dash_' || gen_random_uuid(); i integer; v_first text;
 BEGIN
   IF p_path IN ('dashboard', 'dashboard-ps') THEN
     SELECT sum(l.unit_price_cents * w.value::integer) INTO v_cents
@@ -156,7 +156,9 @@ BEGIN
     FOR i IN 1 .. 2 LOOP
       PERFORM public.biz_refund_order_commit_from_webhook(p_order, v_ref, v_cents,
         (SELECT currency FROM public.orders WHERE id = p_order)::character(3), NULL, NULL);
+      v_first := COALESCE(v_first, pg_temp.rt_state(p_order));
     END LOOP;
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(p_order), v_first, p_path || ' a second delivery changes nothing');
     RETURN;
   END IF;
   r := pg_temp.rt_ask(p_path, p_order, (SELECT jsonb_agg(jsonb_build_object('order_line_item_id', key, 'quantity', value::integer))
@@ -169,7 +171,7 @@ END $$;
 
 -- ═══ Every way a refund settles ════════════════════════════════════════════
 DO $paths$
-DECLARE p text; v text; o uuid; a uuid; b uuid; f uuid; w record;
+DECLARE p text; v text; s text; o uuid; a uuid; b uuid; f uuid; w record;
 BEGIN
   FOREACH p IN ARRAY ARRAY['host', 'admin', 'stripe', 'dashboard', 'dashboard-ps'] LOOP
     v := CASE WHEN p IN ('stripe', 'dashboard') THEN 'stripe' ELSE 'paystack' END;
@@ -226,7 +228,7 @@ BEGIN
     PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:refunded', p || ' a free line with no ticket says nothing');
     -- Old tickets that carry no line: the free ones are found by their type.
     o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1, p_labelled => 0);
-    PERFORM pg_temp.rt_line(o, 'Z', 1, 0, p_labelled => 0, p_tier => w.zero);
+    PERFORM pg_temp.rt_line(o, 'Z', 1, 0, p_age => '1 hour', p_labelled => 0, p_tier => w.zero);
     PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
     PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:refunded Z:valid', p || ' an old free ticket kept');
     o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1, p_labelled => 0);
@@ -247,6 +249,65 @@ BEGIN
     PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1, b, 1));
     PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'refunded A:refunded B:refunded', p || ' two lines of one type, one old ticket');
 
+    -- A paid ticket voided with no refund is not a returned one.
+    o := pg_temp.rt_order(v, 200000); a := pg_temp.rt_line(o, 'A', 1); PERFORM pg_temp.rt_line(o, 'B', 1, p_status => 'void');
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:refunded B:void', p || ' a paid ticket voided with no refund');
+
+    -- What speaks for a free line: a free-with line needs no pass; a plain one
+    -- is not answered for by another type's old ticket or another line's.
+    o := pg_temp.rt_order(v, 200000); a := pg_temp.rt_line(o, 'A', 2); PERFORM pg_temp.rt_line(o, 'F', 1, 0, a, p_status => 'none');
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 2));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'refunded A:refunded,refunded', p || ' a free-with line with no pass');
+    o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1, p_labelled => 0);
+    PERFORM pg_temp.rt_line(o, 'Z', 1, 0, p_status => 'none', p_tier => w.zero);
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:refunded', p || ' another type''s old ticket is no answer');
+    o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1); PERFORM pg_temp.rt_line(o, 'Z', 1, 0, p_status => 'none');
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:refunded', p || ' another line''s ticket is no answer');
+    -- Nor does another's scanned ticket keep a void free one alive.
+    PERFORM pg_temp.rt_as(NULL);
+    o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1, p_labelled => 0, p_status => 'used');
+    PERFORM pg_temp.rt_line(o, 'Z', 1, 0, p_status => 'void', p_tier => w.zero);
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'refunded A:used Z:void', p || ' another type''s old scanned ticket');
+    PERFORM pg_temp.rt_as(NULL);
+    o := pg_temp.rt_order(v, 200000); a := pg_temp.rt_line(o, 'A', 2, p_status => 'used'); PERFORM pg_temp.rt_line(o, 'F', 1, 0, a, p_status => 'void');
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 2));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'refunded A:used,used F:void', p || ' scanned paid tickets, their free pass void');
+
+    -- Which states of a free ticket still hold the order.
+    FOREACH s IN ARRAY ARRAY['transferred', 'refund_pending', 'refunded'] LOOP
+      PERFORM pg_temp.rt_as(NULL);
+      o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1); PERFORM pg_temp.rt_line(o, 'Z', 1, 0, p_status => s, p_tier => w.zero);
+      PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+      PERFORM pg_temp.rt_is(pg_temp.rt_state(o), CASE s WHEN 'refunded' THEN 'refunded' ELSE 'partial_refund' END || ' A:refunded Z:' || s,
+        p || ' a free ticket that is ' || s);
+    END LOOP;
+
+    -- The oldest ticket not yet scanned goes, and never a neighbour's.
+    PERFORM pg_temp.rt_as(NULL);
+    o := pg_temp.rt_order(v, 300000); a := pg_temp.rt_line(o, 'A', 3);
+    UPDATE public.tickets SET status = 'used', used_at = now()
+     WHERE id = (SELECT id FROM public.tickets WHERE order_id = o ORDER BY created_at LIMIT 1);
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+    PERFORM pg_temp.rt_is((SELECT string_agg(status, ',' ORDER BY created_at) FROM public.tickets WHERE order_id = o),
+      'used,refunded,valid', p || ' the oldest unscanned ticket goes');
+    PERFORM pg_temp.rt_as(NULL);
+    o := pg_temp.rt_order(v, 200000); a := pg_temp.rt_line(o, 'A', 1, p_status => 'used'); PERFORM pg_temp.rt_line(o, 'B', 1);
+    PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+    PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:used B:valid', p || ' a scanned line does not take its neighbour');
+
+    -- A cancelled booking stays cancelled when the dashboard refund settles.
+    IF p LIKE 'dashboard%' THEN
+      PERFORM pg_temp.rt_as(NULL);
+      o := pg_temp.rt_order(v, 100000); a := pg_temp.rt_line(o, 'A', 1);
+      UPDATE public.orders SET cancelled_at = now() WHERE id = o;
+      PERFORM pg_temp.rt_refund(p, o, jsonb_build_object(a, 1));
+      PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'cancelled A:refunded', p || ' a cancelled booking');
+    END IF;
+
     -- Only the newer line. A dashboard refund names no line, so it has no say.
     IF p NOT LIKE 'dashboard%' THEN
       o := pg_temp.rt_order(v, 200000); a := pg_temp.rt_line(o, 'A', 1, p_age => '1 hour'); b := pg_temp.rt_line(o, 'B', 1);
@@ -258,7 +319,7 @@ END $paths$;
 
 -- ═══ One Stripe refund sent back over several charges ══════════════════════
 DO $charges$
-DECLARE o uuid; a uuid; b uuid; r jsonb; v_refund uuid; v_one uuid; v_two uuid; v_labelled integer; w record;
+DECLARE o uuid; a uuid; b uuid; r jsonb; v_refund uuid; v_one uuid; v_two uuid; v_labelled integer; i integer; w record;
 BEGIN
   SELECT * INTO w FROM rt_world WHERE provider = 'stripe';
   FOREACH v_labelled IN ARRAY ARRAY[99, 0, 1] LOOP
@@ -282,6 +343,24 @@ BEGIN
   PERFORM pg_temp.rt_record(v_refund, 1, 2, 120000);
   PERFORM pg_temp.rt_record(v_refund, 2, 2, 80000);
   PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'paid A:refund_pending,refund_pending', 'a refund with no line sets every ticket aside');
+
+  -- A line with one row per instalment is one line: its neighbour's old ticket
+  -- stays.
+  PERFORM pg_temp.rt_as(NULL);
+  o := pg_temp.rt_order('stripe', 200000); a := pg_temp.rt_line(o, 'A', 1); PERFORM pg_temp.rt_line(o, 'B', 1, p_labelled => 0);
+  INSERT INTO public.refunds(order_id, amount_cents, currency, reason, status, metadata)
+    SELECT id, 100000, currency, 'Paid in two parts', 'pending', '{}' FROM public.orders WHERE id = o RETURNING id INTO v_refund;
+  FOR i IN 1 .. 2 LOOP
+    INSERT INTO public.order_installments(order_id, ordinal, amount_cents, currency, due_at, status, collected_at,
+        ticket_type_id, provider, stripe_payment_intent_id)
+      SELECT o, i, 50000, currency, now(), 'collected', now(), w.tier, 'stripe', 'pi_part' || i || o
+        FROM public.orders WHERE id = o RETURNING id INTO b;
+    INSERT INTO public.refund_line_items(refund_id, order_line_item_id, ticket_type_id, quantity, amount_cents, installment_id)
+      VALUES (v_refund, a, w.tier, 1, 50000, b);
+  END LOOP;
+  PERFORM pg_temp.rt_record(v_refund, 1, 2, 50000);
+  PERFORM pg_temp.rt_record(v_refund, 2, 2, 50000);
+  PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'paid A:refund_pending B:valid', 'two instalment rows are one ticket');
 
   -- Two refunds of one ticket each, both recorded before either settles.
   o := pg_temp.rt_order('stripe', 200000); a := pg_temp.rt_line(o, 'A', 2);
@@ -309,7 +388,8 @@ END $charges$;
 
 -- ═══ Locks and grants ══════════════════════════════════════════════════════
 -- Raced by hand with two sessions: a trip refund against a trip checkout, and
--- two one-ticket Stripe refunds of one order. The order: the order row, the
+-- two one-ticket Stripe refunds of one order, and a Stripe refund against a
+-- charge of the same instalment. The order: the order row, the
 -- trip's lock, the tickets, then the order's status.
 DO $locks$
 DECLARE s text; v text; o integer; l integer; t integer; u integer;
@@ -328,9 +408,11 @@ BEGIN
     PERFORM pg_temp.rt_is((o > 0 AND o < l AND l < t AND t < u)::text, 'true', s || ' locks in order');
   END LOOP;
   v := pg_get_functiondef('public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)'::regprocedure);
-  PERFORM pg_temp.rt_is((position('UPDATE public.refunds SET' IN v) < position('FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE' IN v)
-    AND position('FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE' IN v) < position('FOR q IN' IN v))::text, 'true',
-    'the Stripe path locks the refund, then the order, then chooses');
+  o := position('FROM public.refunds WHERE id=v.refund_id FOR UPDATE;' IN v);
+  l := position('FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE;' IN v);
+  t := position('UPDATE public.ticket_refund_attempts SET' IN v);
+  PERFORM pg_temp.rt_is((o > 0 AND o < l AND l < t AND t < position('FOR q IN' IN v))::text, 'true',
+    'the Stripe path locks the refund, then the order, before it writes the attempt (which can lock an instalment)');
   PERFORM pg_temp.rt_is((has_function_privilege('service_role', 'public.issue_3281_lock_trip_order(uuid)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.issue_3281_lock_trip_order(uuid)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.issue_3281_lock_trip_order(uuid)', 'EXECUTE'))::text, 'true',
