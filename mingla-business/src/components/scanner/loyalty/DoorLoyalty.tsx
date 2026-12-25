@@ -17,19 +17,18 @@ type DoorLoyaltyProps =
   | ({ part: "LoyaltyCardButton"; checkIn?: undefined } & LoyaltyCardButtonProps);
 
 let parts: typeof import("./doorLoyaltyParts") | undefined;
-let coming: Promise<void> | undefined;
 
 export function DoorLoyalty(props: DoorLoyaltyProps): React.ReactElement | null {
   const [drawnAt] = useState(Date.now);
   const redraw = useState<unknown>()[1];
-  // After every draw: another draw is the next try.
+  // After every draw: another draw is the next try. A list asks many times, and
+  // import() itself makes that one download.
   useEffect(() => {
     if (parts || !(props.checkIn || props.isIn)) return;
-    coming ??= import("./doorLoyaltyParts").then(
-      (loaded) => void (parts = loaded),
-      () => void (coming = undefined),
+    import("./doorLoyaltyParts").then(
+      (loaded) => redraw((parts = loaded)),
+      () => undefined,
     );
-    void coming.then(() => redraw(parts));
   });
   return parts ? createElement(parts[props.part] as React.ElementType, { ...props, drawnAt }) : null;
 }

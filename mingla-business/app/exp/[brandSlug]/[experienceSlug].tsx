@@ -72,7 +72,6 @@ import { usePublicTicketCheckoutRouteAccess } from "../../../src/hooks/usePublic
 import {
   BuyerConnectionNotice,
   preloadBuyerConnectionNotice,
-  whenIdle,
 } from "../../../src/components/buyer/BuyerConnectionNotice";
 import { isConnectionFailure } from "../../../src/services/connectionFailure";
 import { usePublicExperienceBySlug } from "../../../src/hooks/usePublicExperience";
@@ -119,7 +118,7 @@ import { loadOfferingRefundLadder } from "@mingla/offering-rendering/LazyOfferin
 
 // #5022 — the loyalty line waits until the page is idle; the page is whole without it.
 const BuyerLoyaltyLine = React.lazy(() =>
-  whenIdle()
+  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
     .then(() => import("../../../src/components/buyer/BuyerLoyaltyLine"))
     .catch(() => ({ default: (): null => null })),
 );

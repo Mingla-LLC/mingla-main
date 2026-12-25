@@ -63,14 +63,13 @@ import {
   viewerNameFromUser,
 } from "../brandContact/useBrandMessage";
 import { useStayInLoop } from "../brandContact/useStayInLoop";
-import { whenIdle } from "../buyer/BuyerConnectionNotice";
 import { ShareModal } from "../ui/ShareModal";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Toast } from "../ui/Toast";
 
 // #5022 — the loyalty line waits until the page is idle; the page is whole without it.
 const BuyerLoyaltyLine = React.lazy(() =>
-  whenIdle()
+  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
     .then(() => import("../buyer/BuyerLoyaltyLine"))
     .catch(() => ({ default: (): null => null })),
 );

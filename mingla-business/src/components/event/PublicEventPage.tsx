@@ -144,7 +144,7 @@ import {
 
 // #5022 — the loyalty line waits until the page is idle; the page is whole without it.
 const BuyerLoyaltyLine = React.lazy(() =>
-  whenIdle()
+  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
     .then(() => import("../buyer/BuyerLoyaltyLine"))
     .catch(() => ({ default: (): null => null })),
 );
@@ -231,7 +231,6 @@ import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useBrandList, type Brand } from "../../store/currentBrandStore";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { PresentedByActions } from "../brandContact/PresentedByActions";
-import { whenIdle } from "../buyer/BuyerConnectionNotice";
 import {
   useBrandMessage,
   viewerNameFromUser,

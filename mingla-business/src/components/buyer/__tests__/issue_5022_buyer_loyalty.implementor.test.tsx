@@ -29,9 +29,7 @@ Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: tr
 
 const mockPlatform = { OS: "web" };
 jest.mock("react-native", () => ({
-  ActivityIndicator: "ActivityIndicator",
   Platform: mockPlatform,
-  Pressable: "Pressable",
   StyleSheet: { create: (styles: unknown) => styles },
   Text: "Text",
   View: "View",
@@ -41,10 +39,7 @@ jest.mock("../../../services/supabase", () => ({
   supabase: { rpc: (...args: unknown[]) => mockRpc(...args) },
 }));
 
-jest.mock("../../../theme/surfaceTokens", () => ({ color: {}, themedStyles: (make: () => unknown) => make }));
-
 const { default: BuyerLoyaltyLine } = require("../BuyerLoyaltyLine");
-const { whenIdle } = require("../BuyerConnectionNotice");
 const { buyerLoyaltyDeal, placesInReceipt } = require("../buyerLoyaltyWords");
 
 const good = (): any => JSON.parse(JSON.stringify((examples as any).answers.loyalty_offer));
@@ -106,7 +101,7 @@ describe.each([
   const source = fs.readFileSync(path.resolve(__dirname, "../../../..", file), "utf8");
   const [, made] = /const BuyerLoyaltyLine = (React\.lazy\([\s\S]*?\n\));/.exec(source) ?? [];
   const lineOf = (load: () => Promise<unknown>): React.ComponentType<object> =>
-    new Function("React", "whenIdle", "load", `return ${made.replace(/import\("[^"]*\/BuyerLoyaltyLine"\)/, "load()").replace("(): null =>", "() =>")}`)(React, whenIdle, load);
+    new Function("React", "load", `return ${made.replace(/import\("[^"]*\/BuyerLoyaltyLine"\)/, "load()").replace("(): null =>", "() =>")}`)(React, load);
   let idle: (() => void)[];
   beforeEach(() => {
     idle = [];

@@ -52,11 +52,10 @@ import {
 } from "../../../src/components/checkout/checkoutPersistence";
 import { BuyerClaimCard } from "../../../src/components/offering/LazyPublicParts";
 import { LazyYoureInFollowCard as YoureInFollowCard } from "../../../src/components/checkout/LazyYoureInFollowCard";
-import { whenIdle } from "../../../src/components/buyer/BuyerConnectionNotice";
 
 // #5022 — the loyalty line waits until the page is idle; the page is whole without it.
 const BuyerLoyaltyLine = React.lazy(() =>
-  whenIdle()
+  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
     .then(() => import("../../../src/components/buyer/BuyerLoyaltyLine"))
     .catch(() => ({ default: (): null => null })),
 );
