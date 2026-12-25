@@ -277,13 +277,38 @@ describe("one program", () => {
     await press("loyalty-stage-confirm");
     expect(byId("loyalty-stage-problem")).toHaveLength(0);
     expect(sent("loyalty_program_stage").every((args) => args.p_preview === true)).toBe(true);
+    // Nothing was changed yet, so nothing may have gone through.
+    expect(words()).not.toContain("may have gone through");
     down = true;
     await press("loyalty-stage-confirm");
     expect(sent("loyalty_program_stage").at(-1).p_preview).toBe(false);
+    if (_why === "the connection dropped") {
+      expect(words()).toContain("We didn’t hear back, so that may have gone through. Check before you try again.");
+    } else expect(words()).not.toContain("may have gone through");
     expect(byId("loyalty-stage-confirm")[0].props.disabled).toBe(false);
     down = false;
     await press("loyalty-stage-confirm");
     expect(mockToast).toHaveBeenCalled();
+  });
+
+  it("a change the database turned down didn't go through; one nobody answered may have", async () => {
+    const service = require("../../../services/loyaltyHostService");
+    const visit = { holderId: "h", action: "add", on: "2026-12-01", reason: "x" };
+    const changes: [string, () => Promise<unknown>][] = [
+      ["loyalty_entry_by_hand", () => service.changeLoyaltyVisit(visit)],
+      ["loyalty_attendance", () => service.tickLoyaltyAttendance("e", ["ticket:1"])],
+      ["loyalty_request", () => service.answerLoyaltyRequest("r", "added")],
+      ["loyalty_program_save", () => service.saveLoyaltyProgram({ brandId: "b", draft: {}, expected: null, preview: false })],
+    ];
+    for (const [name, run] of changes) {
+      answers[name] = new Error("down");
+      expect(service.loyaltyProblemWords(await run().catch((error) => error))).toContain("may have gone through");
+      answers[name] = Object.assign(new Error("no"), { code: "23514" });
+      expect(service.loyaltyProblemWords(await run().catch((error) => error))).toContain("didn’t go through");
+    }
+    answers.loyalty_people = new Error("down");
+    const read = await service.fetchLoyaltyPeople("b", null, null).catch((error: unknown) => error);
+    expect(service.loyaltyProblemWords(read)).toContain("Check your connection");
   });
 
   it("delete only when nobody ever collected, and it goes back to the card", async () => {

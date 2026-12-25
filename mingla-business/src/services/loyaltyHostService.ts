@@ -34,6 +34,12 @@ export class LoyaltyRefusedError extends Error {
   }
 }
 
+/** Nobody answered: no signal, or the reply got lost on its way back. */
+class LoyaltyNoAnswerError extends Error {}
+
+/** The same for a change, which may have been made all the same. */
+export class LoyaltyUnsureError extends Error {}
+
 /**
  * Something passing: no signal, or something else was saving. The same button
  * works again. Any other refusal is the answer, and trying again won't change it.
@@ -45,6 +51,9 @@ export function canTryAgain(error: unknown): boolean {
 /** What a person reads when a call failed: the server's words for a refusal, never a raw error. */
 export function loyaltyProblemWords(error: unknown): string {
   if (error instanceof LoyaltyRefusedError) return error.message;
+  if (error instanceof LoyaltyUnsureError) {
+    return "We didn’t hear back, so that may have gone through. Check before you try again.";
+  }
   return "That didn’t go through. Check your connection and try again.";
 }
 
@@ -67,7 +76,8 @@ async function call<N extends HostCall>(name: N, args: LoyaltyCalls[N]["args"]):
     if (MISSING_CALL_CODES.has(error.code)) {
       throw new LoyaltyRefusedError("off", "Loyalty isn’t on for this brand yet.");
     }
-    throw new Error(error.message);
+    // The database saying no carries a code. Without one, nobody answered.
+    throw error.code ? new Error(error.message) : new LoyaltyNoAnswerError(error.message);
   }
   const answer = data as LoyaltyCalls[N]["answer"] | null;
   if (answer === null || typeof answer !== "object") throw new Error("loyalty_answer_unreadable");
@@ -79,6 +89,15 @@ async function call<N extends HostCall>(name: N, args: LoyaltyCalls[N]["args"]):
     );
   }
   return answer as Good<N>;
+}
+
+/** A call that changes something. */
+async function change<N extends HostCall>(name: N, args: LoyaltyCalls[N]["args"]): Promise<Good<N>> {
+  try {
+    return await call(name, args);
+  } catch (error) {
+    throw error instanceof LoyaltyNoAnswerError ? new LoyaltyUnsureError(error.message) : error;
+  }
 }
 
 export async function fetchLoyaltyHostCard(brandId: string): Promise<LoyaltyHostCard> {
@@ -95,7 +114,7 @@ export async function saveLoyaltyProgram(input: {
   expected: number | null;
   preview: boolean;
 }): Promise<LoyaltySaved> {
-  return call("loyalty_program_save", {
+  return (input.preview ? call : change)("loyalty_program_save", {
     p_brand_id: input.brandId,
     p_program: input.draft,
     p_expected: input.expected,
@@ -109,7 +128,7 @@ export async function stageLoyaltyProgram(input: {
   expected: number;
   preview: boolean;
 }): Promise<LoyaltyStaged> {
-  return call("loyalty_program_stage", {
+  return (input.preview ? call : change)("loyalty_program_stage", {
     p_program_id: input.programId,
     p_action: input.action,
     p_expected: input.expected,
@@ -143,7 +162,7 @@ export async function changeLoyaltyVisit(input: {
   reason: string;
 }): Promise<LoyaltyPersonDetail> {
   return (
-    await call("loyalty_entry_by_hand", {
+    await change("loyalty_entry_by_hand", {
       p_holder_id: input.holderId,
       p_action: input.action,
       p_on: input.on,
@@ -165,7 +184,7 @@ export async function tickLoyaltyAttendance(eventId: string, refs: string[]): Pr
   let last: LoyaltyAttendance | null = null;
   for (let at = 0; at < refs.length; at += LOYALTY_REFS_PER_CALL) {
     last = (
-      await call("loyalty_attendance", {
+      await change("loyalty_attendance", {
         p_event_id: eventId,
         p_refs: refs.slice(at, at + LOYALTY_REFS_PER_CALL),
       })
@@ -183,7 +202,7 @@ export async function answerLoyaltyRequest(
   requestId: string,
   answer: "added" | "not_found",
 ): Promise<LoyaltyRequest[]> {
-  return (await call("loyalty_request", { p_action: "answer", p_request_id: requestId, p_answer: answer })).requests;
+  return (await change("loyalty_request", { p_action: "answer", p_request_id: requestId, p_answer: answer })).requests;
 }
 
 export interface LoyaltyCountable {
