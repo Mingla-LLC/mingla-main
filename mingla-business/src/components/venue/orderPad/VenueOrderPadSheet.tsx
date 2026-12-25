@@ -64,6 +64,7 @@ import { useVenueListing } from "../../../hooks/useVenueListings";
 import { Button } from "../../ui/Button";
 import { PhoneField, usePhoneEntry } from "../../ui/PhoneField";
 import { Sheet } from "../../ui/Sheet";
+import { useOneClose } from "./useOneClose";
 import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
   ORDER_PAD_MAX_NOTE_CHARS,
@@ -92,6 +93,7 @@ import {
   type OrderPadVenueRef,
 } from "./venueOrderPad";
 import { newUuid } from "../../../lib/secureId";
+import { staffMoneyErrorWords } from "../../../utils/venueStaffRefusal";
 
 type PadStep = "where" | "build" | "sent";
 
@@ -209,6 +211,7 @@ export function VenueOrderPadSheet({
   const settle = useSettleStaffOrder(brandId);
   const openTab = useOpenVenueTab(brandId);
   const closeTab = useCloseVenueTab(brandId);
+  const closeOnce = useOneClose(closeTab.mutate);
 
   const spotGroups = useMemo(
     () =>
@@ -422,7 +425,7 @@ export function VenueOrderPadSheet({
 
   const handleSendTabBill = useCallback((): void => {
     if (billTab === null || billOffReason !== null || !billContact.ready) return;
-    closeTab.mutate(
+    closeOnce(
       {
         sessionId: billTab.sessionId,
         method: "bill_to_phone",
@@ -442,15 +445,15 @@ export function VenueOrderPadSheet({
         },
       },
     );
-  }, [billTab, billOffReason, billContact.ready, billName, billEmail, billBuyerPhone, closeTab]);
+  }, [billTab, billOffReason, billContact.ready, billName, billEmail, billBuyerPhone, closeOnce]);
 
   const handleTabPaidHere = useCallback((): void => {
     if (billTab === null) return;
-    closeTab.mutate(
+    closeOnce(
       { sessionId: billTab.sessionId, method: "venue_collected" },
       { onSuccess: handleClose },
     );
-  }, [billTab, closeTab, handleClose]);
+  }, [billTab, closeOnce, handleClose]);
 
   const handleStartTab = useCallback((): void => {
     if (sentSessionId === null) return;
@@ -611,8 +614,7 @@ export function VenueOrderPadSheet({
                 )}
                 {closeTab.isError ? (
                   <Text style={styles.blocker} testID="venue-order-pad-tab-bill-error">
-                    {closeTab.error?.message ??
-                      "That didn't go through. Nothing has been charged — try it again."}
+                    {staffMoneyErrorWords(closeTab.error)}
                   </Text>
                 ) : null}
                 {billOffReason !== null ? (
