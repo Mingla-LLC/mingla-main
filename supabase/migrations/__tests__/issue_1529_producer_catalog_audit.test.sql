@@ -347,6 +347,8 @@ DECLARE
     -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
     -- issue_4931_guest_moments.implementor.pg17 proves it.
     'guest_moment_enqueue_v1',
+    -- #4931: a test of a custom alert goes to the person testing it, in-app and push only.
+    'admin_custom_alert_test_v1',
     -- #4931: the one writer behind the host moments (business.*, in-app and push only);
     -- issue_4931_host_moments.implementor.pg17 proves it.
     'host_moment_tell_v1'
