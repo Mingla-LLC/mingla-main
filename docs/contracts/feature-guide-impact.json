@@ -3250,6 +3250,7 @@
         "supabase/functions/rsvp-notify/signedOutCeilingAlert.ts",
         "supabase/functions/_shared/rsvpGuestNotice.ts",
         "supabase/functions/rsvp-notify/guestNotices.ts",
+        "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20281119004508_issue_4508_guest_phone_match.sql",
         "supabase/migrations/20281119014508_issue_4508_bring_a_friend.sql"
       ]
@@ -8592,7 +8593,8 @@
       "paths": [
         "app-mobile/src/components/purchases/PendingRsvpPass.tsx",
         "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql",
-        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql"
+        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql",
+        "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql"
       ]
     },
     {
