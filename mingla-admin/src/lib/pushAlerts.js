@@ -31,6 +31,15 @@ export function alertGoes(alert) {
   return `${alert.time.label}${alert.time.zone === LAGOS ? " in Lagos," : ""} ${lowerFirst(alert.goes)}`;
 }
 
+/** Under the word boxes: who keeps their own words. `translated` is the server's list of language codes. */
+export function translatedNote(translated) {
+  if (!translated?.length) return null;
+  const who = translated.length === 1 && translated[0] === "es" ? "Spanish keeps its own."
+    : translated.length === 1 ? "The other language keeps its own."
+      : `The other ${translated.length} languages keep their own.`;
+  return `This changes the English words. ${who}`;
+}
+
 /** The sentence under "When it goes". A timed one already shows its time in the box above. */
 export function alertGoesNote(alert) {
   if (!alert.time) return `${alert.goes}.`;

@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   alertChanges, alertDraft, alertGoes, draftProblem, fillSample, groupAlerts, hasChanges, insertDetail, openedShare,
-  opensButton, phoneShare, serverWordsProblem, soundsFor, turnOffAsk, unknownDetail, unknownDetailWords, wordsProblem,
+  opensButton, phoneShare, serverWordsProblem, soundsFor, translatedNote, turnOffAsk, unknownDetail, unknownDetailWords, wordsProblem,
 } from "../lib/pushAlerts.js";
 import {
   IDEAS, STARTS, alertPayload, blankAlert, builderProblem, copyOf, dropsTheWait, estimateView, formFromAlert, fromIdea,
@@ -54,6 +54,17 @@ describe("details in the words", () => {
     assert.equal(wordsProblem({ title: "x", body: "" }, DETAILS).message, "Add a message");
     assert.equal(wordsProblem({ title: "x".repeat(66), body: "x" }, DETAILS).message, "Keep the title to 65 characters");
     assert.equal(wordsProblem({ title: "x", body: "x".repeat(301) }, DETAILS).message, "Keep the message to 300 characters");
+  });
+});
+
+describe("who keeps their own words", () => {
+  it("names Spanish when it is the only translation, and counts when there are more", () => {
+    assert.equal(translatedNote(["es"]), "This changes the English words. Spanish keeps its own.");
+    const many = ["es", "fr", ...Array.from({ length: 25 }, (_, i) => `x${i}`)];
+    assert.equal(translatedNote(many), "This changes the English words. The other 27 languages keep their own.");
+    assert.equal(translatedNote(["es", "fr"]), "This changes the English words. The other 2 languages keep their own.");
+    for (const none of [[], undefined, null]) assert.equal(translatedNote(none), null);
+    assert.match(read("components/push/AlertDrawer.jsx"), /translatedNote\(editable\.translated\)/);
   });
 });
 

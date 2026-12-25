@@ -7,7 +7,7 @@ import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
 import { useToast } from "../../context/ToastContext";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
-import { ALERT_BODY_MAX, ALERT_TITLE_MAX, SOUNDS, alertChanges, alertDraft, alertGoesNote, draftProblem, fillSample, hasChanges, opensButton, serverWordsProblem, soundsFor } from "../../lib/pushAlerts";
+import { ALERT_BODY_MAX, ALERT_TITLE_MAX, SOUNDS, alertChanges, alertDraft, alertGoesNote, draftProblem, fillSample, hasChanges, opensButton, serverWordsProblem, soundsFor, translatedNote } from "../../lib/pushAlerts";
 import { sentWhen } from "../../lib/pushPage";
 import { testPushAlert } from "../../services/communicationsService";
 import { AskDialog } from "./AskDialog";
@@ -132,7 +132,7 @@ export function AlertDrawer({ alert, own, asking = false, onClose, onSave, onSwi
           {editable ? (
             <>
               <WordsFields id="alert" title={words.title} body={words.body} titleMax={ALERT_TITLE_MAX} bodyMax={ALERT_BODY_MAX} details={editable.details} problem={problem?.variant === variant ? problem : null} onChange={setWords} />
-              {editable.translated?.length ? <p className={`-mt-1.5 ${HINT}`}>This changes the English words. Spanish keeps its own.</p> : null}
+              {translatedNote(editable.translated) ? <p className={`-mt-1.5 ${HINT}`}>{translatedNote(editable.translated)}</p> : null}
               <PushPreview app={base.audience === "Explorers" ? "explorer" : "host"} title={fillSample(words.title, editable.details)} body={fillSample(words.body, editable.details)} button={opensButton(base.opens)} sound={draft.sound} label={base.audience === "Team" ? "What the team sees" : "What they see"} />
             </>
           ) : (
