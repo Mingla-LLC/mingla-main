@@ -9,6 +9,7 @@ import type { LoyaltyDoorCard as DoorCard, LoyaltyRefusalCode } from "@mingla/lo
 import { color, radius, space, type } from "../../../constants/designSystem";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
+import { keepLastWords } from "../../loyalty/loyaltyWords";
 import { doorRewardsHeight, type DoorRowSize } from "./doorRewardsHeight";
 import { fetchDoorCard, lookUpDoorCard, sendDoorAction, stillSending, type DoorAction } from "./doorLoyaltyService";
 
@@ -329,13 +330,13 @@ function DoorReward({
       <Text
         style={styles.title}
         onLayout={({ nativeEvent: { layout } }) => measure({ title: layout.y + layout.height })}
-      >{reward.title}</Text>
+      >{keepLastWords(reward.title)}</Text>
       {reward.state === "held" ? <Text style={styles.line}>{"They’ve tapped Use on\u00a0their\u00a0phone."}</Text> : null}
       {reward.checkId && canGive ? (
         <View style={styles.age} testID="door-loyalty-age">
           <Text style={styles.ageTitle}>Check ID first</Text>
           {reward.swapTitle ? (
-            <Text style={styles.ageWords}>{`Under age? Give this instead:\n${reward.swapTitle}`}</Text>
+            <Text style={styles.ageWords}>{`Under age? Give\u00a0this\u00a0instead:\n${keepLastWords(reward.swapTitle)}`}</Text>
           ) : null}
         </View>
       ) : null}

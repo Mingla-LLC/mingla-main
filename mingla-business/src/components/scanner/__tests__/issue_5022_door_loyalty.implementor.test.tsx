@@ -130,10 +130,11 @@ const shows = async (part: string): Promise<void> => {
   for (let i = 0; i < 400 && !words().includes(part); i += 1) await wait(10);
   expect(words()).toContain(part);
 };
-const words = (): string => {
+const rawWords = (): string => {
   const read = (node: Found | string): string => (typeof node === "string" ? node : node.children.map(read).join(""));
-  return screen!.root.findAll((node) => node.type === "Text").map(read).join(" | ").replace(/\u00a0/g, " ");
+  return screen!.root.findAll((node) => node.type === "Text").map(read).join(" | ");
 };
+const words = (): string => rawWords().replace(/\u00a0/g, " ");
 const byId = (id: string): Found[] =>
   screen!.root.findAll((node) => node.props.testID === id && typeof node.type === "string");
 const press = async (id: string): Promise<void> => {
@@ -210,6 +211,8 @@ describe("the camera", () => {
     await shows("Stamp 6 of 6");
     expect(words()).toContain("Check ID first");
     expect(words()).toContain("Under age? Give this instead:\nA free soft drink and snack");
+    // On a narrow phone with large text these wrap: the last words go down together.
+    expect(rawWords()).toContain("Give\u00a0this\u00a0instead:\nA free soft drink\u00a0and\u00a0snack");
     await press("door-loyalty-close");
     expect(words()).not.toContain("Stamp 6 of 6");
   });
