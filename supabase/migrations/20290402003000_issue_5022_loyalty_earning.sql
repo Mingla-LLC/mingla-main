@@ -288,6 +288,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE h public.loyalty_holders%ROWTYPE;
 BEGIN
   PERFORM public.loyalty_lock_account(p_account_id);
+  -- Deleted while this was waiting for it.
+  IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = p_account_id) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   INSERT INTO public.loyalty_holders(card_id, account_id) VALUES (p_card_id, p_account_id) ON CONFLICT (card_id, account_id) DO NOTHING;
   IF FOUND THEN INSERT INTO public.loyalty_tallies(card_id, people) VALUES (p_card_id, 1); END IF;
   SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = p_account_id FOR UPDATE;
@@ -607,6 +609,9 @@ CREATE FUNCTION public.loyalty_work_note(p_note_id bigint) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE q public.loyalty_queue%ROWTYPE; v_note text; v_error text; v_tries integer;
 BEGIN
+  -- The guest's account before the note about them: deleting an account clears
+  -- its notes, so taking the note first could leave each waiting for the other.
+  PERFORM public.loyalty_lock_account((SELECT account_id FROM public.loyalty_queue WHERE id = p_note_id AND done_at IS NULL));
   SELECT * INTO q FROM public.loyalty_queue WHERE id = p_note_id AND done_at IS NULL FOR UPDATE SKIP LOCKED;
   IF NOT FOUND THEN RETURN NULL; END IF;
   BEGIN
@@ -737,17 +742,32 @@ END $fn$;
 -- The server only. Two runs at once share the work and never do it twice.
 -- One call is one save, and holds every guest it touched until it ends, so it
 -- takes at most 20 notes: someone at the door is never kept waiting for long.
+-- The notes are taken card by card, by the card's id, and each card is held
+-- while its notes are worked out: the order everything else that takes several
+-- cards goes in. A card that stays busy has its notes tried again in a minute.
 CREATE FUNCTION public.loyalty_run_queue(p_limit integer DEFAULT 20) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '500ms' AS $fn$
-DECLARE v_id bigint; v_done integer := 0; v_failed integer := 0; v_ok boolean;
+DECLARE x record; v_id bigint; v_done integer := 0; v_failed integer := 0; v_ok boolean; v_n integer;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.flag_key = 'loyalty_enabled' AND f.is_enabled) THEN
     RETURN jsonb_build_object('ok', true, 'done', 0, 'failed', 0, 'waiting', 0);
   END IF;
-  FOR v_id IN SELECT id FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()
-               ORDER BY next_try_at, id LIMIT LEAST(GREATEST(p_limit, 1), 20) LOOP
-    v_ok := public.loyalty_work_note(v_id);
-    IF v_ok THEN v_done := v_done + 1; ELSIF NOT v_ok THEN v_failed := v_failed + 1; END IF;
+  FOR x IN SELECT c.id AS card_id, array_agg(q.id ORDER BY q.next_try_at, q.id) AS notes
+             FROM (SELECT id, brand_id, next_try_at FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()
+                    ORDER BY next_try_at, id LIMIT LEAST(GREATEST(p_limit, 1), 20)) q
+             LEFT JOIN public.loyalty_cards c ON c.brand_id = q.brand_id GROUP BY c.id ORDER BY c.id LOOP
+    BEGIN
+      PERFORM 1 FROM public.loyalty_cards WHERE id = x.card_id FOR NO KEY UPDATE;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN
+      UPDATE public.loyalty_queue SET next_try_at = now() + interval '1 minute', last_error = 'busy'
+       WHERE id IN (SELECT id FROM public.loyalty_queue WHERE id = ANY (x.notes) AND done_at IS NULL FOR UPDATE SKIP LOCKED);
+      GET DIAGNOSTICS v_n = ROW_COUNT; v_failed := v_failed + v_n;
+      CONTINUE;
+    END;
+    FOREACH v_id IN ARRAY x.notes LOOP
+      v_ok := public.loyalty_work_note(v_id);
+      IF v_ok THEN v_done := v_done + 1; ELSIF NOT v_ok THEN v_failed := v_failed + 1; END IF;
+    END LOOP;
   END LOOP;
   RETURN jsonb_build_object('ok', true, 'done', v_done, 'failed', v_failed,
     'waiting', (SELECT count(*) FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()));

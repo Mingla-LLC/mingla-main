@@ -146,9 +146,11 @@ BEGIN
   INSERT INTO public.loyalty_messages(account_id, card_id, kind, about, app, target, channels, promo, title, body, private_body, data, send_after)
   SELECT p_account_id, p_card_id, p_kind, p_about, 'explorer', 'loyalty_card', p_channels, p_promo, p_title, p_body, p_private,
          jsonb_build_object('cardId', c.id, 'brandId', c.brand_id) || p_data, p_send_after
-    FROM public.loyalty_cards c LEFT JOIN public.brands b ON b.id = c.brand_id
-   WHERE c.id = p_card_id
+    FROM auth.users u CROSS JOIN public.loyalty_cards c LEFT JOIN public.brands b ON b.id = c.brand_id
+   WHERE u.id = p_account_id AND c.id = p_card_id
      AND NOT EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id)
+  -- An account being deleted right now is waited for, and then hears nothing.
+  FOR KEY SHARE OF u
   -- Two tickets worked out one after the other are still one message.
   ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body
    WHERE public.loyalty_messages.sent_at IS NULL AND EXCLUDED.kind IN ('stamp_added','points_added');
@@ -165,6 +167,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
       SELECT m.user_id FROM public.brand_team_members m WHERE m.brand_id = b.id AND public.loyalty_role(b.id, m.user_id) = 'brand_admin') who
     JOIN auth.users u ON u.id = who.id
    WHERE c.id = p_card_id
+  FOR KEY SHARE OF u
   ON CONFLICT (account_id, kind, about) DO NOTHING
 $fn$;
 

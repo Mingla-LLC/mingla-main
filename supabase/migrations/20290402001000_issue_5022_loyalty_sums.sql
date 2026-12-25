@@ -2,7 +2,7 @@
 -- no, and the sums. loyalty_quote and saving a program use the same sums.
 --
 -- I-5022-LOYALTY-DOOR-RIGHTS (declared in rules test): opening a guest's card and giving a reward need scan rights for this event, a current seat the brand gave (or an accepted invitation to this event by name), and the event to be on now
--- I-5022-LOYALTY-ONE-LOCK-ORDER (declared in rules test): locks are taken card, then programs by id, then guests by id; nothing that holds a guest waits for a card or a program
+-- I-5022-LOYALTY-ONE-LOCK-ORDER (declared in rules test): locks are taken card, then programs by id, then guests by id, and whatever takes several cards takes them by id; nothing that holds a guest waits for a card or a program
 -- I-5022-LOYALTY-SUMS (declared in calls test): visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and the 30% limit is measured in one place, loyalty_card_share: the richest deal any guest can hold on every program that can still earn, at what people really spend
 -- I-5022-LOYALTY-OWN-SEATS (declared in rules test): a team seat Mingla granted itself (granted_via = 'mingla_admin') never counts as the brand's own seat in a loyalty call
 
@@ -61,7 +61,8 @@ $fn$;
 
 -- ── Taking turns ────────────────────────────────────────────────────────────
 -- Everything takes its locks in one order: the card, its programs by id, then
--- guests by id. Hosts and the tidy-up start here. A check-in starts at the
+-- guests by id. Hosts, the tidy-up and the queue start at the card, and anything
+-- that takes several cards takes them by id. A stamp added by hand starts at the
 -- programs (shared) and the door at the guest, so neither waits for the card.
 -- Never a full row lock: rows pointing at the card can still be added.
 CREATE FUNCTION public.loyalty_lock_card(p_card_id uuid) RETURNS void
