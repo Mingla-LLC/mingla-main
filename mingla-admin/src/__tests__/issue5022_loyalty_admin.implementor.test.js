@@ -196,6 +196,25 @@ describe("finding a guest", () => {
   });
 });
 
+describe("tapping", () => {
+  const source = (file) => fs.readFileSync(path.join(HERE, "../components", file), "utf8");
+  it("every loyalty button is at least 44 high", () => {
+    const html = [h.show(good(), true), h.showPicker(null, () => {}), h.showPicker(good().people[0], () => {}), h.showGuests(good().people)].join("");
+    const buttons = html.match(/<button[^>]*>/g);
+    assert.ok(buttons.length > 5);
+    for (const button of buttons) assert.match(button, /min-h-11/);
+    // The panel has no other way to draw one.
+    assert.equal(source("loyalty/LoyaltyPanel.jsx").match(/<PlainButton/g).length, 1);
+  });
+  it("the question's own buttons are too, and only for loyalty", () => {
+    const panel = source("loyalty/LoyaltyPanel.jsx");
+    assert.equal(panel.match(/<HighRiskActionModal\s+tall\s/g).length, panel.match(/<HighRiskActionModal/g).length);
+    const modal = source("entity/HighRiskActionModal.jsx");
+    assert.match(modal, /tall = false/);
+    assert.equal(modal.match(/className=\{tall \? "min-h-11" : ""\}/g).length, 2);
+  });
+});
+
 describe("small words", () => {
   it("every phase and action has words, and none uses an em dash", () => {
     assert.deepEqual(["dark", "pilot", "ga", null].map(phaseWords), ["Off", "Pilot", "On", "Off"]);

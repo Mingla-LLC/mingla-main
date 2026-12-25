@@ -2,7 +2,7 @@
 // Every look and every change needs a reason and is written to the audit log.
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "../ui/Badge";
-import { Button } from "../ui/Button";
+import { Button as PlainButton } from "../ui/Button";
 import { AlertCard } from "../ui/Card";
 import { Input } from "../ui/Input";
 import { SearchInput } from "../ui/SearchInput";
@@ -31,6 +31,11 @@ import { findLoyaltyGuests, loyaltyAdmin } from "../../services/loyaltyAdminServ
 const SOFT = "text-sm text-[var(--color-text-secondary)]";
 const HEAD = "text-sm font-semibold text-[var(--color-text-primary)]";
 const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[var(--gray-200)] py-3 first:border-t-0";
+
+/** Every button here is tall enough to tap. */
+function Button({ className = "", ...props }) {
+  return <PlainButton className={`min-h-11 ${className}`} {...props} />;
+}
 
 export function LoyaltyPanel() {
   const { access } = useAuth();
@@ -126,6 +131,7 @@ export function LoyaltyPanel() {
       ) : null}
 
       <HighRiskActionModal
+        tall
         open={asking !== null}
         onClose={() => setAsking(null)}
         title={`Open loyalty for ${asking?.name ?? "this brand"}`}
@@ -357,7 +363,7 @@ export function GuestList({ people, onPick }) {
           <li key={guest.holderId} className="border-t border-[var(--gray-200)] first:border-t-0">
             <button
               type="button"
-              className="flex w-full cursor-pointer px-3 py-2.5 hover:bg-[var(--gray-100)]"
+              className="flex min-h-11 w-full cursor-pointer px-3 py-2.5 hover:bg-[var(--gray-100)]"
               onClick={() => onPick(guest)}
             >
               <GuestLine guest={guest} />
@@ -392,6 +398,7 @@ function LoyaltyAct({ act, name, brand, onFind, onRun, onClose }) {
 
   return (
     <HighRiskActionModal
+      tall
       open
       onClose={onClose}
       title={`${words.title}: ${name}`}
