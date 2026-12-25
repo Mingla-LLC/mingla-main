@@ -9,7 +9,6 @@ import type { LoyaltyDoorCard as DoorCard, LoyaltyRefusalCode } from "@mingla/lo
 import { color, radius, space, type } from "../../../constants/designSystem";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { keepLastWords } from "../../loyalty/loyaltyWords";
 import { doorRewardsHeight, type DoorRowSize } from "./doorRewardsHeight";
 import { fetchDoorCard, lookUpDoorCard, sendDoorAction, stillSending, type DoorAction } from "./doorLoyaltyService";
 
@@ -43,6 +42,9 @@ const MOST_OF_SCREEN = 0.45;
 
 /** The last words stay together, so no line ends in one lonely word. */
 const together = (words: string): string => words.replace(/ (\S+) (\S+)$/, "\u00a0$1\u00a0$2");
+/** The same for a host's own words, unless they are too long to fit on one line. */
+const hostWords = (words: string): string =>
+  (/\S+ \S+ \S+$/.exec(words)?.[0].length ?? 99) <= 20 ? together(words) : words;
 
 const noAccountWords = (ref: string): string =>
   `No Mingla account on this ${/^(rsvp|guest):/.test(ref) ? "RSVP" : "ticket"}, so no\u00a0stamp\u00a0yet.`;
@@ -330,13 +332,13 @@ function DoorReward({
       <Text
         style={styles.title}
         onLayout={({ nativeEvent: { layout } }) => measure({ title: layout.y + layout.height })}
-      >{keepLastWords(reward.title)}</Text>
+      >{hostWords(reward.title)}</Text>
       {reward.state === "held" ? <Text style={styles.line}>{"They’ve tapped Use on\u00a0their\u00a0phone."}</Text> : null}
       {reward.checkId && canGive ? (
         <View style={styles.age} testID="door-loyalty-age">
           <Text style={styles.ageTitle}>Check ID first</Text>
           {reward.swapTitle ? (
-            <Text style={styles.ageWords}>{`Under age? Give\u00a0this\u00a0instead:\n${keepLastWords(reward.swapTitle)}`}</Text>
+            <Text style={styles.ageWords}>{`Under age? Give\u00a0this\u00a0instead:\n${hostWords(reward.swapTitle)}`}</Text>
           ) : null}
         </View>
       ) : null}
