@@ -38,6 +38,7 @@ export function usePartnerBrandLinks(
     queryFn: () => listPartnerBrandLinks({ includeCancelled }),
     enabled,
     staleTime: 30_000,
+    // Coming back to the tab or the app re-reads once the freshness window has passed.
     refetchOnWindowFocus: true,
   });
 }

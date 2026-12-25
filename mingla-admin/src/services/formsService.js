@@ -4,6 +4,7 @@
 // Every gate (forms_can_view / forms_can_edit / is_admin_user) is enforced
 // again by the RPC or function.
 import { supabase } from "../lib/supabase";
+import { getSessionUser } from "./sessionUser";
 import { fetchConfig } from "./crmService";
 import { revalidatePages } from "./websitePagesService";
 import { PHOTO_LONG_EDGE, PHOTO_STORED_MAX, PHOTO_THUMB_EDGE, PHOTO_TOO_BIG_AFTER, fitEdge, functionErrorWords, photoPrecheck } from "../lib/formsModel";
@@ -150,7 +151,7 @@ function publicUrl(path) {
 /** Upload a prepared photo under my own folder (the bucket policy), returning both URLs. */
 export async function uploadFormPhoto(file) {
   const { main, thumb } = await prepareFormPhoto(file);
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   if (!user) throw new FormsError("unauthorized", "Sign in again to upload.");
   const id = globalThis.crypto.randomUUID();
   const path = `${user.id}/forms/${id}.jpg`;

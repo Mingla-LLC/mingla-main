@@ -4,6 +4,7 @@
  * topic, so each hook mount needs a distinct topic before adding callbacks.
  */
 import { beforeEach, expect, jest, test } from "@jest/globals";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 
 type ListResult = { groups: []; error: string | null };
@@ -26,7 +27,7 @@ mockSubscribe.mockReturnValue(mockRealtimeChannel);
 mockChannel.mockReturnValue(mockRealtimeChannel);
 
 jest.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "host-3720" } }),
+  useAuth: () => ({ user: { id: "host-3720" }, isAuthReady: true }),
 }));
 
 jest.mock("../../services/brandGroupsService", () => ({
@@ -57,14 +58,20 @@ const { act } = TestRenderer;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const withClient = (node: React.ReactElement): React.ReactElement => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
+    {node}
+  </QueryClientProvider>
+);
+
 const Probe = (): null => {
   useBrandGroups();
   return null;
 };
 
+// The query library tells React on the next timer tick, not the next microtask.
 const flush = async (): Promise<void> => {
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let tick = 0; tick < 3; tick += 1) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 };
 
 beforeEach(() => {
@@ -78,9 +85,9 @@ beforeEach(() => {
 test("rapid route remounts never reuse a subscribed Realtime topic", async () => {
   let firstRenderer!: RendererInstance;
   await act(async () => {
-    firstRenderer = TestRenderer.create(<Probe />);
-    await flush();
+    firstRenderer = TestRenderer.create(withClient(<Probe />));
   });
+  await act(flush);
 
   await act(async () => {
     firstRenderer.unmount();
@@ -89,9 +96,9 @@ test("rapid route remounts never reuse a subscribed Realtime topic", async () =>
 
   let secondRenderer!: RendererInstance;
   await act(async () => {
-    secondRenderer = TestRenderer.create(<Probe />);
-    await flush();
+    secondRenderer = TestRenderer.create(withClient(<Probe />));
   });
+  await act(flush);
 
   expect(mockChannel).toHaveBeenCalledTimes(2);
   const firstTopic = mockChannel.mock.calls[0]?.[0];

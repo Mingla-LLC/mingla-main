@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { getSessionUser } from './sessionUser';
 
 export interface VisitCardData {
   category: string;
@@ -114,7 +115,7 @@ export async function recordVisit(params: RecordVisitParams): Promise<{ visitId:
 }
 
 export async function fetchMyVisits(): Promise<Visit[]> {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   if (!user) return [];
 
   const { data, error } = await supabase
@@ -152,7 +153,7 @@ export async function fetchPairedUserVisits(pairedUserId: string): Promise<Visit
 }
 
 export async function hasVisited(experienceId: string): Promise<boolean> {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   if (!user) return false;
 
   const { count } = await supabase
@@ -171,7 +172,7 @@ export async function removeVisit(experienceId: string): Promise<void> {
   // reason the write can, and it runs before any query timer exists.
   await boundVisitWrite(
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
       const { error } = await supabase

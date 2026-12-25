@@ -50,10 +50,10 @@ jest.mock("../../store/analyticsPrefsStore", () => ({
   },
 }));
 jest.mock("../oneSignalService", () => ({ onPushSubscriptionToken: () => {} }));
+jest.mock("../sessionUser", () => ({ getSessionUser: jest.fn(async () => ({ data: { user: { id: "host-1", email: "h@e.co" } } })) }));
 jest.mock("../supabase", () => ({
   supabase: {
     auth: {
-      getUser: jest.fn(async () => ({ data: { user: { id: "host-1", email: "h@e.co" } } })),
       getSession: jest.fn(async () => ({ data: { session: null } })),
     },
     from: jest.fn(() => ({

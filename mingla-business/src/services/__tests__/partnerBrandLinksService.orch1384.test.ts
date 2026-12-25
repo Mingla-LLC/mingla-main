@@ -54,9 +54,9 @@ class MockBuilder {
 jest.mock("../supabase", () => ({
   supabase: {
     auth: {
-      getUser: () =>
+      getSession: () =>
         Promise.resolve({
-          data: { user: { id: "partner-1" } },
+          data: { session: { user: { id: "partner-1" } } },
           error: null,
         }),
     },

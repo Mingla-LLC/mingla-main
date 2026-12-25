@@ -79,7 +79,8 @@
         "app-mobile/src/utils/signedOutProfileError.ts",
         "app-mobile/src/constants/profileColumns.ts",
         "app-mobile/src/services/profileAccessService.ts",
-        "app-mobile/src/services/authService.ts"
+        "app-mobile/src/services/authService.ts",
+        "app-mobile/src/services/sessionUser.ts"
       ]
     },
     {
@@ -869,7 +870,10 @@
         "supabase/functions/open-view-once/handler.ts",
         "supabase/functions/open-view-once/index.ts",
         "supabase/migrations/20280721004456_issue_4456_unsend_and_delete_for_me.sql",
-        "app-mobile/src/services/sessionMembershipService.ts"
+        "app-mobile/src/services/sessionMembershipService.ts",
+        "app-mobile/src/hooks/useConversationParticipants.ts",
+        "app-mobile/src/services/muteService.ts",
+        "app-mobile/src/services/sessionMuteService.ts"
       ]
     },
     {
@@ -939,7 +943,14 @@
         "app-mobile/src/types/circle.ts",
         "app-mobile/src/hooks/useFriendProfile.ts",
         "app-mobile/src/hooks/useFriends.ts",
-        "app-mobile/src/services/friendsService.ts"
+        "app-mobile/src/services/friendsService.ts",
+        "app-mobile/src/services/blockService.ts",
+        "app-mobile/src/services/pairingService.ts",
+        "app-mobile/src/hooks/useRequestNotificationRefresh.ts",
+        "supabase/functions/get-paired-profile-cards/index.ts",
+        "supabase/functions/get-paired-saves/index.ts",
+        "supabase/functions/get-person-hero-cards/index.ts",
+        "supabase/functions/generate-holiday-categories/index.ts"
       ]
     },
     {
@@ -950,7 +961,8 @@
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "mingla-business/src/components/referrals/PromoterHomeView.tsx",
         "mingla-business/src/components/referrals/ReferralHomeView.tsx",
-        "mingla-business/src/components/referrals/ReferralOfferSheet.tsx"
+        "mingla-business/src/components/referrals/ReferralOfferSheet.tsx",
+        "mingla-business/src/services/promoterReferralService.ts"
       ]
     },
     {
@@ -2299,7 +2311,9 @@
         "packages/offering-rendering/priceFromLabel.ts",
         "mingla-business/src/store/businessRecentStoreCore.ts",
         "mingla-business/src/store/businessRecentTypes.ts",
-        "supabase/migrations/20290227044928_issue_4928_recent_metrics.sql"
+        "supabase/migrations/20290227044928_issue_4928_recent_metrics.sql",
+        "mingla-business/src/hooks/useBrandDiscoveryCurrency.ts",
+        "mingla-business/src/hooks/usePlaceDiscoveryPriceRange.ts"
       ]
     },
     {
@@ -2798,7 +2812,8 @@
         "mingla-admin/src/pages/RoleHomePage.jsx",
         "supabase/migrations/20280707104423_issue_4423_w3_admin_request_limits.sql",
         "mingla-admin/src/components/community/TeamRolesPanel.jsx",
-        "mingla-admin/src/lib/supportRoles.js"
+        "mingla-admin/src/lib/supportRoles.js",
+        "mingla-admin/src/services/sessionUser.js"
       ]
     },
     {
@@ -2852,7 +2867,8 @@
         "mingla-marketing/components/blog/blog-index.tsx",
         "mingla-marketing/lib/blog/data.ts",
         "mingla-admin/src/components/blog/BlogPlacementPanel.jsx",
-        "mingla-admin/src/components/blog/BlogPublishDialog.jsx"
+        "mingla-admin/src/components/blog/BlogPublishDialog.jsx",
+        "mingla-admin/src/services/blogService.js"
       ]
     },
     {
@@ -3153,7 +3169,8 @@
         "packages/calendar/package.json",
         "packages/calendar/styles.ts",
         "packages/calendar/tsconfig.json",
-        "packages/calendar/types.ts"
+        "packages/calendar/types.ts",
+        "app-mobile/src/services/enhancedProfileService.ts"
       ]
     },
     {
@@ -3183,7 +3200,8 @@
         "app-mobile/src/components/expandedCard/curatedPlanModel.ts",
         "app-mobile/src/components/expandedCard/planMotion.ts",
         "app-mobile/src/components/expandedCard/planScroll.ts",
-        "app-mobile/src/utils/curatedStopsAvailability.ts"
+        "app-mobile/src/utils/curatedStopsAvailability.ts",
+        "supabase/functions/replace-curated-stop/index.ts"
       ]
     },
     {
@@ -3902,7 +3920,10 @@
         "mingla-business/src/utils/threadRailPreference.ts",
         "mingla-business/src/utils/webDocumentCss.ts",
         "supabase/migrations/20281120004420_issue_4420_support_staff_read_brand_plan.sql",
-        "mingla-business/src/services/brandGroupRosterService.ts"
+        "mingla-business/src/services/brandGroupRosterService.ts",
+        "mingla-business/src/hooks/useBrandGroups.ts",
+        "mingla-business/src/realtime/sharedTableChannel.ts",
+        "mingla-business/src/hooks/useBrandGroupMute.ts"
       ]
     },
     {
@@ -4545,7 +4566,8 @@
         "supabase/functions/run-business-place-authoring-pipeline/index.ts",
         "mingla-business/src/components/brand/VenueCategoryPicker.tsx",
         "mingla-business/src/utils/stayDefaultHours.ts",
-        "mingla-business/app/venue/create.tsx"
+        "mingla-business/app/venue/create.tsx",
+        "mingla-business/src/hooks/useVenueClaimRefresh.ts"
       ]
     },
     {
@@ -5437,7 +5459,9 @@
     {
       "capability_key": "discover-reviews",
       "paths": [
-        "app-mobile/src/store/placeReviewRequestStore.ts"
+        "app-mobile/src/store/placeReviewRequestStore.ts",
+        "app-mobile/src/services/visitService.ts",
+        "supabase/functions/record-visit/index.ts"
       ]
     },
     {
@@ -5960,7 +5984,9 @@
         "mingla-business/src/components/auth/LazyBusinessWelcomeScreen.tsx",
         "mingla-business/src/components/auth/welcome/signInDoneBar.ts",
         "mingla-business/src/components/auth/welcome/signInDoneBar.native.ts",
-        "mingla-business/src/components/auth/welcome/codeLifetime.ts"
+        "mingla-business/src/components/auth/welcome/codeLifetime.ts",
+        "mingla-business/src/services/sessionUser.ts",
+        "supabase/functions/_shared/callerId.ts"
       ]
     },
     {
@@ -5981,7 +6007,9 @@
     {
       "capability_key": "events-cover-media",
       "paths": [
-        "mingla-business/src/components/media/MediaViewerShell.tsx"
+        "mingla-business/src/components/media/MediaViewerShell.tsx",
+        "supabase/functions/event-cover-pexels-curated/index.ts",
+        "supabase/functions/event-cover-pexels-search/index.ts"
       ]
     },
     {
@@ -6107,7 +6135,10 @@
       "paths": [
         "mingla-business/app/partner/brands.tsx",
         "mingla-business/src/components/partner/PartnerLinkDetailSheet.tsx",
-        "mingla-business/src/components/partner/PartnerPaystackOnboardForm.tsx"
+        "mingla-business/src/components/partner/PartnerPaystackOnboardForm.tsx",
+        "mingla-business/src/hooks/useBrandPartnerLinks.ts",
+        "mingla-business/src/hooks/usePartnerBrandLinks.ts",
+        "mingla-business/src/services/partnerBrandLinksService.ts"
       ]
     },
     {
@@ -6276,6 +6307,7 @@
         "mingla-business/src/components/venue/venueReviewsSummary.ts",
         "mingla-business/src/services/venueIntelligenceService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
+        "mingla-business/src/hooks/useVenueOrganicInsights.ts",
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
         "supabase/functions/city-report-worker/index.ts",
         "supabase/functions/_shared/cityReportPages.ts",
@@ -8745,7 +8777,8 @@
         "app-mobile/src/services/enhancedLocationTrackingService.ts",
         "supabase/functions/admin-seed-map-strangers/index.ts",
         "supabase/functions/get-nearby-people/index.ts",
-        "supabase/functions/upsert-leaderboard-presence/index.ts"
+        "supabase/functions/upsert-leaderboard-presence/index.ts",
+        "supabase/functions/update-map-location/index.ts"
       ]
     },
     {

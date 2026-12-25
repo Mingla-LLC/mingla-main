@@ -6,6 +6,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import { withTimeout } from "../utils/withTimeout";
 
 export interface BlockedUser {
@@ -36,7 +37,7 @@ export async function blockUser(
   reason?: BlockReason
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { success: false, error: "Not authenticated" };
@@ -78,7 +79,7 @@ export async function unblockUser(
   userId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { success: false, error: "Not authenticated" };
@@ -118,7 +119,7 @@ export async function getBlockedUsers(expectedUserId?: string): Promise<{
   error?: string;
 }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { data: [], error: "Not authenticated" };
@@ -182,7 +183,7 @@ export async function getBlockedUsers(expectedUserId?: string): Promise<{
  */
 export async function isUserBlocked(userId: string): Promise<boolean> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return false;
@@ -220,7 +221,7 @@ export async function isBlockedByUser(userId: string): Promise<boolean> {
   try {
     return await withTimeout(
       (async () => {
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { user } } = await getSessionUser();
 
         if (!user) {
           return false;
@@ -259,7 +260,7 @@ export async function hasBlockBetween(userId: string): Promise<boolean> {
   try {
     return await withTimeout(
       (async () => {
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { user } } = await getSessionUser();
 
         if (!user) {
           return false;

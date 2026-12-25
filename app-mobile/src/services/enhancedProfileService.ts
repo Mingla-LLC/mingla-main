@@ -4,6 +4,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import {
   UserActivityHistory,
   UserVibes,
@@ -31,7 +32,7 @@ export class EnhancedProfileService {
     try {
       const {
         data: { user },
-      } = await supabase.auth.getUser();
+      } = await getSessionUser();
       if (!user) return;
 
       const { error } = await supabase.from("user_activity_history").insert({
@@ -312,7 +313,7 @@ export class EnhancedProfileService {
       if (!userId) {
         const {
           data: { user },
-        } = await supabase.auth.getUser();
+        } = await getSessionUser();
         if (!user) return false;
         userId = user.id;
       }
@@ -337,7 +338,7 @@ export class EnhancedProfileService {
     try {
       const {
         data: { user },
-      } = await supabase.auth.getUser();
+      } = await getSessionUser();
       if (!user) return false;
 
       const { error } = await supabase.from("user_timeline").insert({

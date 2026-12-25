@@ -86,10 +86,10 @@ jest.mock("../oneSignalService", () => ({
     rt.tokenListener = l;
   },
 }));
+jest.mock("../sessionUser", () => ({ getSessionUser: jest.fn(async () => ({ data: { user: rt.user } })) }));
 jest.mock("../supabase", () => ({
   supabase: {
     auth: {
-      getUser: jest.fn(async () => ({ data: { user: rt.user } })),
       getSession: jest.fn(async () => ({
         data: { session: rt.session ? { user: { id: "u-1" } } : null },
       })),
