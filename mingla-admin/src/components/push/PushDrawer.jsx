@@ -14,7 +14,7 @@ import { sendPushTestToMe, testPushWords } from "../../services/communicationsSe
 import { AskDialog } from "./AskDialog";
 import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
-import { Choice, FIELD, FOCUS, FieldLabel, HINT, LABEL, Switch } from "./parts";
+import { Choice, Dropdown, FIELD, FieldLabel, FOCUS, HINT, LABEL, Switch } from "./parts";
 import { fieldEdge } from "./fieldEdge";
 
 const WHO = [{ id: "hosts", label: "Hosts" }, { id: "explorers", label: "Explorers" }, { id: "both", label: "Both" }];
@@ -25,9 +25,9 @@ function Opens({ id, label, value, rows, onChange }) {
   return (
     <div className="min-w-0 flex-1 basis-40">
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${fieldEdge(false)} min-h-11`}>
+      <Dropdown id={id} value={value} onChange={(e) => onChange(e.target.value)} className={fieldEdge(false)}>
         {rows.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-      </select>
+      </Dropdown>
     </div>
   );
 }
@@ -186,7 +186,7 @@ export function PushDrawer({ start, status = null, counts, pace, canTestWords, o
             <p className={`mb-1.5 ${LABEL}`}>When</p>
             <Choice label="When" options={WHEN} value={form.when} onChange={(when) => set({ when })} />
             {form.when === "schedule" ? (
-              <div className="mt-2 [&_.mc-input]:w-full">
+              <div className="push-when mt-2 [&_.mc-input]:w-full">
                 <CalendarInput mode="datetime" timeZone={form.later.zone} aria-label="Date and time" aria-invalid={bad ? true : undefined} aria-describedby="push-when-note" className={`!min-h-11 !rounded-md !px-[11px] !text-[15px] ${bad ? "!border-[var(--color-error-500)]" : "!border-[var(--a-line)]"}`} value={later} onChange={(e) => { const [date = "", time = ""] = e.target.value.split("T"); set({ later: { ...form.later, date, time: time.slice(0, 5) } }); }} />
                 {bad ? <p role="alert" className="mt-1.5 text-[13.5px] text-[var(--color-error-700)]">{bad}</p> : null}
                 <p id="push-when-note" className={`mt-1.5 ${HINT}`}>{zoneName(form.later.zone)}. {speed}</p>

@@ -1,6 +1,7 @@
 // Issue #4931 — small pieces every part of the Push page shares: the choice
 // bar, the switch, the audience filter, a row's name and tags, and the empty
 // and loading boxes. Admin's own type and tokens; every target is 44 points.
+import { ChevronDown } from "lucide-react";
 import { Skeleton } from "../ui/Skeleton";
 import { WHO } from "../../lib/pushPage";
 
@@ -9,7 +10,7 @@ export const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-[var(
 export const HINT = "text-[13px] leading-[18px] text-[var(--a-muted)] text-pretty";
 export const LABEL = "text-[13.5px] font-semibold text-[var(--a-text)]";
 
-/** One choice of a few. `options`: [{ id, label }]. */
+/** One choice of a few. `options`: [{ id, label }]. In the dark, panel on track is black on black, so the choice is filled like the audience pills. */
 export function Choice({ label, options, value, onChange, disabled = false, describedBy }) {
   return (
     <div role="radiogroup" aria-label={label} aria-describedby={describedBy} className="flex rounded-md bg-[var(--a-soft)] p-[3px]">
@@ -31,7 +32,7 @@ export function Choice({ label, options, value, onChange, disabled = false, desc
               const buttons = e.currentTarget.parentElement.querySelectorAll("[role=radio]");
               buttons[(i + step + options.length) % options.length].focus();
             }}
-            className={`min-h-11 min-w-0 flex-1 cursor-pointer rounded-[9px] px-1.5 text-center text-[13.5px] font-semibold leading-[17px] transition-colors duration-150 disabled:cursor-default ${FOCUS} ${on ? "bg-[var(--a-panel)] text-[var(--a-text)] shadow-[var(--shadow-sm)]" : "text-[var(--a-muted)] hover:text-[var(--a-text)]"}`}
+            className={`min-h-11 min-w-0 flex-1 cursor-pointer rounded-[9px] px-1.5 text-center text-[13.5px] font-semibold leading-[17px] transition-colors duration-150 disabled:cursor-default ${FOCUS} ${on ? "bg-[var(--a-panel)] text-[var(--a-text)] shadow-[var(--shadow-sm)] [[data-theme=dark]_&]:bg-[var(--a-text)] [[data-theme=dark]_&]:text-[var(--a-panel)]" : "text-[var(--a-muted)] hover:text-[var(--a-text)]"}`}
           >
             {o.label}
           </button>
@@ -127,3 +128,13 @@ export function FieldLabel({ htmlFor, children, side, id }) {
   );
 }
 export const FIELD = "block w-full rounded-md border-[1.5px] bg-[var(--a-panel)] px-[11px] py-[10px] text-[15px] leading-[21px] text-[var(--a-text)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--a-muted)] focus:border-[var(--a-text)] focus:shadow-[0_0_0_4px_var(--a-focus-ring)]";
+
+/** A drop-down whose arrow sits as far in as its words (the browser's own arrow can't be moved). */
+export function Dropdown({ className = "", children, ...rest }) {
+  return (
+    <span className="relative block w-full min-w-0">
+      <select {...rest} className={`${FIELD} min-h-11 cursor-pointer appearance-none !pe-11 !ps-4 ${className}`}>{children}</select>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-[13px] top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--a-text)]" />
+    </span>
+  );
+}

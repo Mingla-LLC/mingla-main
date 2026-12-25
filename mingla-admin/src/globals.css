@@ -711,3 +711,9 @@ main:has([data-fit-view]) {
   color: var(--color-text-tertiary, #9ca3af);
   pointer-events: none;
 }
+
+/* Issue #4931 — the shared calendar inside the Push drawer only: every target 44 points. */
+.push-when .mc-cal { width: 340px; }
+.push-when .mc-cal__cell { height: 44px; }
+.push-when :is(.mc-cal__day, .mc-cal__nav) { width: 44px; height: 44px; }
+.push-when :is(.mc-cal__time, .mc-cal__btn) { min-height: 44px; }

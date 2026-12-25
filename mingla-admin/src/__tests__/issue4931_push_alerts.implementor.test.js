@@ -148,7 +148,8 @@ describe("building an alert", () => {
     const form = fromIdea(IDEAS[0]);
     assert.equal(estimateView(form, null).number, "Couldn’t count this one");
     assert.equal(estimateView(form, { fits: null, happened: 12, reached: null }).note, "It started 12 times. You can still turn it on.");
-    assert.deepEqual(estimateView(form, { fits: 0, happened: 12, reached: 9 }), { lead: "Last 30 days, it would have gone to", number: "About 0 brands", note: "Out of 9 that reached the wait." });
+    assert.deepEqual(estimateView(form, { fits: 0, happened: 12, reached: 9 }), { lead: "Last 30 days, it would have gone to", number: "0 brands", note: "Out of 9 that reached the wait." });
+    assert.equal(estimateView(form, { fits: 1, happened: 12, reached: 9 }).number, "About 1 brand");
     assert.deepEqual([reachesTooMany({ people_per_day: 51 }), reachesTooMany({ people_per_day: 50 }), reachesTooMany({ people_per_day: null })], [true, false, false]);
     assert.deepEqual(Object.keys(ruleOf(form)), ["app", "starts", "wait", "conditions", "how_often", "opens"], "where it opens changes the count; words never do"); // [TEST-MOD #4931] opening the event leaves saved places out of the server's count
   });

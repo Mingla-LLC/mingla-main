@@ -19,7 +19,7 @@ import { AskDialog } from "./AskDialog";
 import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
 import { WordsFields } from "./WordsFields";
-import { Choice, FIELD, FOCUS, FieldLabel, HINT, Tag } from "./parts";
+import { Choice, Dropdown, FIELD, FieldLabel, FOCUS, HINT, Tag } from "./parts";
 import { fieldEdge } from "./fieldEdge";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled])';
@@ -39,11 +39,11 @@ function Step({ title, first = false, children }) {
 
 function Pick({ label, value, rows, onChange, id, taken = [] }) {
   return (
-    <select id={id} aria-label={id ? undefined : label} value={value} onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${fieldEdge(false)} min-h-11`}>
+    <Dropdown id={id} aria-label={id ? undefined : label} value={value} onChange={(e) => onChange(e.target.value)} className={fieldEdge(false)}>
       {/* What was picked is gone: say so, never show the first choice as if it were the one saved. */}
       {rows.some((r) => r.id === value) ? null : <option value={value} disabled>Pick again</option>}
       {rows.map((r) => <option key={r.id} value={r.id} disabled={r.id !== value && taken.includes(r.id)}>{r.label}</option>)}
-    </select>
+    </Dropdown>
   );
 }
 

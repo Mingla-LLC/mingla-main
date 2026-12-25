@@ -223,14 +223,14 @@ export function PushPage() {
       <div className="relative flex flex-wrap items-end justify-between gap-x-3">
         <Tabs tabs={[...PUSH_TABS]} activeTab={tab} onChange={changeTab} className="flex-1 basis-60" />
         {tab === "schedule" ? null : (
-          <div className="w-full pt-2.5 min-[700px]:absolute min-[700px]:pt-0 min-[700px]:pb-1.5 min-[700px]:end-0 min-[700px]:-top-1.5 min-[700px]:w-[240px]">
+          <div className="w-full pt-2.5 min-[700px]:absolute min-[700px]:end-0 min-[700px]:top-full min-[700px]:w-[240px]">{/* beside the audience pills */}
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} inputClassName="!h-11" className="[&_button]:right-0 [&_button]:grid [&_button]:h-11 [&_button]:w-11 [&_button]:place-items-center" placeholder={tab === "automatic" ? "Search alerts" : "Search sent"} aria-label={tab === "automatic" ? "Search alerts" : "Search sent"} />
           </div>
         )}
       </div>
       <div ref={panel} tabIndex={-1} role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className="-mt-3 min-w-0 outline-none">
         {stale ? (
-          <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--color-error-50)] px-3.5 py-1.5 text-[13.5px] text-[var(--color-error-700)]">
+          <div role="alert" className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--color-error-50)] ${tab === "schedule" ? "" : "min-[700px]:me-[252px]"} px-3.5 py-1.5 text-[13.5px] text-[var(--color-error-700)]`}>
             <span>This didn’t refresh, so it may be out of date.</span>
             <Button variant="secondary" size="sm" className="min-h-11" onClick={read.retry}>Try again</Button>
           </div>

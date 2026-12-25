@@ -14,7 +14,7 @@ import { AskDialog } from "./AskDialog";
 import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
 import { WordsFields } from "./WordsFields";
-import { Choice, FIELD, FieldLabel, HINT, LABEL, Switch } from "./parts";
+import { Choice, Dropdown, FieldLabel, HINT, LABEL, Switch } from "./parts";
 import { fieldEdge } from "./fieldEdge";
 
 const soundWords = (id) => SOUNDS.find((s) => s.id === id)?.label || id;
@@ -124,9 +124,9 @@ export function AlertDrawer({ alert, own, asking = false, onClose, onSave, onSwi
           {base.words?.length > 1 ? (
             <div>
               <FieldLabel htmlFor="alert-outcome">Which words</FieldLabel>
-              <select id="alert-outcome" value={variant} onChange={(e) => { setVariant(e.target.value); setProblem(null); }} className={`${FIELD} ${fieldEdge(false)} min-h-11`}>
+              <Dropdown id="alert-outcome" value={variant} onChange={(e) => { setVariant(e.target.value); setProblem(null); }} className={fieldEdge(false)}>
                 {base.words.map((w) => <option key={w.variant} value={w.variant}>{w.label}{draft.words[w.variant] && changes.words?.[w.variant] !== undefined ? " (changed)" : ""}</option>)}
-              </select>
+              </Dropdown>
             </div>
           ) : null}
           {editable ? (
@@ -141,9 +141,9 @@ export function AlertDrawer({ alert, own, asking = false, onClose, onSave, onSwi
           <div>
             {base.time ? <FieldLabel htmlFor="alert-time">When it goes</FieldLabel> : <p className={LABEL}>When it goes</p>}
             {base.time ? (
-              <select id="alert-time" value={draft.send_time} onChange={(e) => set({ send_time: e.target.value })} className={`${FIELD} ${fieldEdge(false)} min-h-11`}>
+              <Dropdown id="alert-time" value={draft.send_time} onChange={(e) => set({ send_time: e.target.value })} className={fieldEdge(false)}>
                 {base.time.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              </Dropdown>
             ) : null}
             <p className={`mt-1.5 ${HINT}`}>{alertGoesNote(base)}</p>
           </div>

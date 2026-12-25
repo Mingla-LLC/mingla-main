@@ -193,6 +193,7 @@ describe("the page keeps what was typed and says what went wrong", () => {
   });
   it("no answer and too slow are said in plain words, whatever the browser calls them", () => {
     for (const message of ["TypeError: Failed to fetch", "NetworkError when attempting to fetch resource.", "TypeError: Load failed"]) assert.equal(communicationsErrorMessage({ message, code: "" }), "The server didn't answer. Check your connection and try again.");
+    assert.match(communicationsErrorMessage({ code: "42501", message: "not_authorized_or_not_found" }), /^Couldn't retry this one\./);
     assert.equal(communicationsErrorMessage({ code: "57014", message: "canceling statement due to statement timeout" }), "The server took too long. Try again in a moment. (57014)");
   });
   it("sending asks first, and Escape with unsaved words asks first", () => {
@@ -208,6 +209,11 @@ describe("on a phone nothing is cut and nothing jumps", () => {
     const strip = tab.slice(tab.indexOf("function DayStrip"), tab.indexOf("export function Progress"));
     assert.match(strip, /aria-label="Day" className="grid grid-cols-7 /);
     assert.equal(/overflow-x|scrollLeft/.test(strip), false);
+  });
+  it("every drop-down is the one whose arrow lines up, and the calendar is made bigger here only", () => {
+    for (const f of ["PushDrawer", "AlertDrawer", "AlertBuilder"]) assert.equal(/<select/.test(read(`components/push/${f}.jsx`)), false, f);
+    const rules = read("globals.css").match(/^.*\.mc-cal.*$/gm);
+    assert.ok(rules.length > 0 && rules.every((r) => r.startsWith(".push-when ")));
   });
   it("search comes after the tabs at every width, so the tabs stay put", () => {
     const page = read("pages/communications/PushPage.jsx");

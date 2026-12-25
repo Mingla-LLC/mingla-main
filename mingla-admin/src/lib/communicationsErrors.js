@@ -55,6 +55,7 @@ export const COMMUNICATIONS_ERROR_COPY = Object.freeze({
   roadmap_notify_rate_limited: "Hosts were told about a roadmap change less than a minute ago. Try again in a minute.",
   no_published_roadmap: "Publish at least one roadmap card first.",
   campaign_not_reschedulable: "This email already started sending, so it can't be changed.",
+  not_authorized_or_not_found: "Couldn't retry this one. It may be gone, or you may not have access to it.",
   not_authorized: "Only someone with access to this screen can do this.",
   not_found: "It isn't there any more. Reload to see the latest.",
 });

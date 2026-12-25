@@ -153,7 +153,7 @@ export function estimateView(form, counted) {
   }
   return {
     lead: "Last 30 days, it would have gone to",
-    number: `About ${plural(counted.fits, one, many)}`,
+    number: `${counted.fits > 0 ? "About " : ""}${plural(counted.fits, one, many)}`,
     note: recorded(counted.reached) ? `Out of ${count(counted.reached)} that reached the wait.` : `Out of ${count(counted.happened)}.`,
   };
 }
