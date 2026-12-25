@@ -319,6 +319,9 @@ END $t$;
 -- ── Taking turns ────────────────────────────────────────────────────────────
 CREATE TEMP SEQUENCE tries;
 GRANT USAGE ON SEQUENCE tries TO authenticated;
+-- The price of the first reward on someone's points card today.
+CREATE FUNCTION pg_temp.price(p_brand text, p_person text) RETURNS text LANGUAGE sql AS $f$
+  SELECT pg_temp.as_a(p_person, format('public.loyalty_card(%L)', pg_temp.card(p_brand)))->'card'->'pointsChoices'->0->>'price' $f$;
 CREATE FUNCTION pg_temp.jam() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN PERFORM nextval('tries'); PERFORM pg_sleep(current_setting('loy.jam')::numeric); IF current_setting('loy.fail') = 'yes' THEN RAISE lock_not_available; END IF; RETURN NEW; END $f$;
 DO $t$
@@ -338,6 +341,18 @@ BEGIN
       AND EXISTS (SELECT 1 FROM pg_proc w WHERE w.pronamespace = p.pronamespace AND w.proname || '_once' = p.proname AND w.prosrc LIKE '%deadlock_detected OR lock_not_available%' AND has_function_privilege('authenticated', w.oid, 'EXECUTE'))
       AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')),
     'loyalty_admin_once loyalty_attendance_once loyalty_door_card_once loyalty_entry_by_hand_once loyalty_program_save_once loyalty_program_stage_once loyalty_request_once loyalty_reward_give_once loyalty_reward_missing_once loyalty_reward_use_once');
+
+  -- A price that has already gone up stays up when the clock stops.
+  PERFORM pg_temp.brand('sc'); PERFORM pg_temp.live('sc', pg_temp.draft('points', NULL, 200)); PERFORM pg_temp.person('sam');
+  PERFORM public.loyalty_open_visit((public.loyalty_hold_card(pg_temp.card('sc'), pg_temp.u('sam'))).id, pg_temp.prog('sc', 'points'), current_date - 5);
+  PERFORM pg_temp.save('sc', pg_temp.draft('points', NULL, 300));
+  PERFORM pg_temp.later('sc', interval '89 days'); PERFORM pg_temp.eq('S-BEFORE', pg_temp.price('sc', 'sam'), '200');
+  PERFORM pg_temp.later('sc', interval '2 days'); PERFORM pg_temp.eq('S-UP', pg_temp.price('sc', 'sam'), '300');
+  PERFORM public.loyalty_stop_clock(pg_temp.card('sc')); PERFORM pg_temp.eq('S-STAYS', pg_temp.price('sc', 'sam'), '300');
+  PERFORM public.loyalty_stop_clock(pg_temp.card('sc')); PERFORM public.loyalty_start_clock(pg_temp.card('sc')); PERFORM pg_temp.eq('S-AFTER', pg_temp.price('sc', 'sam'), '300');
+  -- One still to come waits for as long as the clock was stopped.
+  PERFORM pg_temp.save('sc', pg_temp.draft('points', NULL, 400)); PERFORM public.loyalty_stop_clock(pg_temp.card('sc'));
+  PERFORM pg_temp.later('sc', interval '100 days'); PERFORM pg_temp.eq('S-WAITS', pg_temp.price('sc', 'sam'), '300');
 
   -- Twenty tickets in one save, and the notes can't be written.
   PERFORM pg_temp.brand('z'); PERFORM pg_temp.event('ze', 'z'); PERFORM pg_temp.live('z', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('zoe'); PERFORM pg_temp.buy('zo', 'ze', 'zoe', 20); PERFORM pg_temp.buy('zp', 'ze', 'zoe', 20); PERFORM pg_temp.buy('zq', 'ze', 'zoe', 20);
