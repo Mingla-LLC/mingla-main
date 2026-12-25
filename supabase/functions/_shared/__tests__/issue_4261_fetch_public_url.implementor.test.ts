@@ -10,7 +10,7 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { fetchPublicUrl, readPublicUrl } from "../agentWebResearch.ts";
+import { fetchPublicUrl, isPrivateIpAddress, readPublicUrl } from "../agentWebResearch.ts";
 
 interface Seen {
   url: string;
@@ -155,4 +155,13 @@ Deno.test("readPublicUrl (Ari) still sends Mingla-Ari-Research/1.0 and today's A
   assertStringIncludes(bounded, `accept: "text/html,text/plain,application/json,application/pdf;q=0.7"`);
   assertStringIncludes(bounded, "timeoutMs: REQUEST_TIMEOUT_MS");
   assertStringIncludes(bounded, "maxRedirects: MAX_REDIRECTS");
+});
+
+Deno.test("isPrivateIpAddress: only addresses on the public internet pass, however they are written", () => {
+  for (const ip of ["127.0.0.1", "10.0.0.1", "100.64.0.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "::", "::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "[::ffff:a9fe:a9fe]", "::7f00:1", "64:ff9b::7f00:1", "fd00::1", "fe80::1", "ff02::1", "2002:7f00:1::", "2001:0:1::1", "2001::1"]) {
+    assertEquals(isPrivateIpAddress(ip), true, ip);
+  }
+  for (const ip of ["93.184.216.34", "100.63.0.1", "198.20.0.1", "2606:4700::6810:84e5", "2a00:1450:4009::200e", "2001:4860:4860::8888", "fcbarcelona.com", "fdj.fr"]) {
+    assertEquals(isPrivateIpAddress(ip), false, ip);
+  }
 });

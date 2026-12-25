@@ -177,9 +177,14 @@ const EXPECTED_PLAN = Object.freeze({
   // [TEST-MOD-APPROVED #4931] Re-derived after #4931 added the one save step gate
   // (issue-4931-one-save-step, +2 batch:A executions: self-test and plain). Read off
   // the plan command as above.
-  executions: 1086,
-  loadsSeconds: [297.0, 297.0, 297.0],
-  counts: [36, 533, 517],
+  // #4764: re-derived after the locally declared accent-colour gate
+  // (issue-4764-accent-text-never-a-fill) added two batch:A executions
+  // (self-test and plain). Read off the plan command as above.
+  // #4931: re-derived after merging origin/main aa17899239: the save step gate and
+  // the accent-colour gate together. Read off the plan command as above.
+  executions: 1088,
+  loadsSeconds: [297.1, 297.2, 297.1],
+  counts: [36, 534, 518],
 });
 
 const tempDir = (label) =>

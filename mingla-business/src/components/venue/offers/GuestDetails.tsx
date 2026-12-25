@@ -217,6 +217,7 @@ export function GuestDetailsCard({
         <Text style={[styles.fieldLabel, { color: palette.secondaryText }]}>Phone (optional)</Text>
         <PhoneInput
           smartEntry
+          showDoneAccessory={false}
           value={d.phoneLocal}
           countryCode={d.phoneCountry}
           onChangePhone={(next: string) => {

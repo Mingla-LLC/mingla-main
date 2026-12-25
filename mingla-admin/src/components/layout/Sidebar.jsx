@@ -57,6 +57,7 @@ import {
   // #4912: City and event report.
   ChartColumn,
   BellPlus, // #4912: New explorer nudge
+  ScanSearch, // #5023: Host city report
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -139,6 +140,7 @@ const ICON_MAP = {
   FileText,
   LayoutTemplate,
   ShieldCheck, // #4962: Email health
+  ScanSearch, // #5023: Host city report
   MapPinCheck,
 };
 

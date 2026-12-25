@@ -136,6 +136,12 @@ export interface SheetProps {
   onClose: () => void;
   children: React.ReactNode;
   snapPoint?: SheetSnapValue;
+  /**
+   * #4764 — native: how much of the sheet should stay visible above the
+   * keyboard, when that is more than the default room for one field. The panel
+   * rises for it, never past the top safe area. FitSheet sets this.
+   */
+  keyboardMinVisible?: number;
   /** Tap on scrim closes sheet. Default `true`. */
   dismissOnScrimTap?: boolean;
   /** Opt-in lock for a transaction that must not be interrupted. Default false. */
@@ -303,6 +309,7 @@ const SheetNative: React.FC<SheetProps> = ({
   onClose,
   children,
   snapPoint = "half",
+  keyboardMinVisible,
   dismissOnScrimTap = true,
   dismissDisabled = false,
   dismissGuard,
@@ -509,6 +516,7 @@ const SheetNative: React.FC<SheetProps> = ({
                 screenHeight={screenHeight}
                 topInset={insets.top}
                 bottomInset={insets.bottom}
+                minVisible={keyboardMinVisible}
               >
               {(panelHeight, keyboardBottomPad) => (
               <Animated.View
@@ -665,11 +673,12 @@ const SheetKeyboardHeight: React.FC<{
   screenHeight: number;
   topInset: number;
   bottomInset: number;
+  minVisible?: number;
   children: (height: number, keyboardBottomPad: number) => React.ReactNode;
-}> = ({ restingHeight, screenHeight, topInset, bottomInset, children }) => {
+}> = ({ restingHeight, screenHeight, topInset, bottomInset, minVisible, children }) => {
   const keyboardHeight = useKeyboardHeight();
   const resting = clampOverlayHeight(restingHeight, screenHeight, topInset);
-  const height = keyboardSheetHeight(restingHeight, keyboardHeight, screenHeight, topInset);
+  const height = keyboardSheetHeight(restingHeight, keyboardHeight, screenHeight, topInset, minVisible);
   const keyboardBottomPad = sheetKeyboardBottomPad(keyboardHeight);
   const restBottomPad = space[6] + bottomInset;
   const layout = React.useMemo<SheetKeyboardLayout>(

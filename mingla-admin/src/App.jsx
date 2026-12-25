@@ -75,6 +75,8 @@ import { RefundOperationsPage } from "./pages/RefundOperationsPage";
 import { CheckoutRecoveryPage } from "./pages/CheckoutRecoveryPage";
 // #4912: Explorer app › City and event report (#/explorer-report), staff only.
 import { ExplorerReportPage } from "./pages/ExplorerReportPage";
+// #5023: Business › Host city report (#/host-city-report), staff only.
+import { HostCityReportPage } from "./pages/HostCityReportPage";
 // #4912: Explorer app › New explorer nudge (#/explorer-save-nudge), staff only.
 import { ExplorerSaveNudgePage } from "./pages/ExplorerSaveNudgePage";
 import { WorkBoardPage } from "./pages/WorkBoardPage";
@@ -171,6 +173,7 @@ const PAGES = {
   placepool: PlacePoolPage,
   // #4912: what explorers did by city and by event (a nightly stored report).
   "explorer-report": ExplorerReportPage,
+  "host-city-report": HostCityReportPage, // #5023
   "explorer-save-nudge": ExplorerSaveNudgePage,
   // ── Growth ── ISSUE-862 WP1: Full Rooms Ad Engine (hash route #/ad-engine).
   "ad-engine": AdEnginePage,

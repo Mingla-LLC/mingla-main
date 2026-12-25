@@ -1485,6 +1485,7 @@ function GuestVenueReservationBody({
             PHONE · REQUIRED
           </Text>
           <PhoneInput
+            showDoneAccessory={false}
             // issue #3380 — formats as typed, follows a pasted +code, autofill.
             smartEntry
             required
