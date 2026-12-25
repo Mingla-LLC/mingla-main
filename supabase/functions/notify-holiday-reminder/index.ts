@@ -7,6 +7,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadProfilesById, type ProfilesReader } from "../_shared/loadProfilesById.ts";
 import { say } from "../_shared/push/words.ts";
+import { endOfToday } from "../_shared/push/momentEnds.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -190,6 +191,7 @@ serve(async (req) => {
           relatedId: holiday.id,
           relatedType: "custom_holiday",
           idempotencyKey: `holiday_reminder:${holiday.id}:${tomorrowDateString}`,
+          valid_until: endOfToday(userTz, now),
           pushOverrides: {
             androidChannelId: "reminders",
           },

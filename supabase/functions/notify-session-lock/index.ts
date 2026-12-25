@@ -216,11 +216,14 @@ serve(async (req: Request) => {
       const d = r.data as { notificationId?: string | null } | null;
       return r.ok && !!d?.notificationId;
     }).length;
+    // #4931: alert settings could not be read, so these come from the queue.
+    const waitingCount = dispatchResults.filter((r) => r.ok && r.data?.reason === "queued").length;
 
     return jsonResponse({
       success: true,
       participants: participants.length,
       delivered: deliveredCount,
+      waiting: waitingCount,
       event,
       message: said.body,
     });

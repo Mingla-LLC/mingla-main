@@ -136,8 +136,8 @@ interface Rule {
 }
 /** A failed read is usually gone a moment later, and not every sender comes back to try again. */
 const RULE_WAITS_MS = [0, 300, 1200];
-async function readRule(client: InboxClient, args: Record<string, unknown>): Promise<Answer | null> {
-  for (const wait of RULE_WAITS_MS) {
+async function readRule(client: InboxClient, args: Record<string, unknown>, comesBack: boolean): Promise<Answer | null> {
+  for (const wait of comesBack ? RULE_WAITS_MS.slice(0, 2) : RULE_WAITS_MS) {
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     try {
       const answer = await client.rpc("push_alert_rule_v1", args);
@@ -158,7 +158,7 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
     p_kind: kind,
     p_outcome: words?.outcome ?? null,
     p_happened_at: input.happenedAt ?? null,
-  });
+  }, input.later === "caller");
   if (answer === null) {
     refuse("not_read");
     return "settings";
@@ -204,14 +204,15 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
   if (saved.ok || (saved.reason !== "settings" && saved.reason !== "unavailable" && saved.reason !== "unread")) return saved;
   await input.meanwhile?.();
   if (input.later === "caller") return saved;
-  return await sendLater(client, input.later) ? { ok: false, reason: "queued" } : saved;
+  return await sendLater(client, { ...input.later, newest: !!input.newestMessageId }) ? { ok: false, reason: "queued" } : saved;
 }
 
 async function saveNow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {
   const { kind, key } = input;
   const { notificationId: _own, ...linked } = withPushLink(kind, input.data);
   const { deepLink: _theirs, notificationId: _older, ...keep } = input.keep ?? {};
-  const data: Data = { ...keep, ...linked };
+  const said = input.happenedAt ?? new Date().toISOString();
+  const data: Data = { ...keep, ...linked, ...(input.newestMessageId ? { newestAt: said } : {}) };
   if (holdsPrivateLink(data)) {
     console.error("[inbox] refused: a private link was handed in", { kind });
     return { ok: false, reason: "private_link" };
@@ -246,6 +247,10 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
     const saved = (row.data ?? {}) as Data;
     const seen = Array.isArray(saved.messageIds) ? saved.messageIds : [saved.messageId];
     const message = input.newestMessageId;
+    // It waited in the queue, and a later message of this chat went before it: that one stays.
+    if (message && !seen.includes(message) && Date.parse(said) < Date.parse(String(saved.newestAt))) {
+      return { ok: true, id, created: false, title: text.title, body: text.body, push: false };
+    }
     if (message && !seen.includes(message)) {
       const answer = await client.from("notifications").update?.({
         title: withoutPrivateLinks(text.title),

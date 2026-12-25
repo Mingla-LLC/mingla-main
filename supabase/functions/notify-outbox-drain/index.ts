@@ -78,6 +78,7 @@ import {
   buildTillReceiptUrl,
   rederiveTillReceiptToken,
 } from "../_shared/venueTillReceiptToken.ts";
+import { momentEnd } from "../_shared/push/momentEnds.ts";
 import { TILL_RECEIPT_CATEGORY } from "../_shared/email/tillReceiptEmail.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
@@ -668,19 +669,41 @@ export async function processGeneric(
   return (await processGenericOutcome(admin, row, url, key)) === "done";
 }
 
+const SETTINGS_UNREAD = "alert_settings_unavailable";
+
 /** Nobody could read this alert's settings, so nothing was tried: it costs no try, and it waits as
  *  long as that lasts. A minute at first, then as long again as it has waited, up to 15. */
 // deno-lint-ignore no-explicit-any
-async function waitForSettings(admin: any, row: Record<string, unknown>, err: unknown): Promise<boolean> {
-  if (!(err instanceof Error) || !err.message.endsWith(": alert_settings_unavailable")) return false;
-  const waited = Date.now() - Date.parse(String(row.created_at));
-  const next = Math.min(Math.max(Number.isFinite(waited) ? waited : 0, 60_000), 15 * 60_000);
+async function waitForSettings(admin: any, row: Record<string, unknown>, why: unknown): Promise<boolean> {
+  if (!(why instanceof Error) || !why.message.endsWith(`: ${SETTINGS_UNREAD}`)) return false;
+  const since = Date.parse(String(row.parked_at ?? ""));
+  const waited = Number.isFinite(since) ? Date.now() - since : 0;
   await admin.from("notification_outbox").update({
     status: "retry_wait",
-    next_attempt_at: new Date(Date.now() + next).toISOString(),
-    last_error: err.message,
-  }).eq("id", row.id);
+    next_attempt_at: new Date(Date.now() + Math.min(Math.max(waited, 60_000), 15 * 60_000)).toISOString(),
+    last_error: why.message,
+    // Since when, for Needs attention in Admin.
+    parked_at: Number.isFinite(since) ? row.parked_at : new Date().toISOString(),
+  }).eq("id", row.id).eq("status", "processing");
   return true;
+}
+const waitsForSettings = (row: Record<string, unknown>) => String(row.last_error ?? "").endsWith(`: ${SETTINGS_UNREAD}`);
+
+// MINGLA-INVARIANT: I-4931-WAITING-DOES-NOT-FLOOD | issue #4931 | What waits for unreadable settings is asked for with one read per run, never sent on its way to find out, so the other alerts of that minute are not held up.
+/** Whether alert settings can be read again. After one failure the answer for this run is no. */
+// deno-lint-ignore no-explicit-any
+export function settingsReader(admin: any): () => Promise<boolean> {
+  let failed = false;
+  return async () => {
+    if (failed) return false;
+    try {
+      const { error } = await admin.rpc("push_alert_rule_v1", { p_kind: "business.order_paid" });
+      failed = !!error;
+    } catch {
+      failed = true;
+    }
+    return !failed;
+  };
 }
 
 // deno-lint-ignore no-explicit-any
@@ -689,8 +712,29 @@ export async function processGenericOutcome(
   row: Record<string, unknown>,
   url: string,
   key: string,
+  settingsRead = settingsReader(admin),
 ): Promise<GenericOutcome> {
   const id = row.id as string;
+  // MINGLA-INVARIANT: I-4931-NOT-AFTER-ITS-MOMENT | issue #4931 | An alert that is only true for a while (momentEnds.ts) is never sent after its end. It is recorded as expired, not as sent.
+  const end = momentEnd(row);
+  if (end !== null && end <= Date.now()) {
+    await admin.from("notification_outbox").update({
+      status: "done",
+      processed_at: new Date().toISOString(),
+      next_attempt_at: null,
+      last_error: "expired",
+    }).eq("id", id).eq("status", "processing");
+    // The alert's own numbers count people by this line, so it may not say sent.
+    const person = String(row.category_key).endsWith("custom_alert") ? (row.payload as { person_id?: number }).person_id : null;
+    if (person) {
+      await admin.from("custom_alert_people").update({ state: "dropped", reason: "event_begun" }).eq("id", person).eq("state", "sent");
+    }
+    return "done";
+  }
+  if (waitsForSettings(row) && !await settingsRead()) {
+    await waitForSettings(admin, row, new Error(String(row.last_error)));
+    return "failed";
+  }
   // The queue every guest moment goes through (guest_moment_enqueue_v1), named after the hold it
   // was first made for (#3720). Nothing waits for the morning any more (#4931). The payload carries
   // the original type/title/body under `legacy`; it is sent on the legacy contract.
@@ -702,7 +746,7 @@ export async function processGenericOutcome(
         status: "failed",
         last_error: "legacy_quiet_hours_payload_missing",
         processed_at: new Date().toISOString(),
-      }).eq("id", id);
+      }).eq("id", id).eq("status", "processing");
       return "failed";
     }
     try {
@@ -719,7 +763,7 @@ export async function processGenericOutcome(
             processed_at: new Date().toISOString(),
             next_attempt_at: null,
             last_error: "no_longer_true",
-          }).eq("id", id);
+          }).eq("id", id).eq("status", "processing");
           return "done";
         }
       }
@@ -756,7 +800,7 @@ export async function processGenericOutcome(
         processed_at: new Date().toISOString(),
         next_attempt_at: null,
         last_error: null,
-      }).eq("id", id);
+      }).eq("id", id).eq("status", "processing");
       return "done";
     } catch (err) {
       if (await waitForSettings(admin, row, err)) return "failed";
@@ -766,7 +810,7 @@ export async function processGenericOutcome(
         attempts,
         next_attempt_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
         last_error: err instanceof Error ? err.message : String(err),
-      }).eq("id", id);
+      }).eq("id", id).eq("status", "processing");
       console.error(
         "[notify-outbox-drain] guest moment failed for",
         id,
@@ -930,7 +974,13 @@ export async function processSource(
   row: Record<string, unknown>,
   url: string,
   key: string,
+  settingsRead = settingsReader(admin),
 ) {
+  // #4931: asked before the claim, because the claim is what counts as a try and there are only 4.
+  if ((row.channel === "inapp" || row.channel === "push") && !await settingsRead()) {
+    await waitForSettings(admin, row, new Error(`notify-dispatch: ${SETTINGS_UNREAD}`));
+    return false;
+  }
   const claimId = crypto.randomUUID();
   const { data: claim, error: claimError } = await admin.rpc(
     "claim_source_refund_notification_delivery",
@@ -1225,6 +1275,7 @@ export async function runNewsLane(
   clock = { now: Date.now, sleep: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)) },
 ): Promise<{ processed: number; failed: number }> {
   const end = clock.now() + NEWS_RUN_MS;
+  const settingsRead = settingsReader(admin);
   let processed = 0;
   let failed = 0;
   while (clock.now() < end) {
@@ -1235,7 +1286,7 @@ export async function runNewsLane(
     }
     const claimed = clock.now();
     const outcomes = await Promise.all(
-      (data.rows as Record<string, unknown>[]).map((row) => processGenericOutcome(admin, row, url, key)),
+      (data.rows as Record<string, unknown>[]).map((row) => processGenericOutcome(admin, row, url, key, settingsRead)),
     );
     for (const outcome of outcomes) outcome === "done" ? processed++ : failed++;
     if (!data.on || data.next_in_ms === null) break;
@@ -1318,10 +1369,11 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   }
   let processed = 0;
   let failed = 0;
+  const settingsRead = settingsReader(admin);
   for (const item of interleave(generic, source)) {
     const outcome: GenericOutcome = item.kind === "generic"
-      ? await processGenericOutcome(admin, item.row, url, key)
-      : (await processSource(admin, item.row, url, key) ? "done" : "failed");
+      ? await processGenericOutcome(admin, item.row, url, key, settingsRead)
+      : (await processSource(admin, item.row, url, key, settingsRead) ? "done" : "failed");
     if (outcome === "done") processed++;
     else failed++;
   }

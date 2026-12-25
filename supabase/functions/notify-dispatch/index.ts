@@ -522,8 +522,12 @@ export function resolveBusinessNotificationChannels(
   return resolved;
 }
 
-/** The words of a pay link push once its link is left out. */
-const withoutPayLine = (body: unknown) => String(body).replace(/\bTap to pay securely\b/, "We sent you a link to pay");
+/** The words of a pay link push once its link is left out: never "Pay $50.00 here:". The link itself went by email. */
+function withoutPayLine(body: unknown): string {
+  const words = String(body).replace(/\bTap to pay securely\b/, "We sent you a link to pay");
+  const said = words.replace(/(\s+(here|at))?\s*:?\s*https?:\/\/\S+|(\s+here)?\s*:\s*$/i, " with the link we sent you").trim();
+  return said === words || /[.!?]$/.test(said) ? said : `${said}.`;
+}
 
 /** The email goes at once and by itself, so what waits in the queue never holds an address. */
 function bellAndPushOnly({ emailTo: _to, emailVariant: _variant, emailCta: _cta, ...rest }: Record<string, unknown>) {

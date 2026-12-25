@@ -19,7 +19,8 @@ interface SendReminderBody {
   orderId?: unknown;
 }
 
-type DeliveryState = "sent" | "failed" | "skipped";
+/** `waiting`: alert settings could not be read, so the push comes from the queue (#4931). */
+type DeliveryState = "sent" | "waiting" | "failed" | "skipped";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -125,6 +126,7 @@ async function sendPush(input: {
       string,
       unknown
     >;
+    if (payload.reason === "queued") return "waiting";
     return payload.pushSent === true ? "sent" : "skipped";
   } catch (err) {
     console.warn(

@@ -1447,7 +1447,7 @@ export interface RsvpChannelInput {
 }
 
 /** Issue #1447 + #4422: what one RSVP channel attempt came to. `deferred`
- * (#4422) means held by the Nigerian operator embargo until `nextAttemptAt`;
+ * (#4422) means held by the Nigerian operator embargo until `nextAttemptAt`, or (#4931) waiting for alert settings;
  * every other outcome has `nextAttemptAt: null`. */
 export interface RsvpChannelResult {
   outcome: "sent" | "retryable" | "terminal" | "ambiguous" | "deferred";
@@ -1500,6 +1500,7 @@ export async function dispatchRsvpChannel(
     }
     const saved = await saveRsvpRow(client, input, input.user_id);
     if (!saved.ok && saved.reason === "off") return SWITCHED_OFF;
+    if (!saved.ok && saved.reason === "settings") return settingsUnread();
     return {
       outcome: saved.ok ? "sent" : rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
       providerMessageId: null,
@@ -1525,6 +1526,7 @@ export async function dispatchRsvpChannel(
     }
     const saved = await saveRsvpRow(client, input, input.user_id);
     if (saved.ok ? !saved.push : saved.reason === "off") return SWITCHED_OFF;
+    if (!saved.ok && saved.reason === "settings") return settingsUnread();
     if (!saved.ok) {
       return {
         outcome: rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
@@ -1654,6 +1656,14 @@ const SWITCHED_OFF: RsvpChannelResult = {
   safeCode: "can_send_denied",
   nextAttemptAt: null,
 };
+
+/** Nobody could read this alert's settings. That is not a try: there are only 8, and it can last longer. */
+const settingsUnread = (): RsvpChannelResult => ({
+  outcome: "deferred",
+  providerMessageId: null,
+  safeCode: "alert_settings_unavailable",
+  nextAttemptAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+});
 
 /** The kind and the ids only: without them the app cannot open the pass. */
 function rsvpData(input: RsvpChannelInput): Record<string, unknown> {

@@ -3,7 +3,7 @@
 // FAILS-ON-REVERT: without the queue in saveInboxRow every test here loses the message; without
 // waitForSettings in the drain "a long failure costs no tries" gives up after three.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { ANNA, broken, db, id, mail, mails, oldProvider, post, queued, reset, type Row, rpcs, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
+import { ANNA, broken, calls, db, id, mail, mails, oldProvider, post, queued, reset, type Row, rpcs, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
 import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../../businessWebOrigin.ts";
 import { scrubbed } from "../privateLinks.ts";
 import { sendPush, type PushPayload } from "../../push-utils.ts";
@@ -70,7 +70,7 @@ test("each payment alert waits, once however often it is asked for, and goes onc
     fresh();
     settings({ on: true });
     await post("notify-dispatch", message);
-    const want = [rows()[0].title, rows()[0].body, rows()[0].deep_link, queued[0].title, queued[0].body, queued[0].link];
+    const want = [rows()[0].title, rows()[0].body, rows()[0].deep_link, queued[0].title, queued[0].body, queued[0].data.deepLink];
 
     fresh();
     settings("unreadable");
@@ -78,7 +78,7 @@ test("each payment alert waits, once however often it is asked for, and goes onc
     assertEquals([rows().length, queued.length, oldProvider.length, waiting().length], [0, 0, 0, 1], name);
     settings({ on: true });
     await drain();
-    assertEquals([rows()[0].title, rows()[0].body, rows()[0].deep_link, queued[0].title, queued[0].body, queued[0].link], want, name);
+    assertEquals([rows()[0].title, rows()[0].body, rows()[0].deep_link, queued[0].title, queued[0].body, queued[0].data.deepLink], want, name);
     await drain();
     await post("notify-dispatch", message);
     assertEquals([rows().length, queued.length, waiting().length, waiting()[0].status], [1, 1, 1, "done"], name);
@@ -146,6 +146,29 @@ test("a pay link is never stored: from the queue the push goes as its row does",
   await drain();
   assertEquals([rows().length, queued.length, queued[0].body], [1, 1, "$20.00 is due. We sent you a link to pay"]);
   assert(!JSON.stringify([rows(), queued]).includes("/pay/"));
+});
+
+// FAILS-ON-REVERT: with only "Tap to pay securely" handled this one reads "Pay $50.00 here:" with nothing after it.
+test("a waiting pay link says what to do in whole words and opens the order", async () => {
+  const link = `${PRODUCTION_BUSINESS_WEB_ORIGIN}/pay/${"a".repeat(43)}`;
+  for (const [body, want] of [
+    [`Pay $50.00 here: ${link}`, "Pay $50.00 with the link we sent you."],
+    ["Pay $50.00 here:", "Pay $50.00 with the link we sent you."],
+    [`Pay ${link} before Friday.`, "Pay with the link we sent you before Friday."],
+    ["Your payment for Rooftop is due soon. Tap to pay securely.", "Your payment for Rooftop is due soon. We sent you a link to pay."],
+    ["Your bank needs you to approve your payment for Rooftop.", "Your bank needs you to approve your payment for Rooftop."],
+  ]) {
+    fresh();
+    settings("unreadable");
+    await post("notify-dispatch", {
+      transientPayLinkPush: true, userId: ANNA, type: "installment_pay_link", title: "Your next payment is due",
+      body, data: { orderId: id(40), url: link }, deepLink: link, oneSignalIdempotencyKey: id(60),
+    }, 202);
+    settings({ on: true });
+    await drain();
+    assertEquals([rows()[0].body, queued[0].body], [want, want]);
+    assert(queued[0].data.deepLink.endsWith(`purchases/order/${id(40)}`), queued[0].data.deepLink);
+  }
 });
 
 test("an address and a private button never go in the queued message", async () => {
@@ -265,4 +288,107 @@ test("an alert that is off sends its email once, also when it is asked again", a
   settings({ on: true });
   await post("notify-dispatch", message);
   assertEquals([mailed().length, rows().length], [1, 1]);
+});
+
+const chat = (n: number, body: string): Row => ({
+  userId: ANNA, type: "board_message_received", title: "Lagos trip", body, data: { sessionId: id(80), messageId: id(n) },
+  idempotencyKey: `board_message:${id(80)}:${ANNA}:1`,
+});
+
+// FAILS-ON-REVERT: sendLater used to answer "queued" for the second message and keep the first.
+test("of two group chat messages that wait, the newest is the one that comes, once", async () => {
+  for (const meanwhile of ["pending", "retry_wait", "failed", "done"]) {
+    fresh();
+    settings("unreadable");
+    await post("notify-dispatch", chat(81, "first"), 202);
+    waiting()[0].status = meanwhile;
+    assertEquals((await post("notify-dispatch", chat(82, "second"), 202)).reason, "queued");
+    assertEquals([waiting().length, waiting()[0].payload.legacy.body, waiting()[0].status], [1, "second", "pending"], meanwhile);
+    settings({ on: true });
+    await drain();
+    await drain();
+    assertEquals([rows().map((r) => r.body), queued.map((q) => q.body)], [["second"], ["second"]], meanwhile);
+  }
+});
+
+// FAILS-ON-REVERT: without newestAt the older message takes the row back and rings after the newer one.
+test("a chat message that waited does not take the place of a newer one that went before it", async () => {
+  for (const wasThere of [false, true]) {
+    fresh();
+    settings({ on: true });
+    if (wasThere) await post("notify-dispatch", chat(83, "before"));
+    queued.length = 0;
+    settings("unreadable");
+    await post("notify-dispatch", chat(81, "first"), 202);
+    settings({ on: true });
+    await new Promise((later) => setTimeout(later, 5));
+    await post("notify-dispatch", chat(82, "second"));
+    await drain();
+    assertEquals([rows().map((r) => r.body), queued.map((q) => q.body), waiting()[0].status], [["second"], ["second"], "done"], String(wasThere));
+  }
+});
+
+test("a chat message that comes while the queue is sending the one before it is not lost", async () => {
+  fresh();
+  settings("unreadable");
+  await post("notify-dispatch", chat(81, "first"), 202);
+  let second: Promise<Row> | null = null;
+  rpcs.push_alert_rule_v1 = () => {
+    if (second) return down();
+    // The run holds the first message now. The second arrives while the settings still cannot be read for it.
+    second = post("notify-dispatch", chat(82, "second"), 202);
+    return second.then(() => ({ on: true })) as unknown as Row;
+  };
+  await drain();
+  assertEquals([rows().map((r) => r.body), waiting()[0].status], [["first"], "pending"]);
+  settings({ on: true });
+  await drain();
+  assertEquals([rows().map((r) => r.body), queued.map((q) => q.body), waiting()[0].status], [["second"], ["first", "second"], "done"]);
+});
+
+// FAILS-ON-REVERT: without momentEnd in the drain each of these arrives after its end.
+test("an alert that is only true for a while is dropped after its end; a sale still comes", async () => {
+  const past = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const wait = (row: Row): Row => ({ id: crypto.randomUUID(), user_id: ANNA, contact: null, status: "pending", attempts: 0, created_at: past(120), ...row });
+  const old = (type: string, message: Row): Row => ({
+    category_key: "legacy_quiet_hours_push", idempotency_key: `quiet_hours:${type}`,
+    payload: { legacy: { userId: ANNA, type, title: "a", body: "b", data: {}, idempotencyKey: type, quietHoursRetry: false, ...message } },
+  });
+  for (const [row, comes] of [
+    [old("calendar_reminder_today", { valid_until: past(1) }), false],
+    [old("calendar_reminder_today", { valid_until: past(-60) }), true],
+    [old("event_reminder_guest", { data: { startsAt: past(5) } }), false],
+    [old("business.order_paid", {}), true],
+    [{ category_key: "legacy_quiet_hours_push", idempotency_key: "quiet_hours:r", payload: { legacy: { ...buyer("buyer_event_reminder", { reserved_for: past(3) }) } } }, false],
+    [{ category_key: "custom_alert", payload: { person_id: 7, valid_until: past(1) }, idempotency_key: "custom_alert:7" }, false],
+    [{ ...buyer("buyer_event_reminder", { reserved_for: past(3) }) }, false],
+    [{ ...buyer("buyer_refund_issued", { amount_cents: 5000, currency: "USD" }) }, true],
+  ] as [Row, boolean][]) {
+    fresh();
+    settings({ on: true });
+    db.notification_categories.push({ key: "buyer_event_reminder", active: true, default_channels: ["inapp", "push"] });
+    db.notification_outbox = [wait(row)];
+    db.custom_alert_people = [{ id: 7, state: "sent" }];
+    await drain();
+    assertEquals(db.custom_alert_people[0].state, row.payload.person_id ? "dropped" : "sent");
+    assertEquals([rows().length, queued.length, waiting()[0].status, waiting()[0].last_error], comes ? [1, 1, "done", null] : [0, 0, "done", "expired"], JSON.stringify(row));
+  }
+});
+
+// FAILS-ON-REVERT: without settingsReader in the drain every waiting alert goes to notify-dispatch and its two tries.
+test("what waits is asked for with one read per run and does not hold up the others", async () => {
+  fresh();
+  settings("unreadable");
+  for (const [, message] of SEVEN) await post("notify-dispatch", message, 202);
+  await drain();
+  assertEquals(new Set(waiting().map((w) => w.status)), new Set(["retry_wait"]));
+  const since = waiting().map((w) => w.parked_at);
+  assert(since.every(Boolean));
+  calls.length = 0;
+  await drain();
+  assertEquals(calls.filter((c) => c.fn === "push_alert_rule_v1").length, 1);
+  assertEquals(waiting().map((w) => w.parked_at), since);
+  settings({ on: true });
+  await drain();
+  assertEquals([rows().length, queued.length], [7, 7]);
 });

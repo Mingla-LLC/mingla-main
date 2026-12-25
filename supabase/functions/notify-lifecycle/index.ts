@@ -126,6 +126,7 @@ export async function handler(
             ...say("trial_ending", "all", {}),
             data: { deepLink: "mingla://subscription" },
             idempotencyKey: `trial_ending:${s.user_id}:${trialEndDate}`,
+            valid_until: s.trial_ends_at,
             pushOverrides: {
               androidChannelId: "general",
               buttons: [{ id: "upgrade", text: "Upgrade" }],

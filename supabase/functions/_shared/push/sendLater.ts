@@ -12,30 +12,38 @@ export interface LaterMessage {
   key: string | null;
   /** What notify-dispatch was asked, or would be asked, to send. */
   message: Record<string, unknown>;
+  /** The key is shared by the messages of one chat: what waits is always the newest one. */
+  newest?: boolean;
 }
 
+// MINGLA-INVARIANT: I-4931-QUEUED-IS-QUEUED | issue #4931 | True means this very message is in the queue. A newer message of the same chat takes the place of the one that waits, even while a run is sending that one: the run only finishes a row it still holds.
 /** Puts the message in the queue, once per key. False when it could not be put there. */
 export async function sendLater(client: InboxClient, later: LaterMessage): Promise<boolean> {
   const own = later.key || `once:${crypto.randomUUID()}`;
   const key = `quiet_hours:${own}`;
+  // Nothing is saved in the bell yet, so the next try saves it.
   const keyName = "category_key" in later.message ? "idempotency_key" : "idempotencyKey";
+  const payload = { legacy: { ...scrubbed(later.message) as Record<string, unknown>, [keyName]: own, quietHoursRetry: false } };
   try {
     const { error } = await client.from("notification_outbox").insert({
       category_key: "legacy_quiet_hours_push",
       user_id: later.userId,
       brand_id: later.brandId || null,
       contact: later.contact ?? null,
-      // Nothing is saved in the bell yet, so the next try saves it.
-      payload: { legacy: { ...scrubbed(later.message) as Record<string, unknown>, [keyName]: own, quietHoursRetry: false } },
+      payload,
       idempotency_key: key,
       status: "pending",
     }) as unknown as { error: unknown };
     if (!error) return true;
     if ((error as { code?: unknown }).code !== "23505") return false;
-    // It is there already. One the queue had given up on gets another go.
-    const again = await client.from("notification_outbox").update?.({ status: "pending", attempts: 0, next_attempt_at: null, processed_at: null })
-      .eq("idempotency_key", key).eq("status", "failed");
-    return !!again && !again.error;
+    // It is there already. One that is finished gets another go: its own key keeps that to one alert.
+    const now = new Date().toISOString();
+    const again = { payload, status: "pending", attempts: 0, next_attempt_at: null, processed_at: null, last_error: null, created_at: now };
+    // deno-lint-ignore no-explicit-any
+    const mine = (client as any).from("notification_outbox").update(again).eq("idempotency_key", key);
+    const { data, error: failed } = await (later.newest ? mine : mine.in("status", ["done", "failed"])).select("id");
+    // Nothing to change: the same message waits already, or is on its way.
+    return !failed && (!later.newest || data?.length > 0);
   } catch {
     return false;
   }

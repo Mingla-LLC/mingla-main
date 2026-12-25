@@ -49,11 +49,14 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
   const found = rows.filter((row) =>
     [...url.searchParams].every(([column, filter]) => {
       if (["select", "limit", "order", "on_conflict", "columns", "or"].includes(column)) return true;
-      const [, op, want] = /^(eq|neq|gte|in|is)\.(.*)$/s.exec(filter) ?? [];
+      const [, op, want] = /^(eq|neq|gte|gt|lte|lt|in|is)\.(.*)$/s.exec(filter) ?? [];
       const have = value(row, column);
       if (op === "eq") return String(have) === want;
       if (op === "neq") return String(have) !== want;
       if (op === "gte") return String(have) >= want;
+      if (op === "gt") return String(have) > want;
+      if (op === "lte") return String(have) <= want;
+      if (op === "lt") return String(have) < want;
       if (op === "in") return want.slice(1, -1).replaceAll('"', "").split(",").includes(String(have));
       return op === "is" ? have === null || have === undefined : false;
     })
@@ -71,6 +74,7 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
     for (const row of found) Object.assign(row, body);
     return json(found);
   }
+  if (Array.isArray(body)) for (const more of body.slice(1)) rows.push({ id: crypto.randomUUID(), ...more });
   const row: Row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(Array.isArray(body) ? body[0] : body) };
   if (row.idempotency_key && rows.some((r) => r.idempotency_key === row.idempotency_key && (name !== "notification_deliveries" || (r.channel === row.channel && !r.notification_id)))) {
     return json({ code: "23505", message: "duplicate key" }, 409);
@@ -95,7 +99,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (rpc) {
     calls.push({ fn: rpc, args: body ?? {} });
     if (rpcs[rpc]) {
-      const answer = rpcs[rpc](body ?? {});
+      const answer = await rpcs[rpc](body ?? {});
       return answer instanceof Response ? answer : json(answer);
     }
     if (rpc === "push_route_v1") return json(route);

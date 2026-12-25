@@ -379,7 +379,7 @@ Deno.test("a reminder that waited in the queue is asked about again: untrue is t
     globalThis.fetch = (() => { posts += 1; return Promise.resolve(answer(200, { success: true })); }) as typeof fetch;
     const admin = {
       rpc: (name: string) => Promise.resolve({ data: name === "guest_moment_still_true_v1" ? still : null, error: null }),
-      from: () => ({ update: (row: Any) => { updates.push(row); return { eq: () => Promise.resolve({ error: null }) }; } }),
+      from: () => ({ update: (row: Any) => { updates.push(row); const chain = { eq: () => chain, then: (ok: (v: Any) => void) => ok({ error: null }) }; return chain; } }),
     };
     try {
       await processGenericOutcome(admin, { id: "r1", category_key: "legacy_quiet_hours_push",
