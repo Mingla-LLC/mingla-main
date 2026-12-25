@@ -2600,7 +2600,9 @@ const venueOpsAction = writeTool(
       default:
         throw new ToolError("INVALID_ARGS", `unknown action ${action}`);
     }
-    return await invokeFn(client, "venue-order-staff", body);
+    return await invokeFn(client, "venue-order-staff", body, undefined, {
+      serverSentence: true,
+    });
   },
 );
 

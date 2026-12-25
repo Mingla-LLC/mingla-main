@@ -488,6 +488,37 @@ export interface InvokeFnOptions {
    * a generic detail word only means this writer's refusal here.
    */
   refusals?: Readonly<Record<string, string>>;
+  /**
+   * #5022 — this writer words its own refusals for staff: a 4xx answer is
+   * `{ error: <code>, message: <sentence> }`, and nothing went ahead. The
+   * sentence is passed on as it is. A 5xx is not a refusal: the outcome may be
+   * unknown, so it stays EDGE_FAILED.
+   */
+  serverSentence?: boolean;
+}
+
+/** The writer's own sentence on a 4xx answer, else null. */
+async function invokeRefusalSentence(
+  error: { context?: unknown },
+): Promise<string | null> {
+  const context = error.context as
+    | { status?: unknown; clone?: () => { json?: () => Promise<unknown> } }
+    | null
+    | undefined;
+  const status = context?.status;
+  if (typeof status !== "number" || status < 400 || status >= 500) return null;
+  try {
+    const body = await context?.clone?.().json?.() as
+      | { error?: unknown; message?: unknown }
+      | null
+      | undefined;
+    if (typeof body?.error === "string" && typeof body.message === "string") {
+      return body.message.trim() || null;
+    }
+  } catch {
+    // Not JSON, or already consumed: no sentence to pass on.
+  }
+  return null;
 }
 
 /** The `detail` (or `code`) of a non-2xx edge answer, else null. */
@@ -532,6 +563,14 @@ export async function invokeFn<T = unknown>(
       Object.hasOwn(options.refusals, detail)
     ) {
       throw new ToolError(DOMAIN_REFUSED_CODE, options.refusals[detail]);
+    }
+    const sentence = options?.serverSentence
+      ? await invokeRefusalSentence(error)
+      : null;
+    if (sentence) {
+      throw new ToolError(DOMAIN_REFUSED_CODE, sentence, {
+        user_reason: sentence,
+      });
     }
     const refusal = await ariDomainRefusalFromInvoke(error);
     if (refusal) throw refusal;

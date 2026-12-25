@@ -3,7 +3,10 @@
 import {
   assert,
   assertEquals,
+  assertRejects,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { DOMAIN_TOOLS } from "../agentDomainTools.ts";
+import { invokeFn, normalizeAriToolError, ToolError } from "../agentToolHelpers.ts";
 import {
   computeVenueOrderMoney,
   venueOrderErrorCopy,
@@ -67,4 +70,79 @@ Deno.test("#5022 cancelling a round on a sent bill is refused in words", () => {
   assertEquals(venueOrderErrorStatus("round_on_sent_bill"), 409);
   const words = venueOrderErrorCopy("round_on_sent_bill", "staff") ?? "";
   assert(words.includes("can't be cancelled now") && !words.includes("\u2014"), words);
+});
+
+const ID = "11111111-1111-4111-8111-111111111111";
+/** A client whose edge call answers this status and body. */
+const answers = (status: number, body: unknown) => ({
+  functions: {
+    invoke: () =>
+      Promise.resolve({
+        data: null,
+        error: {
+          message: "Edge Function returned a non-2xx status code",
+          context: new Response(
+            typeof body === "string" ? body : JSON.stringify(body),
+            { status },
+          ),
+        },
+      }),
+  },
+});
+/** What Ari is told when a venue action is refused with this answer. */
+const ariHears = async (status: number, body: unknown) => {
+  const tool = DOMAIN_TOOLS.find((t) => t.name === "venue_ops_action");
+  assert(tool);
+  const error = await assertRejects(
+    () =>
+      tool.executor(
+        { brand_id: ID, venue_id: ID, action: "transition", order_id: ID, to: "cancelled" },
+        answers(status, body) as never,
+        ID,
+      ) as Promise<unknown>,
+    ToolError,
+  );
+  return normalizeAriToolError(error);
+};
+
+Deno.test("#5022 Ari passes on the server's own sentence when a venue action is refused", async () => {
+  for (
+    const code of [
+      "round_on_sent_bill",
+      "tab_bill_already_sent",
+      "transition_not_allowed",
+    ] as const
+  ) {
+    const message = venueOrderErrorCopy(code, "staff");
+    assert(message);
+    const heard = await ariHears(venueOrderErrorStatus(code), { error: code, message });
+    assertEquals(
+      [heard.code, heard.message, heard.user_reason],
+      ["DOMAIN_REFUSED", message, message],
+    );
+  }
+});
+
+Deno.test("#5022 only a worded refusal is passed on: no sentence, a server fault or another function stays as it was", async () => {
+  const said = "Something went wrong. Nothing has been charged.";
+  for (
+    const [status, body] of [
+      [500, { error: "internal_error", message: said }],
+      [502, { error: "payment_intent_create_failed", message: said }],
+      [403, { error: "not_authorized" }],
+      [409, { error: "refund_window_closed", message: null }],
+      [409, { message: said }],
+      [409, { error: "x", message: "  " }],
+      [409, "not json"],
+    ] as const
+  ) {
+    const heard = await ariHears(status, body);
+    assertEquals(heard.code, "EDGE_FAILED", JSON.stringify(body));
+    assert(heard.user_reason !== said);
+  }
+  const other = await assertRejects(
+    () => invokeFn(answers(409, { error: "x", message: said }) as never, "some-function", {}),
+    ToolError,
+  );
+  assertEquals(other.code, "EDGE_FAILED");
 });
