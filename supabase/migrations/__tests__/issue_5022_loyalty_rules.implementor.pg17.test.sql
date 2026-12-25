@@ -18,7 +18,7 @@
 -- loyalty_start_clock and W-STOP-INSIDE fails; let a stop or the switch end before
 -- it began and W-SAME-MOMENT fails; lock a guest before their account, or work the queue without the card, and Q-ORDER fails; write to an account that is gone and Q-GONE fails; leave guests' own deals, closing programs or the measured
 -- spend out of loyalty_card_share and G-RATCHET, G-CLOSING or G-ADD fails; drop
--- PT409 from a handler and B-PT409 or B-ALL-FOUR fails; go back to a sweep of
+-- PT409 from a handler and B-PT409 or B-ALL-FOUR fails; tell someone about a clash in the last step, or keep a real failure there quiet, and B-NIGHT fails; go back to a sweep of
 -- eight days and W-FOUND fails; drop loyalty_flag_moved and W-PAUSED fails; hold a day to today's prices or give in one pass and W-ROOM or W-MAKES-ROOM fails; read
 -- only the open pause in loyalty_reconcile and W-SAME fails; close at once and
 -- W-KEPT fails; reopen a round on its old deal and W-UNDO fails; drop
@@ -664,6 +664,7 @@ CREATE FUNCTION pg_temp.jam() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN PERFORM nextval('tries'); PERFORM pg_sleep(current_setting('loy.jam')::numeric); IF current_setting('loy.fail') = 'yes' THEN RAISE lock_not_available; END IF; RETURN NEW; END $f$;
 DO $t$
 DECLARE v_def text; v_from timestamptz; v_ms numeric; r jsonb; v_was bigint;
+  v_code text;
 BEGIN
   -- The database picked us to give way, twice.
   v_def := pg_get_functiondef('public.loyalty_reward_missing_once(uuid)'::regprocedure);
@@ -683,11 +684,22 @@ BEGIN
   PERFORM pg_temp.eq('B-ALL-FOUR', (SELECT string_agg(DISTINCT p.proname, ' ') FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, '\mWHEN\s+((?:(?!\mTHEN\M).)*?)\s+THEN\M', 'g') m
       WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(my_)?loyalty_' AND m[1] ~ 'deadlock_detected|lock_not_available|serialization_failure|PT409|40001|40P01|55P03'
         AND NOT (m[1] ~ 'deadlock_detected|40P01' AND m[1] ~ 'lock_not_available|55P03' AND m[1] ~ 'serialization_failure|40001' AND m[1] ~ 'PT409')), NULL);
-  PERFORM pg_temp.eq('B-HANDLERS all sixteen of them', (SELECT count(*)::text FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, 'SQLSTATE ''PT409''', 'g') m WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^loyalty_'), '16');
+  PERFORM pg_temp.eq('B-HANDLERS all seventeen of them', (SELECT count(*)::text FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, 'SQLSTATE ''PT409''', 'g') m WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^loyalty_'), '17');
   PERFORM pg_temp.eq('B-EVERY call that changes something takes another go', (SELECT string_agg(p.proname, ' ' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^loyalty_.*_once$'
       AND EXISTS (SELECT 1 FROM pg_proc w WHERE w.pronamespace = p.pronamespace AND w.proname || '_once' = p.proname AND w.prosrc LIKE '%deadlock_detected OR lock_not_available%' AND has_function_privilege('authenticated', w.oid, 'EXECUTE'))
       AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')),
     'loyalty_admin_once loyalty_attendance_once loyalty_door_card_once loyalty_entry_by_hand_once loyalty_program_save_once loyalty_program_stage_once loyalty_request_once loyalty_reward_give_once loyalty_reward_missing_once loyalty_reward_use_once');
+
+  -- The last step of a round: someone else saving is for the next round, and nobody is told. Anything else is told.
+  v_def := pg_get_functiondef('public.loyalty_nightly()'::regprocedure);
+  FOREACH v_code IN ARRAY ARRAY['55P03', '40P01', '40001', 'PT409', '22012'] LOOP
+    DELETE FROM public.loyalty_alerts WHERE kind = 'nightly_failed';
+    EXECUTE format('CREATE OR REPLACE FUNCTION public.loyalty_nightly() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO %L AS $x$ BEGIN RAISE EXCEPTION %L USING ERRCODE = %L; END $x$', '', 'night', v_code);
+    r := public.loyalty_care();
+    PERFORM pg_temp.eq('B-NIGHT ' || v_code, (r->>'failed') || (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'nightly_failed'), CASE v_code WHEN '22012' THEN '11' ELSE '10' END);
+  END LOOP;
+  EXECUTE v_def; DELETE FROM public.loyalty_alerts WHERE kind = 'nightly_failed'; DELETE FROM public.loyalty_job_runs WHERE job = 'nightly' AND day = current_date;
+  PERFORM pg_temp.ok('B-NIGHT the next round does it', jsonb_typeof(public.loyalty_care()->'nightly') = 'object');
 
   -- Everyone takes turns in one order: a guest's account, then the guest, as deleting an account does; and
   -- the switch takes the cards' rounds before the cards, as the daily look does.

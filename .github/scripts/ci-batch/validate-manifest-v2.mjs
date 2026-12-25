@@ -1019,7 +1019,8 @@ export function phase3dContractDigest(manifest) {
 // #5023 City report: migration 20290320004023_issue_5023_city_report registered after 20290319013281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it reads the private-event, address-privacy, card-price and brand-visibility functions they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #5022 (discount money): migrations 20290401000000-20290401090000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists. Migration 20290402007000 (the Feature Guide entry) registered after them; it only adds one row to the #3720 guide tables, which both filtered replays build, so neither skips it; its pg17 suite and sidecar added to both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5d2ed1c4cd0afd723cdbe9cb26edbcb88dd52b1075c14ad2d6582c53d7a3d966";
+// #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "5bd70f6d14bb5ea5b99014b2665445a4f3c66c7086dfce8779805671c4808089";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

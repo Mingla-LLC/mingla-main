@@ -701,42 +701,38 @@ END $fn$;
 -- soon as loyalty comes back on for all of Mingla, from any time at all
 -- (p_brand_id). It compares what is true with what the card says, so nothing
 -- that has been worked out is looked at again.
+-- One insert, card by card by the card's id, then by note: two sweeps at once
+-- wait for each other's notes in the same order, so neither blocks the other.
 CREATE FUNCTION public.loyalty_sweep(p_brand_id uuid DEFAULT NULL) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_n integer := 0; v_total integer := 0; v_from timestamptz := CASE WHEN p_brand_id IS NULL THEN now() - interval '8 days' ELSE '-infinity' END;
+DECLARE v_n integer := 0; v_from timestamptz := CASE WHEN p_brand_id IS NULL THEN now() - interval '8 days' ELSE '-infinity' END;
 BEGIN
   INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT u.brand_id, u.kind, u.id, 'earn', (extract(epoch FROM u.at) * 1000000)::bigint FROM public.loyalty_unanswered(p_brand_id, v_from) u
+  SELECT n.brand_id, n.kind, n.id, n.action, n.source FROM (
+    SELECT u.brand_id, u.kind, u.id, 'earn' AS action, (extract(epoch FROM u.at) * 1000000)::bigint::text AS source FROM public.loyalty_unanswered(p_brand_id, v_from) u
+    UNION ALL
+    -- Checked in when nobody knew whose it was, and somebody has claimed it since.
+    SELECT q.brand_id, q.subject_kind, q.subject_id, 'owner', 'found:' || o.id
+      FROM public.loyalty_queue q CROSS JOIN LATERAL (SELECT public.loyalty_owner(q.subject_kind, q.subject_id) AS id) o
+     WHERE q.outcome = 'no_account' AND q.subject_kind <> 'order' AND q.created_at > v_from AND (p_brand_id IS NULL OR q.brand_id = p_brand_id)
+       AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = q.subject_kind AND s.subject_id = q.subject_id)
+       AND public.loyalty_serving(q.brand_id) AND o.id IS NOT NULL
+    UNION ALL
+    (SELECT DISTINCT c.brand_id, s.kind, s.subject_id, 'undo', (extract(epoch FROM s.checked_in_at) * 1000000)::bigint::text
+      FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed'
+      JOIN public.loyalty_sources s ON s.program_id = g.id AND s.stands AND NOT s.by_hand AND s.checked_in_at > v_from
+      LEFT JOIN public.tickets t ON s.kind = 'ticket' AND t.id = s.subject_id
+      LEFT JOIN public.event_rsvps r ON s.kind = 'rsvp' AND r.id = s.subject_id
+      LEFT JOIN public.event_rsvp_guests x ON s.kind = 'rsvp_guest' AND x.id = s.subject_id
+     WHERE (p_brand_id IS NULL OR c.brand_id = p_brand_id) AND s.kind IN ('ticket','rsvp','rsvp_guest')
+       AND COALESCE(t.used_at, r.checked_in_at, x.checked_in_at) IS NULL)
+    UNION ALL
+    (SELECT DISTINCT m.brand_id, 'ticket', m.ticket_id, 'money', 'found:' || m.paid || ':' || m.kept || ':' || COALESCE((extract(epoch FROM m.changed_at) * 1000000)::bigint, 0) FROM public.loyalty_money_moved(p_brand_id, v_from) m)
+  ) n LEFT JOIN public.loyalty_cards k ON k.brand_id = n.brand_id
+  ORDER BY k.id, n.kind, n.id, n.action, n.source
   ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
-  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
-
-  -- Checked in when nobody knew whose it was, and somebody has claimed it since.
-  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT q.brand_id, q.subject_kind, q.subject_id, 'owner', 'found:' || o.id
-    FROM public.loyalty_queue q CROSS JOIN LATERAL (SELECT public.loyalty_owner(q.subject_kind, q.subject_id) AS id) o
-   WHERE q.outcome = 'no_account' AND q.subject_kind <> 'order' AND q.created_at > v_from AND (p_brand_id IS NULL OR q.brand_id = p_brand_id)
-     AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = q.subject_kind AND s.subject_id = q.subject_id)
-     AND public.loyalty_serving(q.brand_id) AND o.id IS NOT NULL
-  ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
-  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
-
-  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT DISTINCT c.brand_id, s.kind, s.subject_id, 'undo', (extract(epoch FROM s.checked_in_at) * 1000000)::bigint::text
-    FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed'
-    JOIN public.loyalty_sources s ON s.program_id = g.id AND s.stands AND NOT s.by_hand AND s.checked_in_at > v_from
-    LEFT JOIN public.tickets t ON s.kind = 'ticket' AND t.id = s.subject_id
-    LEFT JOIN public.event_rsvps r ON s.kind = 'rsvp' AND r.id = s.subject_id
-    LEFT JOIN public.event_rsvp_guests x ON s.kind = 'rsvp_guest' AND x.id = s.subject_id
-   WHERE (p_brand_id IS NULL OR c.brand_id = p_brand_id) AND s.kind IN ('ticket','rsvp','rsvp_guest')
-     AND COALESCE(t.used_at, r.checked_in_at, x.checked_in_at) IS NULL
-  ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
-  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
-
-  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT DISTINCT m.brand_id, 'ticket', m.ticket_id, 'money', 'found:' || m.paid || ':' || m.kept || ':' || COALESCE((extract(epoch FROM m.changed_at) * 1000000)::bigint, 0) FROM public.loyalty_money_moved(p_brand_id, v_from) m
-  ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
-  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
-  RETURN v_total;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
 END $fn$;
 
 -- The server only. Two runs at once share the work and never do it twice.
