@@ -220,13 +220,13 @@ const canDoorScanFromRank = (rank: number): boolean =>
 
 export default function GuestDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
-  const { touch, watch } = useListTouch();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string | string[];
     guestId: string | string[];
   }>();
   const eventId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const { touch, watch } = useListTouch(eventId);
   const rawGuestId = Array.isArray(params.guestId)
     ? params.guestId[0]
     : params.guestId;

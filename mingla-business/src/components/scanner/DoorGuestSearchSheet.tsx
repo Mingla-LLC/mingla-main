@@ -261,7 +261,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       ? SEARCH_FAILED
       : null;
 
-  const { touch, watch } = useListTouch();
+  const { touch, watch } = useListTouch(eventId);
   const results = query.data?.orders ?? [];
   // issue #3281 — the admitted guest's extras from an answer read after the
   // admission, marked for the day admitted. Nothing while it is refreshing,

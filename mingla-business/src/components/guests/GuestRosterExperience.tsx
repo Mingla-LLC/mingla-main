@@ -533,7 +533,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   textFromMyPhoneBody,
 }) => {
   const insets = useSafeAreaInsets();
-  const { touch, watch } = useListTouch();
+  const { touch, watch } = useListTouch(eventId);
   const { isWideDesktop } = useResponsiveLayout();
   const [filter, setFilter] = useState<GuestRosterFilter>("all");
   const [sort, setSort] = useState<GuestRosterSort>("action_priority");

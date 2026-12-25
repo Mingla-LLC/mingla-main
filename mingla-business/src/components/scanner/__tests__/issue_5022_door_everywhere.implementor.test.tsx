@@ -432,11 +432,15 @@ describe.each(doors)("%s", (_name, element) => {
     const later = defer();
     mockRpc.mockImplementation(() => later.promise);
     await open(element());
-    const [root] = screen!.root.findAll((node) => node.type === "View" && node.props.onStartShouldSetResponderCapture !== undefined);
-    expect(root.props.onStartShouldSetResponderCapture()).toBe(false);
-    later.go((await loyaltyOn("", { p_ref: NOBODY })));
+    const watched = (): Found[] =>
+      screen!.root.findAll((node) => node.type === "View" && node.props.onStartShouldSetResponderCapture !== undefined);
+    expect(watched()).toHaveLength(0);
+    await wait(1100);
+    later.go(await loyaltyOn("", { p_ref: NOBODY }));
     await settle();
     expect(byId("door-loyalty-open")).toHaveLength(0);
+    const [root] = watched();
+    expect(root.props.onStartShouldSetResponderCapture()).toBe(false);
     await wait(STILL_MS - 400);
     expect(root.props.onMoveShouldSetResponderCapture()).toBe(false);
     await wait(600);
@@ -458,7 +462,7 @@ it("under the camera the card leaves the bottom bar to the scan log below it", a
 });
 
 describe("the button, later on", () => {
-  const button = (isIn = true) => <LoyaltyCardButton eventId={mockEventId} guestName="Ada O." isIn={isIn} touch={{ current: null }} onPress={jest.fn()} />;
+  const button = (isIn = true) => <LoyaltyCardButton eventId={mockEventId} guestName="Ada O." isIn={isIn} touch={{ current: 0 }} onPress={jest.fn()} />;
 
   it("asks again a minute after nobody answered, and not after a no", async () => {
     jest.useFakeTimers();
@@ -469,6 +473,7 @@ describe("the button, later on", () => {
       await pass(59_000);
       expect(refs()).toHaveLength(1);
       mockRpc.mockImplementation(loyaltyOn);
+      await pass(3_000);
       await pass(2_000);
       expect(refs()).toHaveLength(2);
       expect(byId("door-loyalty-open")).toHaveLength(1);
@@ -481,6 +486,18 @@ describe("the button, later on", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("a guest checked in while the list is open gets it once the list is still, so the row below doesn't move first", async () => {
+    await open(button());
+    await act(async () => screen!.unmount());
+    await act(async () => { screen = TestRenderer.create(button(false)); });
+    await wait(1100);
+    await act(async () => void (screen as any).update(button(true)));
+    await wait(STILL_MS - 500);
+    expect(byId("door-loyalty-open")).toHaveLength(0);
+    await wait(700);
+    expect(byId("door-loyalty-open")).toHaveLength(1);
   });
 
   it("forgets at sign-out, and an answer for the last person is dropped", async () => {
@@ -504,6 +521,7 @@ describe("the button, later on", () => {
     mockRpc.mockImplementation(loyaltyOff);
     await press(byId("door-loyalty-open")[0]);
     await shows("They don’t have a loyalty card here yet.");
+    await wait(STILL_MS + 200);
     expect(byId("door-loyalty-open")).toHaveLength(0);
   });
 });

@@ -236,7 +236,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventId,
   eventTitle, focusGuestId = null }) => {
   const insets = useSafeAreaInsets();
-  const { touch, watch } = useListTouch();
+  const { touch, watch } = useListTouch(eventId);
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
   const setStatus = useSetRsvpStatus(eventId);
