@@ -298,6 +298,7 @@ SELECT pg_temp.clock('2031-06-07 08:10+00');
 SELECT pg_temp.eq(pg_temp.told('event_day'), 'admin,admin,finance,finance,manager,manager,marketer,marketer,owner,owner', 'H-9 the team, once per event, however often the clock runs');
 SELECT pg_temp.ok(pg_temp.says('event_day') LIKE '%Afro Night is tonight | Doors at 7:00 PM. 3 tickets sold. | mingla-business://event/' || :'e' || '%', 'H-9 doors in the event''s own time, live tickets only');
 SELECT pg_temp.ok(pg_temp.says('event_day') LIKE '%Rooftop Hang is today | Doors at 12:00 PM. 1 person going. | mingla-business://rsvp/' || :'r' || '%', 'H-9 an RSVP event counts who is approved');
+SELECT pg_temp.eq((SELECT string_agg(DISTINCT left(payload->>'title', 7) || ' ' || to_char((payload->>'valid_until')::timestamptz AT TIME ZONE 'UTC', 'DD HH24:MI'), ', ') FROM public.notification_outbox WHERE category_key = 'business.event_day'), 'Afro Ni 07 18:00, Rooftop 07 11:00', 'H-9 it is true until the start');
 SELECT pg_temp.eq(pg_temp.told('door_duty'), 'door,scanner,scanner', 'H-9 door duty: people put on the door, not every manager and nobody removed');
 SELECT pg_temp.eq(pg_temp.says('door_duty', 'door'), 'You''re on the door tonight | Afro Night. Doors at 7:00 PM. | mingla-business://event/' || :'e', 'H-9 door duty says which event and when');
 SET LOCAL session_replication_role = replica;

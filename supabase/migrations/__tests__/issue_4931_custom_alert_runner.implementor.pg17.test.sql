@@ -95,6 +95,7 @@ SELECT pg_temp.saves('ben', 'Supper'), pg_temp.saves('ben', 'place-1'), pg_temp.
 SELECT pg_temp.tick() \g /dev/null
 SELECT pg_temp.eq((SELECT string_agg(category_key || '|' || (payload->>'title') || '|' || (payload->>'body') || '|' || (payload->>'button') || '|' || (payload->>'sound') || '|' || replace(payload->>'deep_link', pg_temp.id('Supper')::text, '<id>'), ' / ' ORDER BY payload->>'body') FROM public.notification_outbox),
   'custom_alert|Still up for Supper?|Hi Ben, places are going.|See it|list|mingla://event/<id> / custom_alert|Still up for Supper?|Hi, places are going.|See it|list|mingla://event/<id>', 'CA-3 filled in, for someone who gave no name too; opening the event leaves saved places out');
+SELECT pg_temp.ok((SELECT bool_and((payload->>'valid_until')::timestamptz = (SELECT start_at FROM public.event_dates WHERE id = pg_temp.id('Supper-day'))) FROM public.notification_outbox), 'CA-3 about an event: true until it begins');
 SELECT pg_temp.ok((SELECT bool_and(o.payload->>'eventId' = pg_temp.id('Supper')::text AND o.payload->>'brandId' = pg_temp.id('lantern')::text AND o.payload->>'alert_id' = :'a' AND o.idempotency_key = 'custom_alert:' || p.id AND o.payload->>'person_id' = p.id::text)
   FROM public.notification_outbox o JOIN public.custom_alert_people p ON p.user_id = o.user_id), 'CA-3 it knows its event and its line');
 SELECT pg_temp.clear();
