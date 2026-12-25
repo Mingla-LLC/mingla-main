@@ -41,8 +41,11 @@ const updateEq = jest.fn(() => ({
   then: (cb: () => void) => cb(),
 }));
 const updateFn = jest.fn(() => ({ eq: updateEq }));
+// #4931: reading goes through the inbox function, not a direct write.
+const rpcFn = jest.fn((_name: string, _args: unknown) => Promise.resolve({ data: ["n"], error: null }));
 jest.mock("../supabase", () => ({
   supabase: {
+    rpc: (name: string, args: unknown) => rpcFn(name, args),
     from: jest.fn(() => ({ update: updateFn })),
   },
 }));
@@ -65,6 +68,7 @@ import {
 beforeEach(() => {
   mockBrandId = "brand-123";
   updateFn.mockClear();
+  rpcFn.mockClear();
   updateEq.mockClear();
   trackFn.mockClear();
 });
@@ -292,7 +296,9 @@ describe("processBusinessNotification", () => {
         stashDeferred,
       },
     );
-    expect(updateFn).toHaveBeenCalledTimes(1); // read_at + push_clicked UPDATE
+    expect(rpcFn).toHaveBeenCalledWith("inbox_read_v1", { p_app: "host", p_ids: ["n-1"], p_brand: null });
+    expect(updateFn).toHaveBeenCalledTimes(1); // the push_clicked stamp only
+    expect(updateFn).toHaveBeenCalledWith({ push_clicked: true, push_clicked_at: expect.any(String) });
     expect(updateEq).toHaveBeenCalledWith("id", "n-1");
     expect(push).toHaveBeenCalledWith("/brand/brand-123/payments");
     expect(stashDeferred).not.toHaveBeenCalled();

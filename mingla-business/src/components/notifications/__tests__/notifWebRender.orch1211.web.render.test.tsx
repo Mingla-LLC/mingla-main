@@ -60,11 +60,16 @@ const populatedRow = {
 // TurboModule registry (absent under the node web render). It is NOT the element
 // under assertion (the inbox state TEXT is) — stub it to a no-op.
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
+jest.mock("../../ui/Spinner", () => ({ Spinner: () => null })); // Button's, same reason
 
 // The inbox hook's module reaches services/supabase → expo modules, which need
 // native modules absent here. The screen takes only types and pure rules from it.
 jest.mock("../../../hooks/useHostInbox", () => ({}));
 jest.mock("../../../hooks/useBusinessNotifications", () => ({}));
+jest.mock("../../../services/supabase", () => ({ supabase: {} }));
+jest.mock("../../../services/mixpanelService", () => ({ mixpanelService: { track: () => undefined } }));
+jest.mock("../../../store/currentBrandStore", () => ({ useCurrentBrandStore: { getState: () => ({ currentBrandId: "b1" }) } }));
+jest.mock("expo-router", () => ({}));
 
 import type { HostInbox } from "../../../hooks/useHostInbox";
 import { BusinessNotificationsScreen } from "../BusinessNotificationsScreen";

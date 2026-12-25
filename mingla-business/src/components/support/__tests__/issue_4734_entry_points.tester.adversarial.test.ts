@@ -40,6 +40,8 @@ describe("E1 the old console has no callers", () => {
 describe("E2 staff reach Support from one entry (the M), plus Back and pushes", () => {
   test("every code path to /team?tab=support is accounted for", () => {
     expect(hits(/\/team\?tab=support/)).toEqual([
+      // #4931: the "Mingla team" row, for someone who is only on the support rota.
+      "app/notifications.tsx",
       "app/support/inbox.tsx",
       "src/components/minglaTeam/teamBadge.tsx",
       "src/components/support/SupportThreadCore.tsx",

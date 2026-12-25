@@ -43,6 +43,12 @@
  */
 
 import { BUSINESS_ONELINK_BRANDED_DOMAIN } from "../src/constants/storeLinks";
+import {
+  HELP_AND_SUPPORT_ROUTE,
+  NOTIFICATIONS_NEWS_ROUTE,
+  NOTIFICATIONS_ROUTE,
+  notificationsUpdateRoute,
+} from "../src/constants/supportHostFacing";
 
 /** Where anything unrecognised lands. `app/index.tsx` gates home-vs-sign-in. */
 const HOME = "/";
@@ -171,11 +177,11 @@ const SERVED_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
 function retiredCommunityPath(effectivePath: string): string | null {
   const [head, section, id] = effectivePath.split("/").filter((part) => part.length > 0);
   if (head !== "community") return null;
-  if (section === undefined) return "/account/support";
-  if (section !== "announcement") return "/notifications";
+  if (section === undefined) return HELP_AND_SUPPORT_ROUTE;
+  if (section !== "announcement") return NOTIFICATIONS_ROUTE;
   return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id ?? "")
-    ? `/notifications?update=${id}`
-    : "/notifications?open=news";
+    ? notificationsUpdateRoute(id)
+    : NOTIFICATIONS_NEWS_ROUTE;
 }
 
 /** `scheme:` prefix per RFC 3986. Anything without one is a relative path (R-1). */

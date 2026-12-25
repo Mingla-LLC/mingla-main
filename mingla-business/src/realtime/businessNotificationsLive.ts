@@ -15,17 +15,18 @@ import type { QueryClient } from "@tanstack/react-query";
 import { supabase } from "../services/supabase";
 import { postHogService } from "../services/postHogService";
 import { type InboxRow, ledgerOf, patchRows, placeOf, putIn, takeOut } from "../utils/businessInbox";
-// The inbox row shape (hooks/useBusinessNotifications BusinessNotification). Declared here, not
-// imported, so this lazy chunk adds no edge back to the hook (I-PROPOSED-K require cycles).
-interface BusinessNotification extends InboxRow {
-  [column: string]: unknown;
-}
 import {
   NOTIFICATIONS_LIVE_FLAG,
   acquireNotificationsLive,
   stopNotificationsLive,
   type NotificationsLiveDeps,
 } from "./notificationsLive";
+
+// The inbox row shape (hooks/useBusinessNotifications BusinessNotification). Declared here, not
+// imported, so this lazy chunk adds no edge back to the hook (I-PROPOSED-K require cycles).
+interface BusinessNotification extends InboxRow {
+  [column: string]: unknown;
+}
 
 export { notePostgresNotification, stopNotificationsLive } from "./notificationsLive";
 

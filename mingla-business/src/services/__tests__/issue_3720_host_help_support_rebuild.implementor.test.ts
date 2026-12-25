@@ -42,11 +42,12 @@ describe("#3720 Host Help & Support rebuild", () => {
   test("Admin authors the action fields; the Host app no longer reads the announcement tables", () => {
     const service = read("mingla-business/src/services/communityService.ts");
     const migration = read("supabase/migrations/20271108073720_issue_3720_host_help_support.sql");
-    const admin = read("mingla-admin/src/components/community/AnnouncementsPanel.jsx");
+    const admin = read("mingla-admin/src/components/push/PushDrawer.jsx");
     expect(service).not.toContain("community_announcements");
     expect(migration).toContain("issue_3720_admin_upsert_announcement");
     expect(migration).toContain("Independent Host");
-    expect(admin).toContain("What you need to do · optional");
-    expect(admin).toContain("Linked roadmap card · optional");
+    // #4931: Admin's Push page took over writing these; roadmap cards are not linked any more.
+    expect(admin).toContain("What they need to do");
+    expect(admin).toContain('htmlFor="push-button"');
   });
 });

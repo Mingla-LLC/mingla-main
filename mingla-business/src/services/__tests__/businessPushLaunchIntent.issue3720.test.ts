@@ -25,6 +25,8 @@ import {
 
 jest.mock("../supabase", () => ({
   supabase: {
+    // #4931: reading goes through the inbox function.
+    rpc: () => Promise.resolve({ data: [], error: null }),
     from: () => ({
       update: () => ({
         eq: () => ({

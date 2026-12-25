@@ -26,6 +26,7 @@ type Row = {
   read_at: string | null;
   deleted_at: string | null;
   in_app_suppressed_at: string | null;
+  stack: string | null;
 };
 
 const USER = "49430000-0000-4000-b130-0000000000a1";
@@ -136,6 +137,7 @@ const row = (id: string, s: number, type = "business.order_paid"): Row => ({
   read_at: null,
   deleted_at: null,
   in_app_suppressed_at: null,
+  stack: null,
 });
 
 const settle = async (): Promise<void> => {

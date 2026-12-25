@@ -88,6 +88,41 @@ describe("resolvePushOpen", () => {
   });
 });
 
+// Every place an Admin push or a custom alert can open (the server's destination list).
+const PLACES: [string, string, string][] = [
+  ["home", "mingla-business://(tabs)/home", "/(tabs)/home"],
+  ["create_event", "mingla-business://event/create", "/event/create"],
+  ["payments", `mingla-business://brand/${BRAND}/payments`, `/brand/${BRAND}/payments`],
+  ["website", `mingla-business://brand/${BRAND}/website`, `/brand/${BRAND}/website`],
+  ["discounts", `mingla-business://brand/${BRAND}/discounts`, `/brand/${BRAND}/discounts`],
+  ["followers", "mingla-business://(tabs)/marketing/people", "/(tabs)/marketing/people"],
+  ["community", "mingla-business://community", "/account/support"],
+];
+
+describe.each(["business.custom_alert", "business.mingla_update"])("%s opens each place it can name", (type) => {
+  test.each(PLACES)("%s", async (_name, deepLink, target) => {
+    const log: string[] = [];
+    const outcome = await openPushData(
+      { type, notificationId: ITEM, recipientId: ME, deepLink },
+      {
+        brandStoreReady: async () => undefined,
+        currentBrandId: () => CURRENT,
+        currentUserId: async () => ME,
+        recipient: async () => "mine",
+        readItem: async () => ({ found: true, brandId: BRAND }),
+        isOnBrand: async () => true,
+        switchBrand: (brand) => log.push(`switch ${brand}`),
+        closeOnTop: () => undefined,
+        push: (to) => log.push(to),
+        notice: (title) => log.push(title),
+      },
+    );
+    expect(outcome).toBe("opened");
+    // A brand's own page is opened as that brand; the others leave the brand alone.
+    expect(log).toEqual(deepLink.includes("://brand/") ? [`switch ${BRAND}`, target] : [target]);
+  });
+});
+
 describe("openPushData", () => {
   let log: string[];
   let deps: PushOpenDeps;
