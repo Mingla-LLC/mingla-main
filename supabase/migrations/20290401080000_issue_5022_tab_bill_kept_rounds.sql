@@ -631,11 +631,13 @@ BEGIN
   END IF;
   -- #5022: a cancel takes the sitting first, then the round (the order the
   -- tab close and the bill take them in), so it cannot cross a bill going out.
-  -- A Till check has no waiter-tab bill and is locked by the Till.
+  -- While the Till runs there is no such bill to cross: the close is refused
+  -- (tab_on_till), and a round on an open check is not cancelled from here at
+  -- all (below). A Till row alone proves nothing: opening any tab writes one.
   IF p_to='cancelled' THEN
     PERFORM 1 FROM public.venue_order_sessions s
     WHERE s.id=(SELECT o.session_id FROM public.venue_orders o WHERE o.id=p_order_id)
-      AND NOT EXISTS (SELECT 1 FROM public.venue_till_sales t WHERE t.session_id=s.id)
+      AND NOT public.issue_4490_till_enabled(s.venue_id)
     FOR NO KEY UPDATE;
   END IF;
   SELECT * INTO v_order FROM public.venue_orders WHERE id=p_order_id FOR UPDATE;
