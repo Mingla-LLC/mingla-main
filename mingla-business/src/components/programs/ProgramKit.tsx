@@ -386,6 +386,7 @@ export function ListRow({
   accessibilityLabel,
   leading,
   compact = false,
+  wrap = false,
   action,
   tag,
   testID,
@@ -400,6 +401,8 @@ export function ListRow({
   leading?: React.ReactNode;
   /** One line for the title and one for the subtitle (list rows, not details). */
   compact?: boolean;
+  /** #5022 — a compact row whose subtitle wraps instead of being cut short. */
+  wrap?: boolean;
   /**
    * #3872 — a second control on the row (Send). Rendered as a SIBLING of the
    * row's pressable area, never inside it: a button inside a button is
@@ -447,7 +450,7 @@ export function ListRow({
           {tag ? <StatusTag label={tag.label} tone={tag.tone} /> : null}
         </View>
         {subtitle ? (
-          <Text style={styles.rowSubtitle} numberOfLines={compact ? 1 : 3}>
+          <Text style={styles.rowSubtitle} numberOfLines={wrap ? undefined : compact ? 1 : 3}>
             {subtitle}
           </Text>
         ) : null}

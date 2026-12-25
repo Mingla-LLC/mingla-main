@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind } from "@mingla/loyalty-contract";
 
 import { useResponsiveLayout } from "../../../hooks/useResponsiveLayout";
-import { cardOf, useLoyaltyHostCard } from "../../../hooks/useLoyaltyHost";
+import { latestOf, useLoyaltyHostCard } from "../../../hooks/useLoyaltyHost";
 import { programMoney } from "../../../utils/creatorProgramFormat";
 import {
   ListGroup,
@@ -39,7 +39,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
   const [headStart, setHeadStart] = useState(false);
   useRefreshOnFocus(refetch);
 
-  const card = cardOf(query);
+  const card = latestOf(query);
   const giving = card?.headStart != null && !card.headStart.done;
   useEffect(() => {
     if (!giving) return;

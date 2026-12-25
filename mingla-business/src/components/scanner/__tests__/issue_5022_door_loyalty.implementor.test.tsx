@@ -84,6 +84,7 @@ for (const name of ["Button", "Pill", "Sheet", "EmptyState", "Icon", "IconChrome
 jest.mock("../../../wrappers/SmartScrollView", () => ({ ScrollView: mockProbe("ScrollView") }));
 
 const { fetchDoorCard, readDoorCard, sendDoorAction, DOOR_CARD_WAIT_MS } = require("../loyalty/doorLoyaltyService");
+const { doorRewardsHeight } = require("../loyalty/doorRewardsHeight");
 const { DoorGuestSearchPanel } = require("../DoorGuestSearchSheet");
 const Scanner = require("../../../../app/event/[id]/scanner/index").default;
 
@@ -361,6 +362,69 @@ describe("handing it over", () => {
       await shows(message);
     },
   );
+
+  const refuseGiving = (code: string, now: unknown): void => {
+    const message = (examples as any).refusals[code];
+    mockRpc.mockImplementation((name: string) => answers(name === "loyalty_reward_give" ? { ok: false, code, message } : now));
+  };
+
+  it("already used elsewhere: looks again and shows it as given", async () => {
+    await openWith();
+    refuseGiving("already_used", given());
+    await press("door-loyalty-given");
+    await shows("Already used.");
+    expect(doorCalls()).toHaveLength(1);
+    for (const id of ["door-loyalty-given", "door-loyalty-cant", "door-loyalty-age"]) expect(byId(id)).toHaveLength(0);
+    expect(byId("door-loyalty-undo")).toHaveLength(1);
+  });
+
+  it.each<[string, unknown]>([
+    ["expired", { ok: true, door: { ...good().door, rewards: [] } }],
+    ["not_on_now", good()],
+    ["blackout", null],
+  ])("a settled refusal never leaves Given there: %s", async (code, now) => {
+    await openWith();
+    refuseGiving(code, now);
+    await press("door-loyalty-given");
+    await shows((examples as any).refusals[code]);
+    expect(byId("door-loyalty-given")).toHaveLength(0);
+    expect(byId("door-loyalty-cant")).toHaveLength(0);
+  });
+
+  it("a passing problem keeps Given live, and the next tap works", async () => {
+    await openWith();
+    for (const trouble of [
+      () => answers({ ok: false, code: "busy", message: (examples as any).refusals.busy }),
+      () => Promise.reject(new Error("down")),
+    ]) {
+      mockRpc.mockImplementation(trouble);
+      await press("door-loyalty-given");
+      expect(byId("door-loyalty-problem")).toHaveLength(1);
+      expect(byId("door-loyalty-given")[0].props.disabled).toBe(false);
+    }
+    mockRpc.mockImplementation(() => answers(given()));
+    await press("door-loyalty-given");
+    expect(byId("door-loyalty-problem")).toHaveLength(0);
+    expect(byId("door-loyalty-undo")).toHaveLength(1);
+  });
+
+  it("two rewards: shows whole rows, or the next one's title and nothing under it", async () => {
+    await openWith((door) => door.rewards.push({ ...door.rewards[0], rewardId: "r-2" }));
+    const size = async (height: number): Promise<number> => {
+      for (const at of [0, 1]) {
+        await act(async () => {
+          const row = byId("door-loyalty-reward")[at];
+          (row as any).findAll((node: Found) => node.type === "Text" && node.props.onLayout)[0].props.onLayout({ nativeEvent: { layout: { y: 12, height: 28 } } });
+          row.props.onLayout({ nativeEvent: { layout: { y: 0, height } } });
+        });
+      }
+      return byId("door-loyalty-rewards")[0].props.style.maxHeight;
+    };
+    // The test screen is 1334 tall, so the list may take 600.
+    expect(await size(200)).toBe(200 + 16 + 200);
+    expect(await size(400)).toBe(400 + 16 + 40 + 4);
+    expect(doorRewardsHeight([{ height: 700, title: 40 }], 16, 600)).toBe(700);
+  });
 
   it("says so when Given gets no answer", async () => {
     mockRpc.mockImplementation(() => Promise.reject(new Error("down")));

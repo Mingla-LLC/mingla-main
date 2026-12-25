@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyHostProgram, LoyaltyStageAction } from "@mingla/loyalty-contract";
 
 import { useResponsiveLayout } from "../../../hooks/useResponsiveLayout";
-import { cardOf, useLoyaltyHostCard } from "../../../hooks/useLoyaltyHost";
+import { latestOf, useLoyaltyHostCard } from "../../../hooks/useLoyaltyHost";
 import { programMoney } from "../../../utils/creatorProgramFormat";
 import {
   ListGroup,
@@ -40,7 +40,7 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
   const query = useLoyaltyHostCard(brandId);
   const [sheet, setSheet] = useState<{ action: LoyaltyStageAction; open: boolean }>({ action: "stop", open: false });
   useRefreshOnFocus(query.refetch);
-  const card = cardOf(query);
+  const card = latestOf(query);
   const program = card?.programs.find((row) => row.programId === programId) ?? null;
   const back = brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing";
   const ask = (action: LoyaltyStageAction): void => setSheet({ action, open: true });

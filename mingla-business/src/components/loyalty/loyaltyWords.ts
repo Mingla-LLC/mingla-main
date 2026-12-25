@@ -62,9 +62,6 @@ export function percent(bps: number): string {
 
 export const kindName = (kind: LoyaltyProgramKind): string => (kind === "visits" ? "Visits" : "Points");
 
-/** "A free cocktail" in the middle of a sentence. */
-export const midTitle = (title: string): string => title.replace(/^(A|An|The|Your) /, (word) => word.toLowerCase());
-
 export function dealLine(deal: LoyaltyDeal): string {
   if (deal.kind === "visits") {
     const reward = deal.rewards[0];

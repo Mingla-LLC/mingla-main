@@ -125,3 +125,12 @@ it("waits for sign-in before asking, so an early refusal can't hide the card", a
   mockAuth.isAuthReady = true;
   expect(await open()).toContain("Loyalty");
 });
+
+it("the loyalty line wraps on a narrow phone, and no other row changes", async () => {
+  mockRpc.mockResolvedValue(card());
+  await open();
+  const cut = (text: string): boolean =>
+    screen!.root.findAll((node) => typeof node.type === "string" && node.children[0] === text && /line-clamp|WebkitLineClamp|textOverflow|r-WebkitLineClamp/i.test(JSON.stringify(node.props))).length > 0;
+  expect(cut("210 people · 9 rewards owed")).toBe(false);
+  expect(cut("Hire creators to make videos")).toBe(true);
+});

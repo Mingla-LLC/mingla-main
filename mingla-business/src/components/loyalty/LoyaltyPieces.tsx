@@ -14,7 +14,7 @@ import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
-import { keepLastWords, kindName, midTitle } from "./loyaltyWords";
+import { dealLine, keepLastWords, kindName } from "./loyaltyWords";
 
 export function sayDone(message: string): void {
   const id = nextToastEntryId();
@@ -75,7 +75,7 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
       <>
         <View style={styles.faceHead}>
           <Text style={styles.faceKind}>Visits</Text>
-          <Text style={styles.faceDeal}>{`${midTitle(deal.rewards[0]?.title ?? "")} at ${need}`}</Text>
+          <Text style={styles.faceDeal}>{keepLastWords(dealLine(deal))}</Text>
         </View>
         <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {Array.from({ length: need }, (_, index) => (
@@ -85,14 +85,11 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
       </>
     );
   }
-  const cheapest = [...deal.rewards].sort((a, b) => Number(a.price) - Number(b.price))[0];
   return (
     <>
       <View style={styles.faceHead}>
         <Text style={styles.faceKind}>0 points</Text>
-        <Text style={styles.faceDeal}>
-          {cheapest ? `${midTitle(cheapest.title)} at ${Number(cheapest.price).toLocaleString("en-US")}` : ""}
-        </Text>
+        <Text style={styles.faceDeal}>{keepLastWords(dealLine(deal))}</Text>
       </View>
       <View style={styles.bar} />
     </>

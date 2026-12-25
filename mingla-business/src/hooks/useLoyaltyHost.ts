@@ -29,6 +29,7 @@ import type {
 
 import {
   answerLoyaltyRequest,
+  canTryAgain,
   changeLoyaltyVisit,
   fetchLoyaltyAttendance,
   fetchLoyaltyCountables,
@@ -67,9 +68,9 @@ export function useLoyaltyHostCard(brandId: string | null): UseQueryResult<Loyal
   });
 }
 
-/** The card, unless the last answer was a refusal: switched off means gone, not out of date. */
-export const cardOf = (query: { data?: LoyaltyHostCard; error: Error | null }): LoyaltyHostCard | undefined =>
-  query.error instanceof LoyaltyRefusedError ? undefined : query.data;
+/** What was read, unless the last answer was a refusal: switched off means gone, not out of date. */
+export const latestOf = <T>(query: { data?: T; error: Error | null }): T | undefined =>
+  query.error && !canTryAgain(query.error) ? undefined : query.data;
 
 /** The sums for a draft. Null draft: not ready to ask yet. */
 export function useLoyaltyQuote(
@@ -103,9 +104,10 @@ export function useSaveLoyaltyProgram(brandId: string): UseMutationResult<
     onSuccess: (answer) => {
       if (answer.saved) void refresh();
     },
-    // The sheet or the form shows why, in the server's words.
+    // The sheet or the form shows why, in the server's words. A refusal means
+    // things moved on, so the card is read again.
     onError: (error: Error) => {
-      if (error instanceof LoyaltyRefusedError && error.code === "changed_elsewhere") void refresh();
+      if (!canTryAgain(error)) void refresh();
     },
   });
 }
@@ -116,11 +118,19 @@ export function useLoyaltyStagePreview(
   target: { programId: string; action: LoyaltyStageAction; expected: number } | null,
 ): UseQueryResult<LoyaltyStaged, Error> {
   const ready = useReady();
+  const refresh = useRefreshBrand(brandId);
   return useQuery<LoyaltyStaged, Error>({
     ...READ,
     gcTime: 0,
     queryKey: loyaltyHostKeys.stage(brandId, target?.programId, target?.action, target?.expected),
-    queryFn: () => stageLoyaltyProgram({ ...(target as NonNullable<typeof target>), preview: true }),
+    queryFn: async () => {
+      try {
+        return await stageLoyaltyProgram({ ...(target as NonNullable<typeof target>), preview: true });
+      } catch (error) {
+        if (!canTryAgain(error)) void refresh();
+        throw error;
+      }
+    },
     enabled: ready && target !== null,
   });
 }
@@ -186,6 +196,7 @@ export function useChangeLoyaltyVisit(
       client.setQueryData(loyaltyHostKeys.person(brandId, holderId), person);
       void refresh();
     },
+    onError: () => void refresh(),
   });
 }
 

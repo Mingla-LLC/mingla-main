@@ -5,8 +5,8 @@ import { useLocalSearchParams } from "expo-router";
 import type { LoyaltyPersonDetail, LoyaltyRewardState } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../../constants/designSystem";
-import { cardOf, useChangeLoyaltyVisit, useLoyaltyHostCard, useLoyaltyPerson } from "../../../hooks/useLoyaltyHost";
-import { loyaltyProblemWords } from "../../../services/loyaltyHostService";
+import { latestOf, useChangeLoyaltyVisit, useLoyaltyHostCard, useLoyaltyPerson } from "../../../hooks/useLoyaltyHost";
+import { canTryAgain, loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import {
   Card,
   FieldError,
@@ -47,10 +47,10 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
   const brandId = oneParam(params.id);
   const holderId = oneParam(params.holderId);
   const query = useLoyaltyPerson(brandId, holderId);
-  const card = cardOf(useLoyaltyHostCard(brandId));
+  const card = latestOf(useLoyaltyHostCard(brandId));
   const [fixing, setFixing] = useState<{ action: "add" | "remove"; on: string } | null>(null);
   useRefreshOnFocus(query.refetch);
-  const person = query.data;
+  const person = latestOf(query);
   const canFix = card?.can.fix === true;
 
   return (
@@ -73,7 +73,7 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
         ) : undefined
       }
       overlay={
-        person && brandId && holderId ? (
+        person && canFix && brandId && holderId ? (
           <VisitSheet brandId={brandId} person={person} fixing={fixing} onClose={() => setFixing(null)} />
         ) : undefined
       }
@@ -225,16 +225,19 @@ function VisitSheet({
       testID="loyalty-visit-sheet"
       footer={
         <>
-          <Button
-            label={adding ? "Add the visit" : "Take it off"}
-            variant={adding ? "primary" : "destructive"}
-            size="lg"
-            fullWidth
-            loading={change.isPending}
-            disabled={change.isPending}
-            onPress={send}
-            testID="loyalty-visit-save"
-          />
+          {/* Another day or reason can fix an add. A visit that can't come off, can't. */}
+          {!adding && change.error && !canTryAgain(change.error) ? null : (
+            <Button
+              label={adding ? "Add the visit" : "Take it off"}
+              variant={adding ? "primary" : "destructive"}
+              size="lg"
+              fullWidth
+              loading={change.isPending}
+              disabled={change.isPending}
+              onPress={send}
+              testID="loyalty-visit-save"
+            />
+          )}
           <Button label="Go back" variant="secondary" size="lg" fullWidth disabled={change.isPending} onPress={onClose} />
         </>
       }

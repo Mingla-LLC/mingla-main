@@ -8,7 +8,7 @@ import type { LoyaltyHostCard, LoyaltyHostProgram, LoyaltyStageAction, LoyaltySt
 
 import { color, space, type } from "../../constants/designSystem";
 import { useLoyaltyStagePreview, useStageLoyaltyProgram } from "../../hooks/useLoyaltyHost";
-import { LoyaltyRefusedError, loyaltyProblemWords } from "../../services/loyaltyHostService";
+import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../services/loyaltyHostService";
 import { programMoney } from "../../utils/creatorProgramFormat";
 import { ListGroup, ProgramButton, ProgramLoading, SectionLabel } from "../programs/ProgramKit";
 import { Button } from "../ui/Button";
@@ -147,6 +147,10 @@ export function LoyaltyStageSheet({
   const problem = change.error ?? (preview.data ? null : preview.error);
   const stale = problem instanceof LoyaltyRefusedError && problem.code === "changed_elsewhere";
   const answer = preview.data?.preview;
+  // Refused for good: there's nothing to confirm. Only a passing problem, or
+  // someone else's change, leaves the button there.
+  const over = problem !== null && !canTryAgain(problem) && !stale;
+  const askAgain = !answer && problem !== null && canTryAgain(problem);
 
   const confirm = (): void => {
     if (!program) return;
@@ -172,18 +176,20 @@ export function LoyaltyStageSheet({
       testID={`loyalty-stage-${action}`}
       footer={
         <>
+          {over ? null : (
+            <Button
+              label={askAgain ? "Try again" : words.confirm}
+              variant={!askAgain && (action === "delete" || action === "close") ? "destructive" : "primary"}
+              size="lg"
+              fullWidth
+              loading={change.isPending || (askAgain && preview.isFetching)}
+              disabled={askAgain ? preview.isFetching : !answer || change.isPending || stale}
+              onPress={askAgain ? () => void preview.refetch() : confirm}
+              testID="loyalty-stage-confirm"
+            />
+          )}
           <Button
-            label={words.confirm}
-            variant={action === "delete" || action === "close" ? "destructive" : "primary"}
-            size="lg"
-            fullWidth
-            loading={change.isPending}
-            disabled={!answer || change.isPending || stale}
-            onPress={confirm}
-            testID="loyalty-stage-confirm"
-          />
-          <Button
-            label={words.cancel}
+            label={over || askAgain ? "Go back" : words.cancel}
             variant="secondary"
             size="lg"
             fullWidth
@@ -201,8 +207,6 @@ export function LoyaltyStageSheet({
           action={
             stale ? (
               <ProgramButton label="See the latest" onPress={onClose} />
-            ) : !answer && !(problem instanceof LoyaltyRefusedError) ? (
-              <ProgramButton label="Try again" onPress={() => void preview.refetch()} />
             ) : undefined
           }
         >

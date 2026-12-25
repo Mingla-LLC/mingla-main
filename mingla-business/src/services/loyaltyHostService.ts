@@ -34,6 +34,14 @@ export class LoyaltyRefusedError extends Error {
   }
 }
 
+/**
+ * Something passing: no signal, or something else was saving. The same button
+ * works again. Any other refusal is the answer, and trying again won't change it.
+ */
+export function canTryAgain(error: unknown): boolean {
+  return !(error instanceof LoyaltyRefusedError) || error.code === "busy";
+}
+
 /** What a person reads when a call failed: the server's words for a refusal, never a raw error. */
 export function loyaltyProblemWords(error: unknown): string {
   if (error instanceof LoyaltyRefusedError) return error.message;

@@ -85,9 +85,12 @@ export async function fetchDoorCard(eventId: string, ref: string): Promise<Loyal
 }
 
 export type DoorAction = "given" | "cant" | "undo";
-export type DoorGave = { door: LoyaltyDoorCard | null; problem: null } | { door: null; problem: string };
+export type DoorGave =
+  | { door: LoyaltyDoorCard | null; problem: null }
+  /** `settled`: tapping again can't help, so look at how things really are. */
+  | { door: null; problem: string; settled: boolean };
 
-const NO_ANSWER = "That didn’t go through. Check your connection, then look again.";
+const NO_ANSWER = "That didn’t go through. Check your connection and try again.";
 
 /** Staff tapped a button, so this one always says what happened. */
 export async function sendDoorAction(
@@ -107,10 +110,12 @@ export async function sendDoorAction(
       DOOR_GIVE_WAIT_MS,
       { data: null, error: "late" },
     );
-    if (error || !isObject(data)) return { door: null, problem: NO_ANSWER };
-    if (data.ok !== true) return { door: null, problem: wordOrNull(data.message) ?? NO_ANSWER };
+    if (error || !isObject(data)) return { door: null, problem: NO_ANSWER, settled: false };
+    if (data.ok !== true) {
+      return { door: null, problem: wordOrNull(data.message) ?? NO_ANSWER, settled: isWord(data.code) && data.code !== "busy" };
+    }
     return { door: readDoorCard(data), problem: null };
   } catch {
-    return { door: null, problem: NO_ANSWER };
+    return { door: null, problem: NO_ANSWER, settled: false };
   }
 }

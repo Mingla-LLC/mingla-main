@@ -8,9 +8,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind, LoyaltyQuote, LoyaltySaved } from "@mingla/loyalty-contract";
 
 import { space } from "../../../constants/designSystem";
-import { cardOf, useLoyaltyHostCard, useLoyaltyQuote, useSaveLoyaltyProgram } from "../../../hooks/useLoyaltyHost";
+import { latestOf, useLoyaltyHostCard, useLoyaltyQuote, useSaveLoyaltyProgram } from "../../../hooks/useLoyaltyHost";
 import { useResponsiveLayout } from "../../../hooks/useResponsiveLayout";
-import { LoyaltyRefusedError, loyaltyProblemWords } from "../../../services/loyaltyHostService";
+import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { programMoney } from "../../../utils/creatorProgramFormat";
 import {
   Card,
@@ -69,12 +69,14 @@ export default function LoyaltyEditScreen(): React.ReactElement {
   const programId = oneParam(params.program);
   const kind: LoyaltyProgramKind = oneParam(params.kind) === "points" ? "points" : "visits";
   const query = useLoyaltyHostCard(brandId);
-  const card = cardOf(query);
+  const card = latestOf(query);
   const program = programId ? (card?.programs.find((row) => row.programId === programId) ?? null) : null;
   // Someone else may have set this kind up since the link was made.
   const already = !programId && card?.programs.find((row) => row.kind === kind && row.stage !== "closed");
 
-  if (card && brandId && card.can.edit && card.on && !already && (program || !programId)) {
+  const ended = program?.stage === "closing" || program?.stage === "closed";
+
+  if (card && brandId && card.can.edit && card.on && !already && !ended && (program || !programId)) {
     return <EditForm key={program?.programId ?? kind} card={card} programId={programId} kind={program?.kind ?? kind} />;
   }
   return (
@@ -93,7 +95,9 @@ export default function LoyaltyEditScreen(): React.ReactElement {
               ? "Loyalty is switched off for this brand, so programs can’t be changed."
               : already
                 ? `${kindName(kind)} is already on your card. Open it from there to change it.`
-                : "This program isn’t on your card anymore."}
+                : ended
+                  ? "This program is closing, so it can’t be changed."
+                  : "This program isn’t on your card anymore."}
         </Note>
       )}
     </ProgramScreen>
@@ -138,6 +142,8 @@ function EditForm({
   const running = program !== null && program.stage !== "draft";
   const stale = save.error instanceof LoyaltyRefusedError && save.error.code === "changed_elsewhere";
   const ready = gap === null && !settling && !quote.error && quote.data !== undefined && (dirty || !program) && !stale;
+  /** The sums didn’t arrive for a passing reason: the button asks for them again. */
+  const askAgain = gap === null && !settling && quote.error !== null && canTryAgain(quote.error);
   const back = programId ? loyaltyHref.program(card.brandId, programId) : loyaltyHref.card(card.brandId);
   const leave = (): void => (router.canGoBack() ? router.back() : router.replace(back as never));
 
@@ -365,12 +371,12 @@ function EditForm({
         <>
           {problem}
           <Button
-            label={running ? "See what changes" : "Save"}
+            label={askAgain ? "Try again" : running ? "See what changes" : "Save"}
             size="lg"
             fullWidth
-            disabled={!ready || save.isPending}
+            disabled={askAgain ? false : !ready || save.isPending}
             loading={save.isPending && change === null}
-            onPress={() => send(running)}
+            onPress={askAgain ? () => void quote.refetch() : () => send(running)}
             testID="loyalty-save"
           />
         </>
@@ -425,6 +431,7 @@ function EditForm({
             saving={save.isPending}
             error={save.error}
             onSave={() => send(false)}
+            onLatest={loadLatest}
             onClose={() => setChange(null)}
           />
           <SimpleConfirmDialog
@@ -506,7 +513,7 @@ function Sums({
               tone="stop"
               testID="loyalty-sums-stop"
               action={
-                error instanceof LoyaltyRefusedError ? undefined : <ProgramButton label="Try again" onPress={retry} />
+                canTryAgain(error) ? <ProgramButton label="Try again" onPress={retry} /> : undefined
               }
             >
               {loyaltyProblemWords(error)}

@@ -4,7 +4,7 @@ import { Text } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { LoyaltyAttendance } from "@mingla/loyalty-contract";
 
-import { useLoyaltyAttendance, useTickLoyaltyAttendance } from "../../../hooks/useLoyaltyHost";
+import { latestOf, useLoyaltyAttendance, useTickLoyaltyAttendance } from "../../../hooks/useLoyaltyHost";
 import { loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { ListGroup, ProgramButton, ProgramLoading, ProgramScreen, SectionLabel } from "../../programs/ProgramKit";
 import { Button } from "../../ui/Button";
@@ -28,7 +28,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
   const tick = useTickLoyaltyAttendance(brandId ?? "none", eventId ?? "none");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const today = localToday();
-  const list = query.data;
+  const list = latestOf(query);
   const open = list?.guests.filter(canTick) ?? [];
   const rest = list?.guests.filter((guest) => !canTick(guest)) ?? [];
   const chosen = open.filter((guest) => picked.has(guest.ref)).map((guest) => guest.ref);

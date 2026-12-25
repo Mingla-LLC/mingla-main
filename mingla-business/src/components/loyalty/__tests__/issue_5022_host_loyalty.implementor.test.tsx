@@ -170,7 +170,7 @@ describe("the card", () => {
   it("keeps what's owed on screen and lists what needs doing", async () => {
     await open("Card");
     const text = words();
-    for (const part of ["Lantern Room", "210", "people collecting", "$126", "what they’re worth", "a free cocktail at 6", "148 people", "Giving the head start", "25 of 44 so far", "Who came to Wine tasting?", "2 guests say a stamp is missing"]) {
+    for (const part of ["Lantern Room", "210", "people collecting", "$126", "what they’re worth", "A free cocktail at 6 visits", "$10 off at 200 points", "148 people", "Giving the head start", "25 of 44 so far", "Who came to Wine tasting?", "2 guests say a stamp is missing"]) {
       expect(text).toContain(part);
     }
     expect(text).not.toContain("US$");
@@ -244,17 +244,45 @@ describe("one program", () => {
     expect(mockToast).toHaveBeenCalled();
   });
 
-  it.each(["changed_elsewhere", "busy", "wrong_stage", "over_thirty", "stopped_for_refusals"])(
-    "a refusal is shown in the server's words and nothing is sent: %s",
+  it.each(["changed_elsewhere", "wrong_stage", "over_thirty", "stopped_for_refusals"])(
+    "a refusal is shown in the server's words and nothing can be confirmed: %s",
     async (code) => {
       answers.loyalty_program_stage = refusal(code);
       await open("Program", { programId: ids.visits });
       await press("loyalty-stop");
       expect(words()).toContain((examples as any).refusals[code]);
-      expect(byId("loyalty-stage-confirm")[0].props.disabled).toBe(true);
+      // Someone else's change comes first; anything else is settled, so its button goes.
+      if (code === "changed_elsewhere") expect(byId("loyalty-stage-confirm")[0].props.disabled).toBe(true);
+      else expect(byId("loyalty-stage-confirm")).toHaveLength(0);
       expect(sent("loyalty_program_stage").every((args) => args.p_preview === true)).toBe(true);
+      expect(sent("loyalty_host_card").length).toBeGreaterThan(1);
     },
   );
+
+  it.each<[string, () => unknown]>([
+    ["something else was saving", () => refusal("busy")],
+    ["the connection dropped", () => new Error("down")],
+  ])("%s: the button stays live and asks again before anything is done", async (_why, trouble) => {
+    let down = true;
+    answers.loyalty_program_stage = () => (down ? trouble() : example("loyalty_program_stage"));
+    await open("Program", { programId: ids.visits });
+    await press("loyalty-stop");
+    await wait(1100);
+    await settle();
+    expect(byId("loyalty-stage-problem").length).toBeGreaterThan(0);
+    expect(byId("loyalty-stage-confirm")[0].props).toMatchObject({ disabled: false, label: "Try again" });
+    down = false;
+    await press("loyalty-stage-confirm");
+    expect(byId("loyalty-stage-problem")).toHaveLength(0);
+    expect(sent("loyalty_program_stage").every((args) => args.p_preview === true)).toBe(true);
+    down = true;
+    await press("loyalty-stage-confirm");
+    expect(sent("loyalty_program_stage").at(-1).p_preview).toBe(false);
+    expect(byId("loyalty-stage-confirm")[0].props.disabled).toBe(false);
+    down = false;
+    await press("loyalty-stage-confirm");
+    expect(mockToast).toHaveBeenCalled();
+  });
 
   it("delete only when nobody ever collected, and it goes back to the card", async () => {
     withCard((card) => Object.assign(card.programs[0], { stage: "draft", people: 0, canDelete: true }));
@@ -395,6 +423,54 @@ describe("setting one up", () => {
     expect(sent("loyalty_program_save").at(-1).p_expected).toBe(4);
   });
 
+  it.each<[string, () => unknown]>([["busy", () => refusal("busy")], ["no connection", () => new Error("down")]])(
+    "a passing problem never blocks the save: %s",
+    async (_why, trouble) => {
+      let down = false;
+      answers.loyalty_quote = () => (down ? trouble() : example("loyalty_quote"));
+      answers.loyalty_program_save = () => (down ? trouble() : example("loyalty_program_save"));
+      await open("Edit", { program: ids.visits });
+      down = true;
+      await press("loyalty-reward-days-90");
+      await sums();
+      await wait(1100);
+      await settle();
+      expect(byId("loyalty-save")[0].props).toMatchObject({ disabled: false, label: "Try again" });
+      down = false;
+      await press("loyalty-save");
+      expect(sent("loyalty_program_save")).toHaveLength(0);
+      down = true;
+      await press("loyalty-save");
+      expect(byId("loyalty-save-problem").length).toBeGreaterThan(0);
+      expect(byId("loyalty-save")[0].props.disabled).toBe(false);
+      down = false;
+      await press("loyalty-save");
+      down = true;
+      await press("loyalty-change-save");
+      expect(byId("loyalty-change-save")[0].props.disabled).toBe(false);
+    },
+  );
+
+  it("someone saves while the change is being checked: only their version can be opened", async () => {
+    answers.loyalty_program_save = (args: any) => (args.p_preview ? example("loyalty_program_save") : refusal("changed_elsewhere"));
+    await editDays();
+    await press("loyalty-save");
+    await press("loyalty-change-save");
+    expect(byId("loyalty-change-save")).toHaveLength(0);
+    await press("loyalty-change-latest");
+    expect(byId("loyalty-change-latest")).toHaveLength(0);
+  });
+
+  it("a program that started closing meanwhile can't be saved again", async () => {
+    let closing = false;
+    withCard((card) => { if (closing) card.programs[0].stage = "closing"; });
+    answers.loyalty_program_save = () => { closing = true; return refusal("wrong_stage"); };
+    await editDays();
+    await press("loyalty-save");
+    expect(words()).toContain("This program is closing, so it can’t be changed.");
+    expect(byId("loyalty-save")).toHaveLength(0);
+  });
+
   it("points that get worse name the day it starts", async () => {
     answers.loyalty_program_save = () => ({ ...example("loyalty_program_save"), better: [], worse: ["$10 off costs 250 points instead of 200"], worseStartsOn: "2027-03-24" });
     await open("Edit", { program: "50220000-0000-4000-8000-000000000004" });
@@ -451,12 +527,59 @@ describe("people", () => {
     expect(sent("loyalty_entry_by_hand")[0]).toMatchObject({ p_action: "remove", p_on: "2026-12-14" });
   });
 
-  it("answers a missing stamp, and shows a refusal beside it", async () => {
+  it("a stamp someone else answered moves to Answered, and says so", async () => {
+    let done = false;
+    answers.loyalty_request = (args: any) => {
+      if (args.p_action === "answer") { done = true; return refusal("already_answered"); }
+      const answer = example("loyalty_request");
+      if (done) answer.requests[0].answer = "added";
+      return answer;
+    };
     await open("Requests");
-    answers.loyalty_request = (args: any) => (args.p_action === "answer" ? refusal("already_answered") : example("loyalty_request"));
     await press("loyalty-request-add");
     expect(sent("loyalty_request").find((args) => args.p_action === "answer")).toMatchObject({ p_answer: "added" });
     expect(words()).toContain((examples as any).refusals.already_answered);
+    expect(words()).toContain("Answered");
+    expect(byId("loyalty-request-add")).toHaveLength(0);
+  });
+
+  it.each([["already_answered", 0, 0], ["day_taken", 0, 1], ["busy", 1, 1]])(
+    "after %s only the answers that can still work are offered",
+    async (code, add, notFound) => {
+      answers.loyalty_request = (args: any) => (args.p_action === "answer" ? refusal(code) : example("loyalty_request"));
+      await open("Requests");
+      await press("loyalty-request-add");
+      expect(words()).toContain((examples as any).refusals[code]);
+      expect(byId("loyalty-request-add")).toHaveLength(add);
+      expect(byId("loyalty-request-not-found")).toHaveLength(notFound);
+      for (const button of byId("loyalty-request-add")) expect(button.props.disabled).toBe(false);
+    },
+  );
+
+  it.each([["nothing_that_day", 0], ["busy", 1]])("taking a visit off: %s", async (code, buttons) => {
+    answers.loyalty_entry_by_hand = refusal(code);
+    await open("Person", { holderId: ids.holder });
+    await press("loyalty-visit-2026-12-14");
+    await type("loyalty-visit-reason", "Checked in by mistake");
+    await press("loyalty-visit-save");
+    expect(words()).toContain((examples as any).refusals[code]);
+    expect(byId("loyalty-visit-save")).toHaveLength(buttons);
+    for (const button of byId("loyalty-visit-save")) expect(button.props.disabled).toBe(false);
+  });
+
+  it.each([["too_late", 0], ["busy", 1]])("ticking who came: %s", async (code, buttons) => {
+    let over = false;
+    answers.loyalty_attendance = (args: any) => {
+      if (args.p_refs) { over = true; return refusal(code); }
+      return over && code === "too_late" ? refusal(code) : example("loyalty_attendance");
+    };
+    await open("Came", { eventId: ids.event });
+    const ref = example("loyalty_attendance").attendance.guests.find((guest: any) => guest.canStamp && !guest.stamped).ref;
+    await press(`loyalty-came-${ref}`);
+    await press("loyalty-came-save");
+    expect(words()).toContain((examples as any).refusals[code]);
+    expect(byId("loyalty-came-save")).toHaveLength(buttons);
+    for (const button of byId("loyalty-came-save")) expect(button.props.disabled).toBe(false);
   });
 
   it("ticks who came, and only who was picked", async () => {

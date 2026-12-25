@@ -5,7 +5,7 @@ import type { LoyaltyCounts, LoyaltyProgramKind, LoyaltyQuoteProgram, LoyaltySav
 
 import { color, space } from "../../constants/designSystem";
 import { useLoyaltyCountables } from "../../hooks/useLoyaltyHost";
-import { loyaltyProblemWords, type LoyaltyCountable } from "../../services/loyaltyHostService";
+import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords, type LoyaltyCountable } from "../../services/loyaltyHostService";
 import { ListGroup, ProgramButton, ProgramLoading, SectionLabel } from "../programs/ProgramKit";
 import { Button } from "../ui/Button";
 import { DateField } from "../ui/DateField";
@@ -323,6 +323,7 @@ export function ChangeSheet({
   saving,
   error,
   onSave,
+  onLatest,
   onClose,
 }: {
   /** Null: closed. */
@@ -331,6 +332,7 @@ export function ChangeSheet({
   saving: boolean;
   error: unknown;
   onSave: () => void;
+  onLatest: () => void;
   onClose: () => void;
 }): React.ReactElement {
   const [last, setLast] = useState(change);
@@ -339,6 +341,7 @@ export function ChangeSheet({
   }, [change]);
   const shown = change ?? last;
   const today = localToday();
+  const stale = error instanceof LoyaltyRefusedError && error.code === "changed_elsewhere";
   const both = shown !== null && shown.better.length > 0 && shown.worse.length > 0;
   return (
     <LoyaltySheet
@@ -348,15 +351,19 @@ export function ChangeSheet({
       testID="loyalty-change-sheet"
       footer={
         <>
-          <Button
-            label={both ? "Save both" : "Save it"}
-            size="lg"
-            fullWidth
-            loading={saving}
-            disabled={saving}
-            onPress={onSave}
-            testID="loyalty-change-save"
-          />
+          {stale ? (
+            <Button label="See the latest" size="lg" fullWidth onPress={onLatest} testID="loyalty-change-latest" />
+          ) : error && !canTryAgain(error) ? null : (
+            <Button
+              label={both ? "Save both" : "Save it"}
+              size="lg"
+              fullWidth
+              loading={saving}
+              disabled={saving}
+              onPress={onSave}
+              testID="loyalty-change-save"
+            />
+          )}
           <Button label="Go back" variant="secondary" size="lg" fullWidth disabled={saving} onPress={onClose} />
         </>
       }

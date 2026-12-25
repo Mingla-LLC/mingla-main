@@ -5,8 +5,8 @@ import { useLocalSearchParams } from "expo-router";
 import type { LoyaltyRequest } from "@mingla/loyalty-contract";
 
 import { space } from "../../../constants/designSystem";
-import { useAnswerLoyaltyRequest, useLoyaltyRequests } from "../../../hooks/useLoyaltyHost";
-import { loyaltyProblemWords } from "../../../services/loyaltyHostService";
+import { latestOf, useAnswerLoyaltyRequest, useLoyaltyRequests } from "../../../hooks/useLoyaltyHost";
+import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { Card, ListGroup, ProgramLoading, ProgramScreen, SectionLabel } from "../../programs/ProgramKit";
 import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
@@ -21,8 +21,16 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
   const answer = useAnswerLoyaltyRequest(brandId ?? "none");
   useRefreshOnFocus(query.refetch);
   const today = localToday();
-  const open = query.data?.filter((row) => row.answer === null) ?? [];
-  const done = query.data?.filter((row) => row.answer !== null) ?? [];
+  const list = latestOf(query);
+  const open = list?.filter((row) => row.answer === null) ?? [];
+  const done = list?.filter((row) => row.answer !== null) ?? [];
+
+  /** After a refusal that settles it, the same answer isn't offered again. */
+  const over = (request: LoyaltyRequest, reply: "added" | "not_found"): boolean =>
+    answer.error !== null &&
+    answer.variables.requestId === request.requestId &&
+    !canTryAgain(answer.error) &&
+    (answer.variables.answer === reply || (answer.error as LoyaltyRefusedError).code === "already_answered");
 
   const send = (request: LoyaltyRequest, reply: "added" | "not_found"): void =>
     answer.mutate(
@@ -38,7 +46,7 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
       onRefresh={() => void query.refetch()}
       testID="loyalty-requests-screen"
     >
-      {!query.data ? (
+      {!list ? (
         query.isError ? (
           <Problem error={query.error} retry={() => void query.refetch()} />
         ) : (
@@ -46,6 +54,9 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
         )
       ) : (
         <>
+          {answer.error && !open.some((row) => row.requestId === answer.variables.requestId) ? (
+            <Note testID="loyalty-request-settled">{loyaltyProblemWords(answer.error)}</Note>
+          ) : null}
           {open.length === 0 ? <Note testID="loyalty-requests-empty">Nobody is waiting for an answer.</Note> : null}
           {open.map((request) => {
             const busy = answer.isPending && answer.variables.requestId === request.requestId;
@@ -59,25 +70,29 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
                 {request.words ? <Text style={loyaltyText.body}>{`“${request.words}”`}</Text> : null}
                 {failed ? <Note tone="stop">{loyaltyProblemWords(failed)}</Note> : null}
                 <View style={styles.buttons}>
-                  <Button
-                    label="Add the visit"
-                    size="md"
-                    loading={busy && answer.variables.answer === "added"}
-                    disabled={answer.isPending}
-                    onPress={() => send(request, "added")}
-                    accessibilityLabel={`Add the visit for ${request.name ?? "this guest"}`}
-                    testID="loyalty-request-add"
-                  />
-                  <Button
-                    label="Couldn’t find it"
-                    variant="secondary"
-                    size="md"
-                    loading={busy && answer.variables.answer === "not_found"}
-                    disabled={answer.isPending}
-                    onPress={() => send(request, "not_found")}
-                    accessibilityLabel={`Couldn’t find the visit for ${request.name ?? "this guest"}`}
-                    testID="loyalty-request-not-found"
-                  />
+                  {over(request, "added") ? null : (
+                    <Button
+                      label="Add the visit"
+                      size="md"
+                      loading={busy && answer.variables.answer === "added"}
+                      disabled={answer.isPending}
+                      onPress={() => send(request, "added")}
+                      accessibilityLabel={`Add the visit for ${request.name ?? "this guest"}`}
+                      testID="loyalty-request-add"
+                    />
+                  )}
+                  {over(request, "not_found") ? null : (
+                    <Button
+                      label="Couldn’t find it"
+                      variant="secondary"
+                      size="md"
+                      loading={busy && answer.variables.answer === "not_found"}
+                      disabled={answer.isPending}
+                      onPress={() => send(request, "not_found")}
+                      accessibilityLabel={`Couldn’t find the visit for ${request.name ?? "this guest"}`}
+                      testID="loyalty-request-not-found"
+                    />
+                  )}
                 </View>
               </Card>
             );

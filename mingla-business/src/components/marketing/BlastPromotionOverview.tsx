@@ -57,7 +57,7 @@ import {
   type PromotionListingKind,
 } from "../../services/promotionOverview";
 import { fetchPromotionOverview } from "../../services/promotionOverviewService";
-import { cardOf, useLoyaltyHostCard } from "../../hooks/useLoyaltyHost";
+import { latestOf, useLoyaltyHostCard } from "../../hooks/useLoyaltyHost";
 import { loyaltyHref } from "../loyalty/loyaltyRoutes";
 import { loyaltyRowWords } from "../loyalty/loyaltyWords";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
@@ -145,7 +145,7 @@ export function BlastPromotionOverview({
     placeholderData: keepPreviousData,
   });
   // #5022 — nothing at all about loyalty unless it answers for this brand.
-  const loyalty = cardOf(useLoyaltyHostCard(brandId));
+  const loyalty = latestOf(useLoyaltyHostCard(brandId));
   // Live counts: refetch on refocus and when the app returns to the foreground.
   useRefreshOnFocus(query.refetch);
 
@@ -428,6 +428,7 @@ export function BlastPromotionOverview({
                 <ListRow
                   key={way.key}
                   compact
+                  wrap={way.key === "loyalty"}
                   icon={way.icon}
                   title={way.title}
                   subtitle={way.subtitle}
