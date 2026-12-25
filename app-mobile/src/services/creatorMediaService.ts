@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from './supabase';
+import { getSessionUser } from './sessionUser';
 import { programEdge } from './programApi';
 import { ProgramActionError } from './programResult';
 import { newUuid } from '../lib/secureId.ts';
@@ -39,7 +40,7 @@ export async function creatorMediaStatus(jobId:string):Promise<CreatorMediaStatu
 
 /** Your own showcase videos (owner-read RLS), newest first. */
 export async function myShowcaseMedia():Promise<Array<{id:string;status:string;created_at:string;aspect_warning:boolean|null}>>{
-  const {data:auth}=await supabase.auth.getUser();const id=auth.user?.id;if(!id)return[];
+  const {data:auth}=await getSessionUser();const id=auth.user?.id;if(!id)return[];
   const {data,error}=await supabase.from('creator_media_jobs').select('id,status,created_at,aspect_warning').eq('owner_id',id).eq('purpose','showcase').is('deleted_at',null).order('created_at',{ascending:false}).limit(6);
   if(error)return[];
   return (data??[]) as Array<{id:string;status:string;created_at:string;aspect_warning:boolean|null}>;
@@ -86,7 +87,7 @@ export type PendingDeliveryMedia={id:string;status:string;created_at:string};
  * `myShowcaseMedia`): still processing, ready to send, or failed. Null when there is none; a failed read THROWS, so it is never mistaken for "none".
  */
 export async function pendingDeliveryMedia(contractId:string,usedJobIds:string[]=[]):Promise<PendingDeliveryMedia|null>{
-  const {data:auth}=await supabase.auth.getUser();const id=auth.user?.id;if(!id)return null;
+  const {data:auth}=await getSessionUser();const id=auth.user?.id;if(!id)return null;
   const {data,error}=await supabase.from('creator_media_jobs').select('id,status,created_at').eq('owner_id',id).eq('purpose','delivery').eq('contract_id',contractId).is('deleted_at',null).order('created_at',{ascending:false}).limit(6);
   if(error)throw new ProgramActionError('network');
   const rows=(data??[]) as PendingDeliveryMedia[];

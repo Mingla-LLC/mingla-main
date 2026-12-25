@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../services/supabase';
+import { getSessionUser } from '../services/sessionUser';
 import { resolvePerson } from '../services/profileAccessService';
 import { refreshChatListAfterConversationChange } from '../services/chatListRefresh';
 import { useAppStore } from '../store/appStore';
@@ -58,6 +59,9 @@ interface ParticipationRow {
 
 let nextSessionPillControllerInstance = 0;
 
+/** A burst of session changes refreshes once. */
+const SESSION_CHANGE_SETTLE_MS = 500;
+
 /**
  * Internal controller for the route-level SessionManagementProvider.
  *
@@ -99,8 +103,11 @@ export const useSessionManagementController = () => {
   //   Round 2 (parallel): sessions + invite-sessions + phone-invites + all-participants
   //   Round 3 (parallel): participant-profiles + inviter-profiles
   // This cuts 8 sequential queries into 3 parallel rounds (~60% faster).
+  // #4943: keyed on the person's id. The user object is replaced on every
+  // profile or token refresh, and each new object used to reload everything.
+  const viewerId = user?.id;
   const loadUserSessions = useCallback(async () => {
-    if (!user) return;
+    if (!viewerId) return;
 
     setSessionState(prev => ({ ...prev, loading: true }));
 
@@ -110,13 +117,13 @@ export const useSessionManagementController = () => {
         supabase
           .from('collaboration_invites')
           .select('*')
-          .eq('invited_user_id', user.id)
+          .eq('invited_user_id', viewerId)
           .eq('status', 'pending')
           .eq('pending_friendship', false),
         supabase
           .from('session_participants')
           .select('session_id, has_accepted, joined_at')
-          .eq('user_id', user.id),
+          .eq('user_id', viewerId),
       ]);
 
       const receivedInvites = invitesResult.data;
@@ -319,7 +326,7 @@ export const useSessionManagementController = () => {
       console.error('❌ Error loading sessions:', error);
       setSessionState(prev => ({ ...prev, loading: false }));
     }
-  }, [user]);
+  }, [viewerId]);
 
   // Realtime must always call the latest loader without using its changing
   // function identity to rebuild the channel on every auth-store refresh.
@@ -588,7 +595,7 @@ export const useSessionManagementController = () => {
       }
     ) => {
       // Verify auth BEFORE creating anything — prevents orphaned sessions on auth failure
-      const { data: { user: authUser } } = await supabase.auth.getUser()
+      const { data: { user: authUser } } = await getSessionUser()
       if (!authUser) return null
 
       // Extract usernames from existing_user participants for the existing flow
@@ -887,12 +894,24 @@ export const useSessionManagementController = () => {
   // Components that need fresh data (CollaborationModule, onboarding) call
   // loadUserSessions() directly when they open.
   useEffect(() => {
-    if (!user) return;
     loadUserSessions();
-  }, [user, loadUserSessions]);
+  }, [loadUserSessions]);
 
-  // Realtime: refetch sessions when invites or participations change for this user.
-  // Covers: session deleted (cascade deletes invite), invite accepted/declined externally, etc.
+  // #4943: other owners of session data (the Home route's pills) listen to this
+  // controller's channel instead of opening a second one on the same tables.
+  const sessionChangeListenersRef = useRef(new Set<() => void>());
+  const onSessionsChanged = useCallback((listener: () => void) => {
+    sessionChangeListenersRef.current.add(listener);
+    return () => {
+      sessionChangeListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  // Realtime: refetch sessions when invites or participations change for this user,
+  // or a session this user created changes (including its cascade deletes).
+  // #4943: one channel, one settled refresh per burst, shared by every reader of
+  // session data (I-4943-ONE-SESSION-CHANNEL), enforced by
+  // src/contexts/__tests__/issue_3988_session_pills_single_owner.test.mjs
   useEffect(() => {
     if (!user?.id) return;
 
@@ -900,6 +919,16 @@ export const useSessionManagementController = () => {
     const channelEpoch = ++realtimeEpochRef.current;
     const channelName =
       `session_pills:${userId}:${controllerInstanceRef.current}:${channelEpoch}`;
+
+    let settle: ReturnType<typeof setTimeout> | null = null;
+    const refreshSoon = () => {
+      if (settle) clearTimeout(settle);
+      settle = setTimeout(() => {
+        settle = null;
+        void realtimeLoadUserSessionsRef.current();
+        sessionChangeListenersRef.current.forEach((listener) => listener());
+      }, SESSION_CHANGE_SETTLE_MS);
+    };
 
     const channel = supabase
       .channel(channelName)
@@ -911,7 +940,7 @@ export const useSessionManagementController = () => {
           table: 'collaboration_invites',
           filter: `invited_user_id=eq.${userId}`,
         },
-        () => { realtimeLoadUserSessionsRef.current(); }
+        refreshSoon
       )
       .on(
         'postgres_changes',
@@ -921,26 +950,29 @@ export const useSessionManagementController = () => {
           table: 'session_participants',
           filter: `user_id=eq.${userId}`,
         },
-        (payload) => {
-          const oldRow = (payload.old ?? {}) as Record<string, unknown>;
-          const newRow = (payload.new ?? {}) as Record<string, unknown>;
-          console.log(
-            '[SESSION_PILLS] session_participants changed:',
-            payload.eventType,
-            oldRow.session_id ?? newRow.session_id,
-          );
-          realtimeLoadUserSessionsRef.current();
-        }
+        refreshSoon
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'collaboration_sessions',
+          filter: `created_by=eq.${userId}`,
+        },
+        refreshSoon
       )
       .subscribe();
 
     return () => {
+      if (settle) clearTimeout(settle);
       void supabase.removeChannel(channel);
     };
   }, [user?.id]);
 
   return {
     ...sessionState,
+    onSessionsChanged,
     switchToSolo,
     switchToCollaborative,
     createCollaborativeSession,

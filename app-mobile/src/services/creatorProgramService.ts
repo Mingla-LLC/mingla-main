@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { getSessionUser } from './sessionUser';
 import { postHogService } from './postHogService';
 import { programEdge, programRead, programWrite } from './programApi';
 import { toProgramError } from './programResult';
@@ -98,7 +99,7 @@ export const creatorProgramService = {
 
   /** Your own profile row (owner-read RLS), for editing and the hub header. */
   ownProfile: async (): Promise<CreatorOwnProfile | null> => {
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await getSessionUser();
     const id = auth.user?.id;
     if (!id) return null;
     const { data, error } = await supabase

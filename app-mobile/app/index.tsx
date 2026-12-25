@@ -47,7 +47,7 @@ import { NavigationProvider } from "../src/contexts/NavigationContext";
 import { MobileFeaturesProvider } from "../src/components/MobileFeaturesProvider";
 import { CardsCacheProvider } from "../src/contexts/CardsCacheContext";
 import { RecommendationsProvider } from "../src/contexts/RecommendationsContext";
-import { SessionManagementProvider } from "../src/contexts/SessionManagementContext";
+import { SessionManagementProvider, useSessionManagement } from "../src/contexts/SessionManagementContext";
 import { ToastContainer } from "../src/components/ui/ToastContainer";
 import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
@@ -67,6 +67,7 @@ import { muteService } from "../src/services/muteService";
 import ShareModal from "../src/components/ShareModal";
 
 import PostExperienceModal from "../src/components/PostExperienceModal";
+import { useRequestNotificationRefresh } from "../src/hooks/useRequestNotificationRefresh";
 import { usePostExperienceCheck } from "../src/hooks/usePostExperienceCheck";
 import {
   usePlaceReviewDisplayRequest,
@@ -255,14 +256,7 @@ const persistValidatedReferralCode = async (value: unknown): Promise<boolean> =>
   return true;
 };
 
-let nextCollaborationPillOwnerInstance = 0;
-
 function AppContent() {
-  const collaborationPillOwnerRef = useRef<number | null>(null);
-  if (collaborationPillOwnerRef.current === null) {
-    collaborationPillOwnerRef.current = ++nextCollaborationPillOwnerInstance;
-  }
-  const collaborationPillEpochRef = useRef(0);
 
   const state = useAppState();
   const handlers = useAppHandlers(state);
@@ -1619,96 +1613,14 @@ function AppContent() {
     }
   }, [user?.id]);
 
-  // Debounce ref for Realtime-triggered refreshes.
-  // Collapses rapid database events into a single refreshAllSessions() call.
-  const realtimeRefreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Realtime subscription: keep the collaboration pill bar live.
-  // Subscribes to three tables that cover all pill state changes:
-  //   1. collaboration_sessions (created_by=userId) — user's own sessions: status change, name, archive
-  //   2. session_participants (user_id=userId) — user added/removed/accepted in any session
-  //   3. collaboration_invites (invited_user_id=userId) — invites received, accepted, declined
-  //
-  // On any event: debounce 500ms → refreshAllSessions() with generation protection.
-  // The owner+epoch suffix is deliberate. Supabase removes channels
-  // asynchronously and reuses an existing channel with the same topic. Auth
-  // refreshes can therefore start the replacement effect while the prior
-  // subscribed channel is still being removed. A lifecycle-scoped topic keeps
-  // that overlap crash-safe while cleanup retires the exact prior channel.
-  //
-  // STALE CLOSURE CONTRACT — READ BEFORE MODIFYING:
-  // refreshAllSessions is intentionally NOT in the dep array. It creates a new function
-  // reference every render; adding it would tear down and rebuild the subscription on every
-  // render, hammering the Supabase Realtime server. The closed-over version is safe ONLY as
-  // long as refreshAllSessions reads user.id exclusively (not user.email, user.user_metadata,
-  // or any other field that can change without user.id changing). If refreshAllSessions ever
-  // needs other volatile user fields, either wrap it in useCallback (with user.id as its dep)
-  // or migrate boardsSessions to React Query and call queryClient.invalidateQueries() instead.
-  useEffect(() => {
-    if (!user?.id) return;
-
-    const userId = user.id;
-    const channelEpoch = ++collaborationPillEpochRef.current;
-    const channelName =
-      `collaboration_pill_changes_${userId}:${collaborationPillOwnerRef.current}:${channelEpoch}`;
-
-    const triggerDebouncedRefresh = () => {
-      if (realtimeRefreshDebounceRef.current) {
-        clearTimeout(realtimeRefreshDebounceRef.current);
-      }
-      realtimeRefreshDebounceRef.current = setTimeout(() => {
-        realtimeRefreshDebounceRef.current = null;
-        // refreshAllSessions is captured from the closure at subscription setup.
-        // It is safe to call because user.id hasn't changed (effect dep hasn't changed).
-        refreshAllSessions();
-      }, 500);
-    };
-
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'collaboration_sessions',
-          filter: `created_by=eq.${userId}`,
-        },
-        triggerDebouncedRefresh,
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'session_participants',
-          filter: `user_id=eq.${userId}`,
-        },
-        triggerDebouncedRefresh,
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'collaboration_invites',
-          filter: `invited_user_id=eq.${userId}`,
-        },
-        triggerDebouncedRefresh,
-      )
-      .subscribe();
-
-    return () => {
-      // Cancel any pending debounced refresh before tearing down the channel.
-      // Without this, a lingering timeout could call refreshAllSessions()
-      // after the subscription is gone (e.g., after user signs out).
-      if (realtimeRefreshDebounceRef.current) {
-        clearTimeout(realtimeRefreshDebounceRef.current);
-        realtimeRefreshDebounceRef.current = null;
-      }
-      void supabase.removeChannel(channel);
-    };
-  }, [user?.id]); // Re-subscribe only when userId changes (login/logout)
+  // Session changes arrive on the session controller's one live channel
+  // (session_pills, #4943), already settled to one call per burst.
+  const { onSessionsChanged, loadUserSessions } = useSessionManagement();
+  const refreshAllSessionsRef = useRef<() => void>(() => {});
+  useEffect(
+    () => onSessionsChanged(() => refreshAllSessionsRef.current()),
+    [onSessionsChanged],
+  );
 
   // V2: Process pending deep link after auth resolves (warm-process login —
   // the user was signed out when the push arrived but did NOT cold-launch, so
@@ -1744,6 +1656,11 @@ function AppContent() {
   const { resumeCount, realtimeEpoch } = useForegroundRefresh(user?.id, () => {
     refreshAllSessions();
   }, checkForUpdate);
+  // A long background rebuilds the live channels, so changes may have been
+  // missed: re-read the shared session list once (#4943).
+  useEffect(() => {
+    if (realtimeEpoch > 0) void loadUserSessions();
+  }, [realtimeEpoch, loadUserSessions]);
 
   // Sync i18n language from profile (handles cross-device language changes)
   useEffect(() => {
@@ -1893,7 +1810,7 @@ function AppContent() {
   }, [isAuthenticated, isLoadingAuth, showOnboardingFlow]);
 
   // Get friends from useFriends hook for session creation
-  const { friends: dbFriends, fetchFriends, loadFriendRequests, friendRequests } = useFriends();
+  const { friends: dbFriends, fetchFriends, friendRequests } = useFriends();
   
   // Fetch friends when component mounts
   useEffect(() => {
@@ -1902,30 +1819,10 @@ function AppContent() {
     }
   }, [user, fetchFriends]);
 
-  // Check for new incoming friend requests and fire notifications
-  useEffect(() => {
-    if (!user?.id || !isAuthenticated) return;
-
-    const checkFriendRequests = async () => {
-      try {
-        await loadFriendRequests();
-      } catch (error) {
-        console.error("Error checking friend requests:", error);
-      }
-    };
-
-    // Check immediately on mount
-    checkFriendRequests();
-
-    // Then check every 60 seconds
-    const interval = setInterval(checkFriendRequests, 60000);
-    return () => clearInterval(interval);
-  }, [user?.id, isAuthenticated, loadFriendRequests]);
-
-  // V2: Friend request notifications are now server-created.
-  // The polling loop above (loadFriendRequests) still fetches request data
-  // for the FriendRequestsModal, but we no longer create local notifications.
-  // The server-side notification trigger handles it.
+  // Friend and pair requests stay fresh without a timer (#4943): re-read when a
+  // request notification arrives or settles (useRequestNotificationRefresh), on
+  // resume (useForegroundRefresh), and every 5 min (useFriendRequests).
+  useRequestNotificationRefresh(user?.id);
 
   // Check if user needs onboarding (for authenticated users)
   // Show onboarding if user is authenticated but hasn't completed onboarding
@@ -2488,6 +2385,7 @@ function AppContent() {
       }
     }
   }, [user?.id, updateBoardsSessions, setIsLoadingBoards]);
+  refreshAllSessionsRef.current = () => { void refreshAllSessions(); };
 
   // ORCH-0679 Wave 2.5: useCallback-wrapped. Body uses handlers.handleModeChange
   // via handlersRef.current; refreshAllSessions is already useCallback-wrapped
