@@ -37,6 +37,7 @@ import {
   collapseDaysToRange,
   resolveChosenOccurrence,
 } from "../_shared/chosenOccurrence.ts";
+import { formatChosenOccurrenceList } from "../_shared/email/dateLine.ts";
 import {
   shouldRerenderCachedTicketPdf,
   ticketPdfStoragePath,
@@ -274,7 +275,8 @@ async function lazyBackfillPdf(
   // error here. The shared resolver answers null for one (its other caller must
   // still send), so ticket days come from the rows already read, and an order
   // that has a date must get it back.
-  const ticketRange = collapseDaysToRange(daysOfTickets(tickets));
+  const ticketDays = daysOfTickets(tickets);
+  const ticketRange = collapseDaysToRange(ticketDays);
   const chosenDate = ticketRange
     ? {
       ...ticketRange,
@@ -298,7 +300,16 @@ async function lazyBackfillPdf(
   // issue #2347 — versioned so a cached object from the is_master era is
   // distinguishable from a day-aware one. See `_shared/ticketPdfPath.ts`.
   const pdfPath = ticketPdfStoragePath(order.id);
-  await renderAndUpload(supabase, pdfInput(order, event, tickets, md), pdfPath);
+  // Two or more days are listed, as in the file made at purchase: a range would
+  // claim the days in between.
+  const dateLines = ticketDays.length >= 2
+    ? formatChosenOccurrenceList(ticketDays)
+    : [];
+  await renderAndUpload(
+    supabase,
+    pdfInput(order, event, tickets, md, dateLines),
+    pdfPath,
+  );
 
   const { error: updateError } = await supabase
     .from("orders")

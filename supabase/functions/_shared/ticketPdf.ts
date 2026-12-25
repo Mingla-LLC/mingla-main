@@ -74,7 +74,7 @@ const BRAND_ORANGE_B = 0x2C / 255;
 const PAGE_WIDTH = 595;
 const PAGE_HEIGHT = 842;
 // issue #3281 — date lines that fit between the title and the QR code. A longer
-// list goes on its own page(s) at the end, whole, so no date is hidden or lost.
+// list goes on its own page(s) at the end, so none is hidden behind the code.
 const TICKET_DATE_LINES_MAX = 9;
 const DATE_PAGE_LINES_MAX = 38;
 const SIZE_CAP_BYTES = 5 * 1024 * 1024;

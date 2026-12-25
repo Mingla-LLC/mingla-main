@@ -160,6 +160,9 @@ async function fakeFetch(
     const oneDate = url.searchParams.get("id")?.replace("eq.", "");
     const master = url.searchParams.has("is_master") ||
       or.includes("is_master.eq.true");
+    if (table === "event_dates" && world.fail.has(oneDate ? "one" : "master")) {
+      return json({ message: "that date is down" }, 400);
+    }
     const rows: Row[] = structuredClone(
       table === "orders"
         ? (world.order ? [world.order] : [])
@@ -492,6 +495,19 @@ test("a failed date read never stores a wrong day when every ticket is held", as
     const { text } = await downloadPdf();
     assert(text.includes(event_date_id ? "23 Aug" : "21 Aug"), text);
   }
+  // Only the order's own date fails: the master must not stand in for it.
+  reset({
+    orderOver: { event_date_id: day(3).id },
+    tickets: [ticket("a")],
+    dates,
+  });
+  world.fail.add("one");
+  assertEquals((await download()).status, 500);
+  assertEquals(uploads(), []);
+  // Only the master fails: an order with its own date does not need it.
+  world.fail = new Set(["master"]);
+  assert((await downloadPdf()).text.includes("23 Aug"));
+
   // Ticket days come from the one checked read, so a later failing read of the
   // tickets cannot swap in the order's own date.
   reset({
@@ -502,6 +518,30 @@ test("a failed date read never stores a wrong day when every ticket is held", as
   world.onTicketsRead = () => world.fail.add("GET tickets");
   const { text } = await downloadPdf();
   assert(text.includes("22 Aug") && !text.includes("23 Aug"), text);
+});
+
+test("a paid guest with two separate days sees both, and none in between", async () => {
+  reset({
+    orderOver: { payment_status: "paid" },
+    tickets: [ticket("a", {}, [day(1)]), ticket("b", {}, [day(5)])],
+  });
+  const { path, text } = await downloadPdf();
+  assertEquals(path, FULL_PATH);
+  const dated = text.split("\n").filter((line) => line.includes("Aug"));
+  assert(dated.some((l) => l.includes("21 Aug") && !l.includes("25 Aug")), text);
+  assert(dated.some((l) => l.includes("25 Aug") && !l.includes("21 Aug")), text);
+});
+
+test("a paid guest's own start time is named on their ticket's day", async () => {
+  reset({
+    orderOver: {
+      payment_status: "paid",
+      booked_start_at: "2026-08-22T19:15:00+00:00",
+    },
+    tickets: [ticket("a", {}, [day(2)])],
+  });
+  const { text } = await downloadPdf();
+  assert(text.includes("22 Aug") && /7:15|19:15/.test(text), text);
 });
 
 test("a guest who kept many dates sees every one, clear of the QR code", async () => {
