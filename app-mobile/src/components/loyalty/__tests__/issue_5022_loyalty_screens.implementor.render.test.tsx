@@ -336,6 +336,19 @@ describe("the card", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("leaves out a kind of program it hasn't met, here and on the page line", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const newer = { kind: "nights", have: 3, need: 6 };
+    card.programs = [{ ...card.programs[0], ...newer, programId: "newer", deal: { ...card.programs[0].deal, kind: "nights" } }];
+    const page = text(await show(<LoyaltyCardScreen />));
+    expect(page).toContain(card.brandName);
+    expect(page).not.toMatch(/\b[36] points?\b/i);
+    const offer = (answers.loyalty_offer as any).offer;
+    offer.mine = null;
+    offer.programs = [{ ...offer.programs[0], kind: "nights", rewards: [{ ...offer.programs[0].rewards[0], price: 6 }] }];
+    expect(text(await showLine())).not.toMatch(/\bpoints?\b/i);
+  });
+
   it("uses a reward: asks first, then shows staff the reward, the time and the ID check", async () => {
     withReward({});
     answers.loyalty_reward_use = () => {

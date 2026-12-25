@@ -71,6 +71,13 @@ async function call<N extends GuestCall>(
   return answer as Good<N>;
 }
 
+/**
+ * A newer server can have a kind of card this version has no words or sums for.
+ * It's left out, so it's never shown as points.
+ */
+const known = <T extends { kind: string }>(programs: T[]): T[] =>
+  programs.filter(({ kind }) => kind === "visits" || kind === "points");
+
 export async function getMyLoyaltyCards(): Promise<MyLoyaltyCards> {
   try {
     const { cards, rewardsReady } = await call("my_loyalty_cards", {});
@@ -83,7 +90,8 @@ export async function getMyLoyaltyCards(): Promise<MyLoyaltyCards> {
 
 export async function getLoyaltyCard(cardId: string): Promise<LoyaltyGuestCard> {
   try {
-    return (await call("loyalty_card", { p_card_id: cardId })).card;
+    const { card } = await call("loyalty_card", { p_card_id: cardId });
+    return { ...card, programs: known(card.programs) };
   } catch (error) {
     if (error instanceof LoyaltyMissingError) throw new LoyaltyRefusedError("not_available");
     throw error;
@@ -100,7 +108,7 @@ export async function getLoyaltyOffer(
       p_brand_id: brandId,
       p_event_id: eventId,
     });
-    return offer !== null && offer.counts ? offer : null;
+    return offer !== null && offer.counts ? { ...offer, programs: known(offer.programs) } : null;
   } catch (error) {
     if (error instanceof LoyaltyMissingError || error instanceof LoyaltyRefusedError) return null;
     throw error;

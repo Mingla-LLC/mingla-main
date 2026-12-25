@@ -174,6 +174,12 @@ export function visitsWords(n: number): LoyaltyWords {
   return n === 1 ? { key: "visitsToGoOne" } : { key: "visitsToGo", params: { n } };
 }
 
+/** Null for a kind of card this version hasn't met: its numbers aren't points. */
+function leftWords(kind: string | undefined, left: number): LoyaltyWords | null {
+  if (kind === "visits") return visitsWords(left);
+  return kind === "points" ? { key: "pointsToGo", params: { n: left } } : null;
+}
+
 /** The line under a card's name in the list. */
 export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   switch (row.state) {
@@ -194,7 +200,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       if (left == null || unit == null) {
         return { key: row.state === "closing" ? "closing" : "cardTitle" };
       }
-      return unit === "visits" ? visitsWords(left) : { key: "pointsToGo", params: { n: left } };
+      return leftWords(unit, left) ?? { key: row.state === "closing" ? "closing" : "cardTitle" };
     }
     default: {
       // A newer server can send a state this version hasn't met.
@@ -210,8 +216,7 @@ export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
   // An older server sends only its own English line.
   if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
   const left = mine.need - mine.have;
-  if (mine.kind === "visits") return left > 0 ? visitsWords(left) : { key: "ready" };
-  return left > 0 ? { key: "pointsToGo", params: { n: left } } : { key: "ready" };
+  return left > 0 ? leftWords(mine.kind, left) : { key: "ready" };
 }
 
 /** A host's title inside an English sentence: "for a free cocktail", not "for A free cocktail". */

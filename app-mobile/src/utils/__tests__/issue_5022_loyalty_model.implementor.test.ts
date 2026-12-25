@@ -109,6 +109,8 @@ describe("words from numbers", () => {
     expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).key).toBe("visitsToGoOne");
     // A state from a newer server still gets words this app has.
     expect(cardRowWords({ ...row, state: "brand_new" as never })).toEqual({ key: "cardTitle" });
+    // So does a kind of card it hasn't met: its numbers aren't called points.
+    expect(cardRowWords({ ...row, state: "collecting", kind: "nights" as never, have: 1, need: 6 })).toEqual({ key: "cardTitle" });
     expect(typeof copy.cardTitle).toBe("string");
     expect(rewardsReadyWords(0)).toBeNull();
     expect(rewardsReadyWords(1)?.key).toBe("rewardReadyOne");
@@ -185,6 +187,7 @@ describe("words from numbers", () => {
     expect(progressWords(mine)).toEqual({ key: "visitsToGoOne" });
     expect(progressWords({ ...mine, kind: "points", have: 160, need: 200 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
     expect(progressWords({ ...mine, kind: "points", have: 210, need: 200 })).toEqual({ key: "ready" });
+    expect(progressWords({ ...mine, kind: "nights" as never })).toBeNull();
     expect(progressWords({ cardId: "c", line: "x" } as never)).toBeNull();
     expect(progressWords(null)).toBeNull();
   });
