@@ -8888,6 +8888,13 @@
         "mingla-admin/src/services/offeringsService.js",
         "supabase/functions/_shared/cancelRefundReleaseNotify.ts"
       ]
+    },
+    {
+      "capability_key": "events-ticket-delivery",
+      "paths": [
+        "supabase/functions/ticket-pdf-fetch/heldTickets.ts",
+        "supabase/functions/ticket-pdf-fetch/index.ts"
+      ]
     }
   ]
 }

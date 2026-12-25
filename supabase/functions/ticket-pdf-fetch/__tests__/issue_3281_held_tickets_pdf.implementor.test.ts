@@ -1,10 +1,9 @@
+// MINGLA-INVARIANT: I-3281-TICKET-PDF-HELD-ONLY | issue #3281 | the ticket PDF never shows the code of a ticket the buyer no longer holds
 // issue #3281 — THE TICKET PDF SHOWS WHAT THE BUYER STILL HOLDS.
 //
 // Drives the real `ticket-pdf-fetch` handler over a fake backend, then opens
 // the PDF behind the signed URL and reads its QR codes, names and dates. Bytes
 // are never searched: the streams are compressed, so that would prove nothing.
-//
-// MINGLA-INVARIANT: I-PROPOSED-TICKET-PDF-FETCHABLE-BY-OWNER
 
 import {
   assert,
@@ -332,7 +331,10 @@ test("guest who kept the first and last of three days is not told the middle one
     ],
   });
   const { text } = await downloadPdf();
-  assert(text.includes("21 Aug") && text.includes("23 Aug"), text);
+  // Two lines, one per day. "21 Aug to 23 Aug" on one line would claim the 22nd.
+  const dated = text.split("\n").filter((line) => line.includes("Aug"));
+  assert(dated.some((l) => l.includes("21 Aug") && !l.includes("23 Aug")), text);
+  assert(dated.some((l) => l.includes("23 Aug") && !l.includes("21 Aug")), text);
   assert(!text.includes("22 Aug"), text);
 });
 
