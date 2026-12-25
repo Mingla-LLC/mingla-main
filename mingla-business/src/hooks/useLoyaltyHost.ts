@@ -3,6 +3,7 @@
  * nothing a host does here waits in a queue for signal and lands later on its
  * own. A refusal is an answer, so it's never retried.
  */
+import { useCallback, useRef } from "react";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -10,6 +11,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type UseMutationOptions,
   type UseInfiniteQueryResult,
   type UseMutationResult,
   type UseQueryResult,
@@ -56,7 +58,38 @@ const useReady = (): boolean => {
   const enabledAuth = isAuthReady && user !== null;
   return enabledAuth;
 };
-const WRITE = { networkMode: "always", retry: false } as const;
+
+/**
+ * One tap, one call. React hears about a tap only when it next draws, so two
+ * taps in the same instant would both send: this says no to the second at once.
+ */
+function useWrite<Answer, Input>(
+  options: UseMutationOptions<Answer, Error, Input> & { mutationFn: (input: Input) => Promise<Answer> },
+): UseMutationResult<Answer, Error, Input> {
+  const sending = useRef(false);
+  const mutation = useMutation<Answer, Error, Input>({
+    ...options,
+    networkMode: "always",
+    retry: false,
+    mutationFn: async (input) => {
+      try {
+        return await options.mutationFn(input);
+      } finally {
+        sending.current = false;
+      }
+    },
+  });
+  const { mutate: send } = mutation;
+  const mutate = useCallback(
+    (...tap: Parameters<typeof send>): void => {
+      if (sending.current) return;
+      sending.current = true;
+      send(...tap);
+    },
+    [send],
+  );
+  return { ...mutation, mutate } as UseMutationResult<Answer, Error, Input>;
+}
 
 export function useLoyaltyHostCard(brandId: string | null): UseQueryResult<LoyaltyHostCard, Error> {
   const ready = useReady();
@@ -98,8 +131,7 @@ export function useSaveLoyaltyProgram(brandId: string): UseMutationResult<
   { draft: LoyaltyProgramDraft; expected: number | null; preview: boolean }
 > {
   const refresh = useRefreshBrand(brandId);
-  return useMutation({
-    ...WRITE,
+  return useWrite({
     mutationFn: (input) => saveLoyaltyProgram({ brandId, ...input }),
     onSuccess: (answer) => {
       if (answer.saved) void refresh();
@@ -141,8 +173,7 @@ export function useStageLoyaltyProgram(brandId: string): UseMutationResult<
   { programId: string; action: LoyaltyStageAction; expected: number }
 > {
   const refresh = useRefreshBrand(brandId);
-  return useMutation({
-    ...WRITE,
+  return useWrite({
     mutationFn: (input) => stageLoyaltyProgram({ ...input, preview: false }),
     onSettled: () => void refresh(),
   });
@@ -189,8 +220,7 @@ export function useChangeLoyaltyVisit(
 ): UseMutationResult<LoyaltyPersonDetail, Error, { action: "add" | "remove"; on: string; reason: string }> {
   const client = useQueryClient();
   const refresh = useRefreshBrand(brandId);
-  return useMutation({
-    ...WRITE,
+  return useWrite({
     mutationFn: (input) => changeLoyaltyVisit({ holderId, ...input }),
     onSuccess: (person) => {
       client.setQueryData(loyaltyHostKeys.person(brandId, holderId), person);
@@ -215,9 +245,8 @@ export function useAnswerLoyaltyRequest(
 ): UseMutationResult<LoyaltyRequest[], Error, { requestId: string; answer: "added" | "not_found" }> {
   const client = useQueryClient();
   const refresh = useRefreshBrand(brandId);
-  return useMutation({
-    ...WRITE,
-    mutationFn: ({ requestId, answer }) => answerLoyaltyRequest(requestId, answer),
+  return useWrite({
+    mutationFn: ({ requestId, answer }: { requestId: string; answer: "added" | "not_found" }) => answerLoyaltyRequest(requestId, answer),
     onSuccess: (requests) => {
       client.setQueryData(loyaltyHostKeys.requests(brandId), requests);
       void refresh();
@@ -245,8 +274,7 @@ export function useTickLoyaltyAttendance(
 ): UseMutationResult<LoyaltyAttendance, Error, string[]> {
   const client = useQueryClient();
   const refresh = useRefreshBrand(brandId);
-  return useMutation({
-    ...WRITE,
+  return useWrite({
     mutationFn: (refs) => tickLoyaltyAttendance(eventId, refs),
     onSuccess: (attendance) => {
       client.setQueryData(loyaltyHostKeys.attendance(brandId, eventId), attendance);

@@ -601,6 +601,66 @@ describe("people", () => {
   });
 });
 
+describe("one tap, one call", () => {
+  // React hears about a tap only when it next draws, so both taps meet the same screen.
+  const twice = async (id: string): Promise<void> => {
+    const [button] = byId(id);
+    await act(async () => {
+      button.props.onPress();
+      button.props.onPress();
+    });
+    await settle();
+  };
+  const ways: [string, string, string, () => Promise<void>, (args: any) => boolean][] = [
+    ["adding a visit", "loyalty-visit-save", "loyalty_entry_by_hand", async () => {
+      await open("Person", { holderId: ids.holder });
+      await press("loyalty-visit-add");
+      await act(async () => byId("loyalty-visit-day")[0].props.onChangeValue("2026-12-14"));
+      await type("loyalty-visit-reason", "Scanner was down");
+    }, () => true],
+    ["answering a missing stamp", "loyalty-request-add", "loyalty_request", () => open("Requests"), (args) => args.p_action === "answer"],
+    ["ticking who came", "loyalty-came-save", "loyalty_attendance", async () => {
+      await open("Came", { eventId: ids.event });
+      const ref = example("loyalty_attendance").attendance.guests.find((guest: any) => guest.canStamp && !guest.stamped).ref;
+      await press(`loyalty-came-${ref}`);
+    }, (args) => Boolean(args.p_refs)],
+  ];
+  it.each(ways)("two taps in the same instant: %s", async (_what, button, call, ready, wrote) => {
+    await ready();
+    await twice(button);
+    expect(sent(call).filter(wrote)).toHaveLength(1);
+  });
+  it.each(ways)("after a failure the next tap still sends: %s", async (_what, button, call, ready, wrote) => {
+    await ready();
+    const before = answers[call];
+    answers[call] = (args: any) => (wrote(args) ? refusal("busy") : (before ?? example(call)));
+    await press(button);
+    await press(button);
+    expect(sent(call).filter(wrote)).toHaveLength(2);
+  });
+  it("two answers for two people in the same instant: only the first goes", async () => {
+    answers.loyalty_request = (args: any) => {
+      const answer = example("loyalty_request");
+      if (args.p_action !== "answer") answer.requests.push({ ...answer.requests[0], requestId: "50220000-0000-4000-8000-0000000000aa", name: "Tunde Bello" });
+      return answer;
+    };
+    await open("Requests");
+    const [first, second] = byId("loyalty-request-add");
+    await act(async () => {
+      first.props.onPress();
+      second.props.onPress();
+    });
+    await settle();
+    expect(sent("loyalty_request").filter((args) => args.p_action === "answer")).toHaveLength(1);
+  });
+  it("every host write goes through the same guard", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const source: string = require("fs").readFileSync(require("path").join(__dirname, "../../../hooks/useLoyaltyHost.ts"), "utf8");
+    expect(source.match(/\buseMutation[<(]/g)).toHaveLength(1);
+    expect(source.match(/return useWrite\(/g)).toHaveLength(5);
+  });
+});
+
 describe("words", () => {
   const { dealLine, keepLastWords, loyaltyDay, percent } = require("../loyaltyWords");
   it("no scrap is left alone, and a long name can still break where it should", () => {
