@@ -169,6 +169,21 @@ BEGIN
   ELSE PERFORM pg_temp.rt_finalize(pg_temp.rt_record(v_refund, 1, 1, (r ->> 'amount_cents')::integer)); END IF;
 END $$;
 
+-- A refund of one line, recorded once for each of two instalments.
+CREATE FUNCTION pg_temp.rt_parts(p_order uuid, p_refund uuid, p_line uuid, p_qty integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE i integer; v_part uuid; v_tier uuid; v_half integer;
+BEGIN
+  SELECT ticket_type_id, p_qty * unit_price_cents / 2 INTO v_tier, v_half FROM public.order_line_items WHERE id = p_line;
+  FOR i IN 1 .. 2 LOOP
+    INSERT INTO public.order_installments(order_id, ordinal, amount_cents, currency, due_at, status, collected_at,
+        ticket_type_id, provider, stripe_payment_intent_id)
+      SELECT p_order, i, v_half, currency, now(), 'collected', now(), v_tier, 'stripe', 'pi_part' || i || p_order
+        FROM public.orders WHERE id = p_order RETURNING id INTO v_part;
+    INSERT INTO public.refund_line_items(refund_id, order_line_item_id, ticket_type_id, quantity, amount_cents, installment_id)
+      VALUES (p_refund, p_line, v_tier, p_qty, v_half, v_part);
+  END LOOP;
+END $$;
+
 -- ═══ Every way a refund settles ════════════════════════════════════════════
 DO $paths$
 DECLARE p text; v text; s text; o uuid; a uuid; b uuid; f uuid; w record;
@@ -319,7 +334,7 @@ END $paths$;
 
 -- ═══ One Stripe refund sent back over several charges ══════════════════════
 DO $charges$
-DECLARE o uuid; a uuid; b uuid; r jsonb; v_refund uuid; v_one uuid; v_two uuid; v_labelled integer; i integer; w record;
+DECLARE o uuid; a uuid; b uuid; r jsonb; v_refund uuid; v_one uuid; v_two uuid; v_labelled integer; w record;
 BEGIN
   SELECT * INTO w FROM rt_world WHERE provider = 'stripe';
   FOREACH v_labelled IN ARRAY ARRAY[99, 0, 1] LOOP
@@ -344,20 +359,21 @@ BEGIN
   PERFORM pg_temp.rt_record(v_refund, 2, 2, 80000);
   PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'paid A:refund_pending,refund_pending', 'a refund with no line sets every ticket aside');
 
-  -- A line with one row per instalment is one line: its neighbour's old ticket
-  -- stays.
+  -- A line with one row per instalment is one line: only its own quantity goes,
+  -- its neighbour's old ticket stays, and the order counts it once.
   PERFORM pg_temp.rt_as(NULL);
+  o := pg_temp.rt_order('stripe', 500000); a := pg_temp.rt_line(o, 'A', 4); PERFORM pg_temp.rt_line(o, 'F', 1, 0, a, p_status => 'void');
+  INSERT INTO public.refunds(order_id, amount_cents, currency, reason, status, metadata)
+    SELECT id, 200000, currency, 'Paid in two parts', 'pending', '{}' FROM public.orders WHERE id = o RETURNING id INTO v_refund;
+  PERFORM pg_temp.rt_parts(o, v_refund, a, 2);
+  v_one := pg_temp.rt_record(v_refund, 1, 2, 100000);
+  v_two := pg_temp.rt_record(v_refund, 2, 2, 100000);
+  PERFORM pg_temp.rt_finalize(v_one); PERFORM pg_temp.rt_finalize(v_two);
+  PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'partial_refund A:refunded,refunded,valid,valid F:void', 'two of four over two instalments');
   o := pg_temp.rt_order('stripe', 200000); a := pg_temp.rt_line(o, 'A', 1); PERFORM pg_temp.rt_line(o, 'B', 1, p_labelled => 0);
   INSERT INTO public.refunds(order_id, amount_cents, currency, reason, status, metadata)
     SELECT id, 100000, currency, 'Paid in two parts', 'pending', '{}' FROM public.orders WHERE id = o RETURNING id INTO v_refund;
-  FOR i IN 1 .. 2 LOOP
-    INSERT INTO public.order_installments(order_id, ordinal, amount_cents, currency, due_at, status, collected_at,
-        ticket_type_id, provider, stripe_payment_intent_id)
-      SELECT o, i, 50000, currency, now(), 'collected', now(), w.tier, 'stripe', 'pi_part' || i || o
-        FROM public.orders WHERE id = o RETURNING id INTO b;
-    INSERT INTO public.refund_line_items(refund_id, order_line_item_id, ticket_type_id, quantity, amount_cents, installment_id)
-      VALUES (v_refund, a, w.tier, 1, 50000, b);
-  END LOOP;
+  PERFORM pg_temp.rt_parts(o, v_refund, a, 1);
   PERFORM pg_temp.rt_record(v_refund, 1, 2, 50000);
   PERFORM pg_temp.rt_record(v_refund, 2, 2, 50000);
   PERFORM pg_temp.rt_is(pg_temp.rt_state(o), 'paid A:refund_pending B:valid', 'two instalment rows are one ticket');

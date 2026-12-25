@@ -137,6 +137,25 @@ SELECT pg_temp.issue_3281_settle_patch(
               AND live.status NOT IN ('void', 'refunded')))
        AND oli.quantity > ($new$);
 
+-- One refund can hold a line once per instalment, each row with the full
+-- quantity: count it once.
+SELECT pg_temp.issue_3281_settle_patch(
+  'public.issue_3281_settled_payment_status(uuid)',
+  $old$         SELECT COALESCE(SUM(rli.quantity), 0)
+           FROM public.refund_line_items rli
+           JOIN public.refunds r ON r.id = rli.refund_id
+          WHERE rli.order_line_item_id = oli.id AND r.status = 'succeeded'
+$old$,
+  $new$         -- One refund can hold a line once per instalment, each row with the full
+         -- quantity: count it once.
+         SELECT COALESCE(SUM(per_refund.quantity), 0)
+           FROM (SELECT MAX(rli.quantity) AS quantity
+                   FROM public.refund_line_items rli
+                   JOIN public.refunds r ON r.id = rli.refund_id
+                  WHERE rli.order_line_item_id = oli.id AND r.status = 'succeeded'
+                  GROUP BY rli.refund_id) per_refund
+$new$);
+
 -- 2. The commit functions: lock the trip, void the tickets, then settle.
 DO $commit$
 DECLARE v_sig text;
