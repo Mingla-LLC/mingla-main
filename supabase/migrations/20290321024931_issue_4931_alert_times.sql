@@ -9,7 +9,8 @@
 --
 -- Down path: restore host_moment_run_event_day_v1 and host_moment_run_morning_after_v1 as 20290321014931
 -- left them and issue_4383_fire_due_communications as 20290320004931 left it; put the three jobs back
--- with cron.schedule from 20290309214943, 20270623003200 and 20280119182829, and their registry rows.
+-- with cron.schedule from 20290309214943, 20270623003200 and 20280119182829, and their registry rows;
+-- drop push_alerts.old_job.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -64,6 +65,11 @@ $$;
 
 -- 2. Alerts that go once a day --------------------------------------------------------------------
 
+-- The alert's own cron job from before, until its first run here has asked whether that job went today.
+ALTER TABLE public.push_alerts ADD COLUMN old_job bigint;
+
+-- MINGLA-INVARIANT: I-4931-TIMER-HANDOVER | issue #4931 | On the day a daily alert moves here it still goes once. This migration can be open while its old job starts, and only the job log knows. So the first run asks the log, never in the minute the old job may be starting.
+
 CREATE FUNCTION public.push_timers_tick_v1(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -72,14 +78,21 @@ DECLARE
   v_ran text[] := '{}';
   v_failed text[] := '{}';
 BEGIN
-  FOR a IN SELECT x.id, x.is_on FROM public.push_alerts x
+  FOR a IN SELECT x.id, x.is_on, x.old_job FROM public.push_alerts x
             WHERE x.time_zone = 'Africa/Lagos' AND v_local::time >= x.send_time::time
               AND NOT EXISTS (SELECT 1 FROM public.push_alert_runs r WHERE r.alert_id = x.id AND r.day = v_local::date)
+              AND (x.old_job IS NULL OR date_trunc('minute', v_local)::time <> x.original_time::time)
   LOOP
     -- Each on its own: one that fails is tried again next minute and never holds up the others.
     BEGIN
       INSERT INTO public.push_alert_runs (alert_id, day, ran_at) VALUES (a.id, v_local::date, p_now) ON CONFLICT DO NOTHING;
       CONTINUE WHEN NOT FOUND;
+      IF a.old_job IS NOT NULL THEN
+        UPDATE public.push_alerts SET old_job = NULL WHERE id = a.id;
+        CONTINUE WHEN EXISTS (SELECT 1 FROM cron.job_run_details d WHERE d.jobid = a.old_job
+          AND ((d.start_time AT TIME ZONE 'Africa/Lagos')::date = v_local::date AND d.status <> 'failed'
+            OR d.start_time IS NULL AND d.status IN ('starting', 'connecting', 'sending', 'running')));
+      END IF;
       CASE a.id
         WHEN 'stripe.kyc_stall_reminder' THEN
           PERFORM net.http_post(
@@ -214,6 +227,9 @@ INSERT INTO public.push_alert_runs (alert_id, day)
 SELECT a.id, (now() AT TIME ZONE 'Africa/Lagos')::date FROM public.push_alerts a
  WHERE a.time_zone = 'Africa/Lagos' AND (now() AT TIME ZONE 'Africa/Lagos')::time >= a.original_time::time;
 
+UPDATE public.push_alerts a SET old_job = j.jobid FROM cron.job j
+ WHERE a.time_zone = 'Africa/Lagos' AND j.jobname = CASE a.id WHEN 're_engagement' THEN 'notify-lifecycle-daily'
+   WHEN 'stripe.kyc_stall_reminder' THEN 'issue_3200_stripe_kyc_stall_reminder' WHEN 'business.site_plan_reminder' THEN 'brand-site-plan-reminders' END;
 SELECT cron.unschedule(j.jobid) FROM cron.job j
  WHERE j.jobname IN ('notify-lifecycle-daily', 'issue_3200_stripe_kyc_stall_reminder', 'brand-site-plan-reminders');
 DELETE FROM public.ops_cron_registry WHERE jobname = 'notify-lifecycle-daily';

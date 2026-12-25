@@ -166,6 +166,7 @@ DO $vault$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'service_role_key') THEN PERFORM vault.create_secret('test', 'service_role_key'); END IF;
 END $vault$;
 DELETE FROM public.push_alert_runs;
+UPDATE public.push_alerts SET old_job = NULL;
 CREATE FUNCTION pg_temp.tick(t text) RETURNS text LANGUAGE sql AS $f$ SELECT public.push_timers_tick_v1((t::timestamp) AT TIME ZONE 'Africa/Lagos')::text $f$;
 SELECT pg_temp.eq(pg_temp.tick('2031-06-07 10:59'), '{"ran": [], "failed": []}', 'S-9 nothing before its time');
 SELECT pg_temp.eq(pg_temp.tick('2031-06-07 11:00'), '{"ran": ["re_engagement"], "failed": []}', 'S-9 the first at 11:00 in Lagos');
@@ -183,4 +184,19 @@ SELECT pg_temp.tick('2031-06-09 10:01') \g /dev/null
 SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.push_alert_runs WHERE alert_id = 'business.site_plan_reminder' AND day = '2031-06-09'), 'S-9 switched off, the day still counts as gone');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('notify-lifecycle-daily', 'issue_3200_stripe_kyc_stall_reminder', 'brand-site-plan-reminders'))
   AND strpos(pg_get_functiondef('public.issue_4383_fire_due_communications()'::regprocedure), 'public.push_timers_tick_v1(now())') > 0, 'S-9 the minute runner has them, and their own jobs are gone');
+
+-- S-10 the day they move here: the old job started while the migration was still open
+INSERT INTO public.push_alert_runs (alert_id, day) SELECT 'business.site_plan_reminder', d::date FROM generate_series(date '2031-06-10', '2031-06-12', '1 day') d;
+UPDATE public.push_alerts SET old_job = 493101 WHERE id = 're_engagement';
+UPDATE public.push_alerts SET old_job = 493102 WHERE id = 'stripe.kyc_stall_reminder';
+INSERT INTO cron.job_run_details (jobid, runid, username, status, start_time) VALUES
+  (493101, 4931010, 'postgres', 'succeeded', '2031-06-10 11:00:01+01'), (493102, 4931020, 'postgres', 'succeeded', '2031-06-09 11:15:01+01');
+SELECT pg_temp.eq(pg_temp.tick('2031-06-10 11:00'), '{"ran": [], "failed": []}', 'S-10 not in the minute the old job may be starting');
+SELECT pg_temp.eq(pg_temp.tick('2031-06-10 11:01'), '{"ran": [], "failed": []}', 'S-10 the old job went at 11:00, so it does not go again');
+SELECT pg_temp.eq(pg_temp.tick('2031-06-10 11:16'), '{"ran": ["stripe.kyc_stall_reminder"], "failed": []}', 'S-10 the one whose old job last went yesterday goes');
+SELECT pg_temp.eq((SELECT count(*)::text FROM public.push_alerts WHERE old_job IS NOT NULL), '0', 'S-10 the log is asked once');
+SELECT pg_temp.eq(pg_temp.tick('2031-06-11 11:00'), '{"ran": ["re_engagement"], "failed": []}', 'S-10 the next day it goes at its time');
+UPDATE public.push_alerts SET old_job = 493103 WHERE id = 're_engagement';
+INSERT INTO cron.job_run_details (jobid, runid, username, status, start_time) VALUES (493103, 4931030, 'postgres', 'failed', '2031-06-12 11:00:01+01');
+SELECT pg_temp.eq(pg_temp.tick('2031-06-12 11:01'), '{"ran": ["re_engagement"], "failed": []}', 'S-10 an old run that failed does not count');
 ROLLBACK;
