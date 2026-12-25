@@ -75,6 +75,7 @@ import { teamChatKey } from "../../src/hooks/useBusinessNotifications";
 import { GlassCard } from "../../src/components/ui/GlassCard";
 import { Switch } from "../../src/components/ui/Switch";
 import { Icon } from "../../src/components/ui/Icon";
+import { FitHeader } from "../../src/components/ui/FitHeader";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { Toast } from "../../src/components/ui/Toast";
 
@@ -355,16 +356,13 @@ export default function NotificationsRoute(): React.ReactElement {
         { paddingTop: insets.top, backgroundColor: color.canvas },
       ]}
     >
-      <View style={styles.chromeRow}>
-        <IconChrome
-          icon="close"
-          size={36}
-          onPress={handleBack}
-          accessibilityLabel="Back"
-        />
-        <Text style={styles.chromeTitle}>Notifications</Text>
-        <View style={styles.chromeRightSlot} />
-      </View>
+      <FitHeader
+        title="Notifications"
+        titleStyle={styles.chromeTitle}
+        align="center"
+        left={<IconChrome icon="close" size={36} onPress={handleBack} accessibilityLabel="Back" />}
+        right={<View style={styles.chromeRightSlot} />}
+      />
 
       <ScrollView
         style={styles.scroll}
@@ -692,21 +690,11 @@ const styles = StyleSheet.create({
   host: {
     flex: 1,
   },
-  chromeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: space[4],
-    paddingTop: space[2],
-    paddingBottom: space[2],
-    gap: space[2],
-  },
   chromeTitle: {
-    flex: 1,
     fontSize: 17,
     fontWeight: "600",
     color: color.text1,
     letterSpacing: -0.2,
-    textAlign: "center",
   },
   chromeRightSlot: {
     width: 36,

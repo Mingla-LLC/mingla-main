@@ -210,7 +210,7 @@ describe("needs you", () => {
   test("Respond is a real button on the closed row and opens the brand's payments", async () => {
     mockInbox.seed([sale("new", 1), dispute()]);
     await open();
-    expect(texts()[1]).toBe("NEEDS YOU");
+    expect(texts().filter((t) => t !== "Notifications")[0]).toBe("NEEDS YOU");
     expect(shown()).toEqual(["dispute", "new"]);
     await press(buttons("Respond")[0]);
     expect(mockPushed).toEqual([`/brand/${BRAND}/payments`]);
@@ -661,12 +661,29 @@ describe("states", () => {
     expect(shown()).toEqual([]);
   });
 
-  test("no text is limited to a number of lines, except the one-word title", async () => {
+  test("no text is limited to a number of lines, the title included", async () => {
     mockInbox.seed([dispute(), sale("a", 1), sale("b", 2), sale("c", 3), news("n", 4)]);
     await open();
     await tap(shown()[1]);
     const limited = tree.root.findAll((n) => (n.type as unknown) === "Text" && n.props.numberOfLines !== undefined);
-    expect(limited.map(words)).toEqual(["Notifications"]);
+    expect(limited.map(words)).toEqual([]);
+    // The title is not left to the system's shrink-to-fit, which web does not have.
+    expect(tree.root.findAll((n) => n.props.adjustsFontSizeToFit !== undefined)).toEqual([]);
+  });
+
+  test("a button keeps its own width: the icons go under it when both do not fit", async () => {
+    mockInbox.seed([news("n", 4)]);
+    await open();
+    await tap(shown()[0]);
+    const button = buttons("What Mingla sends you")[0];
+    const styles: Record<string, unknown>[] = [];
+    for (let n = (button as unknown as { parent: { props: { style?: unknown }; parent: unknown } | null }).parent; n && styles.length < 40; n = n.parent as typeof n) {
+      styles.push(Object.assign({}, ...[n.props.style].flat(9).filter((x) => x && typeof x === "object")) as Record<string, unknown>);
+    }
+    const foot = styles.findIndex((style) => style.flexWrap === "wrap");
+    expect(foot).toBeGreaterThan(0);
+    // Nothing between the button and the row that wraps gives the button a basis of zero.
+    expect(styles.slice(0, foot).every((style) => style.flex === undefined && style.flexBasis === undefined)).toBe(true);
   });
 
   test("every change goes through the three inbox functions", async () => {

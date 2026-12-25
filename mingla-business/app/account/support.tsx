@@ -32,6 +32,7 @@ import {
 } from "../../src/components/support/helpSupportRoute";
 import { loadSupportScreens } from "../../src/components/support/LazySupportScreens";
 import { DesktopCanvas } from "../../src/components/ui/DesktopCanvas";
+import { FitHeader } from "../../src/components/ui/FitHeader";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { Toast } from "../../src/components/ui/Toast";
 import { color, space } from "../../src/constants/designSystem";
@@ -122,11 +123,13 @@ export default function SupportRoute(): React.ReactElement {
     <DesktopCanvas>
       <View style={[styles.host, { paddingTop: insets.top }]}>
         {/* #4420 — desktop keeps the page header too (close + title). */}
-        <View style={styles.chromeRow}>
-          <IconChrome icon="close" onPress={handleBack} accessibilityLabel={hubCopy("close")} />
-          <Text style={styles.chromeTitle}>{hubCopy("title")}</Text>
-          <View style={styles.chromeRightSlot} />
-        </View>
+        <FitHeader
+          title={hubCopy("title")}
+          titleStyle={styles.chromeTitle}
+          align="center"
+          left={<IconChrome icon="close" onPress={handleBack} accessibilityLabel={hubCopy("close")} />}
+          right={<View style={styles.chromeRightSlot} />}
+        />
 
         {entry === null ? (
           <View style={styles.opening} accessibilityRole="progressbar" accessibilityLabel={hubCopy("opening")}>
@@ -148,8 +151,7 @@ export default function SupportRoute(): React.ReactElement {
 
 const styles = StyleSheet.create({
   host: { flex: 1, backgroundColor: color.canvas },
-  chromeRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: space[4], paddingTop: space[2], paddingBottom: space[2], gap: space[2] },
-  chromeTitle: { flex: 1, fontSize: 17, fontWeight: "600", color: color.text1, textAlign: "center" },
+  chromeTitle: { fontSize: 17, fontWeight: "600", color: color.text1 },
   chromeRightSlot: { width: 36 },
   opening: { flex: 1, alignItems: "center", justifyContent: "center" },
   body: { flex: 1, minHeight: 0 },

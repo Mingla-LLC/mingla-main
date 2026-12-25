@@ -25,6 +25,7 @@ import { resolveNotificationVisual, type NotificationFamily } from "../../consta
 import { color, space, type } from "../../constants/designSystem";
 import type { BusinessNotification } from "../../hooks/useBusinessNotifications";
 import { Icon } from "../ui/Icon";
+import { balancedProps, balancedStyle, prettyStyle } from "../ui/balancedText";
 import { formatRelativeSpoken } from "./formatRelativeSpoken";
 import { buttonFor, fullText, stackTarget, todoOf } from "./hostActions";
 import { timeAgo, type HostItem } from "./hostItems";
@@ -159,7 +160,7 @@ export function InboxButton({ label, quiet, onPress, testID }: {
       testID={testID}
       style={({ pressed }) => [styles.button, quiet && styles.buttonQuiet, pressed && styles.dimmed]}
     >
-      <Text style={[styles.buttonText, quiet && styles.buttonTextQuiet]}>{label}</Text>
+      <Text {...balancedProps} style={[styles.buttonText, balancedStyle, quiet && styles.buttonTextQuiet]}>{label}</Text>
     </Pressable>
   );
 }
@@ -169,7 +170,7 @@ function Todo({ row }: { row: Row }): React.ReactElement | null {
   return todo === null ? null : (
     <View style={styles.todo}>
       <Text style={styles.todoHead}>What you need to do</Text>
-      <Text style={styles.text}>{todo}</Text>
+      <Text {...balancedProps} style={[styles.text, prettyStyle]}>{todo}</Text>
     </View>
   );
 }
@@ -273,10 +274,10 @@ function HostInboxRowView({
           <Picture item={item} />
           <View style={styles.words}>
             <View style={large ? null : styles.titleLine}>
-              <Text style={[styles.title, !item.unread && styles.soft, !large && styles.beside]}>{item.title}</Text>
+              <Text {...balancedProps} style={[styles.title, balancedStyle, !item.unread && styles.soft, !large && styles.beside]}>{item.title}</Text>
               {when}
             </View>
-            {line ? <Text style={styles.text}>{line}</Text> : null}
+            {line ? <Text {...balancedProps} style={[styles.text, open ? prettyStyle : balancedStyle]}>{line}</Text> : null}
           </View>
         </Pressable>
         {overTime ? removeButton([styles.webRemove, styles.overTime, !reached && styles.untouchable]) : null}
@@ -312,8 +313,8 @@ function HostInboxRowView({
                     style={styles.kid}
                     testID={`notification-kid-${kid.id}`}
                   >
-                    <Text style={styles.kidTitle}>{kid.title}</Text>
-                    {fullText(kid) ? <Text style={styles.text}>{fullText(kid)}</Text> : null}
+                    <Text {...balancedProps} style={[styles.kidTitle, balancedStyle]}>{kid.title}</Text>
+                    {fullText(kid) ? <Text {...balancedProps} style={[styles.text, prettyStyle]}>{fullText(kid)}</Text> : null}
                     <Text style={styles.time}>{timeAgo(kid.created_at, now)}</Text>
                     <Todo row={kid} />
                     {kidButton ? (
@@ -332,16 +333,18 @@ function HostInboxRowView({
                 <InboxButton label={action.label} onPress={action.go} testID={`notification-go-${item.id}`} />
               ) : null}
             </View>
-            {webRemove ? removeButton(styles.webRemove) : null}
-            <Pressable
-              onPress={onFold}
-              accessibilityRole="button"
-              accessibilityLabel="Close this notification"
-              testID={`notification-fold-${item.id}`}
-              style={({ pressed }) => [styles.fold, pressed && styles.dimmed]}
-            >
-              <Icon name="chevU" size={20} color={color.text2} />
-            </Pressable>
+            <View style={styles.footIcons}>
+              {webRemove ? removeButton(styles.webRemove) : null}
+              <Pressable
+                onPress={onFold}
+                accessibilityRole="button"
+                accessibilityLabel="Close this notification"
+                testID={`notification-fold-${item.id}`}
+                style={({ pressed }) => [styles.fold, pressed && styles.dimmed]}
+              >
+                <Icon name="chevU" size={20} color={color.text2} />
+              </Pressable>
+            </View>
           </View>
         </View>
       ) : null}
@@ -425,8 +428,10 @@ const styles = StyleSheet.create({
   kid: { gap: 1 },
   kidTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600", color: color.textStrong },
   kidButton: { marginTop: space[2] },
-  foot: { flexDirection: "row", alignItems: "center", gap: space[2] },
-  footButton: { flex: 1, minWidth: 0 },
+  // The button keeps its own width; when the icons do not fit beside it, they go under it.
+  foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[2] },
+  footButton: { flexGrow: 1, flexShrink: 1, maxWidth: "100%" },
+  footIcons: { flexDirection: "row", alignItems: "center", marginLeft: "auto" },
   fold: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -12 },
   button: {
     minHeight: isWeb ? 44 : 40,

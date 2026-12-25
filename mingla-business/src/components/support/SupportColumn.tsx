@@ -21,7 +21,7 @@ import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { color, radius, space } from "../../constants/designSystem";
+import { color, space } from "../../constants/designSystem";
 import { HELP_CENTRE_URL } from "../../constants/supportHostFacing";
 import { useAuth } from "../../context/AuthContext";
 import { supportTicketKeys } from "../../hooks/supportTicketKeys";
@@ -292,17 +292,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[4],
     paddingBottom: space[2],
   },
+  // At large text the words wrap inside the button; they never run off the screen.
   talkButton: {
-    minHeight: 40,
+    minHeight: 44,
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: space[1],
     paddingHorizontal: space[4],
-    borderRadius: radius.full,
+    paddingVertical: space[1],
+    borderRadius: 22,
     backgroundColor: color.paper,
   },
-  talkText: { fontSize: 13, fontWeight: "700", color: color.ink },
-  link: { minHeight: 40, justifyContent: "center" },
+  talkText: { flexShrink: 1, fontSize: 13, fontWeight: "700", color: color.ink },
+  link: { minHeight: 44, maxWidth: "100%", justifyContent: "center" },
   linkText: { fontSize: 13, fontWeight: "600", color: color.text1, textDecorationLine: "underline" },
   errorRow: {
     flexDirection: "row",

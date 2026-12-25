@@ -37,6 +37,8 @@ import { HapticFeedback } from "../../utils/hapticFeedback";
 import { Button } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
 import { IconChrome } from "../ui/IconChrome";
+import { FitHeader } from "../ui/FitHeader";
+import { balancedProps, balancedStyle, prettyStyle } from "../ui/balancedText";
 import { HostInboxRow, InboxButton } from "./HostInboxRow";
 import { buttonFor, isAnnouncement, stackTarget } from "./hostActions";
 import { GROUP_LABEL, NEEDS_YOU_KINDS, buildSections, type HostItem } from "./hostItems";
@@ -401,12 +403,12 @@ export function BusinessNotificationsScreen({
     <QuietRows />
   ) : empty && offline ? (
     <View style={styles.center} testID="notifications-offline-empty">
-      <Text style={styles.centerTitle}>{"You're offline"}</Text>
-      <Text style={styles.centerText}>Your notifications will show when you are back online.</Text>
+      <Text {...balancedProps} style={[styles.centerTitle, balancedStyle]}>{"You're offline"}</Text>
+      <Text {...balancedProps} style={[styles.centerText, prettyStyle]}>Your notifications will show when you are back online.</Text>
     </View>
   ) : failed ? (
     <View style={styles.center} testID="notifications-error">
-      <Text style={styles.centerTitle}>{"Couldn't load your notifications"}</Text>
+      <Text {...balancedProps} style={[styles.centerTitle, balancedStyle]}>{"Couldn't load your notifications"}</Text>
       <InboxButton label="Try again" onPress={() => void pull()} testID="notifications-try-again" />
     </View>
   ) : empty ? (
@@ -414,8 +416,8 @@ export function BusinessNotificationsScreen({
       <View style={styles.emptyCircle}>
         <Icon name="bell" size={26} color={color.text3} />
       </View>
-      <Text style={styles.centerTitle}>{"You're all caught up"}</Text>
-      <Text style={styles.centerText}>
+      <Text {...balancedProps} style={[styles.centerTitle, balancedStyle]}>{"You're all caught up"}</Text>
+      <Text {...balancedProps} style={[styles.centerText, prettyStyle]}>
         {"We'll ping you when there's something to act on — a sale, a payout, a dispute, a new review."}
       </Text>
     </View>
@@ -424,43 +426,42 @@ export function BusinessNotificationsScreen({
   return (
     <View style={styles.screen}>
       <View style={styles.column}>
-        <View style={styles.header} onLayout={(event) => {
+        <View onLayout={(event) => {
           const { y, height } = event.nativeEvent.layout;
           setHeaderBottom(y + height);
         }}>
-          <IconChrome icon={isWeb ? "close" : "chevL"} onPress={onBack} accessibilityLabel="Back" />
-          <Text
-            style={[styles.title, isWideDesktop && styles.titleWide, large && styles.titleLarge]}
-            accessibilityRole="header"
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.3}
-          >
-            Notifications
-          </Text>
-          {unreadCount > 0 && !offline ? (
-            isWideDesktop ? (
-              <Button
-                label="Mark all read"
-                leadingIcon="check"
-                variant="secondary"
-                size="sm"
-                onPress={() => void inbox.markAllRead()}
-                accessibilityLabel="Mark all notifications as read"
-              />
-            ) : (
-              <IconChrome
-                icon="check"
-                onPress={() => void inbox.markAllRead()}
-                accessibilityLabel="Mark all notifications as read"
-              />
-            )
-          ) : null}
-          <IconChrome
-            icon="moreH"
-            onPress={() => setMenuTop((top) => (top === null ? headerBottom : null))}
-            accessibilityLabel="More"
-            testID="notifications-more"
+          <FitHeader
+            title="Notifications"
+            titleStyle={isWideDesktop ? styles.titleWide : styles.title}
+            left={<IconChrome icon={isWeb ? "close" : "chevL"} onPress={onBack} accessibilityLabel="Back" />}
+            right={
+              <>
+                {unreadCount > 0 && !offline ? (
+                  isWideDesktop ? (
+                    <Button
+                      label="Mark all read"
+                      leadingIcon="check"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => void inbox.markAllRead()}
+                      accessibilityLabel="Mark all notifications as read"
+                    />
+                  ) : (
+                    <IconChrome
+                      icon="check"
+                      onPress={() => void inbox.markAllRead()}
+                      accessibilityLabel="Mark all notifications as read"
+                    />
+                  )
+                ) : null}
+                <IconChrome
+                  icon="moreH"
+                  onPress={() => setMenuTop((top) => (top === null ? headerBottom : null))}
+                  accessibilityLabel="More"
+                  testID="notifications-more"
+                />
+              </>
+            }
           />
         </View>
 
@@ -565,16 +566,8 @@ export function BusinessNotificationsScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.canvas },
   column: { flex: 1, width: "100%", maxWidth: NOTIFICATIONS_COLUMN_MAX, alignSelf: "center" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[3],
-    paddingHorizontal: space[4],
-    paddingVertical: space[2],
-  },
-  title: { flex: 1, minWidth: 0, ...type.h2, color: color.text1 },
-  titleWide: { ...type.h1 },
-  titleLarge: { lineHeight: undefined },
+  title: { ...type.h2, color: color.text1 },
+  titleWide: { ...type.h1, color: color.text1 },
   frame: { flex: 1, minHeight: 0 },
   list: { flex: 1 },
   sectionHeader: {
