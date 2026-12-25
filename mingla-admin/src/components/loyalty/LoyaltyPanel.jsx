@@ -10,6 +10,7 @@ import { HighRiskActionModal } from "../entity/HighRiskActionModal";
 import { useAuth } from "../../context/AuthContext";
 import {
   ACTION_WORDS,
+  alertHelp,
   alertWords,
   count,
   kindWords,
@@ -260,7 +261,10 @@ export function LoyaltyBrand({ name, brand, mayChange, onAct, onClose }) {
           <ul className="mt-1">
             {alerts.map((row, index) => (
               <li key={`${row.kind}-${index}`} className={ROW}>
-                <span className="min-w-0 flex-1 break-words text-sm text-[var(--color-text-primary)]">{alertWords(row.kind)}</span>
+                <span className="min-w-0 flex-1 break-words text-sm text-[var(--color-text-primary)]">
+                  {alertWords(row.kind)}
+                  {alertHelp(row.kind) ? <span className={`mt-1 block ${SOFT}`}>{alertHelp(row.kind)}</span> : null}
+                </span>
                 <span className="text-xs text-[var(--color-text-tertiary)]">{formatDateTime(row.at)}</span>
               </li>
             ))}

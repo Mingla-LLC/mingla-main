@@ -12,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ACTION_WORDS, alertWords, guestWords, LOYALTY_PHASES, loyaltyActions, mayChangeLoyalty, phaseWords, readGuestSearch, visitArgs } from "../lib/loyaltyAdmin.js";
+import { ACTION_WORDS, alertHelp, alertWords, guestWords, LOYALTY_PHASES, loyaltyActions, mayChangeLoyalty, phaseWords, readGuestSearch, visitArgs } from "../lib/loyaltyAdmin.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const examples = JSON.parse(fs.readFileSync(path.join(HERE, "../../../packages/loyalty-contract/src/examples.json"), "utf8"));
@@ -111,6 +111,18 @@ describe("what's offered fits what's there", () => {
     const seen = text(h.show(brand, true));
     for (const part of [/Guest says they never got it/, /Bar said no/, /Give it back/, /rewards kept being refused/, /Something to look at: some new thing/, /3 check-ins waiting, 1 stuck after 5 tries/]) assert.match(seen, part);
     assert.doesNotMatch(seen, /US\$|undefined|NaN/);
+  });
+  it("has its own words for every alert the database can raise", () => {
+    assert.ok(examples.alertKinds.length > 10);
+    for (const kind of examples.alertKinds) assert.doesNotMatch(alertWords(kind), /Something to look at/, kind);
+  });
+  it("a payment that never reached a card says what happened and what to do", () => {
+    const brand = good();
+    brand.alerts = [{ kind: "payment_not_counted", about: "x", at: "2026-12-20T10:00:00Z" }, { kind: "refusals", about: "x", at: "2026-12-20T10:00:00Z" }];
+    const seen = text(h.show(brand, true));
+    for (const part of [/A guest paid, but it never reached their card/, /often a later part of the price/, /If this keeps coming back, tell engineering/]) assert.match(seen, part);
+    assert.equal(alertHelp("refusals"), null);
+    assert.equal(alertHelp("toString"), null);
   });
 });
 

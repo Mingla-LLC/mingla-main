@@ -124,10 +124,18 @@ const ALERTS = {
   stamp_differs: "A stamp doesn't match the visit it came from",
   stamp_without_check_in: "There is a stamp with no check-in behind it",
   check_in_without_answer: "A check-in was never looked at",
+  payment_not_counted: "A guest paid, but it never reached their card",
   refund_not_taken_back: "A refund didn't take its points back",
   care_failed: "The nightly check failed for this brand",
   nightly_failed: "The nightly check failed",
 };
+/** What an alert means and what to do, when its line doesn't say enough. */
+const ALERT_HELP = {
+  payment_not_counted:
+    "The money for a ticket came in more than a day ago, often a later part of the price, and the points or stamp for it didn't follow. Mingla looks again every day. If this keeps coming back, tell engineering.",
+};
+export const alertHelp = (kind) => (Object.hasOwn(ALERT_HELP, kind) ? ALERT_HELP[kind] : null);
+
 /** Alerts come with a code. A new one still reads as words. */
 export const alertWords = (kind) =>
   Object.hasOwn(ALERTS, kind) ? ALERTS[kind] : `Something to look at: ${String(kind).replace(/_/g, " ")}`;
