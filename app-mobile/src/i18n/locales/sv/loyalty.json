@@ -15,6 +15,7 @@
   "offlineTitle": "Du är offline",
   "offlineBody": "Anslut till internet för att se dina kort. Dina stämplar är säkra.",
   "signedOutTitle": "Logga in för att se dina lojalitetskort",
+  "signIn": "Logga in",
   "goneTitle": "Det här kortet är inte tillgängligt",
   "goneBody": "Det kan vara stängt eller avstängt.",
   "allCards": "Se alla dina kort",

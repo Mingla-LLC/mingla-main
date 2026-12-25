@@ -15,6 +15,7 @@
   "offlineTitle": "You're offline",
   "offlineBody": "Connect to the internet to see your cards. Your stamps are safe.",
   "signedOutTitle": "Sign in to see your loyalty cards",
+  "signIn": "Sign in",
   "goneTitle": "This card isn't available",
   "goneBody": "It may be closed or switched off.",
   "allCards": "See all your cards",

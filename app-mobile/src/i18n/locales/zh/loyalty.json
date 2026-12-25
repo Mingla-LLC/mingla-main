@@ -15,6 +15,7 @@
   "offlineTitle": "你已离线",
   "offlineBody": "连接网络后即可查看你的卡。你的印章很安全。",
   "signedOutTitle": "登录后查看你的集章卡",
+  "signIn": "登录",
   "goneTitle": "这张卡不可用",
   "goneBody": "它可能已结束或已停用。",
   "allCards": "查看所有卡",

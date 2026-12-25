@@ -19,6 +19,8 @@ import { reportFormCapability } from "../../services/brandFormService";
 export const PENDING_FORM_ROUTE_KEY = "mingla_pending_form_route_v1";
 export const FORM_CAPABILITY_KEY = "mingla_form_capability_reported_v1";
 const PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Screens that can ask for a sign-in and be reopened after it (#5022 adds loyalty cards). */
+const HOLDABLE = /^\/(form\/|loyalty(\/|$))/;
 const CAPABILITY_EVERY_MS = 24 * 60 * 60 * 1000;
 
 /** The route without its personal token. Pure. */
@@ -31,7 +33,7 @@ export function stripFormToken(path: string): string {
 }
 
 export async function setPendingFormRoute(path: string): Promise<void> {
-  if (!path.startsWith("/form/")) return;
+  if (!HOLDABLE.test(path)) return;
   try {
     await AsyncStorage.setItem(PENDING_FORM_ROUTE_KEY, JSON.stringify({ path: stripFormToken(path), ts: Date.now() }));
   } catch (error) {
@@ -47,7 +49,7 @@ export async function takePendingFormRoute(now = Date.now()): Promise<string | n
     await AsyncStorage.removeItem(PENDING_FORM_ROUTE_KEY);
     const parsed = JSON.parse(raw) as { path?: unknown; ts?: unknown } | null;
     if (
-      parsed === null || typeof parsed.path !== "string" || !parsed.path.startsWith("/form/") ||
+      parsed === null || typeof parsed.path !== "string" || !HOLDABLE.test(parsed.path) ||
       typeof parsed.ts !== "number" || now - parsed.ts > PENDING_MAX_AGE_MS
     ) return null;
     return parsed.path;

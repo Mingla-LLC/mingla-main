@@ -15,6 +15,7 @@
   "offlineTitle": "Ești offline",
   "offlineBody": "Conectează-te la internet ca să vezi cardurile. Ștampilele tale sunt în siguranță.",
   "signedOutTitle": "Autentifică-te ca să vezi cardurile de fidelitate",
+  "signIn": "Conectează-te",
   "goneTitle": "Acest card nu este disponibil",
   "goneBody": "Poate fi închis sau dezactivat.",
   "allCards": "Vezi toate cardurile",

@@ -15,6 +15,7 @@
   "offlineTitle": "Çevrimdışısın",
   "offlineBody": "Kartlarını görmek için internete bağlan. Damgaların güvende.",
   "signedOutTitle": "Sadakat kartlarını görmek için giriş yap",
+  "signIn": "Giriş yap",
   "goneTitle": "Bu kart kullanılamıyor",
   "goneBody": "Kapanmış ya da devre dışı olabilir.",
   "allCards": "Tüm kartlarını gör",

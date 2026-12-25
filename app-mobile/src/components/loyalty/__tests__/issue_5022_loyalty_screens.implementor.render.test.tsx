@@ -41,15 +41,21 @@ jest.mock("../../../store/appStore", () => ({
   useAppStore: (pick: (state: unknown) => unknown) => pick(mockState),
 }));
 const mockPush = jest.fn();
+const mockDismissAll = jest.fn();
+const mockHold = jest.fn(async (_path: string) => undefined);
+jest.mock("../../forms/formsStartup", () => ({ setPendingFormRoute: (path: string) => mockHold(path) }));
 const mockParams: { cardId: string; program?: string } = { cardId: "50220000-0000-4000-8000-000000000002" };
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), canGoBack: () => true, dismissAll: mockDismissAll }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock("../../../hooks/useReturnToStartOnSignOut", () => ({ useReturnToStartOnSignOut: () => undefined }));
+jest.mock("../../../hooks/useReturnToStartOnSignOut", () => ({
+  ...jest.requireActual("../../../hooks/useReturnToStartOnSignOut"),
+  useReturnToStartOnSignOut: () => undefined,
+}));
 jest.mock("../../../hooks/usePullToRefresh", () => ({ usePullToRefresh: () => ({}) }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 jest.mock("../../ui/GlassCard", () => ({
@@ -86,6 +92,8 @@ beforeEach(() => {
   (answers.loyalty_card as any).card.now = new Date().toISOString();
   mockState.user = { id: USER };
   mockPush.mockReset();
+  mockDismissAll.mockReset();
+  mockHold.mockClear();
   mockRpc.mockReset().mockImplementation(async (name: string, args: unknown) => {
     const answer = answers[name];
     const value = typeof answer === "function" ? answer(args) : answer;
@@ -232,6 +240,29 @@ describe("the list", () => {
     const older = await show(<LoyaltyCardsScreen />);
     expect(text(older)).toContain("A free cocktail · 3 visits to go");
     expect(dots(older)).toBe(0);
+  });
+  it("says the same number as its dots, whatever else the server sends", async () => {
+    Object.assign((answers.my_loyalty_cards as any).cards[1], { state: "closing", toGo: 1 });
+    const screen = await show(<LoyaltyCardsScreen />);
+    const { have, need } = screen.root.findAll((node: Node) => node.type === StampDots)[0].props;
+    expect(text(screen)).toContain(`${need - have} visits to go`);
+    expect(text(screen)).not.toContain("1 visit to go");
+  });
+  it.each([
+    ["the list", () => <LoyaltyCardsScreen />, "/loyalty"],
+    ["a card", () => <LoyaltyCardScreen />, `/loyalty/${CARD}`],
+    ["a deal", () => <LoyaltyDealScreen />, `/loyalty/${CARD}`],
+  ])("signed out, %s offers the sign-in and is held for afterwards", async (_name, screen, path) => {
+    mockState.user = null;
+    let saved: () => void = () => undefined;
+    mockHold.mockImplementationOnce(() => new Promise<undefined>((done) => { saved = () => done(undefined); }));
+    await press(byLabel(await show(screen()), "Sign in")[0]);
+    expect(mockHold).toHaveBeenCalledWith(path);
+    // Leaving before it is saved would lose the way back.
+    expect(mockDismissAll).not.toHaveBeenCalled();
+    saved();
+    await settle();
+    expect(mockDismissAll).toHaveBeenCalledTimes(1);
   });
   it("is empty, signed out, or didn't load with a way to try again", async () => {
     answers.my_loyalty_cards = { ok: true, cards: [], rewardsReady: 0 };
@@ -412,6 +443,25 @@ it("money reads the short way, like the rewards beside it", async () => {
 });
 
 describe("every word on these screens", () => {
+  it("gives a reward's words more room as text grows, so its button can go below", async () => {
+    const { Dimensions } = require("react-native");
+    const usual = Dimensions.get("window");
+    const room = async (fontScale: number): Promise<number> => {
+      act(() => Dimensions.set({ window: { ...usual, fontScale } }));
+      client.clear();
+      const screen = await show(<LoyaltyCardScreen />);
+      const sizes = screen.root
+        .findAll((node: Node) => typeof node.type === "string" && node.props.style?.flexBasis !== undefined)
+        .map((node: Node) => parseFloat(node.props.style.flexBasis));
+      expect(sizes.length).toBeGreaterThan(0);
+      return Math.min(...sizes);
+    };
+    const normal = await room(1);
+    expect(await room(1.5)).toBe(normal * 1.5);
+    // Small text never squeezes them.
+    expect(await room(0.8)).toBe(normal);
+    act(() => Dimensions.set({ window: usual }));
+  });
   it("starts on the same side, whatever the language", async () => {
     const screen = await show(<LoyaltyCardScreen />);
     const words = screen.root.findAll(

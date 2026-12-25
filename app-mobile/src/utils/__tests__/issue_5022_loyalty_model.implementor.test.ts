@@ -98,13 +98,22 @@ describe("words from numbers", () => {
   it("has a word for every state a card can be in, and says one as one", () => {
     for (const state of ["ready", "held", "closed", "host_left", "closing", "collecting"]) {
       for (const toGo of [null, 1, 3]) {
-        const words = cardRowWords({ ...row, state, toGo, toGoUnit: toGo === null ? null : "visits" });
+        const words = cardRowWords({ ...row, have: null, need: null, state, toGo, toGoUnit: toGo === null ? null : "visits" });
         expect(typeof copy[words.key]).toBe("string");
       }
     }
-    expect(cardRowWords({ ...row, state: "collecting", toGo: 1, toGoUnit: "visits" }).key).toBe("visitsToGoOne");
+    expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).key).toBe("visitsToGoOne");
     expect(rewardsReadyWords(0)).toBeNull();
     expect(rewardsReadyWords(1)?.key).toBe("rewardReadyOne");
+  });
+  it("counts what is left from the same numbers as the dots", () => {
+    const at3of6 = { ...row, kind: "visits", have: 3, need: 6, toGoUnit: "visits" };
+    for (const state of ["collecting", "closing"]) {
+      expect(cardRowWords({ ...at3of6, state, toGo: 1 })).toEqual({ key: "visitsToGo", params: { n: 3 } });
+    }
+    expect(cardRowWords({ ...at3of6, state: "collecting", kind: "points", have: 160, need: 200, toGo: 9 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
+    // A server that sends no numbers still gets its own count.
+    expect(cardRowWords({ ...at3of6, state: "collecting", have: null, need: null, toGo: 1 }).key).toBe("visitsToGoOne");
   });
   it("keeps a day on the host's calendar and on one line", () => {
     expect(loyaltyDay("2026-12-31", "en-US", 2026)).toBe("Dec\u00a031");

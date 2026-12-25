@@ -187,12 +187,14 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       return { key: "hostLeft" };
     case "collecting":
     case "closing": {
-      if (row.toGo === null || row.toGoUnit === null) {
+      // The dots are drawn from have and need, so the words come from them too.
+      const counted = row.kind != null && row.have != null && row.need != null;
+      const left = counted ? Math.max(0, Number(row.need) - Number(row.have)) : row.toGo;
+      const unit = counted ? row.kind : row.toGoUnit;
+      if (left == null || unit == null) {
         return { key: row.state === "closing" ? "closing" : "cardTitle" };
       }
-      return row.toGoUnit === "visits"
-        ? visitsWords(row.toGo)
-        : { key: "pointsToGo", params: { n: row.toGo } };
+      return unit === "visits" ? visitsWords(left) : { key: "pointsToGo", params: { n: left } };
     }
     default: {
       const never: never = row.state;

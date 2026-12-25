@@ -16,9 +16,11 @@ import { useTranslation } from "react-i18next";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { usePullToRefresh } from "../../hooks/usePullToRefresh";
+import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
 import i18n from "../../i18n";
 import { getUserLocale } from "../../utils/localeUtils";
 import { lastSeenText, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
+import { setPendingFormRoute } from "../forms/formsStartup";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -127,6 +129,18 @@ export function LoyaltyMessage({
         <LoyaltyButton label={action.label} onPress={action.onPress} style={styles.messageAction} />
       ) : null}
     </View>
+  );
+}
+
+/** Signed out: the app's sign-in, then back to the screen they were on. */
+export function LoyaltySignIn({ path }: { path: string }): React.ReactElement {
+  const { t } = useLoyaltyWords();
+  const router = useRouter();
+  const signIn = (): void => {
+    void setPendingFormRoute(path).then(() => returnToStart(router));
+  };
+  return (
+    <LoyaltyMessage title={t("signedOutTitle")} action={{ label: t("signIn"), onPress: signIn }} />
   );
 }
 

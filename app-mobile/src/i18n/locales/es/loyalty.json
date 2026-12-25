@@ -15,6 +15,7 @@
   "offlineTitle": "No tienes conexión",
   "offlineBody": "Conéctate a internet para ver tus tarjetas. Tus sellos están a salvo.",
   "signedOutTitle": "Inicia sesión para ver tus tarjetas de fidelidad",
+  "signIn": "Iniciar sesión",
   "goneTitle": "Esta tarjeta no está disponible",
   "goneBody": "Puede que esté cerrada o desactivada.",
   "allCards": "Ver todas tus tarjetas",

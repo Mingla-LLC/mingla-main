@@ -29,6 +29,7 @@ import {
   LoyaltyNote,
   LoyaltyPage,
   LoyaltySection,
+  LoyaltySignIn,
   useLoyaltyWords,
 } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -56,7 +57,7 @@ export function LoyaltyCardScreen(): React.ReactElement {
 
   let body: React.ReactNode;
   if (userId === null) {
-    body = <LoyaltyMessage title={t("signedOutTitle")} />;
+    body = <LoyaltySignIn path={`/loyalty/${encodeURIComponent(cardId)}`} />;
   } else if (gone) {
     body = (
       <LoyaltyMessage

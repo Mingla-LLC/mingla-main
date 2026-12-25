@@ -15,6 +15,7 @@
   "offlineTitle": "Você está sem conexão",
   "offlineBody": "Conecte-se à internet para ver seus cartões. Seus carimbos estão seguros.",
   "signedOutTitle": "Entre para ver seus cartões de fidelidade",
+  "signIn": "Entrar",
   "goneTitle": "Este cartão não está disponível",
   "goneBody": "Ele pode estar encerrado ou desativado.",
   "allCards": "Ver todos os seus cartões",

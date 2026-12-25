@@ -15,6 +15,7 @@
   "offlineTitle": "Vous êtes hors ligne",
   "offlineBody": "Connectez-vous à internet pour voir vos cartes. Vos tampons sont en sécurité.",
   "signedOutTitle": "Connectez-vous pour voir vos cartes de fidélité",
+  "signIn": "Se connecter",
   "goneTitle": "Cette carte n'est pas disponible",
   "goneBody": "Elle est peut-être fermée ou désactivée.",
   "allCards": "Voir toutes vos cartes",
