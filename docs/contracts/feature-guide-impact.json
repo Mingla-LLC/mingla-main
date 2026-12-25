@@ -979,6 +979,7 @@
     {
       "capability_key": "discover-events",
       "paths": [
+        "supabase/migrations/20290322003281_issue_3281_event_cards_from_price.sql",
         "app-mobile/src/components/discover/discoverLoadState.ts",
         "app-mobile/src/hooks/discoverQueryKeys.ts",
         "app-mobile/src/hooks/useDiscoverCityWatch.ts",
