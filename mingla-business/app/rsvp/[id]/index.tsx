@@ -110,6 +110,11 @@ const guestQuestionsTileLoading = (
   <ActionTile fill disabled icon="list" label="Guest questions" sub="Loading…" onPress={() => undefined} />
 );
 
+// #5023 — the City report tile loads on demand (route-local, so it stays out of the boot chunk).
+const CityReportTile = React.lazy(() =>
+  import("../../../src/components/cityReport/CityReportChunk").then((m) => ({ default: m.CityReportTile })),
+);
+
 export default function RsvpDetailScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -561,6 +566,11 @@ export default function RsvpDetailScreen(): React.ReactElement {
         />
 
         {isWideDesktop ? null : goingCard}
+        {routeEvent.isServerBacked && canShowListingInsights ? (
+          <React.Suspense fallback={null}>
+            <CityReportTile kind="rsvp" id={event.serverEventId ?? event.id} brandId={event.brandId} />
+          </React.Suspense>
+        ) : null}
         {/* #4420 (TILE_MATRIX P10) — the shared tile page, in rows of three
             equal cells. Founder-locked RSVP door order inside it: Scan guests
             → Guests → Scanners. RSVPs are free: no Orders or Reconcile. */}

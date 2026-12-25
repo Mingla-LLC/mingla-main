@@ -3268,6 +3268,7 @@
         "supabase/functions/rsvp-notify/signedOutCeilingAlert.ts",
         "supabase/functions/_shared/rsvpGuestNotice.ts",
         "supabase/functions/rsvp-notify/guestNotices.ts",
+        "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20281119004508_issue_4508_guest_phone_match.sql",
         "supabase/migrations/20281119014508_issue_4508_bring_a_friend.sql"
       ]
@@ -6299,7 +6300,37 @@
         "mingla-business/src/components/venue/venueReviewsSummary.ts",
         "mingla-business/src/services/venueIntelligenceService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
-        "mingla-business/src/hooks/useVenueOrganicInsights.ts"
+        "mingla-business/src/hooks/useVenueOrganicInsights.ts",
+        "supabase/migrations/20290320004023_issue_5023_city_report.sql",
+        "supabase/functions/city-report-worker/index.ts",
+        "supabase/functions/_shared/cityReportPages.ts",
+        "supabase/functions/_shared/cityReportScan.ts",
+        "supabase/functions/_shared/cityReportWorker.ts",
+        "mingla-business/app/city-report/[kind]/[id].tsx",
+        "mingla-business/src/components/cityReport/CityReportScreen.tsx",
+        "mingla-admin/src/components/CityReportPanel.jsx",
+        "mingla-admin/src/components/cityReport/CityReportEditor.jsx",
+        "mingla-admin/src/components/cityReport/SiteTry.jsx",
+        "mingla-admin/src/components/cityReport/parts.jsx",
+        "mingla-admin/src/pages/HostCityReportPage.jsx",
+        "mingla-admin/src/lib/cityReportAdmin.js",
+        "mingla-admin/src/pages/PlatformHealthPage.jsx",
+        "mingla-admin/src/services/cityReportAdminService.js",
+        "mingla-business/src/components/cityReport/CityReportChunk.ts",
+        "mingla-business/src/components/cityReport/CityReportCurve.tsx",
+        "mingla-business/src/components/cityReport/CityReportSheets.tsx",
+        "mingla-business/src/components/cityReport/CityReportTile.tsx",
+        "mingla-business/src/components/cityReport/CityReportWizardCard.tsx",
+        "mingla-business/src/components/cityReport/cityReportParts.tsx",
+        "mingla-business/src/components/cityReport/cityReportTheme.ts",
+        "mingla-business/src/hooks/cityReportKeys.ts",
+        "mingla-business/src/hooks/useCityReport.ts",
+        "mingla-business/src/services/cityReportService.ts",
+        "mingla-business/src/types/cityReport.ts",
+        "mingla-business/src/utils/cityReport.ts",
+        "mingla-business/src/utils/cityReportLinks.ts",
+        "mingla-business/src/utils/cityReportRoute.ts",
+        "supabase/functions/city-report-worker/function-policy.json"
       ]
     },
     {
@@ -8606,7 +8637,8 @@
       "paths": [
         "app-mobile/src/components/purchases/PendingRsvpPass.tsx",
         "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql",
-        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql"
+        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql",
+        "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql"
       ]
     },
     {
@@ -8920,6 +8952,14 @@
       "paths": [
         "mingla-admin/src/services/offeringsService.js",
         "supabase/functions/_shared/cancelRefundReleaseNotify.ts"
+      ]
+    },
+    {
+      "capability_key": "events-ticket-delivery",
+      "paths": [
+        "supabase/functions/_shared/ticketPdf.ts",
+        "supabase/functions/ticket-pdf-fetch/heldTickets.ts",
+        "supabase/functions/ticket-pdf-fetch/index.ts"
       ]
     }
   ]

@@ -22,7 +22,15 @@ const BASELINE = path.join(HERE, "i-4943-no-new-polling.baseline.json");
 const TREES = ["app-mobile/src", "app-mobile/app", "mingla-business/src", "mingla-business/app"];
 
 /** New sites since the baseline: { file, kind, count, reason, stops }. Every field is required. */
-export const ALLOWED = [];
+export const ALLOWED = [
+  {
+    file: "mingla-business/src/hooks/useCityReport.ts",
+    kind: "refetchInterval",
+    count: 1,
+    reason: "#5023: a host waits on screen for a first city scan or a date check to finish.",
+    stops: "When the server says nothing is being checked, and after 3 minutes at most (CITY_REPORT_POLL_LIMIT_MS).",
+  },
+];
 
 const strip = (source) => source
   .replace(/\/\*[\s\S]*?\*\//g, " ")
