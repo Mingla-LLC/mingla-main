@@ -13,9 +13,8 @@ import { ProgramSheet } from "../programs/ProgramSheet";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
-import { keepLastWords } from "../../utils/keepLastWords";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
-import { wholeEnding } from "../ui/Words";
+import { keepLastWords, wholeEnding } from "../ui/Words";
 import { dealLine, kindName } from "./loyaltyWords";
 
 export function sayDone(message: string): void {

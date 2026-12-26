@@ -14,7 +14,7 @@ import type {
   LoyaltyStageAction,
 } from "@mingla/loyalty-contract";
 
-import { keepLastWords } from "../../utils/keepLastWords";
+import { keepLastWords } from "../ui/Words";
 
 export { keepLastWords };
 
