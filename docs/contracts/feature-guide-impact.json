@@ -4585,6 +4585,7 @@
         "mingla-business/src/components/ui/HintInput.tsx",
         "mingla-business/src/components/ui/usePhoneHintBox.tsx",
         "mingla-business/src/components/ui/Words.tsx",
+        "mingla-business/src/utils/keepLastWords.ts",
         "mingla-business/src/components/venue/VenueOrderCard.tsx",
         "mingla-business/src/components/venue/VenueOrderDetailSheet.tsx",
         "mingla-business/src/components/venue/VenueSpotsSheet.tsx",
