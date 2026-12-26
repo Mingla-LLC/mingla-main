@@ -9,8 +9,9 @@ import type { LoyaltyHostCard } from "@mingla/loyalty-contract";
 
 import { ProgramButton, SectionLabel } from "../programs/ProgramKit";
 import { Button } from "../ui/Button";
+import { wholeEnding } from "../ui/Words";
 import { LoyaltySheet, loyaltyText, Note } from "./LoyaltyPieces";
-import { aboutPercent, keepLastWords, MOST_BPS, usedMayCount } from "./loyaltyWords";
+import { aboutPercent, MOST_BPS, usedMayCount } from "./loyaltyWords";
 
 export const isOverThirty = (card: LoyaltyHostCard): boolean => card.totalBackBps > MOST_BPS;
 
@@ -20,7 +21,7 @@ export function OverThirtyNote({ card, onOpen }: { card: LoyaltyHostCard; onOpen
     <Note
       tone="warn"
       testID="loyalty-over-thirty"
-      action={<ProgramButton label="What this means" onPress={onOpen} testID="loyalty-over-thirty-open" />}
+      action={<ProgramButton wrapLabel label="What this means" onPress={onOpen} testID="loyalty-over-thirty-open" />}
     >
       {`Your whole card gives back ${aboutPercent(card.totalBackBps)} of sales. The limit is 30%, so no change can push it higher.`}
     </Note>
@@ -60,7 +61,7 @@ export function OverThirtySheet({
 }): React.ReactElement {
   const say = (words: string): React.ReactElement => (
     <Text key={words} style={loyaltyText.body}>
-      {keepLastWords(words)}
+      {wholeEnding(words)}
     </Text>
   );
   return (
@@ -69,7 +70,7 @@ export function OverThirtySheet({
       onClose={onClose}
       title={isOverThirty(card) ? "Why it’s above 30%" : "You’re under 30% now"}
       testID="loyalty-over-thirty-sheet"
-      footer={<Button label="Got it" size="lg" fullWidth onPress={onClose} testID="loyalty-over-thirty-close" />}
+      footer={<Button wrapLabel label="Got it" size="lg" fullWidth onPress={onClose} testID="loyalty-over-thirty-close" />}
     >
       {say(
         "This number is the most a guest could get back. It counts the best deal anyone still has, including older deals and programs that are closing. It also goes up when people spend less.",

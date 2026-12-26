@@ -26,6 +26,7 @@ import { useStickyFooterOffset } from "../../hooks/useStickyFooterOffset";
 import { scrollPaddingClearOfFloatingAction } from "../../utils/floatingActionClearance";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
+import { wholeEnding } from "../ui/Words";
 import { color as colorTokens, radius, space, type } from "../../constants/designSystem";
 import { ProgramBackBar } from "./ProgramBackBar";
 import {
@@ -544,11 +545,14 @@ export function ProgramButton({
   onPress,
   accessibilityLabel,
   disabled = false,
+  wrapLabel = false,
   testID,
 }: {
   label: string;
   icon?: IconName;
   onPress: () => void;
+  /** #5022: words that do not fit go to a second line; the pill grows. */
+  wrapLabel?: boolean;
   accessibilityLabel?: string;
   disabled?: boolean;
   testID?: string;
@@ -576,6 +580,7 @@ export function ProgramButton({
           <View
             style={[
               styles.button,
+              wrapLabel ? styles.buttonWrap : null,
               state.hovered && !disabled && Platform.OS === "web"
                 ? styles.buttonHover
                 : null,
@@ -585,7 +590,10 @@ export function ProgramButton({
             ]}
           >
             {icon ? <Icon name={icon} size={16} color={color} /> : null}
-            <Text style={[styles.buttonText, { color }]} numberOfLines={1}>
+            <Text
+              style={[styles.buttonText, wrapLabel ? styles.buttonTextWrap : null, { color }]}
+              numberOfLines={wrapLabel ? undefined : 1}
+            >
               {label}
             </Text>
           </View>
@@ -806,17 +814,20 @@ export function SummaryLine({
   label,
   value,
   strong,
+  wrapValue = false,
 }: {
   label: string;
   value: string;
   strong?: boolean;
+  /** #5022: a value too wide for its side goes to a second line, and the label keeps its last words together. */
+  wrapValue?: boolean;
 }): React.ReactElement {
   return (
     <View style={styles.summaryLine}>
       <Text style={[styles.summaryLabel, strong && styles.summaryStrong]}>
-        {label}
+        {wrapValue ? wholeEnding(label, 13, 12) : label}
       </Text>
-      <Text style={[styles.summaryValue, strong && styles.summaryStrong]}>
+      <Text style={[styles.summaryValue, wrapValue && styles.summaryValueWrap, strong && styles.summaryStrong]}>
         {value}
       </Text>
     </View>
@@ -981,6 +992,8 @@ const styles = StyleSheet.create({
     borderColor: colorTokens.lineStrong,
     backgroundColor: colorTokens.fill.tile,
   },
+  buttonWrap: { height: undefined, minHeight: 36, paddingVertical: 7 },
+  buttonTextWrap: { flexShrink: 1, textAlign: "center" },
   buttonHitWeb: {
     minHeight: PROGRAM_TAP_TARGET,
     marginVertical: -(PROGRAM_TAP_TARGET - 36) / 2,
@@ -1114,6 +1127,7 @@ const styles = StyleSheet.create({
   },
   summaryLabel: { color: colorTokens.text2, fontSize: 15, flexShrink: 1 },
   summaryValue: { color: colorTokens.text1, fontSize: 15, fontWeight: "600" },
+  summaryValueWrap: { maxWidth: "60%", textAlign: "right" },
   summaryStrong: { color: colorTokens.text1, fontWeight: "800", fontSize: 17 },
 });
 

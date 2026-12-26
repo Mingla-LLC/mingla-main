@@ -2,8 +2,8 @@
  * #5022 — pieces every host loyalty screen shares. Text here always wraps: a
  * reward's name, a guest's name or a sum is never cut short.
  */
-import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import type { LoyaltyHostCard, LoyaltyHostProgram } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../constants/designSystem";
@@ -13,8 +13,10 @@ import { ProgramSheet } from "../programs/ProgramSheet";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
+import { keepLastWords } from "../../utils/keepLastWords";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
-import { dealLine, keepLastWords, kindName } from "./loyaltyWords";
+import { wholeEnding } from "../ui/Words";
+import { dealLine, kindName } from "./loyaltyWords";
 
 export function sayDone(message: string): void {
   const id = nextToastEntryId();
@@ -55,7 +57,7 @@ export function CardFace({ card }: { card: LoyaltyHostCard }): React.ReactElemen
         {card.brandName}
       </Text>
       {shown.length === 0 ? (
-        <Text style={styles.faceDeal}>{keepLastWords("Your guests’ card. Add a program to fill it.")}</Text>
+        <Text style={styles.faceDeal}>{wholeEnding("Your guests’ card. Add a program to fill it.")}</Text>
       ) : (
         shown.map((program, index) => (
           <View key={program.programId} style={[styles.faceProgram, index > 0 ? styles.faceLine : null]}>
@@ -75,7 +77,7 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
       <>
         <View style={styles.faceHead}>
           <Text style={styles.faceKind}>Visits</Text>
-          <Text style={styles.faceDeal}>{keepLastWords(dealLine(deal))}</Text>
+          <Text style={styles.faceDeal}>{wholeEnding(dealLine(deal))}</Text>
         </View>
         <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {Array.from({ length: need }, (_, index) => (
@@ -89,24 +91,60 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
     <>
       <View style={styles.faceHead}>
         <Text style={styles.faceKind}>0 points</Text>
-        <Text style={styles.faceDeal}>{keepLastWords(dealLine(deal))}</Text>
+        <Text style={styles.faceDeal}>{wholeEnding(dealLine(deal))}</Text>
       </View>
       <View style={styles.bar} />
     </>
   );
 }
 
+/** Each word on its own line, so the block is as wide as the longest. */
+const longestWord = (text: string): string => text.split(/\s+/).join("\n");
+
+/**
+ * Two tiles to a line, or one when a sum or a word is too wide for half a line.
+ * A sum wider than a whole line gets smaller: money never splits.
+ */
 export function StatGrid({ items }: { items: { value: string; label: string }[] }): React.ReactElement {
+  const [width, setWidth] = useState(0);
+  const [needs, setNeeds] = useState<Record<string, number>>({});
+  const need = (key: string) => (event: LayoutChangeEvent) => {
+    const wide = Math.ceil(event.nativeEvent.layout.width);
+    setNeeds((now) => (now[key] === wide ? now : { ...now, [key]: wide }));
+  };
+  const inside = (tile: number): number => tile - 2 * space[4] - 2;
+  const half = inside((width - space[2]) / 2);
+  const single = width > 0 && items.some((item) => Math.max(needs[item.value] ?? 0, needs[item.label] ?? 0) > half && item.value.length <= 8);
+  const shrink = (value: string): object | null => {
+    const wide = needs[value] ?? 0;
+    if (width === 0 || wide <= inside(width)) return null;
+    const by = inside(width) / wide;
+    return { fontSize: type.stat.fontSize * by, lineHeight: type.stat.lineHeight * by };
+  };
   return (
-    <View style={styles.grid}>
+    <View style={styles.grid} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} testID="loyalty-stats">
       {items.map((item) => (
-        <GlassCard key={item.label} variant="base" radius="lg" padding={space[4]} style={[styles.gridCell, item.value.length > 8 ? styles.gridWide : null]}>
+        <GlassCard
+          key={item.label}
+          variant="base"
+          radius="lg"
+          padding={space[4]}
+          style={[styles.gridCell, single || item.value.length > 8 ? styles.gridWide : null]}
+        >
           <View accessible accessibilityLabel={`${item.label}: ${item.value}`}>
-            <Text style={styles.gridValue}>{item.value}</Text>
+            <Text style={[styles.gridValue, shrink(item.value)]}>{item.value}</Text>
             <Text style={styles.gridLabel}>{item.label}</Text>
           </View>
         </GlassCard>
       ))}
+      <View style={styles.gridNeeds} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        {items.map((item) => (
+          <View key={item.label} style={styles.gridNeed}>
+            <Text style={styles.gridValue} onLayout={need(item.value)}>{item.value}</Text>
+            <Text style={styles.gridLabel} onLayout={need(item.label)}>{longestWord(item.label)}</Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -153,8 +191,8 @@ export function Row({
         ) : null)}
       <View style={styles.rowWords}>
         <View style={styles.rowText}>
-          <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{keepLastWords(title)}</Text>
-          {detail ? <Text style={styles.rowDetail}>{keepLastWords(detail)}</Text> : null}
+          <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{wholeEnding(title)}</Text>
+          {detail ? <Text style={styles.rowDetail}>{wholeEnding(detail)}</Text> : null}
           {tag ? (
             <View style={styles.rowTag}>
               <StatusTag label={tag.label} tone={tag.tone} />
@@ -204,12 +242,16 @@ export function Note({
   return (
     <View
       style={[styles.note, { backgroundColor: look.background }]}
-      accessibilityLiveRegion={tone === "plain" ? "none" : "polite"}
       testID={testID}
     >
       <View style={styles.noteLine}>
         {look.icon ? <Icon name={look.icon} size={18} color={look.words} /> : null}
-        <Text style={[styles.noteWords, { color: look.words }]}>{keepLastWords(children)}</Text>
+        <Text
+          style={[styles.noteWords, { color: look.words }]}
+          accessibilityLiveRegion={tone === "plain" ? "none" : "polite"}
+        >
+          {wholeEnding(children)}
+        </Text>
       </View>
       {action ?? null}
     </View>
@@ -224,8 +266,8 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
     <ProgramEmpty
       icon={final ? "award" : "wifiOff"}
       title={final ? "Nothing to show here" : "This didn’t load"}
-      body={keepLastWords(loyaltyProblemWords(error))}
-      action={final ? undefined : <ProgramButton label="Try again" onPress={retry} testID="loyalty-retry" />}
+      body={keepLastWords(loyaltyProblemWords(error), 14)}
+      action={final ? undefined : <ProgramButton wrapLabel label="Try again" onPress={retry} testID="loyalty-retry" />}
     />
   );
 }
@@ -298,6 +340,9 @@ const styles = StyleSheet.create({
   gridCell: { flexGrow: 1, flexBasis: "46%", minWidth: 128 },
   /** A long sum gets a line to itself, so its digits never break apart. */
   gridWide: { flexBasis: "100%" },
+  /** Never seen: how wide each sum and word wants to be. */
+  gridNeeds: { position: "absolute", top: 0, left: 0, width: 4000, height: 0, opacity: 0, overflow: "hidden" },
+  gridNeed: { alignItems: "flex-start" },
   gridValue: { ...type.stat, color: color.text1, fontVariant: ["tabular-nums"] },
   gridLabel: { ...type.small, color: color.text2 },
   row: { flexDirection: "row", alignItems: "center", gap: space[3], paddingVertical: space[3], minHeight: 56 },

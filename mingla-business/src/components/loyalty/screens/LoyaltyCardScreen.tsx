@@ -1,5 +1,6 @@
 /** #5022 — the brand's loyalty card, from the host's side. */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { AccessibilityInfo, Platform } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind } from "@mingla/loyalty-contract";
 
@@ -24,6 +25,7 @@ import { useHeadStartWatch } from "../useHeadStartWatch";
 
 /** On a button that has been pressed, until its answer is in. */
 const CHECKING = "Checking now";
+const OUT_OF_DATE = "This might be out of date. Check your connection.";
 
 const ADD_WORDS: Record<LoyaltyProgramKind, string> = {
   visits: "A stamp each day they turn up",
@@ -40,6 +42,8 @@ export default function LoyaltyCardScreen(): React.ReactElement {
   const [headStart, setHeadStart] = useState(false);
   const [why, setWhy] = useState(false);
   const [pulled, setPulled] = useState(false);
+  /** A pull that failed is told at the top, where the host pulled. */
+  const [pullFailed, setPullFailed] = useState(false);
 
   const card = latestOf(query);
   const giving = card?.headStart != null && !card.headStart.done;
@@ -48,8 +52,16 @@ export default function LoyaltyCardScreen(): React.ReactElement {
   // Only a pull shows the spinner: the looks above are quiet.
   const pull = (): void => {
     setPulled(true);
-    void refetch().finally(() => setPulled(false));
+    void refetch()
+      .then((answer) => setPullFailed(answer.isError))
+      .finally(() => setPulled(false));
   };
+  const failed = card !== undefined && card !== null && query.isError;
+  useEffect(() => {
+    if (!failed) setPullFailed(false);
+    // iPhones have no live regions; Android and the web read the note itself.
+    else if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(OUT_OF_DATE);
+  }, [failed]);
 
   const go = (path: string): void => router.push(path as never);
   const toAdd = card ? kindsToAdd(card) : [];
@@ -66,6 +78,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
       footer={
         card && toAdd.length > 0 && card.programs.length > 0 ? (
           <Button
+            wrapLabel
             label="Add a program"
             leadingIcon="plus"
             size="lg"
@@ -83,7 +96,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
               onClose={() => setAdding(false)}
               title="Add a program"
               testID="loyalty-add-sheet"
-              footer={<Button label="Not now" variant="secondary" size="lg" fullWidth onPress={() => setAdding(false)} />}
+              footer={<Button wrapLabel label="Not now" variant="secondary" size="lg" fullWidth onPress={() => setAdding(false)} />}
             >
               <WaysToEarn
                 card={card}
@@ -114,7 +127,8 @@ export default function LoyaltyCardScreen(): React.ReactElement {
       ) : (
         <CardBody
           card={card}
-          failed={query.isError}
+          failed={failed}
+          failedAtTop={pullFailed || !giving}
           retry={watch.retry}
           retrying={watch.checking === "retry"}
           onAdd={(kind) => go(loyaltyHref.add(card.brandId, kind))}
@@ -132,6 +146,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
 function CardBody({
   card,
   failed,
+  failedAtTop,
   retry,
   retrying,
   onAdd,
@@ -143,6 +158,8 @@ function CardBody({
 }: {
   card: LoyaltyHostCard;
   failed: boolean;
+  /** Else it is told beside the head start, where the host is watching. */
+  failedAtTop: boolean;
   retry: () => void;
   retrying: boolean;
   onAdd: (kind: LoyaltyProgramKind) => void;
@@ -161,9 +178,12 @@ function CardBody({
       go={go}
       today={today}
       onHeadStart={onHeadStart}
-      // A check that failed is told once, at the top.
-      onCheckAgain={failed ? null : onCheckAgain}
+      // A check that failed is told once.
+      onCheckAgain={failed && failedAtTop ? null : onCheckAgain}
       checking={checking}
+      failed={failed && !failedAtTop}
+      retry={retry}
+      retrying={retrying}
     />
   );
   const regulars = !empty ? (
@@ -180,9 +200,9 @@ function CardBody({
 
   const main = (
     <>
-      {failed ? (
-        <Note tone="warn" action={<ProgramButton label={retrying ? CHECKING : "Try again"} disabled={retrying} onPress={retry} />}>
-          This might be out of date. Check your connection.
+      {failed && failedAtTop ? (
+        <Note tone="warn" action={<ProgramButton wrapLabel label={retrying ? CHECKING : "Try again"} disabled={retrying} onPress={retry} />}>
+          {OUT_OF_DATE}
         </Note>
       ) : null}
       {!card.on ? (
@@ -259,6 +279,9 @@ function ToDo({
   onHeadStart,
   onCheckAgain,
   checking,
+  failed,
+  retry,
+  retrying,
 }: {
   card: LoyaltyHostCard;
   go: (path: string) => void;
@@ -267,6 +290,9 @@ function ToDo({
   /** Set once this page has stopped looking on its own. */
   onCheckAgain: (() => void) | null;
   checking: boolean;
+  failed: boolean;
+  retry: () => void;
+  retrying: boolean;
 }): React.ReactElement | null {
   const giving = card.headStart !== null && card.headStart !== undefined && !card.headStart.done ? card.headStart : null;
   const rows = [
@@ -317,22 +343,26 @@ function ToDo({
     <>
       <SectionLabel>To do</SectionLabel>
       <ListGroup>{rows}</ListGroup>
-      {giving && onCheckAgain ? (
+      {/* One note, whose words change where it stands: nothing moves, and focus stays. */}
+      {giving && (failed || onCheckAgain) ? (
         <Note
           tone="warn"
-          testID="loyalty-head-start-stopped"
+          testID={failed ? "loyalty-head-start-failed" : "loyalty-head-start-stopped"}
           action={
             <ProgramButton
-              label={checking ? CHECKING : "Check again"}
-              disabled={checking}
-              onPress={onCheckAgain}
+              wrapLabel
+              label={checking || retrying ? CHECKING : failed ? "Try again" : "Check again"}
+              disabled={checking || retrying}
+              onPress={failed ? retry : (onCheckAgain ?? retry)}
               testID="loyalty-head-start-check"
             />
           }
         >
-          {checking
-            ? "The head start is still being given."
-            : "The head start is still being given. This page has stopped checking on its own."}
+          {failed
+            ? OUT_OF_DATE
+            : checking
+              ? "The head start is still being given."
+              : "The head start is still being given. This page has stopped checking on its own."}
         </Note>
       ) : null}
     </>

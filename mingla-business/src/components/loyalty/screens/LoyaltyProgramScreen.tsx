@@ -16,6 +16,7 @@ import {
 } from "../../programs/ProgramKit";
 import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
+import { wholeEnding } from "../../ui/Words";
 import { OverThirtyNote, OverThirtySheet } from "../LoyaltyGiveBack";
 import { loyaltyText, Note, Problem, Row, StatGrid } from "../LoyaltyPieces";
 import { LoyaltyStageSheet } from "../LoyaltyStageSheet";
@@ -24,7 +25,6 @@ import {
   count,
   countsLine,
   dealLine,
-  keepLastWords,
   kindName,
   localToday,
   loyaltyDay,
@@ -60,7 +60,7 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
       testID="loyalty-program-screen"
       footer={
         card?.can.edit && program?.stage === "draft" && card.on ? (
-          <Button label="Start it" size="lg" fullWidth onPress={() => ask("start")} testID="loyalty-start" />
+          <Button wrapLabel label="Start it" size="lg" fullWidth onPress={() => ask("start")} testID="loyalty-start" />
         ) : undefined
       }
       overlay={
@@ -136,7 +136,7 @@ function ProgramBody({
         />
         {program.oneVisitAway > 0 && stage !== "closed" ? (
           <Text style={loyaltyText.strong}>
-            {keepLastWords(
+            {wholeEnding(
               `${people(program.oneVisitAway)} ${program.oneVisitAway === 1 ? "is" : "are"} one visit away`,
             )}
           </Text>

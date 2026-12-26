@@ -286,6 +286,91 @@ describe("#5022 watching a head start", () => {
     expect(words()).toContain("30 of 44 so far");
   });
 
+  // FAILS ON REVERT: tell a failed look at the top of the page instead.
+  it("a failed look is told where the host is watching, in the note that was already there", async () => {
+    await pass(16 * MINUTE);
+    const live = (): Found[] => screen.root.findAll((node) => node.type === "Text" && node.props.accessibilityLiveRegion === "polite");
+    const order = (): string[] => screen.root.findAll((node) => typeof node.type === "string" && typeof node.props.testID === "string").map((node) => node.props.testID);
+    const after = (id: string): string => order()[order().indexOf(id) - 1];
+    const before = after("loyalty-head-start-stopped");
+    const region = live()[0];
+    hang = true;
+    await tap("Check again");
+    await pass(22 * SECOND);
+    // One note, so it is read once, in the region a screen reader already follows.
+    expect(words().split("This might be out of date.")).toHaveLength(2);
+    expect(live()).toHaveLength(1);
+    expect(live()[0]).toBe(region);
+    expect(after("loyalty-head-start-failed")).toBe(before);
+    expect(order().indexOf("loyalty-head-start-failed")).toBeGreaterThan(order().indexOf("loyalty-head-start-progress"));
+    // The button is outside that region: its own changes don't read the note again.
+    expect(region.children.every((child) => typeof child === "string" || child.type === "span")).toBe(true);
+    await tap("Try again");
+    await pass(1);
+    expect(byId("loyalty-head-start-failed")).toHaveLength(1);
+    expect(byId("loyalty-head-start-check")[0].props).toMatchObject({ label: "Checking now", disabled: true });
+  });
+
+  it("an iPhone, which has no live regions, is told once", async () => {
+    const { AccessibilityInfo, Platform } = jest.requireActual("react-native");
+    const say = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    const os = Platform.OS;
+    Platform.OS = "ios";
+    try {
+      down = new Error("Network request failed");
+      await pass(20 * SECOND);
+      await tap("Try again");
+      await pass(SECOND);
+      expect(say.mock.calls).toEqual([["This might be out of date. Check your connection."]]);
+    } finally {
+      Platform.OS = os;
+      say.mockRestore();
+    }
+  });
+
+  it("a pull that fails is told at the top, where the host pulled", async () => {
+    down = new Error("Network request failed");
+    await act(async () => byId("loyalty-card-screen")[0].props.onRefresh());
+    await pass(SECOND);
+    expect(words().split("This might be out of date.")).toHaveLength(2);
+    expect(byId("loyalty-head-start-failed")).toHaveLength(0);
+    // Once a check works again, the next failure is told by the head start.
+    down = null;
+    await tap("Try again");
+    await pass(100);
+    down = new Error("Network request failed");
+    await pass(20 * SECOND);
+    expect(byId("loyalty-head-start-failed")).toHaveLength(1);
+  });
+
+  // FAILS ON REVERT: keep two tiles to a line whatever they need, or let a sum wrap.
+  it("tiles take a whole line when a word or sum needs it, and money shrinks before it splits", async () => {
+    const { StyleSheet } = jest.requireActual("react-native");
+    const style = (node: Found): Record<string, any> => StyleSheet.flatten(node.props.style);
+    const tiles = (): Record<string, any>[] =>
+      byId("loyalty-stats")[0].children.filter((node): node is Found => typeof node !== "string").flatMap((node) => node.type === "View" ? [] : node.children as Found[]).map(style).filter((tile) => tile.flexBasis !== undefined);
+    const lay = async (node: Found, width: number): Promise<void> => {
+      await act(async () => node.props.onLayout({ nativeEvent: { layout: { width } } }));
+    };
+    const measured = (): Found[] => screen.root.findAll((node) => node.type === "Text" && node.props.onLayout !== undefined);
+    await lay(byId("loyalty-stats")[0], 288);
+    for (const node of measured()) await lay(node, 80);
+    const usual = tiles();
+    expect(usual).toHaveLength(4);
+    for (const tile of usual) expect(tile.flexBasis).toBe("46%");
+    // Each word is measured on its own line, whatever the language.
+    expect(measured()[1].children[0]).toBe("people\ncollecting");
+
+    await lay(measured()[1], 150);
+    for (const tile of tiles()) expect(tile.flexBasis).toBe("100%");
+
+    const sum = measured()[6];
+    const shown = (): Found => screen.root.findAll((node) => node.type === "Text" && node.props.onLayout === undefined && node.children[0] === sum.children[0])[0];
+    const size = style(shown()).fontSize;
+    await lay(sum, 508);
+    expect(style(shown()).fontSize).toBeCloseTo((size * 254) / 508);
+  });
+
   it("a look of its own that hangs fails the same way", async () => {
     hang = true;
     await pass(27 * SECOND);

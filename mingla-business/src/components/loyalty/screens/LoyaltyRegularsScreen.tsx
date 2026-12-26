@@ -80,11 +80,12 @@ export default function LoyaltyRegularsScreen(): React.ReactElement {
             ))}
           </ListGroup>
           {query.isFetchNextPageError ? (
-            <Note tone="stop" action={<ProgramButton label="Try again" onPress={() => void query.fetchNextPage()} />}>
+            <Note tone="stop" action={<ProgramButton wrapLabel label="Try again" onPress={() => void query.fetchNextPage()} />}>
               The next page didn’t load.
             </Note>
           ) : query.hasNextPage ? (
             <Button
+              wrapLabel
               label="Show more"
               variant="secondary"
               size="lg"

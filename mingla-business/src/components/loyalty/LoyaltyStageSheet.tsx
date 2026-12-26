@@ -12,8 +12,9 @@ import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../ser
 import { programMoney } from "../../utils/creatorProgramFormat";
 import { ListGroup, ProgramButton, ProgramLoading, SectionLabel } from "../programs/ProgramKit";
 import { Button } from "../ui/Button";
+import { wholeEnding } from "../ui/Words";
 import { LoyaltySheet, loyaltyText, Note, Row, sayDone } from "./LoyaltyPieces";
-import { count, keepLastWords, kindName, localToday, loyaltyDay, people, stageRefusal } from "./loyaltyWords";
+import { count, kindName, localToday, loyaltyDay, people, stageRefusal } from "./loyaltyWords";
 
 type Preview = LoyaltyStaged["preview"];
 
@@ -189,6 +190,7 @@ export function LoyaltyStageSheet({
           {over ? (
             fix?.edit && onEdit ? (
               <Button
+                wrapLabel
                 label="Edit it"
                 size="lg"
                 fullWidth
@@ -203,6 +205,7 @@ export function LoyaltyStageSheet({
             ) : null
           ) : (
             <Button
+              wrapLabel
               label={askAgain ? "Try again" : words.confirm}
               variant={!askAgain && (action === "delete" || action === "close") ? "destructive" : "primary"}
               size="lg"
@@ -214,6 +217,7 @@ export function LoyaltyStageSheet({
             />
           )}
           <Button
+            wrapLabel
             label={over || askAgain ? "Go back" : words.cancel}
             variant="secondary"
             size="lg"
@@ -231,7 +235,7 @@ export function LoyaltyStageSheet({
           testID="loyalty-stage-problem"
           action={
             stale ? (
-              <ProgramButton label="See the latest" onPress={onClose} />
+              <ProgramButton wrapLabel label="See the latest" onPress={onClose} />
             ) : undefined
           }
         >
@@ -244,7 +248,7 @@ export function LoyaltyStageSheet({
         ) : (
           stageLines(action, answer).map((line) => (
             <Text key={line} style={loyaltyText.body}>
-              {keepLastWords(line)}
+              {wholeEnding(line)}
             </Text>
           ))
         )
@@ -274,7 +278,7 @@ function ClosePlan({ preview, currency }: { preview: Preview; currency: string }
         {steps.map((step) => (
           <View key={step.what} style={styles.step} accessible accessibilityLabel={`${step.when}: ${step.what}`}>
             <Text style={styles.when}>{step.when}</Text>
-            <Text style={styles.what}>{keepLastWords(step.what)}</Text>
+            <Text style={styles.what}>{wholeEnding(step.what)}</Text>
           </View>
         ))}
       </View>

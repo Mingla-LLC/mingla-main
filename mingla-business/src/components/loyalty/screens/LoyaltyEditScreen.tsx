@@ -26,6 +26,7 @@ import { Button } from "../../ui/Button";
 import { NumberStepper } from "../../ui/NumberStepper";
 import { SimpleConfirmDialog } from "../../ui/SimpleConfirmDialog";
 import { Switch } from "../../ui/Switch";
+import { wholeEnding } from "../../ui/Words";
 import { ChangeSheet, CountsSheet, DaysOffSheet, rewardNeeds, RewardSheet } from "../LoyaltyEditSheets";
 import { AmountField, Choices } from "../LoyaltyFields";
 import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
@@ -45,7 +46,7 @@ import {
   type ProgramForm,
 } from "../loyaltyDraft";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
-import { aboutPercent, count, countsLine, keepLastWords, kindName, localToday, MOST_BPS, overThirtyWords, percent } from "../loyaltyWords";
+import { aboutPercent, count, countsLine, kindName, localToday, MOST_BPS, overThirtyWords, percent } from "../loyaltyWords";
 
 /** Sums are asked for a moment after the last change, not on every key. */
 const ASK_AFTER_MS = 400;
@@ -207,7 +208,7 @@ function EditForm({
       <Note
         tone="stop"
         testID="loyalty-save-problem"
-        action={stale ? <ProgramButton label="See the latest" onPress={loadLatest} testID="loyalty-see-latest" /> : undefined}
+        action={stale ? <ProgramButton wrapLabel label="See the latest" onPress={loadLatest} testID="loyalty-see-latest" /> : undefined}
       >
         {sayWhy(save.error, form.kind, running, card)}
       </Note>
@@ -255,8 +256,8 @@ function EditForm({
           {form.kind === "visits" ? (
             <View style={styles.switchRow}>
               <View style={styles.grow}>
-                <Text style={loyaltyText.strong}>My events are free</Text>
-                <Text style={loyaltyText.soft}>{keepLastWords("You choose how many visits it takes.")}</Text>
+                <Text style={loyaltyText.strong}>{wholeEnding("My events are free")}</Text>
+                <Text style={loyaltyText.soft}>{wholeEnding("You choose how many visits it takes.")}</Text>
               </View>
               <Switch
                 value={form.freeEvents}
@@ -306,7 +307,7 @@ function EditForm({
         testID="loyalty-giveback-exact"
       />
       <Text style={loyaltyText.soft}>
-        {keepLastWords("10% suits most hosts. It’s for your whole card, so with Visits and Points both on, each gets half.")}
+        {wholeEnding("10% suits most hosts. It’s for your whole card, so with Visits and Points both on, each gets half.")}
       </Text>
     </>
   );
@@ -327,7 +328,7 @@ function EditForm({
         {!form.freeEvents && form.visitsNeeded !== null && suggested !== null && suggested !== form.visitsNeeded && !settling ? (
           <Note
             testID="loyalty-visits-suggested"
-            action={<ProgramButton label="Use the suggestion" onPress={() => put({ visitsNeeded: null })} />}
+            action={<ProgramButton wrapLabel label="Use the suggestion" onPress={() => put({ visitsNeeded: null })} />}
           >
             {`At ${percent(form.givebackBps)}, the sums say ${count(suggested, "visit", "visits")}.`}
           </Note>
@@ -389,6 +390,7 @@ function EditForm({
         <>
           {problem}
           <Button
+            wrapLabel
             label={askAgain ? "Try again" : running ? "See what changes" : "Save"}
             size="lg"
             fullWidth
@@ -553,9 +555,9 @@ function Sums({
               testID="loyalty-sums-stop"
               action={
                 canTryAgain(error) ? (
-                  <ProgramButton label="Try again" onPress={retry} />
+                  <ProgramButton wrapLabel label="Try again" onPress={retry} />
                 ) : refused === "not_free" ? (
-                  <ProgramButton label="My events aren’t free" onPress={notFree} testID="loyalty-not-free" />
+                  <ProgramButton wrapLabel label="My events aren’t free" onPress={notFree} testID="loyalty-not-free" />
                 ) : undefined
               }
             >
@@ -566,7 +568,7 @@ function Sums({
             <Card>
               {kind === "visits" && mine.visitsNeeded !== null ? (
                 <Text style={loyaltyText.strong}>
-                  {keepLastWords(
+                  {wholeEnding(
                     mine.tooFar && mine.visitsWanted !== null
                       ? `This would take ${count(mine.visitsWanted, "visit", "visits")}. The most is ${VISITS_MAX}.`
                       : `${mine.rewards[0]?.title ?? "The reward"} after ${count(mine.visitsNeeded, "visit", "visits")}`,
@@ -576,6 +578,7 @@ function Sums({
               {kind === "points"
                 ? mine.rewards.map((row, index) => (
                     <SummaryLine
+                      wrapValue
                       key={`${row.title}-${index}`}
                       label={row.title}
                       value={`${count(row.price ?? 0, "point", "points")}${row.visits !== null ? `, about ${count(row.visits, "visit", "visits")}` : ""}`}
@@ -583,27 +586,28 @@ function Sums({
                   ))
                 : null}
               {mine.months !== null && !mine.tooFar ? (
-                <SummaryLine label="A regular gets there in" value={`About ${count(mine.months, "month", "months")}`} />
+                <SummaryLine wrapValue label="A regular gets there in" value={`About ${count(mine.months, "month", "months")}`} />
               ) : null}
               <SummaryLine
+                wrapValue
                 label={kind === "visits" ? "A full card costs you" : "Your top reward costs you"}
                 value={programMoney(mine.costMinor, currency)}
               />
               {mine.freeVisitPoints !== null ? (
-                <SummaryLine label="A free visit earns" value={count(mine.freeVisitPoints, "point", "points")} />
+                <SummaryLine wrapValue label="A free visit earns" value={count(mine.freeVisitPoints, "point", "points")} />
               ) : null}
               {mine.dayCapPoints !== null ? (
-                <SummaryLine label="Most points in one day" value={mine.dayCapPoints.toLocaleString("en-US")} />
+                <SummaryLine wrapValue label="Most points in one day" value={mine.dayCapPoints.toLocaleString("en-US")} />
               ) : null}
               {!free ? (
                 <>
-                  <SummaryLine label={`${kindName(kind)} gives back`} value={`About ${percent(mine.backBps)}`} />
+                  <SummaryLine wrapValue label={`${kindName(kind)} gives back`} value={`About ${percent(mine.backBps)}`} />
                   {split || quote.totalBps !== mine.backBps ? (
-                    <SummaryLine label="Whole card gives back" value={`About ${percent(quote.totalBps)}`} strong />
+                    <SummaryLine wrapValue label="Whole card gives back" value={`About ${percent(quote.totalBps)}`} strong />
                   ) : null}
                   {held ? (
                     <Text style={loyaltyText.soft} testID="loyalty-sums-held">
-                      {keepLastWords(
+                      {wholeEnding(
                         `The whole card counts the best deal any guest still has${closing ? ", and programs that are closing" : ""}.`,
                       )}
                     </Text>
@@ -612,7 +616,7 @@ function Sums({
               ) : null}
               {mine.freeVisitCostMinor > 0 ? (
                 <Text style={loyaltyText.soft}>
-                  {keepLastWords(
+                  {wholeEnding(
                     `Each free visit can add up to ${programMoney(mine.freeVisitCostMinor, currency)} on top.`,
                   )}
                 </Text>

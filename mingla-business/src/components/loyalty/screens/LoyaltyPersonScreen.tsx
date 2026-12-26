@@ -19,13 +19,13 @@ import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { DateField } from "../../ui/DateField";
+import { wholeEnding } from "../../ui/Words";
 import { WordsField } from "../LoyaltyFields";
 import { LoyaltySheet, loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import {
   count,
   howWords,
-  keepLastWords,
   kindName,
   localToday,
   loyaltyDay,
@@ -63,6 +63,7 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
       footer={
         person && canFix ? (
           <Button
+            wrapLabel
             label="Add a visit"
             leadingIcon="plus"
             size="lg"
@@ -116,7 +117,7 @@ function PersonBody({
       {person.programs.map((program) => (
         <Card key={program.programId}>
           <Text style={loyaltyText.strong}>{kindName(program.kind)}</Text>
-          <Text style={loyaltyText.soft}>{personProgramLine(program)}</Text>
+          <Text style={loyaltyText.soft}>{wholeEnding(personProgramLine(program))}</Text>
           {program.kind === "visits" ? (
             <View style={styles.stamps} accessible accessibilityLabel={`${program.have} of ${program.need} stamps`}>
               {Array.from({ length: program.need }, (_, index) => (
@@ -228,6 +229,7 @@ function VisitSheet({
           {/* Another day or reason can fix an add. A visit that can't come off, can't. */}
           {!adding && change.error && !canTryAgain(change.error) ? null : (
             <Button
+              wrapLabel
               label={adding ? "Add the visit" : "Take it off"}
               variant={adding ? "primary" : "destructive"}
               size="lg"
@@ -238,7 +240,7 @@ function VisitSheet({
               testID="loyalty-visit-save"
             />
           )}
-          <Button label="Go back" variant="secondary" size="lg" fullWidth disabled={change.isPending} onPress={onClose} />
+          <Button wrapLabel label="Go back" variant="secondary" size="lg" fullWidth disabled={change.isPending} onPress={onClose} />
         </>
       }
     >
@@ -263,7 +265,7 @@ function VisitSheet({
         </View>
       ) : (
         <Text style={loyaltyText.body}>
-          {keepLastWords(`${person.name}’s visit on ${on ? loyaltyDay(on, today) : ""} and what it earned come off their card.`)}
+          {wholeEnding(`${person.name}’s visit on ${on ? loyaltyDay(on, today) : ""} and what it earned come off their card.`)}
         </Text>
       )}
       <WordsField

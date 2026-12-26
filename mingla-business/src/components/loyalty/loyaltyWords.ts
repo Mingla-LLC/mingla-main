@@ -14,19 +14,9 @@ import type {
   LoyaltyStageAction,
 } from "@mingla/loyalty-contract";
 
-/**
- * A sentence that wraps never leaves a scrap alone on its last line: its last
- * few short words, up to about 20 letters, hold together.
- */
-export function keepLastWords(text: string): string {
-  if (text.length < 24) return text;
-  const words = text.split(" ");
-  let tail = words.pop() as string;
-  while (words.length > 1 && tail.length < 12 && tail.length + words[words.length - 1].length < 20) {
-    tail = `${words.pop() as string}\u00a0${tail}`;
-  }
-  return `${words.join(" ")} ${tail.replace(/\bcheck-in/g, "check\u2011in")}`;
-}
+import { keepLastWords } from "../../utils/keepLastWords";
+
+export { keepLastWords };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FULL_MONTHS = [

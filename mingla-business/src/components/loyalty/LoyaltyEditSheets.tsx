@@ -11,10 +11,11 @@ import { Button } from "../ui/Button";
 import { DateField } from "../ui/DateField";
 import { Icon } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
+import { wholeEnding } from "../ui/Words";
 import { AmountField, Choices, WordsField } from "./LoyaltyFields";
 import { LoyaltySheet, loyaltyText, Note, Row } from "./LoyaltyPieces";
 import { rewardProblems, type RewardForm } from "./loyaltyDraft";
-import { count, keepLastWords, localToday, loyaltyDay, people, REWARD_KINDS, rewardKindOf } from "./loyaltyWords";
+import { count, localToday, loyaltyDay, people, REWARD_KINDS, rewardKindOf } from "./loyaltyWords";
 
 const BLANK_REWARD: RewardForm = {
   key: null,
@@ -68,6 +69,7 @@ export function RewardSheet({
       footer={
         <>
           <Button
+            wrapLabel
             label="Use this reward"
             size="lg"
             fullWidth
@@ -79,6 +81,7 @@ export function RewardSheet({
           />
           {onRemove ? (
             <Button
+              wrapLabel
               label="Remove it"
               variant="destructiveOutline"
               size="lg"
@@ -132,8 +135,8 @@ export function RewardSheet({
       ) : null}
       <View style={styles.switchRow}>
         <View style={styles.switchWords}>
-          <Text style={loyaltyText.strong}>It has alcohol in it</Text>
-          <Text style={loyaltyText.soft}>{keepLastWords("Staff are asked to check their age before giving it.")}</Text>
+          <Text style={loyaltyText.strong}>{wholeEnding("It has alcohol in it")}</Text>
+          <Text style={loyaltyText.soft}>{wholeEnding("Staff are asked to check their age before giving it.")}</Text>
         </View>
         <Switch
           value={form.checkId}
@@ -212,6 +215,7 @@ export function CountsSheet({
       testID="loyalty-counts-sheet"
       footer={
         <Button
+          wrapLabel
           label="Done"
           size="lg"
           fullWidth
@@ -234,7 +238,7 @@ export function CountsSheet({
       {form.all ? (
         <Note>Every event, RSVP and experience counts, and new ones count as you add them.</Note>
       ) : list.isError ? (
-        <Note tone="stop" action={<ProgramButton label="Try again" onPress={() => void list.refetch()} />}>
+        <Note tone="stop" action={<ProgramButton wrapLabel label="Try again" onPress={() => void list.refetch()} />}>
           Your events didn’t load.
         </Note>
       ) : !list.data ? (
@@ -280,10 +284,10 @@ export function DaysOffSheet({
       title="Days off"
       tall
       testID="loyalty-days-sheet"
-      footer={<Button label="Done" size="lg" fullWidth onPress={() => onSave(form)} testID="loyalty-days-save" />}
+      footer={<Button wrapLabel label="Done" size="lg" fullWidth onPress={() => onSave(form)} testID="loyalty-days-save" />}
     >
       <Text style={loyaltyText.body}>
-        {keepLastWords("Rewards can’t be used on these days. Guests see them on the card before their first stamp.")}
+        {wholeEnding("Rewards can’t be used on these days. Guests see them on the card before their first stamp.")}
       </Text>
       <DateField
         label="Add a day"
@@ -352,9 +356,10 @@ export function ChangeSheet({
       footer={
         <>
           {stale ? (
-            <Button label="See the latest" size="lg" fullWidth onPress={onLatest} testID="loyalty-change-latest" />
+            <Button wrapLabel label="See the latest" size="lg" fullWidth onPress={onLatest} testID="loyalty-change-latest" />
           ) : error && !canTryAgain(error) ? null : (
             <Button
+              wrapLabel
               label={both ? "Save both" : "Save it"}
               size="lg"
               fullWidth
@@ -364,7 +369,7 @@ export function ChangeSheet({
               testID="loyalty-change-save"
             />
           )}
-          <Button label="Go back" variant="secondary" size="lg" fullWidth disabled={saving} onPress={onClose} />
+          <Button wrapLabel label="Go back" variant="secondary" size="lg" fullWidth disabled={saving} onPress={onClose} />
         </>
       }
     >

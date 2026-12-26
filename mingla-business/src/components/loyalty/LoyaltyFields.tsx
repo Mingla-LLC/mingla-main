@@ -9,8 +9,8 @@ import { FieldError } from "../programs/ProgramKit";
 import { Input } from "../ui/Input";
 import { currencySymbol } from "../ui/fieldModels";
 import type { InputVariant } from "../ui/Input.variants";
+import { wholeEnding } from "../ui/Words";
 import { loyaltyText } from "./LoyaltyPieces";
-import { keepLastWords } from "./loyaltyWords";
 
 export function WordsField({
   label,
@@ -33,7 +33,7 @@ export function WordsField({
 }): React.ReactElement {
   return (
     <View style={styles.field}>
-      <Text style={loyaltyText.label}>{label}</Text>
+      <Text style={loyaltyText.label}>{wholeEnding(label)}</Text>
       <Input
         value={value}
         onChangeText={onChange}
@@ -42,7 +42,7 @@ export function WordsField({
         accessibilityLabel={label}
         testID={testID}
       />
-      {help ? <Text style={loyaltyText.soft}>{keepLastWords(help)}</Text> : null}
+      {help ? <Text style={loyaltyText.soft}>{wholeEnding(help)}</Text> : null}
       <FieldError message={error} />
     </View>
   );
@@ -137,6 +137,7 @@ const styles = StyleSheet.create({
   choice: {
     minHeight: 44,
     minWidth: 64,
+    maxWidth: "100%",
     paddingHorizontal: space[4],
     paddingVertical: space[2],
     borderRadius: radius.full,
@@ -146,7 +147,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   choiceOn: { backgroundColor: color.paper, borderColor: color.paper },
-  choiceText: { ...type.chip, color: color.text1 },
+  choiceText: { ...type.chip, color: color.text1, textAlign: "center" },
   choiceTextOn: { color: color.textOnSelected },
   pressed: { opacity: 0.85 },
 });

@@ -10,9 +10,10 @@ import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../../
 import { Card, ListGroup, ProgramLoading, ProgramScreen, SectionLabel } from "../../programs/ProgramKit";
 import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
+import { wholeEnding } from "../../ui/Words";
 import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
-import { keepLastWords, localToday, loyaltyDay } from "../loyaltyWords";
+import { localToday, loyaltyDay } from "../loyaltyWords";
 
 export default function LoyaltyRequestsScreen(): React.ReactElement {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -65,13 +66,14 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
               <Card key={request.requestId}>
                 <Text style={loyaltyText.strong}>{request.name ?? "A guest"}</Text>
                 <Text style={loyaltyText.soft}>
-                  {keepLastWords(`Says they came on ${loyaltyDay(request.visitOn, today)}`)}
+                  {wholeEnding(`Says they came on ${loyaltyDay(request.visitOn, today)}`)}
                 </Text>
-                {request.words ? <Text style={loyaltyText.body}>{`“${request.words}”`}</Text> : null}
+                {request.words ? <Text style={loyaltyText.body}>{wholeEnding(`“${request.words}”`)}</Text> : null}
                 {failed ? <Note tone="stop">{loyaltyProblemWords(failed)}</Note> : null}
                 <View style={styles.buttons}>
                   {over(request, "added") ? null : (
                     <Button
+                      wrapLabel
                       label="Add the visit"
                       size="md"
                       loading={busy && answer.variables.answer === "added"}
@@ -83,6 +85,7 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
                   )}
                   {over(request, "not_found") ? null : (
                     <Button
+                      wrapLabel
                       label="Couldn’t find it"
                       variant="secondary"
                       size="md"

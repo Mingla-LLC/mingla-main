@@ -29,6 +29,7 @@ import { formatCurrency } from "../../utils/currency";
 import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { FitSheet } from "../ui/FitSheet";
 import { HintInput } from "../ui/HintInput";
+import { Words } from "../ui/Words";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import {
   VENUE_ORDER_ACTION_LABEL,
@@ -154,13 +155,13 @@ export function VenueOrderDetailSheet({
             </View>
           ) : null}
           {actionError !== null ? (
-            <Text
+            <Words
               style={styles.escalation}
               accessibilityLiveRegion="polite"
               testID="venue-order-detail-error"
             >
               {actionError}
-            </Text>
+            </Words>
           ) : null}
         </View>
       )}
@@ -174,16 +175,16 @@ export function VenueOrderDetailSheet({
           <Text style={styles.statusLabel}>Status:</Text>
           <Text style={styles.statusValue}>{presentation.label}</Text>
           {order.acknowledgedAt !== null ? (
-            <Text style={styles.statusMeta}>
+            <Words style={styles.statusMeta}>
               · picked up by a member of your team
-            </Text>
+            </Words>
           ) : null}
         </View>
 
         {notice !== null ? (
-          <Text style={styles.escalation} testID="venue-order-detail-escalation">
+          <Words style={styles.escalation} testID="venue-order-detail-escalation">
             {notice}
-          </Text>
+          </Words>
         ) : null}
 
         <View style={styles.lines}>
@@ -198,7 +199,7 @@ export function VenueOrderDetailSheet({
                   </Text>
                 ) : null}
                 {line.notes !== null && line.notes.length > 0 ? (
-                  <Text style={styles.lineNote}>“{line.notes}”</Text>
+                  <Words style={styles.lineNote}>“{line.notes}”</Words>
                 ) : null}
               </View>
             </View>
@@ -235,13 +236,13 @@ export function VenueOrderDetailSheet({
 
         {refundOpen ? (
           <View style={styles.refundBlock} testID="venue-order-refund-decision">
-            <Text style={styles.refundTitle}>
+            <Words style={styles.refundTitle}>
               The guest asked for a refund
-            </Text>
-            <Text style={styles.refundBody}>
+            </Words>
+            <Words style={styles.refundBody}>
               You decide. Approve it and we return their money on the card they
               paid with, or tell them why not — they read what you write.
-            </Text>
+            </Words>
             {canDecideMoney ? (
               <>
                 <HintInput
@@ -294,17 +295,17 @@ export function VenueOrderDetailSheet({
                 </View>
               </>
             ) : (
-              <Text style={styles.refundBody}>
+              <Words style={styles.refundBody}>
                 A manager or the owner decides this one.
-              </Text>
+              </Words>
             )}
           </View>
         ) : null}
 
         {actions.length === 0 ? (
-          <Text style={styles.terminalNote}>
+          <Words style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
-          </Text>
+          </Words>
         ) : null}
       </View>
     </FitSheet>

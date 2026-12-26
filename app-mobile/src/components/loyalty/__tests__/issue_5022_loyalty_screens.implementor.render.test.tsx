@@ -130,8 +130,8 @@ async function show(element: React.ReactElement): Promise<Renderer> {
 }
 function text(renderer: Renderer): string {
   return renderer.root
-    .findAll((node: Node) => typeof node.type === "string" && node.children.some((c) => typeof c === "string"))
-    .map((node: Node) => node.children.filter((c) => typeof c === "string").join(""))
+    .findAll((node: Node) => typeof node.type === "string" && node.children.some((c: any) => typeof c === "string"))
+    .map((node: Node) => node.children.filter((c: any) => typeof c === "string").join(""))
     .join(" | ")
     .replace(/\u00a0/g, " ");
 }
@@ -558,7 +558,7 @@ describe("every word on these screens", () => {
   it("starts on the same side, whatever the language", async () => {
     const screen = await show(<LoyaltyCardScreen />);
     const words = screen.root.findAll(
-      (node: Node) => typeof node.type === "string" && node.children.some((c) => typeof c === "string"),
+      (node: Node) => typeof node.type === "string" && node.children.some((c: any) => typeof c === "string"),
     );
     expect(words.length).toBeGreaterThan(10);
     const loose = words.filter((node: Node) => !/textAlign/.test(String(node.props.className)));

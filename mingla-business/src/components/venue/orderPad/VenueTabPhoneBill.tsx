@@ -17,6 +17,7 @@ import {
   tabPhoneBillToShow,
   type OrderPadTab,
 } from "./venueOrderPad";
+import { Words } from "../../ui/Words";
 
 export function VenueTabPhoneBill({
   tab,
@@ -35,11 +36,11 @@ export function VenueTabPhoneBill({
       canCloseTabs ? "close the tab" : "ask a manager to close the tab"}.`;
   if (tab.phoneBillState === "paid" || tab.phoneBillState === "failed") {
     return (
-      <Text style={styles.earlier} testID={`venue-tab-phone-bill-over-${tab.sessionId}`}>
+      <Words style={styles.earlier} testID={`venue-tab-phone-bill-over-${tab.sessionId}`}>
         {tab.phoneBillState === "paid"
           ? `${PAID_EARLIER_BILL} ${next}`
           : tab.outstandingTotalCents > 0 ? take : next}
-      </Text>
+      </Words>
     );
   }
   const bill = tabPhoneBillToShow(tab);
@@ -69,9 +70,9 @@ export function VenueTabPhoneBill({
         {`On their phone: ${formatCurrency(bill.totalCents, bill.currency, true)}`}
       </Text>
       {earlier ? (
-        <Text style={styles.earlier} testID={`venue-tab-phone-bill-earlier-${tab.sessionId}`}>
+        <Words style={styles.earlier} testID={`venue-tab-phone-bill-earlier-${tab.sessionId}`}>
           {`Their link still shows the earlier sum. ${next}`}
-        </Text>
+        </Words>
       ) : null}
     </View>
   );

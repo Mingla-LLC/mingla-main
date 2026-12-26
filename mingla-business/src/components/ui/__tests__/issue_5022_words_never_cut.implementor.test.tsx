@@ -4,10 +4,11 @@
  * hint wrap in full. There is no layout engine here, so the rules that produce
  * it are pinned; the sizes were looked at in a browser.
  * FAILS ON REVERT: keep the label on one line, leave the hint to the native
- * placeholder once it needs more room, or change a hint that already fits.
+ * placeholder once it needs more room, change a hint that already fits, or
+ * leave a sentence in these sheets as plain Text (its last word can end alone).
  */
 import React from "react";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { StyleSheet } from "react-native";
 
@@ -44,6 +45,7 @@ import { Button } from "../Button";
 import { HintInput } from "../HintInput";
 import { PhoneField, type PhoneEntry } from "../PhoneField";
 import { usePhoneHintBox } from "../usePhoneHintBox";
+import { wholeEnding, Words } from "../Words";
 
 interface Node {
   type: unknown;
@@ -126,6 +128,64 @@ describe("#5022 words are never cut", () => {
     draw(root, 24);
     expect(mockPhone.metrics.height).toBe(usual);
     expect(input(root).props.placeholderTextColor).not.toBe("transparent");
+  });
+
+  const { PixelRatio, Platform } = require("react-native");
+  const LINE = ["Where should it go? They'll get a receipt and a live", " status too."];
+  const onPhone = (scale: number, run: () => void): void => {
+    const os = Platform.OS;
+    const size = jest.spyOn(PixelRatio, "getFontScale").mockReturnValue(scale);
+    Platform.OS = "ios";
+    try {
+      run();
+    } finally {
+      Platform.OS = os;
+      size.mockRestore();
+    }
+  };
+
+  it("on the web a sentence's last words are one piece that can still wrap inside", () => {
+    const text = render(<Words>{LINE}</Words>);
+    const [piece] = text.findAll((node) => node.type === "span");
+    expect(piece.children[0]).toBe("live ");
+    // Wider than the box, it wraps inside, and the last two words still hold together.
+    expect((piece.children[1] as typeof piece).children).toEqual(["status too."]);
+    expect(piece.props.style).toEqual({ display: "inline-block" });
+    // The words themselves are untouched, spaces included.
+    expect(text.findAll((node) => node.type === "Text")[0].children[0]).toBe("Where should it go? They'll get a receipt and a ");
+  });
+
+  it("on a phone they hold together, fewer of them as text grows, and long words are left free", () => {
+    onPhone(1, () => expect(wholeEnding(LINE.join(""))).toMatch(/ live\u00a0status\u00a0too\.$/));
+    onPhone(2, () => {
+      expect(wholeEnding("They pay on their own phone. The bill was sent.")).toMatch(/ was\u00a0sent\.$/);
+      expect(wholeEnding(LINE.join(""))).not.toContain("\u00a0status");
+      expect(wholeEnding("Sie haben das Geld entgegengenommen")).toBe("Sie haben das Geld entgegengenommen");
+    });
+  });
+
+  it.each([
+    ["venue/orderPad/VenueOrderPadSheet.tsx", "helper|payTitle|payBody|blocker|counterTitle|counterBody|freeOrder|settleBody|settleOffNote|cartNote"],
+    ["venue/orderPad/VenueTabPhoneBill.tsx", "earlier"],
+    ["venue/VenueOrderDetailSheet.tsx", "escalation|refundTitle|refundBody|terminalNote|lineNote"],
+  ])("%s: every sentence keeps its last words together", (file, sentences) => {
+    const source = readFileSync(resolve(__dirname, "../..", file), "utf8");
+    expect(source).not.toMatch(new RegExp(`<Text\\s+style=\\{styles\\.(${sentences})\\}`));
+    expect(source).toMatch(new RegExp(`<Words\\s+style=\\{styles\\.(${sentences})\\}`));
+  });
+
+  it("every button and sum on the loyalty pages wraps", () => {
+    const home = resolve(__dirname, "../../loyalty");
+    const files = [home, resolve(home, "screens")].flatMap((folder) =>
+      readdirSync(folder).filter((name) => name.endsWith(".tsx")).map((name) => readFileSync(resolve(folder, name), "utf8")),
+    );
+    const uses = files.flatMap((source) => source.match(/<(?:Button|ProgramButton|SummaryLine)\s+\w+/g) ?? []);
+    expect(uses.length).toBeGreaterThan(30);
+    for (const use of uses) expect(use).toMatch(/<(?:(?:Program)?Button\s+wrapLabel|SummaryLine\s+wrapValue)$/);
+    const kit = readFileSync(resolve(__dirname, "../../programs/ProgramKit.tsx"), "utf8");
+    expect(kit).toContain("numberOfLines={wrapLabel ? undefined : 1}");
+    expect(kit).toMatch(/buttonWrap: \{ height: undefined, minHeight: 36/);
+    expect(kit).toMatch(/summaryValueWrap: \{ maxWidth: "60%"/);
   });
 
   it.each(["venue/orderPad/VenueOrderPadSheet.tsx", "venue/VenueOrderDetailSheet.tsx"])(

@@ -8,9 +8,10 @@ import { latestOf, useLoyaltyAttendance, useTickLoyaltyAttendance } from "../../
 import { loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { ListGroup, ProgramButton, ProgramLoading, ProgramScreen, SectionLabel } from "../../programs/ProgramKit";
 import { Button } from "../../ui/Button";
+import { wholeEnding } from "../../ui/Words";
 import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
-import { count, keepLastWords, localToday, loyaltyDay, people } from "../loyaltyWords";
+import { count, localToday, loyaltyDay, people } from "../loyaltyWords";
 
 type Guest = LoyaltyAttendance["guests"][number];
 const canTick = (guest: Guest): boolean => guest.canStamp && !guest.stamped;
@@ -51,6 +52,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
       footer={
         open.length > 0 ? (
           <Button
+            wrapLabel
             label={chosen.length === 0 ? "Tick who came" : `${count(chosen.length, "person", "people")} came`}
             size="lg"
             fullWidth
@@ -79,7 +81,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
         <>
           <Text style={loyaltyText.strong}>{list.title}</Text>
           <Text style={loyaltyText.soft}>
-            {keepLastWords(
+            {wholeEnding(
               `${loyaltyDay(list.on, today)}. Tick who came by ${loyaltyDay(list.closesAt, today)} and their stamps land.`,
             )}
           </Text>
@@ -92,6 +94,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
             <>
               {open.length > 1 ? (
                 <ProgramButton
+                  wrapLabel
                   label={all ? "Untick everyone" : `Tick all ${open.length.toLocaleString("en-US")}`}
                   onPress={() => setPicked(all ? new Set() : new Set(open.map((guest) => guest.ref)))}
                   testID="loyalty-came-all"
