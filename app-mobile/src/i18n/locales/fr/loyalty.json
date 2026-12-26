@@ -87,6 +87,8 @@
   "givenBody": "Le personnel a marqué ceci comme remis : {{reward}}.",
   "ranOutTitle": "Temps écoulé",
   "refusedTitle": "Le personnel n'a pas pu vous la donner cette fois",
+  "pointsTakenBack": "Des points ont été repris après un remboursement ou un changement sur une visite, donc votre récompense n'est plus en attente. Vous avez encore {{have}} points.",
+  "pointsTakenBackOne": "Des points ont été repris après un remboursement ou un changement sur une visite, donc votre récompense n'est plus en attente. Vous avez encore {{have}} point.",
   "backOnCard": "De retour sur votre carte : {{reward}}.",
   "endedMeanwhile": "Cette récompense est terminée : {{reward}}.",
   "missingTitle": "Il manque un tampon ?",

@@ -50,6 +50,7 @@ describe("one of something", () => {
   it("French and Portuguese say none like one", () => {
     expect(countedKey("pointsCount", { n: 0 }, "fr")).toBe("pointsCountOne");
     expect(countedKey("pointsCount", { n: 0 }, "pt")).toBe("pointsCountOne");
+    expect(countedKey("pointsTakenBack", { have: 0 }, "fr")).toBe("pointsTakenBackOne");
     expect(countedKey("pointsCount", { n: 0 }, "de")).toBe("pointsCount");
     expect(countedKey("visitsToGo", { n: 0 }, "fr")).toBe("visitsToGo");
   });
@@ -124,6 +125,12 @@ describe("what became of a held reward", () => {
     const lastHold = { rewardId: "r1", title: "x", ended: "refused" as const, at: now("20:09") };
     expect(holdEnding(last, { rewards: [], now: now("20:11"), lastHold })).toBe("refused");
     expect(holdEnding(last, { rewards: [], now: now("20:11"), lastHold: { ...lastHold, rewardId: "r2" } })).toBe("ran_out");
+  });
+  it("says when points were taken back, and only when the server does", () => {
+    const taken = (examples as any).holdEnds.find((end: any) => end.reason === "points_taken_back");
+    const lastHold = { ...taken, rewardId: "r1" };
+    expect(holdEnding(last, { rewards: [], now: now("20:05"), lastHold })).toBe("points_taken_back");
+    expect(holdEnding(last, { rewards: [], now: now("20:05"), lastHold: { ...lastHold, reason: null } })).toBe("ran_out");
   });
   it("is not news two days later", () => {
     expect(holdEnding(last, { rewards: [], now: "2026-12-26T21:00:00Z" })).toBeNull();

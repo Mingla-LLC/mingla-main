@@ -87,6 +87,8 @@
   "givenBody": "Staf menandai ini sudah diberikan: {{reward}}.",
   "ranOutTitle": "Waktu habis",
   "refusedTitle": "Staf belum bisa memberikannya kali ini",
+  "pointsTakenBack": "Sebagian poin ditarik kembali setelah pengembalian dana atau perubahan kunjungan, jadi hadiahmu tidak menunggu lagi. Kamu masih punya {{have}} poin.",
+  "pointsTakenBackOne": "Sebagian poin ditarik kembali setelah pengembalian dana atau perubahan kunjungan, jadi hadiahmu tidak menunggu lagi. Kamu masih punya {{have}} poin.",
   "backOnCard": "Ini kembali ke kartumu: {{reward}}.",
   "endedMeanwhile": "Hadiah ini sudah berakhir: {{reward}}.",
   "missingTitle": "Ada stempel yang kurang?",

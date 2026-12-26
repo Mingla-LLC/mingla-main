@@ -87,6 +87,8 @@
   "givenBody": "Kakitangan menandakan ini telah diberi: {{reward}}.",
   "ranOutTitle": "Masa tamat",
   "refusedTitle": "Kakitangan tidak dapat memberikannya kali ini",
+  "pointsTakenBack": "Sebahagian mata diambil semula selepas bayaran balik atau perubahan lawatan, jadi ganjaran anda tidak lagi menunggu. Anda masih ada {{have}} mata.",
+  "pointsTakenBackOne": "Sebahagian mata diambil semula selepas bayaran balik atau perubahan lawatan, jadi ganjaran anda tidak lagi menunggu. Anda masih ada {{have}} mata.",
   "backOnCard": "Ini kembali ke kad anda: {{reward}}.",
   "endedMeanwhile": "Ganjaran ini telah tamat: {{reward}}.",
   "missingTitle": "Ada cop yang tiada?",

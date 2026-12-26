@@ -554,6 +554,7 @@ describe("handing it over", () => {
     ["expired", { ok: true, door: { ...good().door, rewards: [] } }],
     ["not_on_now", good()],
     ["blackout", null],
+    ["not_waiting", { ok: true, door: { ...good().door, rewards: [] } }],
   ])("a settled refusal never leaves Given there: %s", async (code, now) => {
     await openWith();
     refuseGiving(code, now);
@@ -561,6 +562,19 @@ describe("handing it over", () => {
     await shows((examples as any).refusals[code]);
     expect(byId("door-loyalty-given")).toHaveLength(0);
     expect(byId("door-loyalty-cant")).toHaveLength(0);
+  });
+
+  // FAILS ON REVERT: keep the card as it was after a refusal.
+  it.each(["given", "cant"])("points taken back while it waited: says so and looks again (%s)", async (tap) => {
+    await openWith((door) => Object.assign(door.rewards[0], { state: "held", heldUntil: "2026-12-24T20:10:00Z" }));
+    const looks = (): number => mockRpc.mock.calls.filter(([name]) => name === "loyalty_door_card").length;
+    const before = looks();
+    refuseGiving("not_waiting", { ok: true, door: { ...good().door, rewards: [] } });
+    await press(`door-loyalty-${tap}`);
+    if (tap === "cant") await press("door-loyalty-reason");
+    await shows("This reward isn’t waiting any more. Some points were taken back.");
+    expect(looks()).toBe(before + 1);
+    for (const id of ["given", "cant", "reason", "row"]) expect(byId(`door-loyalty-${id}`)).toHaveLength(0);
   });
 
   it("a passing problem keeps Given live, and the next tap works", async () => {

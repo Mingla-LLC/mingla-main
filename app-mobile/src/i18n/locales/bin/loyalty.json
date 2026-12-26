@@ -87,6 +87,8 @@
   "givenBody": "Iyobọ mama ẹre wẹẹ iran rhie ẹre nẹ: {{reward}}.",
   "ranOutTitle": "Ẹghẹ fo nẹ",
   "refusedTitle": "Iyobọ ma sẹtin rhie ẹre vbe ẹghẹ na",
+  "pointsTakenBack": "A werriegbe rhie ipọint eso vbe a werriegbe ha igho ra a fi iyo afiwerriẹ, rhunmwuda ẹsan ruẹ i ghi khẹ ruẹ. U ye mwẹ ipọint {{have}}.",
+  "pointsTakenBackOne": "A werriegbe rhie ipọint eso vbe a werriegbe ha igho ra a fi iyo afiwerriẹ, rhunmwuda ẹsan ruẹ i ghi khẹ ruẹ. U ye mwẹ ipọint {{have}}.",
   "backOnCard": "Ọ werriegbe gha rre ikadi ruẹ: {{reward}}.",
   "endedMeanwhile": "Ẹsan na fo nẹ: {{reward}}.",
   "missingTitle": "Istampu ọkpa i rrọọ ra?",

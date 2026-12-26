@@ -87,6 +87,8 @@
   "givenBody": "A equipe marcou isto como entregue: {{reward}}.",
   "ranOutTitle": "O tempo acabou",
   "refusedTitle": "A equipe não pôde entregar desta vez",
+  "pointsTakenBack": "Alguns pontos foram retirados após um reembolso ou uma mudança em uma visita, então sua recompensa não está mais à espera. Você ainda tem {{have}} pontos.",
+  "pointsTakenBackOne": "Alguns pontos foram retirados após um reembolso ou uma mudança em uma visita, então sua recompensa não está mais à espera. Você ainda tem {{have}} ponto.",
   "backOnCard": "Isto voltou para o seu cartão: {{reward}}.",
   "endedMeanwhile": "Esta recompensa terminou: {{reward}}.",
   "missingTitle": "Falta um carimbo?",

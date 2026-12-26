@@ -520,6 +520,29 @@ describe("the card", () => {
     expect(text(screen)).not.toContain("Time ran out");
   });
 
+  // FAILS ON REVERT: say "Time ran out" whatever ended the wait.
+  it.each([
+    [0, "You still have 0 points."],
+    [1, "You still have 1 point."],
+    [80, "You still have 80 points."],
+  ])("says when points were taken back, and that %i are left", async (have, left) => {
+    withReward(HELD);
+    const screen = await show(<LoyaltyCardScreen />);
+    const card = (answers.loyalty_card as any).card;
+    card.rewards = [];
+    card.programs[0].have = have;
+    card.now = "2026-12-24T20:04:00Z";
+    card.lastHold = { rewardId: "r-1", title: "$10 off", ended: "ran_out", reason: "points_taken_back", at: card.now };
+    await press(find(screen, "loyalty-check-now")[0]);
+    const said = text(screen).replace(/[\u00a0\u2060]/g, " ");
+    expect(said).toContain(
+      `Some points were taken back after a refund or a change to a visit, so your reward isn't waiting any more. ${left}`,
+    );
+    expect(said).not.toContain("Time ran out");
+    expect(said).not.toContain("back on your card");
+    expect(find(screen, "loyalty-check-now")).toHaveLength(0);
+  });
+
   it("asks again by itself when the time is up, and says it ran out", async () => {
     withReward(HELD);
     const screen = await show(<LoyaltyCardScreen />);

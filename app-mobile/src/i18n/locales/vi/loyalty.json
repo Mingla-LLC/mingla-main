@@ -87,6 +87,8 @@
   "givenBody": "Nhân viên đã đánh dấu đã trao: {{reward}}.",
   "ranOutTitle": "Hết giờ",
   "refusedTitle": "Lần này nhân viên không thể trao",
+  "pointsTakenBack": "Một số điểm đã bị thu hồi sau khi hoàn tiền hoặc thay đổi một lần ghé, nên phần thưởng của bạn không còn chờ nữa. Bạn vẫn còn {{have}} điểm.",
+  "pointsTakenBackOne": "Một số điểm đã bị thu hồi sau khi hoàn tiền hoặc thay đổi một lần ghé, nên phần thưởng của bạn không còn chờ nữa. Bạn vẫn còn {{have}} điểm.",
   "backOnCard": "Đã trở lại thẻ của bạn: {{reward}}.",
   "endedMeanwhile": "Phần thưởng này đã kết thúc: {{reward}}.",
   "missingTitle": "Thiếu con dấu?",

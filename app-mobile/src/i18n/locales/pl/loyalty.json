@@ -87,6 +87,8 @@
   "givenBody": "Obsługa oznaczyła jako wydane: {{reward}}.",
   "ranOutTitle": "Czas minął",
   "refusedTitle": "Obsługa nie mogła jej tym razem wydać",
+  "pointsTakenBack": "Część punktów cofnięto po zwrocie pieniędzy lub zmianie wizyty, więc Twoja nagroda już nie czeka. Pozostałe punkty: {{have}}.",
+  "pointsTakenBackOne": "Część punktów cofnięto po zwrocie pieniędzy lub zmianie wizyty, więc Twoja nagroda już nie czeka. Pozostałe punkty: {{have}}.",
   "backOnCard": "Znów na Twojej karcie: {{reward}}.",
   "endedMeanwhile": "Ta nagroda wygasła: {{reward}}.",
   "missingTitle": "Brakuje pieczątki?",

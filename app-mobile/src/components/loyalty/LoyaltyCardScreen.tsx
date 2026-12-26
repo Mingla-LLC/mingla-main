@@ -418,6 +418,10 @@ function EndingNote({
       </View>
     );
   }
+  if (ended.ending === "points_taken_back") {
+    const program = card.programs.find((one) => one.programId === ended.reward.programId);
+    return <LoyaltyNote live body={t("pointsTakenBack", { have: Math.max(0, program?.have ?? 0) })} />;
+  }
   return (
     <LoyaltyNote
       live

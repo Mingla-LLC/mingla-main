@@ -30,6 +30,7 @@ export const COUNTED_WORDS: ReadonlySet<string> = new Set([
   "atPoints",
   "goodForDays",
   "confirmPoints",
+  "pointsTakenBack",
 ]);
 
 /** French and Portuguese say none the way they say one: "0 point". */
@@ -321,7 +322,7 @@ export function clockText(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export type HoldEnding = "given" | "ran_out" | "refused";
+export type HoldEnding = "given" | "ran_out" | "refused" | "points_taken_back";
 
 /**
  * What became of a reward this phone last saw held. Null while it's still held,
@@ -337,7 +338,7 @@ export function holdEnding(
   const heldUntil = Date.parse(last.heldUntil);
   const now = Date.parse(card.now);
   if (now - heldUntil > 24 * 60 * 60 * 1000) return null;
-  if (card.lastHold?.rewardId === last.rewardId) return card.lastHold.ended;
+  if (card.lastHold?.rewardId === last.rewardId) return card.lastHold.reason ?? card.lastHold.ended;
   if (current?.state === "used") return "given";
   return now >= heldUntil ? "ran_out" : "refused";
 }

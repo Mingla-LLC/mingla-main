@@ -87,6 +87,8 @@
   "givenBody": "Personalul a marcat ca dată: {{reward}}.",
   "ranOutTitle": "Timpul a expirat",
   "refusedTitle": "Personalul nu a putut să o dea de data asta",
+  "pointsTakenBack": "Unele puncte au fost retrase după o rambursare sau o modificare a unei vizite, așa că recompensa ta nu mai așteaptă. Puncte rămase: {{have}}.",
+  "pointsTakenBackOne": "Unele puncte au fost retrase după o rambursare sau o modificare a unei vizite, așa că recompensa ta nu mai așteaptă. Puncte rămase: {{have}}.",
   "backOnCard": "Din nou pe cardul tău: {{reward}}.",
   "endedMeanwhile": "Această recompensă s-a încheiat: {{reward}}.",
   "missingTitle": "Lipsește o ștampilă?",

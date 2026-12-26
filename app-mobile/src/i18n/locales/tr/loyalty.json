@@ -87,6 +87,8 @@
   "givenBody": "Personel verildi olarak işaretledi: {{reward}}.",
   "ranOutTitle": "Süre doldu",
   "refusedTitle": "Personel bu sefer veremedi",
+  "pointsTakenBack": "Bir iade veya ziyaret değişikliğinden sonra bazı puanlar geri alındı, bu yüzden ödülün artık beklemiyor. Hâlâ {{have}} puanın var.",
+  "pointsTakenBackOne": "Bir iade veya ziyaret değişikliğinden sonra bazı puanlar geri alındı, bu yüzden ödülün artık beklemiyor. Hâlâ {{have}} puanın var.",
   "backOnCard": "Yeniden kartında: {{reward}}.",
   "endedMeanwhile": "Bu ödül sona erdi: {{reward}}.",
   "missingTitle": "Eksik damgan mı var?",

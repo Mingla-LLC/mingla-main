@@ -87,6 +87,8 @@
   "givenBody": "Personalen har markerat det här som givet: {{reward}}.",
   "ranOutTitle": "Tiden tog slut",
   "refusedTitle": "Personalen kunde inte ge den den här gången",
+  "pointsTakenBack": "Några poäng togs tillbaka efter en återbetalning eller en ändring av ett besök, så din belöning väntar inte längre. Du har fortfarande {{have}} poäng.",
+  "pointsTakenBackOne": "Några poäng togs tillbaka efter en återbetalning eller en ändring av ett besök, så din belöning väntar inte längre. Du har fortfarande {{have}} poäng.",
   "backOnCard": "Tillbaka på ditt kort: {{reward}}.",
   "endedMeanwhile": "Den här belöningen har slutat gälla: {{reward}}.",
   "missingTitle": "Saknas en stämpel?",

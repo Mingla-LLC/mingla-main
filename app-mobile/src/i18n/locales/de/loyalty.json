@@ -87,6 +87,8 @@
   "givenBody": "Das Personal hat die Ausgabe bestätigt: {{reward}}.",
   "ranOutTitle": "Zeit abgelaufen",
   "refusedTitle": "Das Personal konnte sie diesmal nicht ausgeben",
+  "pointsTakenBack": "Nach einer Erstattung oder einer Änderung an einem Besuch wurden Punkte zurückgenommen, deshalb liegt deine Prämie nicht mehr bereit. Du hast noch {{have}} Punkte.",
+  "pointsTakenBackOne": "Nach einer Erstattung oder einer Änderung an einem Besuch wurden Punkte zurückgenommen, deshalb liegt deine Prämie nicht mehr bereit. Du hast noch {{have}} Punkt.",
   "backOnCard": "Wieder auf deiner Karte: {{reward}}.",
   "endedMeanwhile": "Diese Prämie ist abgelaufen: {{reward}}.",
   "missingTitle": "Fehlt ein Stempel?",

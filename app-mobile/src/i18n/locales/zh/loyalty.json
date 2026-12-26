@@ -87,6 +87,8 @@
   "givenBody": "工作人员已标记交付：{{reward}}。",
   "ranOutTitle": "时间已到",
   "refusedTitle": "工作人员这次无法提供",
+  "pointsTakenBack": "由于退款或到访记录变更，部分积分已被收回，因此你的奖励不再等待领取。你还有 {{have}} 积分。",
+  "pointsTakenBackOne": "由于退款或到访记录变更，部分积分已被收回，因此你的奖励不再等待领取。你还有 {{have}} 积分。",
   "backOnCard": "已退回你的卡：{{reward}}。",
   "endedMeanwhile": "该奖励已结束：{{reward}}。",
   "missingTitle": "少了一枚印章？",

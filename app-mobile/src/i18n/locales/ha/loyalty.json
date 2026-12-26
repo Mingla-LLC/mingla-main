@@ -87,6 +87,8 @@
   "givenBody": "Ma'aikata sun nuna cewa an bayar: {{reward}}.",
   "ranOutTitle": "Lokaci ya ƙare",
   "refusedTitle": "Ma'aikata ba su iya bayarwa ba a wannan karon",
+  "pointsTakenBack": "An karɓi wasu maki bayan mayar da kuɗi ko sauya wani zuwa, don haka ladanka ba ya jira yanzu. Har yanzu kana da maki {{have}}.",
+  "pointsTakenBackOne": "An karɓi wasu maki bayan mayar da kuɗi ko sauya wani zuwa, don haka ladanka ba ya jira yanzu. Har yanzu kana da maki {{have}}.",
   "backOnCard": "Ya koma kan katinka: {{reward}}.",
   "endedMeanwhile": "Wannan ladan ya ƙare: {{reward}}.",
   "missingTitle": "Akwai tambarin da ya ɓace?",
