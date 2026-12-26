@@ -83,6 +83,12 @@ BEGIN
   FOREACH w IN ARRAY ARRAY['anon', 'stranger'] LOOP
     FOREACH p IN ARRAY ARRAY['table', 'page', 'public_view', 'business_view'] LOOP
       FOR r IN SELECT k FROM ev LOOP
+        -- 20290323104995: a signed-in stranger gets no raw row for a hidden address.
+        IF w = 'stranger' AND p = 'table' AND r.k <> 'open' THEN
+          PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM seen s WHERE s.who = w AND s.path = p AND s.k = r.k),
+            format('%s %s/%s/%s has no raw row', p_step, w, p, r.k));
+          CONTINUE;
+        END IF;
         PERFORM pg_temp.ok((SELECT count(*) = 1 AND bool_and(body IS NOT NULL AND body LIKE '%Test Hall%')
             FROM seen s WHERE s.who = w AND s.path = p AND s.k = r.k), format('%s %s/%s/%s read back', p_step, w, p, r.k));
         PERFORM pg_temp.ok((SELECT bool_and(body NOT LIKE '%business_draft%')

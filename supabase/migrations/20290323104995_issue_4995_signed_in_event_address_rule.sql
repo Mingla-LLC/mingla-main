@@ -15,6 +15,8 @@
 -- event_dates and ticket_types look the event up with the reader's own access, so a
 -- signed-in reader gets an extra rule that keeps dates and prices of a listed event
 -- readable without reading the event row.
+--
+-- MINGLA-INVARIANT: I-4995-RAW-EVENT-ADDRESS-RULE | issue #4995 | a signed-in reader gets a raw events row that stores a withheld address only when they may have that address; every listed event keeps its dates and ticket types readable.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -102,7 +104,6 @@ $function$;
 REVOKE ALL ON FUNCTION public.issue_4995_caller_may_have_address(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.issue_4995_caller_may_have_address(uuid) TO authenticated, service_role;
 
--- MINGLA-INVARIANT: I-4995-RAW-EVENT-ADDRESS-RULE | issue #4995 | a signed-in reader gets a raw events row that stores a withheld address only when they may have that address; every listed event keeps its dates and ticket types readable.
 ALTER POLICY "Public can read published events (anon or authenticated)" ON public.events
   USING (
     deleted_at IS NULL
@@ -145,4 +146,16 @@ CREATE POLICY "Signed-in can read ticket types of a listed event" ON public.tick
   FOR SELECT TO authenticated
   USING (deleted_at IS NULL AND is_hidden IS NOT TRUE
          AND public.issue_4995_event_is_listed(event_id));
+
+-- The #2489 register lists every object that applies the address rule. Lanes
+-- that skip #2489 have no register, so this only runs where it exists.
+DO $register$
+BEGIN
+  IF to_regclass('public.issue_2489_gate_carriers') IS NOT NULL THEN
+    INSERT INTO public.issue_2489_gate_carriers (object_name, object_kind)
+      VALUES ('issue_4995_row_withholds_address', 'function')
+      ON CONFLICT (object_name) DO NOTHING;
+  END IF;
+END;
+$register$;
 COMMIT;
