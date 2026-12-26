@@ -32,6 +32,7 @@ import type { LiveEvent } from "../../store/liveEventStore";
 import type { Trip } from "../../services/tripsService";
 import type { UpcomingItem } from "../../utils/upcomingBuilder";
 import { formatDraftDateLine } from "../../utils/eventDateDisplay";
+import { withActiveDateFirst } from "../../utils/eventLifecycle";
 import { tripToLiveEvent } from "../../utils/tripToLiveEvent";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
@@ -96,7 +97,7 @@ export const LiveOfferingCard: React.FC<LiveOfferingCardProps> = ({
 
   const name = getEventName(displayEvent?.name ?? "", "Untitled");
   const dateLine =
-    displayEvent !== null ? formatDraftDateLine(displayEvent) : "";
+    displayEvent !== null ? formatDraftDateLine(withActiveDateFirst(displayEvent)) : "";
   const isRsvp = metrics.mode === "rsvp";
   // Keep the former honest-empty expression as the fallback when a server
   // read has not completed. Ticketed events now replace that fallback with

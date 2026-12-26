@@ -302,6 +302,7 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
                 // event then buckets as past).
                 isLiveEvent(event, kind) && deriveEventPhase(event).noLiveDates
               }
+              singleDate={event.whenMode === "single"}
             />
           </View>
 
@@ -412,12 +413,15 @@ interface StatusPillProps {
   betweenDates?: boolean;
   /** issue #3281 — every date is cancelled: never "Upcoming". */
   noLiveDates?: boolean;
+  /** issue #3281 (bundle 7e) — the event has one date: "Date cancelled". */
+  singleDate?: boolean;
 }
 
 const StatusPill: React.FC<StatusPillProps> = ({
   status,
   betweenDates = false,
   noLiveDates = false,
+  singleDate = false,
 }) => {
   if (status === "live") {
     return (
@@ -445,7 +449,7 @@ const StatusPill: React.FC<StatusPillProps> = ({
   return (
     <View style={styles.pastPill}>
       <Text style={styles.pastPillText}>
-        {noLiveDates ? "Dates cancelled" : "Ended"}
+        {noLiveDates ? (singleDate ? "Date cancelled" : "Dates cancelled") : "Ended"}
       </Text>
     </View>
   );

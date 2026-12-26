@@ -5559,7 +5559,6 @@
         "mingla-business/src/components/brand/BrandAvatarPickerSheet.tsx",
         "mingla-business/src/components/brand/BrandFinanceReportsView.tsx",
         "mingla-business/src/components/brand/ClaimMatchCard.tsx",
-        "mingla-business/src/components/brand/ExperienceMiniCard.tsx",
         "mingla-business/src/components/brand/FollowByEmailSheet.tsx",
         "mingla-business/src/components/brand/FollowersKpiTile.tsx",
         "mingla-business/src/components/brand/NextEventTeaser.tsx",

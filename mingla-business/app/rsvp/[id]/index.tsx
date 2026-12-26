@@ -40,7 +40,7 @@ import {
 } from "../../../src/store/liveEventStore";
 import { useDraftById } from "../../../src/store/draftEventStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
-import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
+import { deriveEventPhase, deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
 import { rsvpDashboardGoing } from "../../../src/utils/rsvpDashboardGoing";
 
@@ -542,6 +542,8 @@ export default function RsvpDetailScreen(): React.ReactElement {
             <EventDetailHeroStatusPill
               status={status}
               cancelled={event.status === "cancelled"}
+              noLiveDates={deriveEventPhase(event).noLiveDates}
+              singleDate={event.whenMode === "single"}
             />
           }
           title={event.name.trim().length > 0 ? event.name : "Untitled RSVP"}

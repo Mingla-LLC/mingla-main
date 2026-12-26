@@ -1073,6 +1073,7 @@ export default function EventDetailScreen(): React.ReactElement {
                         deriveEventPhase(event).betweenDates
                       }
                       noLiveDates={deriveEventPhase(event).noLiveDates}
+                      singleDate={event.whenMode === "single"}
                     />
                   </View>
                   <Text style={styles.headerTitle} numberOfLines={2}>

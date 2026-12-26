@@ -72,7 +72,9 @@ describe("ORCH-0859 RETEST 3 follow-up — fetchBusinessEventsForBrand runtime f
     // Events table probe returns event_type per id.
     const eventsChain = {
       select: () => eventsChain,
-      in: () =>
+      in: () => eventsChain,
+      // issue #3281 (7e): the probe filters its embedded dates to cancelled ones.
+      eq: () =>
         Promise.resolve({
           data: [
             { id: "evt-1", event_type: "event" },
@@ -123,7 +125,9 @@ describe("ORCH-0859 RETEST 3 follow-up — fetchBusinessEventsForBrand runtime f
 
     const eventsChain = {
       select: () => eventsChain,
-      in: () =>
+      in: () => eventsChain,
+      // issue #3281 (7e): the probe filters its embedded dates to cancelled ones.
+      eq: () =>
         Promise.resolve({
           data: [
             { id: "evt-1", event_type: "event" },
@@ -170,7 +174,9 @@ describe("ORCH-0859 RETEST 3 follow-up — fetchBusinessEventsForBrand runtime f
 
     const eventsChain = {
       select: () => eventsChain,
-      in: () =>
+      in: () => eventsChain,
+      // issue #3281 (7e): the probe filters its embedded dates to cancelled ones.
+      eq: () =>
         Promise.resolve({
           data: null,
           error: { code: "42501", message: "permission denied for table events" },

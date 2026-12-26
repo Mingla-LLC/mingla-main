@@ -21,6 +21,11 @@ type Answer = { data: unknown; error: unknown };
 const mockCalls: Array<[string, Record<string, unknown>]> = [];
 const mockStatus: { answer: Answer } = { answer: { data: null, error: null } };
 const mockAnswers: Answer[] = [];
+const mockInvalidate = jest.fn();
+jest.mock("@tanstack/react-query", () => ({
+  ...(jest.requireActual("@tanstack/react-query") as object),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
+}));
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "a3e4756c-f273-47fc-bf73-2f8432217e3a" }),
   useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
@@ -120,6 +125,8 @@ describe("#4931 cancelling one date", () => {
     });
     expect(description).toBe(`${BASE} ${TOLD}`);
     expect(mockCalls).toContainEqual(["business_event_buyer_notice_status", { p_event_id: EVENT }]);
+    // issue #3281 (7e) — nothing is refetched until the date is really cancelled.
+    expect(mockInvalidate).not.toHaveBeenCalled();
     await TestRenderer.act(async () => {
       (dialog.props.onConfirm as () => void)();
     });
@@ -127,6 +134,11 @@ describe("#4931 cancelling one date", () => {
     expect(mockCalls.at(-1)).toEqual([
       "business_cancel_event_date",
       expect.objectContaining({ p_event_date_id: "d1", p_preview: false }),
+    ]);
+    // Then the event page, Hub, Home and Door mode reload the cancelled date.
+    expect(mockInvalidate.mock.calls.map(([arg]) => arg)).toEqual([
+      { queryKey: ["business-events", "list"] },
+      { queryKey: ["business-events", "detail", EVENT] },
     ]);
     await TestRenderer.act(async () => renderer.unmount());
   });
