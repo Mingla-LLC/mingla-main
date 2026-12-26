@@ -98,13 +98,14 @@ const mockTables = (multi = true): void => {
     if (table === "events") {
       return {
         select: () => ({
-          eq: () => ({
+          // bundle 7e: by id, then the cancelled-dates filter.
+          eq: () => ({ eq: () => ({
             maybeSingle: () =>
               Promise.resolve({
                 data: { id: EVENT_ID, event_type: "event", pass_tax: null, pass_mingla_fee: null, pass_service_fee: null },
                 error: null,
               }),
-          }),
+          }) }),
         }),
       };
     }

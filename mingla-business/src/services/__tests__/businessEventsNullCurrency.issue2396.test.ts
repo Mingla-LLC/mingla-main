@@ -277,7 +277,8 @@ describe("issue #2396 — null-currency free event client contract", () => {
       if (table === "events") {
         return {
           select: () => ({
-            eq: () => ({
+            // issue #3281 (7e): by id, then the cancelled-dates filter.
+            eq: () => ({ eq: () => ({
               maybeSingle: () =>
                 Promise.resolve({
                   data: {
@@ -289,7 +290,7 @@ describe("issue #2396 — null-currency free event client contract", () => {
                   },
                   error: null,
                 }),
-            }),
+            }) }),
           }),
         };
       }
