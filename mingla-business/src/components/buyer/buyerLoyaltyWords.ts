@@ -7,6 +7,8 @@
 import type { LoyaltyOffer } from "@mingla/loyalty-contract";
 
 export const BUYER_LOYALTY_TITLE = "Counts toward your loyalty card";
+/** The event adds nothing, but they have something from this host already. */
+export const buyerLoyaltyOwned = (brandName: string): string => `You have a reward with ${brandName}`;
 export const BUYER_LOYALTY_KEEP = "Get the app to keep this visit.";
 export const BUYER_LOYALTY_FRIENDS = "Send your friends their tickets so they earn too.";
 
@@ -35,6 +37,32 @@ export function buyerLoyaltyDeal(offer: LoyaltyOffer): string | null {
     : `${nearest.title} at ${Number(nearest.price).toLocaleString("en")}\u00a0points`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** YYYY-MM-DD on the host's calendar, never shifted by a zone. */
+function dayWords(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return `${MONTHS[m - 1]}\u00a0${d}${y === new Date().getFullYear() ? "" : `, ${y}`}`;
+}
+
+/** The reward they already have and whether it can be used now. Null when they have none. */
+export function buyerLoyaltyReward({ mine }: LoyaltyOffer): string[] | null {
+  const now =
+    mine?.state === "ready"
+      ? "Ready to use"
+      : mine?.state === "held"
+        ? "You’re using a reward"
+        : mine?.state !== "not_today"
+          ? null
+          : mine.reason === "clock_stopped"
+            ? "This host is paused"
+            : mine.nextOn
+              ? `You can use it from ${dayWords(mine.nextOn)}`
+              : "Can’t be used today";
+  if (now === null) return null;
+  return mine?.rewardTitle && mine.state !== "held" ? [mine.rewardTitle, now] : [now];
+}
+
 interface Receipt {
   lines: readonly { qty: number; addOn?: true }[];
 }
@@ -46,17 +74,21 @@ export type BuyerLoyaltyConfirmed = { people: number } | { receipt: Receipt | nu
 export const placesInReceipt = (receipt: Receipt | null | undefined): number =>
   (receipt?.lines ?? []).reduce((sum, line) => (line.addOn === true ? sum : sum + line.qty), 0);
 
-/** The lines under the title: the deal on a page, what to do after buying. */
+/** The lines under the title: their own reward or the deal on a page, what to do after buying. */
 export function buyerLoyaltyLines(
   offer: LoyaltyOffer,
   confirmed: BuyerLoyaltyConfirmed | null,
 ): string[] {
+  const owned = buyerLoyaltyReward(offer);
+  // Nothing to keep from a visit that adds nothing.
+  if (!offer.counts) return owned ?? [];
   if (confirmed !== null) {
     const people = "people" in confirmed ? confirmed.people : placesInReceipt(confirmed.receipt);
     return people > 1
       ? [BUYER_LOYALTY_KEEP, BUYER_LOYALTY_FRIENDS]
       : [BUYER_LOYALTY_KEEP];
   }
+  if (owned !== null) return owned;
   const deal = buyerLoyaltyDeal(offer);
   return deal === null ? [] : [deal];
 }

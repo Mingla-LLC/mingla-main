@@ -169,6 +169,36 @@ it.each<[string, () => Promise<unknown>]>([
   expect(shown.toJSON()).toBeNull();
 });
 
+// FAILS ON REVERT: say the event earns something, call a reward ready from anything but the state, or drop the line.
+describe.each([
+  [true, "Counts toward your loyalty card"],
+  [false, "You have a reward with Lantern Room"],
+])("a guest with a reward already, where counts is %s", (counts, title) => {
+  const say = async (mine: object, props: object = {}): Promise<string> => {
+    const answer = good();
+    Object.assign(answer.offer, { counts, programs: counts ? answer.offer.programs : [], line: "SERVER WORDS" });
+    Object.assign(answer.offer.mine, { line: "SERVER WORDS", ...mine });
+    mockRpc.mockResolvedValue({ data: answer, error: null });
+    return words(await showSettled(props)).replace(/\u00a0/g, " ");
+  };
+  const year = new Date().getFullYear();
+  it.each<[object, string]>([
+    [{ state: "ready" }, "A free cocktail | Ready to use"],
+    [{ state: "held" }, "You’re using a reward"],
+    [{ state: "not_today", reason: "blackout", nextOn: `${year}-05-03` }, "A free cocktail | You can use it from May 3"],
+    [{ state: "not_today", reason: "blackout", nextOn: `${year + 1}-05-03` }, `A free cocktail | You can use it from May 3, ${year + 1}`],
+    [{ state: "not_today", reason: "blackout", nextOn: null }, "A free cocktail | Can’t be used today"],
+    [{ state: "not_today", reason: "clock_stopped", nextOn: null }, "A free cocktail | This host is paused"],
+  ])("%j", async (mine, says) => {
+    expect(await say(mine)).toBe(`${title} | ${says}`);
+  });
+  it("after buying, there is a visit to keep only where the event adds one", async () => {
+    const said = await say({ state: "ready" }, { confirmed: { people: 2 } });
+    expect(said.includes("keep this visit") && said.includes("earn too")).toBe(counts);
+    expect(said.startsWith(title)).toBe(true);
+  });
+});
+
 it("tells one buyer to keep the visit, and a group to pass the tickets on", async () => {
   const one = words(await showSettled({ confirmed: { people: 1 } }));
   expect(one).toContain("Get the app to keep this visit.");

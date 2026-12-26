@@ -957,6 +957,7 @@ describe("what the phone check found", () => {
       const answer = example("loyalty_people");
       const [reward] = answer.person.rewards;
       const moments = { usedAt: "2026-11-01T12:00:00Z", expiresAt: "2027-01-01T12:00:00Z" };
+      answer.person.rewardsReady = 1;
       answer.person.rewards = [
         { ...reward, ...moments, rewardId: "a", state: "used", usedOn: "2026-11-20" },
         { ...reward, ...moments, rewardId: "b", state: "ready", usedOn: null, usedAt: null, endsOn: "2027-01-10" },
@@ -966,6 +967,28 @@ describe("what the phone check found", () => {
     await open("Person", { holderId: ids.holder });
     expect(words()).toContain("Given Nov 20");
     expect(words()).toContain("Ready until Jan 10, 2027");
+  });
+  // FAILS ON REVERT: "Ready until" for a reward the guest's own phone says can't be used now.
+  it.each([
+    [2, ["Ready until Jan 10, 2027", "Ready until Jan 20, 2027"]],
+    [1, ["Good until Jan 10, 2027", "Good until Jan 20, 2027"]],
+    [0, ["Can’t be used right now. Good until Jan 10, 2027", "Can’t be used right now. Good until Jan 20, 2027"]],
+  ])("a reward is called ready only when the server counts it as usable now: %s of 2", async (rewardsReady, says) => {
+    answers.loyalty_people = () => {
+      const answer = example("loyalty_people");
+      const reward = { ...answer.person.rewards[0], state: "ready", usedOn: null, usedAt: null };
+      answer.person.rewardsReady = rewardsReady;
+      answer.person.rewards = [
+        { ...reward, rewardId: "a", endsOn: "2027-01-10" },
+        { ...reward, rewardId: "b", endsOn: "2027-01-20" },
+        { ...reward, rewardId: "c", state: "held" },
+      ];
+      return answer;
+    };
+    await open("Person", { holderId: ids.holder });
+    for (const line of says) expect(words()).toContain(line);
+    expect(words()).toContain("Using it now");
+    if (rewardsReady < 2) expect(words()).not.toContain("Ready");
   });
   it("the last day to tick who came is the one the server names", async () => {
     answers.loyalty_attendance = () => {

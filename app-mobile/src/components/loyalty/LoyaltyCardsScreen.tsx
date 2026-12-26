@@ -28,9 +28,11 @@ function CardTile({
 }): React.ReactElement {
   const { say } = useLoyaltyWords();
   const line = say(cardRowWords(row));
-  const loud = row.state === "ready" || row.state === "held";
+  /** Why it can't be used now: a sentence of its own, never the label of something to tap. */
+  const wait = row.reason != null;
+  const loud = !wait && (row.state === "ready" || row.state === "held");
   const collecting = row.state === "collecting" || row.state === "closing";
-  const under = [row.rewardTitle, loud ? null : line].filter(Boolean).join(" · ");
+  const under = [row.rewardTitle, loud || wait ? null : line].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityRole="button"
@@ -42,6 +44,7 @@ function CardTile({
       <HostBackdrop look={row.look}>
         <Text style={styles.name}>{row.brandName}</Text>
         {under !== "" ? <Text style={styles.reward}>{under}</Text> : null}
+        {wait ? <Text style={styles.reward}>{line}</Text> : null}
         {loud ? (
           <View style={styles.pill}>
             <Text style={styles.pillText}>{line}</Text>

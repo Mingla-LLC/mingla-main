@@ -22,7 +22,7 @@ import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
 import i18n from "../../i18n";
 import { KEYBOARD_SCROLL_BOTTOM_OFFSET } from "../../wrappers/keyboardConstants";
 import { getUserLocale } from "../../utils/localeUtils";
-import { countedKey, lastSeenText, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
+import { countedKey, lastSeenText, loyaltyDay, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
 import { setPendingFormRoute } from "../forms/formsStartup";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
@@ -31,15 +31,18 @@ import { useLoyaltyColors } from "./loyaltyTheme";
 
 export function useLoyaltyWords(): {
   t: (key: string, params?: Record<string, string | number>) => string;
-  say: (words: LoyaltyWords) => string;
+  /** `thisYear` is left out of a date; the phone's own unless a card says. */
+  say: (words: LoyaltyWords, thisYear?: number) => string;
   locale: string;
   language: string;
 } {
   const { t: translate } = useTranslation("loyalty");
   const t = (key: string, params: Record<string, string | number> = {}): string =>
     oneFullStop(translate(countedKey(key, params, i18n.language), params));
-  const say = (words: LoyaltyWords): string => t(words.key, words.params);
-  return { t, say, locale: getUserLocale(), language: i18n.language };
+  const locale = getUserLocale();
+  const say = ({ key, params, day }: LoyaltyWords, thisYear = new Date().getFullYear()): string =>
+    t(key, day === undefined ? params : { ...params, date: loyaltyDay(day, locale, thisYear) });
+  return { t, say, locale, language: i18n.language };
 }
 
 const ToTop = createContext<() => void>(() => undefined);

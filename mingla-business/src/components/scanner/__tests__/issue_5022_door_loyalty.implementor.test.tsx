@@ -527,6 +527,19 @@ describe("handing it over", () => {
     expect(byId("door-loyalty-given")).toHaveLength(1);
   });
 
+  // FAILS ON REVERT: offer Given for a reward the next tap refuses, or leave the reason out.
+  it.each<[string, object, string]>([
+    ["a day off", { whyNot: "blackout" }, "It can’t be used today. It’s one of the days off."],
+    ["a paused host", { whyNot: "clock_stopped" }, "Rewards are paused right now. Their card is safe."],
+    ["held when the host was paused", { state: "held", heldUntil: "2026-12-24T21:10:00Z", whyNot: "clock_stopped" }, "Rewards are paused right now. Their card is safe."],
+    ["another one being handed over", { whyNot: "already_held" }, "It can’t be given right now."],
+  ])("a reward that can't be used now says why and has no button: %s", async (_what, reward, says) => {
+    await openWith((door) => Object.assign(door.rewards[0], { canGive: false, ...reward }));
+    await shows("A free cocktail");
+    expect(words()).toContain(says);
+    for (const id of ["given", "cant", "age"]) expect(byId(`door-loyalty-${id}`)).toHaveLength(0);
+  });
+
   it.each(["already_used", "not_on_now", "blackout", "expired", "busy", "clock_stopped", "own_card"])(
     "says why in the server's words: %s",
     async (code) => {

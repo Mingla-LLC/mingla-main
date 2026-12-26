@@ -11,11 +11,14 @@ import type {
   LoyaltyGuestProgram,
   LoyaltyGuestReward,
   LoyaltyOffer,
+  LoyaltyWhenUsable,
 } from "@mingla/loyalty-contract";
 
 export interface LoyaltyWords {
   key: string;
   params?: Record<string, string | number>;
+  /** The `{{date}}` in the words, YYYY-MM-DD on the host's calendar. The screen writes it out. */
+  day?: string;
 }
 
 /** The words that have a form for one ("1 point"), named with "One" on the end. */
@@ -205,9 +208,31 @@ type Counted = { have: number | null; held?: number; need: number | null };
 /** While a reward is waiting to be handed over, no other can be started, so nothing is ready. */
 const isHeld = (row: Counted): boolean => (row.held ?? 0) > 0;
 
+/** Why a reward someone has can't be used now. Null when nothing we know of stands in the way. */
+export function notNowWords({ reason, nextOn }: LoyaltyWhenUsable): LoyaltyWords | null {
+  switch (reason) {
+    case "clock_stopped":
+      return { key: "pausedTitle" };
+    case "already_held":
+      return { key: "inUse" };
+    case "blackout":
+      return nextOn ? { key: "useFrom", day: nextOn } : { key: "refused_blackout" };
+    default:
+      return null;
+  }
+}
+
+/** They have a reward, whether or not it can be used now. */
+export const hasReward = (mine: LoyaltyOffer["mine"]): boolean =>
+  mine?.state === "ready" || mine?.state === "held" || mine?.state === "not_today";
+
 /** The line under a card's name in the list. */
 export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
+  // While the host is paused nothing can be earned or used, whatever is on the card.
+  if (row.reason === "clock_stopped") return { key: "pausedTitle" };
   switch (row.state) {
+    case "not_today":
+      return notNowWords(row) ?? { key: "cardTitle" };
     case "ready":
       return { key: isHeld(row) ? "inUse" : "ready" };
     case "held":
@@ -237,13 +262,18 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   }
 }
 
-/** Where someone is on a program, from the numbers an event or brand page gets. */
+/** What an event or brand page says about someone's card: the reward they have, or how far along they are. */
 export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
+  if (mine?.state === "ready") return { key: "ready" };
+  if (mine?.state === "held") return { key: "inUse" };
+  if (mine?.state === "not_today") return notNowWords(mine);
   // An older server sends only its own English line.
   if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
   if (isHeld(mine)) return { key: "inUse" };
   const left = mine.need - mine.have;
-  return left > 0 ? leftWords(mine.kind, left) : { key: "ready" };
+  if (left > 0) return leftWords(mine.kind, left);
+  // Enough isn't the same as usable: only a server that sends no state leaves it to the numbers.
+  return mine.state === undefined ? { key: "ready" } : null;
 }
 
 /** A host's title inside an English sentence: "for a free cocktail", not "for A free cocktail". */
@@ -397,9 +427,9 @@ export function heroShade(color: string | null): number {
 }
 
 /**
- * The last day to use what's on a program that is ending, or null. A reward that
+ * The last day to use what's on a program that is ending, or null: with nothing
+ * to use now or held there is no day to say. A reward that
  * was put back can be good for longer than the program was: then it is that day.
- * A program closes after its last day, so with nothing left there is no day to say.
  */
 export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram): string | null {
   if ((program.stage !== "closing" && program.stage !== "closed") || program.lastUseOn === null) return null;
@@ -408,5 +438,7 @@ export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram)
     .map((reward) => reward.endsOn)
     .sort();
   if (program.stage === "closed") return ends[0] ?? null;
-  return ends.length > 0 && ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
+  if (ends.length > 0) return ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
+  const enough = card.pointsChoices.some((one) => one.programId === program.programId && one.shortBy <= 0);
+  return enough ? program.lastUseOn : null;
 }

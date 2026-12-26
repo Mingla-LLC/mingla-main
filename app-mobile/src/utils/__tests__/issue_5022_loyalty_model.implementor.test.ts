@@ -21,6 +21,7 @@ import {
   keepLastWords,
   loyaltyDay,
   loyaltyTicketEventId,
+  notNowWords,
   nthVisit,
   oneFullStop,
   progressWords,
@@ -275,6 +276,23 @@ describe("points set aside for a reward being handed over", () => {
     // Another one full or affordable can't be started until this one is settled.
     expect(cardRowWords({ ...inList, state: "ready", have: 400, held: 200 })).toEqual({ key: "inUse" });
     expect(cardRowWords({ ...inList, state: "ready", have: 200, held: 0 })).toEqual({ key: "ready" });
+  });
+});
+
+describe("why a reward can't be used now", () => {
+  it("has the reader's words for each reason, and none for one it doesn't know", () => {
+    expect(notNowWords({ reason: "blackout", nextOn: "2026-12-25" })).toEqual({ key: "useFrom", day: "2026-12-25" });
+    expect(notNowWords({ reason: "blackout", nextOn: null })).toEqual({ key: "refused_blackout" });
+    expect(notNowWords({ reason: "clock_stopped" })).toEqual({ key: "pausedTitle" });
+    expect(notNowWords({ reason: "already_held" })).toEqual({ key: "inUse" });
+    expect(notNowWords({ reason: null })).toBeNull();
+    expect(notNowWords({ reason: "brand_new" as never })).toBeNull();
+    expect(cardRowWords({ ...row, state: "not_today", reason: "brand_new" as never })).toEqual({ key: "cardTitle" });
+  });
+  it("a paused host's card never says how many are left or that one is ready", () => {
+    for (const state of ["held", "not_today", "collecting", "closing"] as const) {
+      expect(cardRowWords({ ...row, state, reason: "clock_stopped" })).toEqual({ key: "pausedTitle" });
+    }
   });
 });
 

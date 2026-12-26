@@ -225,7 +225,8 @@ describe("off means invisible", () => {
     const { mine } = (answers.loyalty_offer as any).offer;
     Object.assign(mine, { kind: "points", have: 160, need: 200, rewardTitle: "$10 off" });
     expect(text(await showLine())).toContain("40 points to go for $10 off");
-    mine.have = 210;
+    // An older server sends no state, so there the numbers decide.
+    Object.assign(mine, { have: 210, state: undefined });
     client.clear();
     expect(text(await showLine())).toContain("$10 off · Ready to use");
   });
@@ -252,7 +253,7 @@ describe("off means invisible", () => {
   });
   it("the page line still finds the progress when the server doesn't send the numbers", async () => {
     const { mine } = (answers.loyalty_offer as any).offer;
-    for (const key of ["kind", "have", "need"]) delete mine[key];
+    for (const key of ["state", "kind", "have", "need"]) delete mine[key];
     expect(text(await showLine())).toContain("A free cocktail · 3 visits to go");
   });
   it("the page line speaks from the numbers, never the server's own line", async () => {
@@ -739,6 +740,7 @@ describe("the card", () => {
     const [visits] = card.programs;
     Object.assign(visits, { stage: "closing", lastEarnOn: "2027-01-10", lastUseOn: "2027-03-11" });
     card.programs = [visits];
+    withReward({ endsOn: "2027-02-20" });
     const words = text(await show(<LoyaltyCardScreen />)).split(" | ");
     expect(words.filter((one) => /Jan 10|Mar 11/.test(one))).toHaveLength(2);
   });
@@ -763,6 +765,126 @@ it("money reads the short way, like the rewards beside it", async () => {
   mockParams.program = undefined;
   expect(words).toContain("$1");
   expect(words).not.toMatch(/US\$|\$1\.00/);
+});
+
+// The next tap decides. FAILS ON REVERT: call a reward ready, or offer Use, going by anything but the server's own word.
+describe("a reward that can't be used now", () => {
+  const FROM = "You can use it from Dec 25";
+  const TODAY = "This reward can't be used today.";
+  const states: [string, object, string][] = [
+    ["a day off with a next day", { state: "not_today", reason: "blackout", nextOn: "2026-12-25" }, FROM],
+    ["a next day in another year", { state: "not_today", reason: "blackout", nextOn: "2027-01-02" }, "You can use it from Jan 2, 2027"],
+    ["a day off with no day left", { state: "not_today", reason: "blackout", nextOn: null }, TODAY],
+    ["a paused host", { state: "not_today", reason: "clock_stopped", nextOn: null }, "This host is paused"],
+    ["one being handed over", { state: "held", reason: null, nextOn: null }, "You're using a reward"],
+    ["one held when the host was paused", { state: "held", reason: "clock_stopped", nextOn: null }, "This host is paused"],
+  ];
+
+  it.each([...states, ["one ready", { state: "ready", reason: null, nextOn: null }, "Ready to use"] as const])(
+    "the list says so: %s",
+    async (_what, state, says) => {
+      const cards = answers.my_loyalty_cards as any;
+      cards.cards = [{ ...cards.cards[3], ...state, line: "SERVER WORDS" }];
+      const words = text(await show(<LoyaltyCardsScreen />));
+      expect(words).toBe(`Loyalty cards | Lantern Room | A free cocktail | ${says}`);
+    },
+  );
+  it("the list promises nothing from a paused host, however far along the card is", async () => {
+    const cards = answers.my_loyalty_cards as any;
+    cards.cards = [{ ...cards.cards[1], reason: "clock_stopped" }];
+    const screen = await show(<LoyaltyCardsScreen />);
+    expect(text(screen)).toBe("Loyalty cards | Lantern Room | A free cocktail | This host is paused");
+    expect(screen.root.findAll((node: Node) => node.type === StampDots)).toHaveLength(1);
+  });
+
+  it.each([...states.slice(0, 4).map(([what, { state: _state, ...why }, says]) => [what, why, says] as const), ["another one being handed over", { reason: "already_held", nextOn: null }, "You're using a reward"] as const])(
+    "the card gives the reason and no Use: %s",
+    async (_what, why: { reason?: string; nextOn?: string | null }, says) => {
+      const card = (answers.loyalty_card as any).card;
+      card.paused = why.reason === "clock_stopped";
+      withReward({ canUse: false, ...why });
+      card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, ...why }];
+      const screen = await show(<LoyaltyCardScreen />);
+      const words = text(screen);
+      expect(words).toContain(`${READY.title} | ${says}`);
+      expect(words).toContain(`$10 off | 200 points\n${says}`);
+      expect(words).not.toMatch(/You can use now|Ready to use|Keep going|to go/);
+      expect(words.includes("Ready until Feb 20, 2027")).toBe(Boolean(why.nextOn));
+      expect(byLabel(screen, `Use: ${READY.title}`)).toHaveLength(0);
+      expect(byLabel(screen, "Use: $10 off")).toHaveLength(0);
+    },
+  );
+  it("one of two on a day off: only the other has a button", async () => {
+    withReward({ canUse: false, reason: "blackout", nextOn: "2026-12-25" });
+    const screen = await show(<LoyaltyCardScreen />);
+    expect(byLabel(screen, "Use: $10 off").length).toBeGreaterThan(0);
+    expect(byLabel(screen, `Use: ${READY.title}`)).toHaveLength(0);
+    expect(text(screen)).toContain(FROM);
+  });
+  it.each([
+    [true, true],
+    [undefined, true],
+    [false, false],
+  ])("says how many to go only where a visit still adds something (%s)", async (canEarn, says) => {
+    const card = (answers.loyalty_card as any).card;
+    Object.assign(card.programs[1], { have: 160, toGo: 40, canEarn });
+    card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, shortBy: 40 }];
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words.includes("200 points. 40 points to go")).toBe(says);
+    expect(words.includes("Keep going for these")).toBe(says);
+  });
+
+  // FAILS ON REVERT: "Use your rewards by Mar 11" to someone with nothing to use.
+  it.each<[string, (card: any) => void, boolean]>([
+    ["nothing", (card) => { card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, shortBy: 40 }]; }, false],
+    ["enough points", () => undefined, true],
+    ["enough points on a day off", (card) => { Object.assign(card.pointsChoices[0], { canUse: false, reason: "blackout", nextOn: "2026-12-25" }); }, true],
+    ["one being handed over", (card) => {
+      card.rewards = [{ ...READY, ...HELD, programId: card.programs[0].programId, pointsPrice: 200 }];
+      card.pointsChoices = [];
+    }, true],
+  ])("a program that is ending gives the last day to use only with something to use: %s", async (_what, change, says) => {
+    const card = (answers.loyalty_card as any).card;
+    card.programs = [{ ...card.programs[1], stage: "closing", lastEarnOn: "2027-01-10", lastUseOn: "2027-03-11", change: null }];
+    change(card);
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("Last day for points is Jan 10, 2027");
+    expect(words.includes("Use your rewards by Mar 11, 2027")).toBe(says);
+  });
+
+  describe.each([
+    [true, "Counts toward your loyalty card"],
+    [false, "You have a reward with Lantern Room"],
+  ])("the event line where counts is %s", (counts, title) => {
+    const say = async (mine: object): Promise<string> => {
+      const { offer } = answers.loyalty_offer as any;
+      // Points enough for one, a full balance or none: the state decides, never the numbers.
+      Object.assign(offer, { counts, programs: counts ? offer.programs : [], line: "SERVER WORDS" });
+      Object.assign(offer.mine, { kind: "points", have: 210, held: 0, need: 200, line: "SERVER WORDS", ...mine });
+      return text(await showLine());
+    };
+    it.each(states.slice(0, 4))("%s", async (_what, state, says) => {
+      expect(await say(state)).toBe(`${title} | A free cocktail | ${says}`);
+    });
+    it("one ready, whatever is on the balance", async () => {
+      expect(await say({ state: "ready", kind: "visits", have: 0, need: 6 })).toBe(`${title} | A free cocktail · Ready to use`);
+    });
+    it("one being handed over", async () => {
+      expect(await say({ state: "held", held: 200 })).toBe(
+        `${title} | You're using a reward | It costs 200 points. They only leave your card when staff hand it over.`,
+      );
+    });
+    it("a full card's reward being handed over sets no points aside, and still says so", async () => {
+      expect(await say({ state: "held", kind: "visits", have: 0, need: 6 })).toBe(`${title} | You're using a reward`);
+    });
+    it("enough on the balance is never called ready without the state", async () => {
+      if (counts) expect(await say({ state: "collecting" })).not.toMatch(/Ready|to go/);
+      else {
+        await say({ state: "collecting" });
+        expect(mounted[mounted.length - 1].toJSON()).toBeNull();
+      }
+    });
+  });
 });
 
 describe("every word on these screens", () => {

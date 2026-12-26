@@ -4,6 +4,7 @@
  * Asks one question, with or without a session, and draws only on a yes. A host
  * with no loyalty, an event that doesn't count, a refusal, a missing call and no
  * connection all draw nothing: a bonus leaves nothing for a buyer to retry.
+ * A guest with a reward already is told about it, even where the event adds nothing.
  */
 import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View, type ViewStyle } from "react-native";
@@ -14,6 +15,8 @@ import { supabase } from "../../services/supabase";
 import {
   BUYER_LOYALTY_TITLE,
   buyerLoyaltyLines,
+  buyerLoyaltyOwned,
+  buyerLoyaltyReward,
   type BuyerLoyaltyConfirmed,
 } from "./buyerLoyaltyWords";
 
@@ -47,7 +50,8 @@ async function readOffer(brandId: string, eventId: string | null): Promise<Loyal
   const { data, error } = await supabase.rpc("loyalty_offer" as never, args as never);
   if (error !== null) return null;
   const answer = data as OfferCall["answer"] | null;
-  return answer?.ok === true && answer.offer?.counts === true ? answer.offer : null;
+  const offer = answer?.ok === true ? answer.offer : null;
+  return offer && (offer.counts === true || buyerLoyaltyReward(offer) !== null) ? offer : null;
 }
 
 export default function BuyerLoyaltyLine({
@@ -82,17 +86,18 @@ export default function BuyerLoyaltyLine({
   if (offer === null) return null;
 
   const colors = fromTheme(pageColors);
+  const title = offer.counts ? BUYER_LOYALTY_TITLE : buyerLoyaltyOwned(offer.brandName);
   const lines = buyerLoyaltyLines(offer, confirmed);
   return (
     <View style={open ? OPEN : SHUT}>
       <View style={styles.clip}>
         <View
           accessible
-          accessibilityLabel={[BUYER_LOYALTY_TITLE, ...lines].join(". ").replace(/\.\./g, ".")}
+          accessibilityLabel={[title, ...lines].join(". ").replace(/\.\./g, ".")}
           style={[styles.box, { backgroundColor: colors.card, borderColor: colors.border }]}
           testID="buyer-loyalty-line"
         >
-          <Text style={[styles.title, { color: colors.text }]}>{BUYER_LOYALTY_TITLE}</Text>
+          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
           {lines.map((line) => (
             <Text key={line} style={[styles.body, { color: colors.textSoft }]}>
               {line}

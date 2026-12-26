@@ -103,6 +103,11 @@ function PersonBody({
   onRemove: ((on: string) => void) | null;
 }): React.ReactElement {
   const today = localToday();
+  // The server counts what a tap on Use would take now. A reward can be theirs and still wait:
+  // for another one being handed over, a day off, or a pause.
+  const owned = person.rewards.filter((reward) => reward.state === "ready").length;
+  const until =
+    person.rewardsReady >= owned ? "Ready until" : person.rewardsReady === 0 ? "Can’t be used right now. Good until" : "Good until";
   return (
     <>
       <View style={styles.head}>
@@ -142,7 +147,7 @@ function PersonBody({
                   reward.state === "used" && reward.usedOn
                     ? `Given ${loyaltyDay(reward.usedOn, today)}`
                     : reward.state === "ready"
-                      ? `Ready until ${loyaltyDay(reward.endsOn, today)}`
+                      ? `${until} ${loyaltyDay(reward.endsOn, today)}`
                       : REWARD_STATE[reward.state]
                 }
               />

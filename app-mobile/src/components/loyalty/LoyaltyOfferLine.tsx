@@ -2,7 +2,8 @@
  * #5022 — "Counts toward your loyalty card" on an event, brand or ticket page.
  * Asked for after the page has settled, and drawn only on a yes: a host with no
  * loyalty, an event that doesn't count, a failed read and a slow one all show
- * nothing. Someone who already has the card opens it from here.
+ * nothing. Someone with a reward already is told about that one instead, even
+ * where the event adds nothing. Whoever has the card opens it from here.
  */
 import React, { useEffect, useState } from "react";
 import { InteractionManager, LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
@@ -12,7 +13,7 @@ import type { ThemePalette } from "@mingla/offering-rendering";
 
 import { useLoyaltyCards, useLoyaltyOffer } from "../../hooks/useLoyalty";
 import { useAppStore } from "../../store/appStore";
-import { cardRowWords, dealWords, insideSentence, progressWords, visitsWords } from "../../utils/loyaltyModel";
+import { cardRowWords, dealWords, hasReward, insideSentence, progressWords, visitsWords } from "../../utils/loyaltyModel";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
 import { useLoyaltyWords } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -84,9 +85,9 @@ export function LoyaltyOfferBox({
   const userId = useAppStore((state) => state.user?.id ?? null);
   const mine = offer?.mine ?? null;
   const counted = progressWords(mine);
-  // Only for a server that doesn't send the numbers with the offer.
+  // Only for a server that sends neither the numbers nor the state with the offer.
   const cards = useLoyaltyCards(
-    mine === null || counted !== null ? null : userId,
+    mine === null || counted !== null || mine.state !== undefined ? null : userId,
     { staleTime: PROFILE_SERVER_DRIVEN_STALE_MS },
   );
   if (offer === null) return null;
@@ -112,22 +113,30 @@ export function LoyaltyOfferBox({
           : null);
   const toward = counted !== null ? mine?.rewardTitle || null : null;
   const waiting = progress?.key === "inUse";
+  const title = offer.counts ? t("countsLine") : t("haveReward", { brand: offer.brandName });
   let second: string | null = null;
   // The one being handed over isn't always the nearest reward, so it isn't named.
   if (waiting) {
     second = t("inUse");
+  } else if (progress && mine?.state === "not_today") {
+    second = toward;
   } else if (progress && toward !== null && progress.key !== "ready") {
     second = t("toGoFor", { left: say(progress), reward: insideSentence(toward, language) });
   } else if (progress) {
     second = [toward ?? nearest ?? row?.rewardTitle, say(progress)].filter(Boolean).join(" · ");
-  } else if (deal) {
+  } else if (deal && !hasReward(mine)) {
     second = say(deal);
   }
   // The same words as on the card while staff hand it over.
-  const third = waiting && mine?.held ? t("confirmPoints", { n: mine.held }) : null;
+  const third =
+    waiting && mine?.held
+      ? t("confirmPoints", { n: mine.held })
+      : progress && mine?.state === "not_today"
+        ? say(progress)
+        : null;
   const words = (
     <>
-      <Text style={[styles.title, { color: colors.text }]}>{t("countsLine")}</Text>
+      <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
       {second !== null ? (
         <Text style={[styles.body, { color: colors.textSoft }]}>{second}</Text>
       ) : null}
@@ -137,7 +146,7 @@ export function LoyaltyOfferBox({
     </>
   );
   const box = [styles.box, { backgroundColor: colors.card, borderColor: colors.border }];
-  const spoken = [t("countsLine"), second, third].filter(Boolean).join(". ");
+  const spoken = [title, second, third].filter(Boolean).join(". ");
   if (mine === null) {
     return (
       <View accessible accessibilityLabel={spoken} style={box} testID="loyalty-line">
