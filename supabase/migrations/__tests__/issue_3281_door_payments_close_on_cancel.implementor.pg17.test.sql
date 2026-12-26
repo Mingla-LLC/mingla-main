@@ -16,10 +16,18 @@
 --      the reason, and allowed on the open night.
 --   P1 a revoked session whose page nobody confirmed closed is still a page to
 --      ask Stripe about (neutralization_pending, provider_unknown), and close
---      answers 'retry' until it is named; neutralized is not listed.
+--      answers 'retry' until it is named; neutralized is not listed, nor is a
+--      session that became an order.
+--   P2 a late payment held for review (built by the refund rail itself) lets
+--      the code close, so the guest can read about the refund.
+--   W1 a live event: open, a code saves, a cancel makes it due.
+--   W2 only cancelled_at, or only the status, set by hand is a cancel too.
+--   W3 two nights cancelled in one transaction: both due, one wake.
+--   W4 every night cancelled in one statement: a code with no night is due.
+--   W5 the Host cancelling the whole event wakes the sweep and lists the tap.
 --   T1 taps_to_stop: created with a PaymentIntent, under 24 hours, seen or not,
 --      on the closed night only; not recorded, cancelled, uncharged or older.
---   T2 the limit holds. T3 a tap that went through still records after.
+--   T2 the limit holds, none or zero is safe, newest first. T3 a tap that went through still records after.
 --   K1 a cancel with an unfinished tap queues one wake with the sweep's body.
 --   K2 no tap, K3 a tap on an open night: no wake.
 --   K4 no Vault secrets: the cancel stands, codes are due, nothing raises.
@@ -28,7 +36,7 @@
 -- FAILS-ON-REVERT: the date trigger dropped -> C1, C2, K1; the event trigger
 -- dropped -> C5; the closed check removed from the UPDATE -> C1 (other night);
 -- 'no date rows' half removed -> S3; live_pages without the revoked branch ->
--- P1; the exception block around the wake removed -> K4.
+-- P1; that branch without reversal_state -> P2; the exception block around the wake removed -> K4.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -267,7 +275,38 @@ BEGIN
   UPDATE public.ticket_checkout_provider_attempts SET state = 'neutralization_pending' WHERE id = a;
   PERFORM pg_temp.ok(public.issue_4271_door_pay_code_close(c,'expired',ARRAY['cs_issue3281f7'])->>'status' = 'expired',
     'P1 the code closes once Stripe has confirmed the page');
+  INSERT INTO public.orders(id,event_id,buyer_name,buyer_email,total_cents,currency,payment_method,payment_status,source)
+  VALUES (pg_temp.fid(7,2), pg_temp.fid(1,20), 'Guest', 'guest.f7@example.test', 1560, 'GBP', 'online_card', 'paid', 'legacy');
+  PERFORM pg_temp.ok((SELECT revoked_at IS NOT NULL AND reversal_state = 'neutralization_pending'
+    FROM public.ticket_checkout_sessions WHERE id = s), 'P1 premise: still revoked and unsettled');
+  PERFORM pg_temp.ok(jsonb_array_length(public.issue_4271_door_pay_code_live_pages(c)->'pages') = 1, 'P1 listed before the order');
+  UPDATE public.ticket_checkout_sessions SET order_id = pg_temp.fid(7,2) WHERE id = s;
+  PERFORM pg_temp.ok(public.issue_4271_door_pay_code_live_pages(c)->'pages' = '[]'::jsonb, 'P1 a session that became an order is not a page');
 END $p$;
+
+DO $p2$
+DECLARE c uuid; s uuid := pg_temp.fid(6,11); a uuid := pg_temp.fid(8,11); v jsonb;
+BEGIN
+  PERFORM pg_temp.mk_event(21, 1);
+  c := pg_temp.mk_code(21, 21, 1);
+  INSERT INTO public.ticket_checkout_sessions(id,event_id,brand_id,buyer_name,buyer_email,buyer_phone_e164,total_cents,
+    currency,status,idempotency_key,expires_at,stripe_account_id,stripe_checkout_session_id,stripe_payment_intent_id)
+  VALUES (s, pg_temp.fid(1,21), pg_temp.fid(0,2), 'Guest', 'guest.f7@example.test', '+447700900123', 1560, 'GBP',
+          'awaiting_web_redirect', 'f7-11', now() + interval '15 minutes', 'acct_issue3281f7', 'cs_issue3281f7b', 'pi_issue3281f7late');
+  INSERT INTO public.ticket_checkout_provider_attempts(id,checkout_session_id,event_id,brand_id,provider,flow,claimed_epoch,
+    state,provider_idempotency_key,provider_checkout_id,request_fingerprint)
+  VALUES (a, s, pg_temp.fid(1,21), pg_temp.fid(0,2), 'stripe', 'stripe_checkout', 1, 'ready', 'f7keyb', 'cs_issue3281f7b', 'f7-fingerprint-0002');
+  UPDATE public.ticket_checkout_sessions SET provider_attempt_id = a WHERE id = s;
+  PERFORM pg_temp.ok(public.issue_4271_door_pay_code_link_session(c, s) = 'linked', 'P2 setup links');
+  PERFORM pg_temp.cancel_night(21, 1);
+  -- Stripe says it was paid, but not which charge: the refund waits for a person.
+  v := public.issue_1930_mint_ticket_late_reversal(s, 'stripe', 'pi_issue3281f7late', NULL, NULL);
+  PERFORM pg_temp.ok((SELECT reversal_state = 'paid_reversal_pending' AND revoked_at IS NOT NULL FROM public.ticket_checkout_sessions WHERE id = s)
+    AND (SELECT state = 'provider_unknown' FROM public.ticket_checkout_provider_attempts WHERE id = a),
+    'P2 premise: held for review: '||v::text);
+  PERFORM pg_temp.ok(public.issue_4271_door_pay_code_close(c,'expired',ARRAY[]::text[])->>'status' = 'expired',
+    'P2 a payment already owed back does not keep the code open');
+END $p2$;
 
 -- ---------- T: taps ----------
 DO $t$
@@ -290,7 +329,12 @@ BEGIN
   SELECT * INTO r FROM public.issue_3281_door_taps_to_stop(200) t WHERE t.id = pg_temp.fid(5,1);
   PERFORM pg_temp.ok(r.stripe_payment_intent_id = 'pi_issue3281f71' AND r.stripe_account_id = 'acct_issue3281f7'
     AND r.created_by = pg_temp.fid(0,1) AND r.brand_id = pg_temp.fid(0,2) AND r.event_title = 'Night 30', 'T1 the row carries what the sweep needs');
-  PERFORM pg_temp.ok((SELECT count(*) FROM public.issue_3281_door_taps_to_stop(1)) = 1, 'T2 the limit holds');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.issue_3281_door_taps_to_stop(1)) = 1
+    AND (SELECT count(*) FROM public.issue_3281_door_taps_to_stop(0)) = 1
+    AND (SELECT count(*) FROM public.issue_3281_door_taps_to_stop(NULL)) >= 3, 'T2 the limit holds');
+  SELECT array_agg(t.id ORDER BY t.o) INTO v_ids
+    FROM public.issue_3281_door_taps_to_stop(200) WITH ORDINALITY AS t(id,b,e,pi,acct,who,title,o) WHERE t.e = pg_temp.fid(1,30);
+  PERFORM pg_temp.ok(v_ids = ARRAY[pg_temp.fid(5,1), pg_temp.fid(5,8), pg_temp.fid(5,2)], 'T2 newest first: '||v_ids::text);
 
   v_r := public.biz_door_tap_record('pi_issue3281f71', 'ch_issue3281f71', 1560, 'visa', '4242');
   PERFORM pg_temp.ok((SELECT status = 'recorded' AND order_id IS NOT NULL FROM public.door_tap_intents WHERE id = pg_temp.fid(5,1)),
@@ -330,6 +374,54 @@ BEGIN
   PERFORM pg_temp.ok((SELECT status = 'cancelled' FROM public.event_dates WHERE id = pg_temp.fid(2,431)) AND pg_temp.due(40)
     AND pg_temp.wakes() = n, 'K4 the cancel stands when the wake cannot be sent');
 END $k$;
+
+-- ---------- W: every way a sale ends ----------
+CREATE FUNCTION pg_temp.arm() RETURNS bigint
+LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('issue_4943.wake_issue_4271_door_tap_unfinished_sweep', '', true);
+  UPDATE public.ops_wake SET kicked_at = NULL WHERE job_key = 'issue_4271_door_tap_unfinished_sweep';
+  RETURN pg_temp.wakes();
+END $$;
+SELECT vault.create_secret('http://wake.invalid', 'supabase_url');
+SELECT vault.create_secret('t3281f7-not-a-key', 'service_role_key');
+DO $w$
+DECLARE n bigint;
+BEGIN
+  PERFORM pg_temp.mk_event(60, 2);
+  UPDATE public.events SET status = 'live' WHERE id = pg_temp.fid(1,60);
+  PERFORM pg_temp.mk_code(60, 60, 1); PERFORM pg_temp.mk_code(61, 60, 2);
+  PERFORM pg_temp.ok(NOT pg_temp.due(60), 'W1 a live event sells');
+  PERFORM pg_temp.cancel_night(60, 1);
+  PERFORM pg_temp.ok(pg_temp.due(60) AND NOT pg_temp.due(61), 'W1 a live event''s cancelled night');
+
+  PERFORM pg_temp.mk_event(61, 3);
+  PERFORM pg_temp.mk_code(62, 61, 1); PERFORM pg_temp.mk_code(63, 61, 2);
+  UPDATE public.event_dates SET cancelled_at = now() WHERE id = pg_temp.fid(2,611);
+  PERFORM pg_temp.ok(pg_temp.due(62) AND public.issue_3281_door_sale_closed(pg_temp.fid(1,61), pg_temp.fid(2,611)) = 'date', 'W2 only cancelled_at');
+  UPDATE public.event_dates SET status = 'cancelled' WHERE id = pg_temp.fid(2,612);
+  PERFORM pg_temp.ok(pg_temp.due(63) AND public.issue_3281_door_sale_closed(pg_temp.fid(1,61), pg_temp.fid(2,612)) = 'date', 'W2 only the status');
+
+  PERFORM pg_temp.mk_event(62, 3);
+  PERFORM pg_temp.mk_tap(60, 62, 1); PERFORM pg_temp.mk_tap(61, 62, 2);
+  PERFORM pg_temp.mk_code(64, 62, 1); PERFORM pg_temp.mk_code(65, 62, 2);
+  n := pg_temp.arm();
+  UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now() WHERE id = pg_temp.fid(2,621);
+  UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now() WHERE id = pg_temp.fid(2,622);
+  PERFORM pg_temp.ok(pg_temp.due(64) AND pg_temp.due(65) AND pg_temp.wakes() = n + 1, 'W3 both nights due, one wake');
+
+  PERFORM pg_temp.mk_event(63, 3); PERFORM pg_temp.mk_code(66, 63, NULL);
+  UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now() WHERE event_id = pg_temp.fid(1,63);
+  PERFORM pg_temp.ok(pg_temp.due(66), 'W4 all nights at once');
+
+  PERFORM pg_temp.mk_event(64, 1); PERFORM pg_temp.mk_tap(62, 64, 1);
+  n := pg_temp.arm();
+  PERFORM set_config('request.jwt.claim.sub', pg_temp.fid(0,1)::text, true);
+  PERFORM public.business_cancel_event(pg_temp.fid(1,64));
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.ok(pg_temp.wakes() = n + 1
+    AND EXISTS (SELECT 1 FROM public.issue_3281_door_taps_to_stop(200) t WHERE t.id = pg_temp.fid(5,62)), 'W5 the whole event cancelled by the Host');
+END $w$;
 
 -- ---------- G: grants and the schedule ----------
 SELECT pg_temp.ok(bool_and(NOT has_function_privilege('anon', f, 'EXECUTE') AND NOT has_function_privilege('authenticated', f, 'EXECUTE')

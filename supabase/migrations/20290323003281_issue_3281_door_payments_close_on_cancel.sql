@@ -39,7 +39,9 @@
 --      has revoked but whose page nobody has confirmed closed at Stripe
 --      (attempt neutralization_pending or provider_unknown). A cancel revokes
 --      the sessions first, so without this the close would find no page to ask
---      about and say nothing was charged on a guess.
+--      about and say nothing was charged on a guess. A page whose payment is
+--      already owed back is not listed, so its code closes and the guest reads
+--      about the refund.
 --
 -- Not changed: a payment that already went through is recorded (tap) or
 -- refunded in full by the existing late-payment rail (code); Till taps; a sale
@@ -227,23 +229,27 @@ CREATE TRIGGER issue_3281_door_close_on_event_close
         AND (NEW.status NOT IN ('scheduled', 'live') OR NEW.deleted_at IS NOT NULL))
   EXECUTE FUNCTION public.issue_3281_door_close_on_cancel('event');
 
--- A new code waits here for a cancel in progress: its foreign key on the event
--- blocks until the cancel ends, and this AFTER trigger runs after that check
--- (foreign key triggers sort first), so it reads the cancel's result.
+-- A code whose price was read before the cancel waits here for a cancel in
+-- progress, then reads its result. The row lock is needed: the code's foreign
+-- key alone does not wait for a plain UPDATE of the event (Admin's delete), and
+-- that UPDATE would not wait for the code. BEFORE, so the event is locked ahead
+-- of the brand the foreign keys touch (the finalize order).
 CREATE OR REPLACE FUNCTION public.issue_3281_door_code_needs_open_sale()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE v_closed text := public.issue_3281_door_sale_closed(NEW.event_id, NEW.event_date_id);
+DECLARE v_closed text;
 BEGIN
+  PERFORM 1 FROM public.events e WHERE e.id = NEW.event_id FOR SHARE;
+  v_closed := public.issue_3281_door_sale_closed(NEW.event_id, NEW.event_date_id);
   IF v_closed = 'date' THEN
     RAISE EXCEPTION 'ticket_not_valid_on_chosen_days' USING ERRCODE = '22023';
   ELSIF v_closed IS NOT NULL THEN
     RAISE EXCEPTION 'door_event_unavailable' USING ERRCODE = '22023';
   END IF;
-  RETURN NULL;
+  RETURN NEW;
 END;
 $function$;
 
@@ -251,7 +257,7 @@ REVOKE ALL ON FUNCTION public.issue_3281_door_code_needs_open_sale() FROM PUBLIC
 
 DROP TRIGGER IF EXISTS issue_3281_door_code_needs_open_sale ON public.door_pay_codes;
 CREATE TRIGGER issue_3281_door_code_needs_open_sale
-  AFTER INSERT ON public.door_pay_codes
+  BEFORE INSERT ON public.door_pay_codes
   FOR EACH ROW
   WHEN (NEW.status IN ('open', 'opened'))
   EXECUTE FUNCTION public.issue_3281_door_code_needs_open_sale();
@@ -281,7 +287,9 @@ AS $function$
          AND ((s.revoked_at IS NULL
                AND s.status IN ('pending_free','requires_payment','processing_payment','awaiting_web_redirect'))
            -- issue #3281: revoked, but nobody has confirmed the page closed.
+           -- Once a payment is owed back (reversal_state moves on) it is settled here.
            OR (s.revoked_at IS NOT NULL
+               AND s.reversal_state = 'neutralization_pending'
                AND a.state IN ('neutralization_pending','provider_unknown')))
          AND a.provider = 'stripe'
          AND a.flow = 'stripe_checkout'

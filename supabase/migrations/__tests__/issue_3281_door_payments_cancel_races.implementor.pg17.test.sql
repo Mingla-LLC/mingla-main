@@ -7,15 +7,18 @@
 --   C a guest opening a checkout on the code
 -- Two more start in the middle of the cancel, once it holds the event:
 --   D recording a tap (it holds the tap row, then needs the event)
---   E saving a new pay code priced before the cancel (its foreign keys hold the
---     brand, then need the event)
+--   E saving a new pay code priced before the cancel (it waits for the event
+--     before its foreign keys touch the brand)
+-- And saving a new code against Admin, which changes the event with a plain
+-- UPDATE and no row lock first, both ways round:
+--   F Admin cancels the event      G Admin deletes it
 -- What must hold: nobody ends in a deadlock (40P01), a tap that went through is
 -- always recorded, the code never keeps its old time once the night is
 -- cancelled, no new code is saved for it, and a checkout is never left linked and
 -- payable on it.
 -- FAILS-ON-REVERT: the cancel trigger taking the tap rows FOR UPDATE -> 40P01
--- in D; taking the brand FOR UPDATE -> 40P01 in E; the new-code trigger
--- dropped -> E; the cancel trigger dropped -> A, B
+-- in D; the new-code trigger
+-- dropped -> E, F, G; its lock on the event removed -> G (and F); the cancel trigger dropped -> A, B
 -- and C (the code keeps its time and the guest links).
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS dblink;
@@ -33,6 +36,8 @@ BEGIN
   LOOP
     EXECUTE format('DELETE FROM public.%I WHERE %I::text LIKE %L', r.table_name, r.column_name, '3281f7b0-%');
   END LOOP;
+  DELETE FROM public.admin_audit_log WHERE target_id LIKE '3281f7b0-%';
+  DELETE FROM public.admin_users WHERE email = 'issue3281-f7race@mingla.test';
   DELETE FROM public.events WHERE id::text LIKE '3281f7b0-%';
   DELETE FROM public.brands WHERE id::text LIKE '3281f7b0-%';
   DELETE FROM public.creator_accounts WHERE id::text LIKE '3281f7b0-%';
@@ -46,6 +51,7 @@ SELECT pg_temp.clean();  -- a run cut short leaves committed rows
 
 -- One event per run of a pair: event n, night, tier, code, tap and checkout share n.
 INSERT INTO auth.users(id,email) VALUES ('3281f7b0-0000-4000-8000-000000000001','issue3281-f7race@mingla.test');
+INSERT INTO public.admin_users(email,status) VALUES ('issue3281-f7race@mingla.test','active');
 INSERT INTO public.creator_accounts(id,email) VALUES ('3281f7b0-0000-4000-8000-000000000001','issue3281-f7race@mingla.test');
 INSERT INTO public.brands(id,account_id,name,slug,default_currency,payment_provider,payment_country,
   pricing_region,pricing_currency,payout_hold_cutover_at)
@@ -54,34 +60,34 @@ VALUES ('3281f7b0-0000-4000-8000-000000000002','3281f7b0-0000-4000-8000-00000000
 INSERT INTO public.stripe_connect_accounts(brand_id,stripe_account_id,charges_enabled,payouts_enabled,country,default_currency)
 VALUES ('3281f7b0-0000-4000-8000-000000000002','acct_issue3281f7race',true,true,'GB','gbp');
 INSERT INTO public.events(id,brand_id,created_by,title,slug,event_type,status,visibility,timezone,currency,is_multi_date)
-SELECT ('3281f7b0-0000-4000-8100-00000000000'||n)::uuid,'3281f7b0-0000-4000-8000-000000000002','3281f7b0-0000-4000-8000-000000000001',
-  'Race '||n,'issue-3281-f7race-'||n,'event','scheduled','public','UTC','GBP',false FROM generate_series(1,8) n;
+SELECT ('3281f7b0-0000-4000-8100-00000000000'||to_hex(n))::uuid,'3281f7b0-0000-4000-8000-000000000002','3281f7b0-0000-4000-8000-000000000001',
+  'Race '||n,'issue-3281-f7race-'||n,'event','scheduled','public','UTC','GBP',false FROM generate_series(1,12) n;
 DELETE FROM public.event_dates WHERE event_id::text LIKE '3281f7b0-%';
 INSERT INTO public.event_dates(id,event_id,start_at,end_at,timezone,is_master,occurrence_key)
-SELECT ('3281f7b0-0000-4000-8200-00000000000'||n)::uuid,('3281f7b0-0000-4000-8100-00000000000'||n)::uuid,
-  now()+interval '1 day',now()+interval '1 day 3 hours','UTC',true,'k1' FROM generate_series(1,8) n;
+SELECT ('3281f7b0-0000-4000-8200-00000000000'||to_hex(n))::uuid,('3281f7b0-0000-4000-8100-00000000000'||to_hex(n))::uuid,
+  now()+interval '1 day',now()+interval '1 day 3 hours','UTC',true,'k1' FROM generate_series(1,12) n;
 INSERT INTO public.ticket_types(id,event_id,name,price_cents,currency,is_free,quantity_total,is_unlimited,
   min_purchase_qty,max_purchase_qty,available_online,available_in_person)
-SELECT ('3281f7b0-0000-4000-8300-00000000000'||n)::uuid,('3281f7b0-0000-4000-8100-00000000000'||n)::uuid,'Door',1500,'GBP',false,
-  100,false,1,10,true,true FROM generate_series(1,8) n;
+SELECT ('3281f7b0-0000-4000-8300-00000000000'||to_hex(n))::uuid,('3281f7b0-0000-4000-8100-00000000000'||to_hex(n))::uuid,'Door',1500,'GBP',false,
+  100,false,1,10,true,true FROM generate_series(1,12) n;
 INSERT INTO public.door_pay_codes(id,brand_id,event_id,event_date_id,code,lines,currency,subtotal_cents,fee_cents,total_cents,
   provider,status,expires_at,created_by)
-SELECT ('3281f7b0-0000-4000-8400-00000000000'||n)::uuid,'3281f7b0-0000-4000-8000-000000000002',
-  ('3281f7b0-0000-4000-8100-00000000000'||n)::uuid,('3281f7b0-0000-4000-8200-00000000000'||n)::uuid,
+SELECT ('3281f7b0-0000-4000-8400-00000000000'||to_hex(n))::uuid,'3281f7b0-0000-4000-8000-000000000002',
+  ('3281f7b0-0000-4000-8100-00000000000'||to_hex(n))::uuid,('3281f7b0-0000-4000-8200-00000000000'||to_hex(n))::uuid,
   'RACE'||translate(lpad(n::text,4,'0'),'01','AB'),
-  jsonb_build_array(jsonb_build_object('ticketTypeId','3281f7b0-0000-4000-8300-00000000000'||n,'quantity',1)),
-  'GBP',1500,60,1560,'stripe','open',now()+interval '10 minutes','3281f7b0-0000-4000-8000-000000000001' FROM generate_series(1,8) n;
+  jsonb_build_array(jsonb_build_object('ticketTypeId','3281f7b0-0000-4000-8300-00000000000'||to_hex(n),'quantity',1)),
+  'GBP',1500,60,1560,'stripe','open',now()+interval '10 minutes','3281f7b0-0000-4000-8000-000000000001' FROM generate_series(1,12) n;
 INSERT INTO public.door_tap_intents(id,brand_id,event_id,event_date_id,client_request_id,lines,currency,subtotal_cents,fee_cents,
   total_cents,application_fee_cents,stripe_account_id,created_by,stripe_payment_intent_id)
-SELECT ('3281f7b0-0000-4000-8500-00000000000'||n)::uuid,'3281f7b0-0000-4000-8000-000000000002',
-  ('3281f7b0-0000-4000-8100-00000000000'||n)::uuid,('3281f7b0-0000-4000-8200-00000000000'||n)::uuid,gen_random_uuid(),
-  jsonb_build_array(jsonb_build_object('ticketTypeId','3281f7b0-0000-4000-8300-00000000000'||n,'name','Door','quantity',1,'unitCents',1500)),
-  'GBP',1500,60,1560,60,'acct_issue3281f7race','3281f7b0-0000-4000-8000-000000000001','pi_issue3281f7race'||n FROM generate_series(1,8) n;
+SELECT ('3281f7b0-0000-4000-8500-00000000000'||to_hex(n))::uuid,'3281f7b0-0000-4000-8000-000000000002',
+  ('3281f7b0-0000-4000-8100-00000000000'||to_hex(n))::uuid,('3281f7b0-0000-4000-8200-00000000000'||to_hex(n))::uuid,gen_random_uuid(),
+  jsonb_build_array(jsonb_build_object('ticketTypeId','3281f7b0-0000-4000-8300-00000000000'||to_hex(n),'name','Door','quantity',1,'unitCents',1500)),
+  'GBP',1500,60,1560,60,'acct_issue3281f7race','3281f7b0-0000-4000-8000-000000000001','pi_issue3281f7race'||to_hex(n) FROM generate_series(1,12) n;
 INSERT INTO public.ticket_checkout_sessions(id,event_id,brand_id,buyer_name,buyer_email,buyer_phone_e164,total_cents,currency,
   status,idempotency_key,expires_at)
-SELECT ('3281f7b0-0000-4000-8600-00000000000'||n)::uuid,('3281f7b0-0000-4000-8100-00000000000'||n)::uuid,
+SELECT ('3281f7b0-0000-4000-8600-00000000000'||to_hex(n))::uuid,('3281f7b0-0000-4000-8100-00000000000'||to_hex(n))::uuid,
   '3281f7b0-0000-4000-8000-000000000002','Guest','guest.f7race@example.test','+447700900124',1560,'GBP','awaiting_web_redirect',
-  'f7race-'||n,now()+interval '15 minutes' FROM generate_series(1,8) n;
+  'f7race-'||n,now()+interval '15 minutes' FROM generate_series(1,12) n;
 
 CREATE TEMP TABLE f7_result(pair text, verdict text);
 
@@ -91,23 +97,28 @@ DECLARE
   v_cancel text; v_other text; v_first text; v_second text; v_a text; v_b text; v_name text; n int; v_second_err text;
   v_code public.door_pay_codes; v_tap public.door_tap_intents;
 BEGIN
-  FOR n IN 1..8 LOOP
+  FOR n IN 1..12 LOOP
     v_name := (ARRAY['A close after the cancel','A close before the cancel','B tap after the cancel','B tap before the cancel',
-      'C link after the cancel','C link before the cancel','D tap during the cancel','E new code during the cancel'])[n];
-    v_cancel := format($q$SELECT public.business_cancel_event_date('3281f7b0-0000-4000-8100-00000000000%1$s',
+      'C link after the cancel','C link before the cancel','D tap during the cancel','E new code during the cancel',
+      'F new code after Admin cancels','F new code before Admin cancels','G new code after Admin deletes','G new code before Admin deletes'])[n];
+    v_cancel := CASE WHEN n <= 8 THEN format($q$SELECT public.business_cancel_event_date('3281f7b0-0000-4000-8100-00000000000%1$s',
       '3281f7b0-0000-4000-8200-00000000000%1$s','The venue closed for the season',false)::text
-      FROM (SELECT set_config('request.jwt.claim.sub','3281f7b0-0000-4000-8000-000000000001',true)) c$q$, n);
+      FROM (SELECT set_config('request.jwt.claim.sub','3281f7b0-0000-4000-8000-000000000001',true)) c$q$, n)
+      ELSE format($q$SELECT public.%2$s::text
+      FROM (SELECT set_config('request.jwt.claim.sub','3281f7b0-0000-4000-8000-000000000001',true)) c$q$, to_hex(n),
+        format(CASE WHEN n <= 10 THEN $q$admin_cancel_offering('3281f7b0-0000-4000-8100-00000000000%s','race')$q$
+                    ELSE $q$admin_set_offering_deleted('3281f7b0-0000-4000-8100-00000000000%s',true,'race')$q$ END, to_hex(n))) END;
     v_other := CASE
       WHEN n <= 2 THEN format($q$SELECT public.issue_4271_door_pay_code_close('3281f7b0-0000-4000-8400-00000000000%s','cancelled',ARRAY[]::text[])::text$q$, n)
       WHEN n IN (3,4,7) THEN format($q$SELECT public.biz_door_tap_record('pi_issue3281f7race%1$s','ch_issue3281f7race%1$s',1560,'visa','4242')::text$q$, n)
-      WHEN n = 8 THEN $q$INSERT INTO public.door_pay_codes(id,brand_id,event_id,event_date_id,code,lines,currency,subtotal_cents,
+      WHEN n >= 8 THEN format($q$INSERT INTO public.door_pay_codes(id,brand_id,event_id,event_date_id,code,lines,currency,subtotal_cents,
           fee_cents,total_cents,provider,created_by)
-        SELECT '3281f7b0-0000-4000-8400-000000000018',brand_id,event_id,event_date_id,'RACEAAZZ',lines,currency,subtotal_cents,
-          fee_cents,total_cents,provider,created_by FROM public.door_pay_codes WHERE id = '3281f7b0-0000-4000-8400-000000000008'
-        RETURNING id::text$q$
+        SELECT '3281f7b0-0000-4000-8400-00000000001%1$s',brand_id,event_id,event_date_id,'RACEZZ'||translate(lpad('%2$s',2,'0'),'01','AB'),lines,currency,subtotal_cents,
+          fee_cents,total_cents,provider,created_by FROM public.door_pay_codes WHERE id = '3281f7b0-0000-4000-8400-00000000000%1$s'
+        RETURNING id::text$q$, to_hex(n), n)
       ELSE format($q$SELECT public.issue_4271_door_pay_code_link_session('3281f7b0-0000-4000-8400-00000000000%1$s','3281f7b0-0000-4000-8600-00000000000%1$s')$q$, n)
     END;
-    IF n > 6 THEN
+    IF n IN (7,8) THEN
       v_first := format($q$SELECT id::text FROM public.events WHERE id = '3281f7b0-0000-4000-8100-00000000000%s' FOR UPDATE$q$, n);
       v_second := v_other;
     ELSIF n % 2 = 1 THEN v_first := v_cancel; v_second := v_other; ELSE v_first := v_other; v_second := v_cancel; END IF;
@@ -120,26 +131,33 @@ BEGIN
       IF dblink_is_busy('f7b') <> 1 THEN
         RAISE EXCEPTION 'the second session did not wait for the first (no shared lock)';
       END IF;
-      IF n > 6 THEN SELECT t.x INTO v_a FROM dblink('f7a', v_cancel) AS t(x text); END IF;
+      IF n IN (7,8) THEN SELECT t.x INTO v_a FROM dblink('f7a', v_cancel) AS t(x text); END IF;
       PERFORM dblink_exec('f7a', 'COMMIT');
       v_b := NULL;
       SELECT t.x INTO v_b FROM dblink_get_result('f7b', false) AS t(x text);
       v_second_err := dblink_error_message('f7b');
-      IF n = 8 THEN
+      IF n IN (8,9,11) THEN
         IF v_b IS NOT NULL OR v_second_err NOT LIKE '%door_event_unavailable%' THEN
           RAISE EXCEPTION 'the new code was not refused as closed: % %', v_b, v_second_err;
         END IF;
       ELSIF v_b IS NULL THEN RAISE EXCEPTION 'the second session failed: %', v_second_err; END IF;
       PERFORM dblink_disconnect('f7a'); PERFORM dblink_disconnect('f7b');
 
-      SELECT * INTO v_code FROM public.door_pay_codes WHERE id = ('3281f7b0-0000-4000-8400-00000000000'||n)::uuid;
-      SELECT * INTO v_tap FROM public.door_tap_intents WHERE id = ('3281f7b0-0000-4000-8500-00000000000'||n)::uuid;
-      IF (SELECT status FROM public.event_dates WHERE id = ('3281f7b0-0000-4000-8200-00000000000'||n)::uuid) <> 'cancelled' THEN
-        RAISE EXCEPTION 'the night was not cancelled';
+      SELECT * INTO v_code FROM public.door_pay_codes WHERE id = ('3281f7b0-0000-4000-8400-00000000000'||to_hex(n))::uuid;
+      SELECT * INTO v_tap FROM public.door_tap_intents WHERE id = ('3281f7b0-0000-4000-8500-00000000000'||to_hex(n))::uuid;
+      IF public.issue_3281_door_sale_closed(v_code.event_id, v_code.event_date_id) IS NULL THEN
+        RAISE EXCEPTION 'the sale was not closed';
+      END IF;
+      IF n IN (10,12) AND NOT EXISTS (SELECT 1 FROM public.door_pay_codes
+          WHERE id = ('3281f7b0-0000-4000-8400-00000000001'||to_hex(n))::uuid) THEN
+        RAISE EXCEPTION 'the code saved first is gone';
       END IF;
       IF n <= 2 AND v_code.status <> 'cancelled' THEN RAISE EXCEPTION 'the code was not closed: %', v_code.status; END IF;
       IF n IN (3,4,7) AND (v_tap.status <> 'recorded' OR v_tap.order_id IS NULL) THEN RAISE EXCEPTION 'the paid tap was not recorded: %', v_tap.status; END IF;
-      IF v_code.status IN ('open','opened') AND v_code.expires_at > clock_timestamp() THEN RAISE EXCEPTION 'the code kept its old time'; END IF;
+      IF EXISTS (SELECT 1 FROM public.door_pay_codes c WHERE c.event_id = v_code.event_id
+          AND c.status IN ('open','opened') AND c.expires_at > clock_timestamp()) THEN
+        RAISE EXCEPTION 'a code kept its old time';
+      END IF;
       IF n = 5 AND v_b <> 'expired' THEN RAISE EXCEPTION 'the guest was let in after the cancel: %', v_b; END IF;
       IF n = 6 AND EXISTS (SELECT 1 FROM public.ticket_checkout_sessions
           WHERE id = '3281f7b0-0000-4000-8600-000000000006' AND revoked_at IS NULL) THEN
@@ -159,7 +177,7 @@ SELECT pg_temp.clean();
 SELECT pair || ': ' || verdict FROM f7_result;
 DO $verdict$
 BEGIN
-  IF (SELECT count(*) FROM f7_result WHERE verdict = 'PASS') <> 8 THEN
+  IF (SELECT count(*) FROM f7_result WHERE verdict = 'PASS') <> 12 THEN
     RAISE EXCEPTION 'issue #3281 7f races FAIL: %', (SELECT string_agg(pair || ': ' || verdict, '; ') FROM f7_result WHERE verdict <> 'PASS');
   END IF;
 END $verdict$;

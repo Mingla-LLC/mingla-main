@@ -151,6 +151,15 @@ async function doorSaleClosed(
 }
 
 /**
+ * A new key each minute. Stripe answers a repeated key with the first saved
+ * result, a failure included, for at least 24 hours: with one fixed key a single
+ * bad answer would leave the payment chargeable however often we retried.
+ * Cancelling twice moves no money, and callers read the payment first.
+ */
+const stopKey = (intentId: string): string =>
+  `door_tap_sweep_cancel:${intentId}:${Math.floor(Date.now() / 60_000)}`;
+
+/**
  * Stops a tap whose sale is closed and answers why, never with the client
  * secret. Null when Stripe already has the money or is moving it: the caller
  * goes on, so the payment is recorded. A cancel Stripe refuses leaves the row
@@ -171,7 +180,7 @@ async function refuseClosedSale(
       // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
       await stripe.paymentIntents.cancel(pi.id, {}, {
         stripeAccount: intent.stripeAccountId,
-        idempotencyKey: `door_tap_sweep_cancel:${intent.id}`,
+        idempotencyKey: stopKey(intent.id),
       });
     }
     const { error } = await supabase.from("door_tap_intents")
@@ -555,7 +564,8 @@ async function handleSeen(
 // from the intent's creation (TAP_READY_LIMIT_MS in mingla-business
 // tapToPayFlow.ts): it shows the host the sale was cancelled, and a retry makes a
 // fresh intent. Sweeping only after 15 minutes means a screen
-// that is still waiting for a tap is never cancelled or pushed about.
+// that is still waiting for a tap is never cancelled or pushed about, unless its
+// date or event was cancelled (#3281).
 export const UNFINISHED_AFTER_MS = 15 * 60 * 1000;
 const UNFINISHED_WITHIN_MS = 24 * 60 * 60 * 1000;
 
@@ -649,7 +659,7 @@ async function handleSweepUnfinished(
         // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
         await stripe.paymentIntents.cancel(paymentIntentId, {}, {
           stripeAccount,
-          idempotencyKey: `door_tap_sweep_cancel:${row.id}`,
+          idempotencyKey: stopKey(row.id as string),
         });
       }
       const nowIso = new Date().toISOString();

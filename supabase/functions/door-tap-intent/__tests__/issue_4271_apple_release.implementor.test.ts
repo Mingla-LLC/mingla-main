@@ -327,7 +327,11 @@ Deno.test("#4271 B13 an unseen stale intent is cancelled at Stripe, then the hos
   const res = await h.run();
   assertEquals((await res.json()).swept, { recorded: 0, notified: 1, skipped: 0, failed: 0 });
   const cancel = h.stripe.calls.find((c) => c.method === "paymentIntents.cancel")!;
-  assertEquals((cancel.options as { idempotencyKey: string }).idempotencyKey, `door_tap_sweep_cancel:${INTENT}`);
+  // [TEST-MOD #3281] The key carries the minute, so a retry is a new attempt at Stripe.
+  assertEquals(
+    new RegExp(`^door_tap_sweep_cancel:${INTENT}:\\d+$`).test((cancel.options as { idempotencyKey: string }).idempotencyKey),
+    true,
+  );
   assertEquals(h.rowState.status, "cancelled");
   assertEquals(h.pushes.length, 1);
   assertEquals(h.pushes[0].userId, ACTOR);
