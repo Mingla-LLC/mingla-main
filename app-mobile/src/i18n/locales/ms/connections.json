@@ -12,6 +12,7 @@
   "remove_friend_title": "Buang Rakan",
   "remove_friend_body": "Adakah anda pasti mahu membuang {{name}} daripada rakan anda?",
   "remove_friend_body_alt": "Adakah anda pasti mahu membuang {{name}} sebagai rakan?",
+  "remove_friend_body_paired": "Adakah anda pasti mahu membuang {{name}} sebagai rakan? Gandingan anda juga akan ditamatkan, dan tarikh yang anda simpan untuk satu sama lain akan dipadam.",
   "muted_title": "Rakan Disenyapkan",
   "muted_body": "Anda tidak akan menerima pemberitahuan daripada {{name}} lagi.",
   "unmuted_title": "Rakan Dinyahsenyapkan",

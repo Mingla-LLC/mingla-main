@@ -90,6 +90,7 @@
   "blockTitle": "Blochează {{name}}?",
   "blockDescription": "When you block someone:",
   "blockBulletFriendsList": "They'll be removed from your friends list",
+  "blockBulletPairing": "Dacă sunteți asociați, asocierea se va anula, iar datele salvate unul pentru celălalt vor fi șterse",
   "blockBulletMessage": "They won't be able to message you",
   "blockBulletSearch": "They won't be able to find you in search",
   "blockBulletCollaboration": "Existing collaboration sessions remain unaffected",

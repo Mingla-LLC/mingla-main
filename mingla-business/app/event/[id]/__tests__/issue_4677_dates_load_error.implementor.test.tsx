@@ -26,6 +26,10 @@ const mockRows = [
 ];
 type Answer = { data: unknown; error: unknown };
 const mockAnswers: Answer[] = [];
+jest.mock("@tanstack/react-query", () => ({
+  ...(jest.requireActual("@tanstack/react-query") as object),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "a3e4756c-f273-47fc-bf73-2f8432217e3a" }),
   useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),

@@ -12,6 +12,7 @@
   "remove_friend_title": "Remove Prieten",
   "remove_friend_body": "Are you sure you want to remove {{name}} from your friends?",
   "remove_friend_body_alt": "Are you sure you want to remove {{name}} as a friend?",
+  "remove_friend_body_paired": "Sigur vrei să elimini pe {{name}} din lista de prieteni? Se va anula și asocierea voastră, iar datele salvate unul pentru celălalt vor fi șterse.",
   "muted_title": "Prieten Muted",
   "muted_body": "You will no longer receive notifications from {{name}}.",
   "unmuted_title": "Prieten Unmuted",

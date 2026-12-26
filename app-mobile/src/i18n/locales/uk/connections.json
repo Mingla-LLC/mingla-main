@@ -12,6 +12,7 @@
   "remove_friend_title": "Remove Друг",
   "remove_friend_body": "Are you sure you want to remove {{name}} from your friends?",
   "remove_friend_body_alt": "Are you sure you want to remove {{name}} as a friend?",
+  "remove_friend_body_paired": "Видалити {{name}} з друзів? Вашу пару також буде роз'єднано, а дати, збережені одне для одного, буде видалено.",
   "muted_title": "Друг Muted",
   "muted_body": "You will no longer receive notifications from {{name}}.",
   "unmuted_title": "Друг Unmuted",

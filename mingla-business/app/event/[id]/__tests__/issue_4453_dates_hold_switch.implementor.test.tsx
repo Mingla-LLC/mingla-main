@@ -28,6 +28,10 @@ const mockRows = [
 const mockReplace = jest.fn();
 const mockPick = jest.fn();
 const mockRpc = jest.fn(async (_name: string, _args: unknown) => ({ data: null, error: null }));
+jest.mock("@tanstack/react-query", () => ({
+  ...(jest.requireActual("@tanstack/react-query") as object),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "a3e4756c-f273-47fc-bf73-2f8432217e3a" }),
   useRouter: () => ({ back: jest.fn(), replace: (...a: unknown[]) => mockReplace(...a), canGoBack: () => true }),

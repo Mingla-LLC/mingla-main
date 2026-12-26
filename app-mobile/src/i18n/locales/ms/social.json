@@ -90,6 +90,7 @@
   "blockTitle": "Sekat {{name}}?",
   "blockDescription": "Apabila anda menyekat seseorang:",
   "blockBulletFriendsList": "Mereka akan dibuang dari senarai rakan anda",
+  "blockBulletPairing": "Jika anda bergandingan, gandingan akan ditamatkan dan tarikh yang anda simpan untuk satu sama lain akan dipadam",
   "blockBulletMessage": "Mereka tidak boleh menghantar mesej kepada anda",
   "blockBulletSearch": "Mereka tidak boleh mencari anda",
   "blockBulletCollaboration": "Sesi kolaborasi sedia ada tidak terjejas",

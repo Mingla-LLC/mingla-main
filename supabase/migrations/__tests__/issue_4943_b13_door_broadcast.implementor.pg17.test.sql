@@ -614,9 +614,9 @@ insert into public.brand_team_members (brand_id, user_id, role, accepted_at, rem
   ('49430000-0000-4000-b13d-0000000000b1', pg_temp.uid('pending'), 'event_manager', null, null, '{}'::jsonb),
   ('49430000-0000-4000-b13d-0000000000b1', pg_temp.uid('removed'), 'event_manager', now(), now(), '{}'::jsonb);
 insert into public.events (id, brand_id, title, slug, status, currency) values
-  (pg_temp.ev('e1'), '49430000-0000-4000-b13d-0000000000b1', 'E1 b13dp', 'e1-b13dp', 'ended', 'GBP'),
-  (pg_temp.ev('e2'), '49430000-0000-4000-b13d-0000000000b1', 'E2 b13dp', 'e2-b13dp', 'ended', 'GBP'),
-  (pg_temp.ev('e3'), '49430000-0000-4000-b13d-0000000000b2', 'E3 b13dp', 'e3-b13dp', 'ended', 'GBP');
+  (pg_temp.ev('e1'), '49430000-0000-4000-b13d-0000000000b1', 'E1 b13dp', 'e1-b13dp', 'live', 'GBP'),
+  (pg_temp.ev('e2'), '49430000-0000-4000-b13d-0000000000b1', 'E2 b13dp', 'e2-b13dp', 'live', 'GBP'),
+  (pg_temp.ev('e3'), '49430000-0000-4000-b13d-0000000000b2', 'E3 b13dp', 'e3-b13dp', 'live', 'GBP');
 insert into public.event_scanners (event_id, user_id, permissions) values
   (pg_temp.ev('e1'), pg_temp.uid('escan'), '{"scan":true}'::jsonb),
   (pg_temp.ev('e1'), pg_temp.uid('escanpay'), '{"scan":true,"canAcceptPayments":"true"}'::jsonb),
