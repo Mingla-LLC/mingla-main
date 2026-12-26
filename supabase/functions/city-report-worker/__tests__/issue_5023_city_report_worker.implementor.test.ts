@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { PAGE_CHARS, pageLines, pageText, readCityPage, robotsAllow } from "../../_shared/cityReportPages.ts";
 import { acceptEvents, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
-import { aiParams, type AiAnswer, type CityReportDeps, runCityReportWorker } from "../../_shared/cityReportWorker.ts";
+import { aiParams, type AiAnswer, type CityReportDeps, halves, runCityReportWorker } from "../../_shared/cityReportWorker.ts";
 import { handleCityReportWorker } from "../index.ts";
 
 const job = (over: Partial<CityReportJob> = {}): CityReportJob => ({
@@ -98,7 +98,7 @@ Deno.test("#5023 a first scan saves its events and its real cost", async () => {
   const w = world();
   assertEquals(await runCityReportWorker(w.deps), 1);
   const [done] = w.only("city_report_finish");
-  assertEquals([done.p_actual_microusd, done.p_searches, (done.p_events as unknown[]).length], [4_000 + 1_000 + 2_000, 4, 1]);
+  assertEquals([done.p_actual_microusd, done.p_searches, (done.p_events as unknown[]).length], [4_000 + 2 * (1_000 + 2_000), 4, 2]);
 });
 
 Deno.test("#5023 the Monday scan never uses the full-price AI", async () => {
@@ -106,7 +106,7 @@ Deno.test("#5023 the Monday scan never uses the full-price AI", async () => {
   let sent: string[] = [];
   w.deps.batchCreate = (requests) => (sent = requests.map((r) => r.custom_id), Promise.resolve("batch_1"));
   await runCityReportWorker(w.deps);
-  assertEquals(sent, ["j1", "j2"]);
+  assertEquals(sent, ["j1_1", "j1_2", "j2_1", "j2_2"]);
   assertEquals(w.only("city_report_batched")[0], { p_jobs: ["j1", "j2"], p_batch: "batch_1" });
 });
 
@@ -115,10 +115,10 @@ Deno.test("#5023 a finished batch is saved at half price, and a lost answer is t
   const candidates = { job: job({ kind: "weekly" }), hits: HITS, searches: 12 };
   const rpc = w.deps.rpc;
   w.deps.rpc = (name, args) => name === "city_report_waiting" ? Promise.resolve([{ id: "j1", attempt: 1, candidates, batch_id: "b" }, { id: "j2", attempt: 1, candidates, batch_id: "b" }]) : rpc(name, args);
-  w.deps.batchResults = () => Promise.resolve([{ id: "j2", error: "expired" }, { id: "j1", answer: w.answer }]);
+  w.deps.batchResults = () => Promise.resolve([{ id: "j2_2", error: "expired" }, { id: "j1_2", answer: w.answer }, { id: "j1_1", answer: w.answer }, { id: "j2_1", answer: w.answer }]);
   await runCityReportWorker(w.deps);
-  assertEquals([w.only("city_report_finish")[0].p_actual_microusd, w.only("city_report_finish")[0].p_searches], [12_000 + 1_500, 0]);
-  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["ai_batch:expired", 12_000]);
+  assertEquals([w.only("city_report_finish")[0].p_actual_microusd, w.only("city_report_finish")[0].p_searches], [12_000 + 3_000, 0]);
+  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["ai_batch:expired", 12_000 + 1_500]);
 });
 
 Deno.test("#5023 a batch we lost track of and a search that timed out are both counted as paid", async () => {
@@ -126,14 +126,14 @@ Deno.test("#5023 a batch we lost track of and a search that timed out are both c
   const candidates = { job: job({ kind: "weekly" }), hits: HITS, searches: 12 };
   const rpc = w.deps.rpc;
   w.deps.rpc = (name, args) => name === "city_report_waiting" ? Promise.resolve(["j1", "j2"].map((id) => ({ id, attempt: 1, candidates, batch_id: "b", batch_tries: 2 }))) : rpc(name, args);
-  w.deps.batchResults = () => Promise.resolve([{ id: "j1", answer: w.answer }, { id: "j2", error: "expired" }]);
+  w.deps.batchResults = () => Promise.resolve([{ id: "j1_1", answer: w.answer }, { id: "j1_2", answer: w.answer }, { id: "j2_1", error: "expired" }]);
   await runCityReportWorker(w.deps);
-  assertEquals(w.only("city_report_finish")[0].p_actual_microusd, 12_000 + 3_000);
+  assertEquals(w.only("city_report_finish")[0].p_actual_microusd, 12_000 + 6_000);
   assertEquals(w.only("city_report_fail")[0].p_actual_microusd, null);
   let n = 0;
   const late = world({ search: () => n++ === 0 ? Promise.reject(new Error("The signal has been aborted")) : Promise.resolve(HITS) });
   await runCityReportWorker(late.deps);
-  assertEquals([late.only("city_report_finish")[0].p_actual_microusd, late.only("city_report_finish")[0].p_searches], [4_000 + 3_000, 4]);
+  assertEquals([late.only("city_report_finish")[0].p_actual_microusd, late.only("city_report_finish")[0].p_searches], [4_000 + 6_000, 4]);
 });
 
 Deno.test("#5023 failures say why and what they cost", async () => {
@@ -147,25 +147,25 @@ Deno.test("#5023 failures say why and what they cost", async () => {
   assertEquals(await fail({ search: () => n++ < 2 ? Promise.resolve(HITS) : Promise.reject(new Error("serper_500")) }), ["search_failed:serper_500", 2_000]);
   assertEquals(await fail({ search: () => Promise.resolve([]) }), ["search_empty", 4_000]);
   assertEquals(await fail({ ask: () => Promise.reject(new Error("timeout")) }), ["ai_failed:timeout", null]);
-  const cut: AiAnswer = { text: '{"events":[', stopReason: "max_tokens", inputTokens: 0, outputTokens: 16_000 };
-  assertEquals(await fail({ ask: () => Promise.resolve(cut) }), ["ai_stopped:max_tokens", 12_000]);
+  const cut: AiAnswer = { text: '{"events":[', stopReason: "max_tokens", inputTokens: 0, outputTokens: 7_500 };
+  assertEquals(await fail({ ask: () => Promise.resolve(cut) }), ["ai_stopped:max_tokens", 11_500]);
 });
 
 Deno.test("#5023 an answer that runs out of room keeps its whole events", async () => {
   const whole = JSON.stringify(event());
   const second = JSON.stringify(event({ title: "Harbour {Night}", results: [1] }));
   for (const text of [`{"events":[${whole},{"title":"Half an ev`, `{"events": [\n ${whole},\n {"title":"Harbour {Night} an`, `{"events":[${whole}`]) {
-    const w = world({ ask: () => Promise.resolve({ text, stopReason: "max_tokens", inputTokens: 0, outputTokens: 16_000 }) });
+    const w = world({ ask: () => Promise.resolve({ text, stopReason: "max_tokens", inputTokens: 0, outputTokens: 7_500 }) });
     await runCityReportWorker(w.deps);
     assertEquals(w.only("city_report_fail"), [], text);
     const [done] = w.only("city_report_finish");
-    assertEquals([(done.p_events as { title: string }[]).map((e) => e.title), done.p_actual_microusd], [["Flytime Fest"], 12_000]);
+    assertEquals([(done.p_events as { title: string }[]).map((e) => e.title), done.p_actual_microusd], [["Flytime Fest", "Flytime Fest"], 11_500]);
   }
   assertEquals((readAnswer(`{"events":[${whole},${second},{"ti`, "max_tokens") as { events: unknown[] }).events.length, 2);
   assertThrows(() => readAnswer(`{"events":[${whole}]}`, "refusal"), Error, "ai_stopped:refusal");
   // The events asked for have to fit in the room given: about 150 tokens each, measured on the first live scans.
   const most = Number(/at most (\d+) events/.exec(CITY_REPORT_SYSTEM)?.[1]);
-  assert(most >= 60 && most * 150 <= aiParams({ job: job(), hits: HITS, searches: 4 }).max_tokens, String(most));
+  assert(most >= 45 && most * 150 <= aiParams({ job: job(), hits: HITS, searches: 4 }).max_tokens, String(most));
 });
 
 Deno.test("#5023 all of an answer's room goes to events, and the log says how it was used", async () => {
@@ -174,11 +174,32 @@ Deno.test("#5023 all of an answer's room goes to events, and the log says how it
     assertEquals(aiParams({ job: job({ kind }), hits: HITS, searches: 4 }).thinking, { type: "disabled" }, kind);
   }
   const logs: [string, Record<string, unknown>][] = [];
-  const w = world({ ask: () => Promise.resolve({ text: "", stopReason: "max_tokens", inputTokens: 20_000, outputTokens: 16_000 }), log: (event, fields) => void logs.push([event, fields]) });
+  const w = world({ ask: () => Promise.resolve({ text: "", stopReason: "max_tokens", inputTokens: 20_000, outputTokens: 7_500 }), log: (event, fields) => void logs.push([event, fields]) });
   await runCityReportWorker(w.deps);
   assertEquals(w.only("city_report_fail")[0].p_error, "ai_stopped:max_tokens");
   const [, fields] = logs.find(([event]) => event === "city_report_unreadable")!;
-  assertEquals([fields.stop, fields.output_tokens, fields.text_length], ["max_tokens", 16_000, 0]);
+  assertEquals([fields.stop, fields.output_tokens, fields.text_length], [["max_tokens", "max_tokens"], [7_500, 7_500], [0, 0]]);
+});
+
+Deno.test("#5023 a city scan is read in two halves that miss nothing, and each answer counts its own results", async () => {
+  const many = Array.from({ length: 9 }, (_, i) => hit(`Party ${i}`, `https://a${i}.com/x`));
+  const page = (i: number): SearchHit => ({ ...hit(`List ${i}`, `https://p${i}.com/`, "words"), page: true });
+  const all = [...many, page(1), page(2), page(3)];
+  const parts = halves({ job: job(), hits: all, searches: 4 });
+  assertEquals(parts.map((p) => [p.hits.filter((h) => !h.page).length, p.hits.filter((h) => h.page).length]), [[5, 1], [4, 2]]);
+  assertEquals(parts.flatMap((p) => p.hits.map((h) => h.link)).sort(), all.map((h) => h.link).sort());
+  assertEquals(halves({ job: job(), hits: [HITS[0]], searches: 4 }).length, 1);
+  for (const kind of ["date", "try"] as const) assertEquals(halves({ job: job({ kind }), hits: all, searches: 2 }).length, 1);
+  // Result 1 is the first site for one answer and the second site for the other.
+  let asked = 0;
+  const w = world({ ask: () => Promise.resolve({ text: JSON.stringify({ events: [event()] }), stopReason: "end_turn", inputTokens: 0, outputTokens: 0 }).finally(() => asked++) });
+  await runCityReportWorker(w.deps);
+  assertEquals([asked, (w.only("city_report_finish")[0].p_events as { links: { name: string }[] }[]).map((e) => e.links[0].name)], [2, ["Tix Africa", "Eventbrite"]]);
+  // One half without the other is not a report.
+  let n = 0;
+  const half = world({ ask: () => n++ ? Promise.reject(new Error("timeout")) : Promise.resolve(w.answer) });
+  await runCityReportWorker(half.deps);
+  assertEquals([half.only("city_report_finish").length, half.only("city_report_fail")[0].p_actual_microusd], [0, null]);
 });
 
 Deno.test("#5023 a far-off date with nothing listed is an answer, not a failure", async () => {
@@ -192,9 +213,10 @@ Deno.test("#5023 no job can cost more than was held for it", () => {
   const pages = Array.from({ length: 6 }, (_, i): SearchHit => ({ ...hit("T".repeat(200), `https://b${i}.com/`, "s".repeat(PAGE_CHARS)), page: true }));
   // What city_report_scan_cost holds: 10,000 and 1,400 a search, for the shortest list, the usual one and the longest.
   for (const [kind, searches, held, read] of [["first", 2, 12_800, 6], ["first", 15, 31_000, 6], ["manual", 21, 39_400, 6], ["date", 2, 8_000, 0], ["try", 1, 8_000, 0]] as const) {
-    const params = aiParams({ job: job({ kind }), hits: [...long.slice(0, searches * 10), ...pages.slice(0, read)], searches });
-    const tokensIn = (params.messages[0].content.length + params.system.length) / 3 + 1_000; // three letters a token is a high guess
-    assert(searches * 1_000 + tokensIn * 0.1 + params.max_tokens * 0.5 <= held, kind);
+    const parts = halves({ job: job({ kind }), hits: [...long.slice(0, searches * 10), ...pages.slice(0, read)], searches }).map(aiParams);
+    // Three letters a token is a high guess.
+    const ai = parts.map((params) => ((params.messages[0].content.length + params.system.length) / 3 + 1_000) * 0.1 + params.max_tokens * 0.5).reduce((a, b) => a + b);
+    assert(searches * 1_000 + ai <= held, `${kind} ${searches} ${searches * 1_000 + ai}`);
   }
 });
 
@@ -224,7 +246,7 @@ Deno.test("#5023 an answer that cannot be saved still goes on the books", async 
   const rpc = w.deps.rpc;
   w.deps.rpc = (name, args) => name === "city_report_finish" ? Promise.reject(new Error("db_down")) : rpc(name, args);
   await runCityReportWorker(w.deps);
-  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["db_down", 7_000]);
+  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["db_down", 10_000]);
 });
 
 Deno.test("#5023 the database and the scanner call each platform by the same name", async () => {
