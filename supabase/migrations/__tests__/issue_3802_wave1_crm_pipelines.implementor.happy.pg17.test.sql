@@ -2096,10 +2096,11 @@ begin
           and p.prosrc ~* ('(insert\s+into|update|delete\s+from|merge\s+into|truncate(\s+table)?)\s+(only\s+)?(public\.)?"?' || w.tbl || '\M')),
       w.want);
   end loop;
+  -- [TEST-MOD #5022] only functions that mention crm_records: a loyalty program has a stage called live too, and it is not a host's.
   perform pg_temp.t3802w_check('W1-12', 'the one function that sets a host to Live',
     (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname !~ '^pg_temp' and p.prosrc ~* 'set\s+stage\s*=\s*''live'''),
+      where n.nspname !~ '^pg_temp' and p.prosrc ~* 'crm_records' and p.prosrc ~* 'set\s+stage\s*=\s*''live'''),
     'public.crm_reconcile_live');
   perform pg_temp.t3802w_check('W1-12', 'the functions that change a stage at all',
     (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname)
