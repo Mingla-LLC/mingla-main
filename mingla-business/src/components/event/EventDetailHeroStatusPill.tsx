@@ -60,13 +60,7 @@ export const eventDetailStatusLabel = (
 
 export const EventDetailHeroStatusPill: React.FC<
   EventDetailHeroStatusPillProps
-> = ({
-  status,
-  cancelled = false,
-  betweenDates = false,
-  noLiveDates = false,
-  singleDate = false,
-}) => {
+> = ({ status, cancelled = false, betweenDates = false, noLiveDates = false, singleDate = false }) => {
   if (cancelled) {
     return (
       <View style={styles.pastPill} testID="event-detail-status-cancelled">

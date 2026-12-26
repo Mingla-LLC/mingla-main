@@ -1464,8 +1464,12 @@ export default function EventDetailScreen(): React.ReactElement {
                   (the floating ghost label read as orphaned under Recent
                   activity). Kept beside the manage menu's entry: the menu also
                   needs lifecycle actions, so this row is not a duplicate for
-                  every host. */}
-              {(status === "live" || status === "upcoming") &&
+                  every host.
+                  #3281 (7e): every date cancelled reads as past, but the event
+                  is still on, and cancelling it is what refunds everyone. */}
+              {(status === "live" ||
+                status === "upcoming" ||
+                deriveEventPhase(event).noLiveDates) &&
               canEditEvent ? (
                 <GlassCard variant="base" radius="md" padding={0} style={styles.cancelCtaWrap} contentStyle={styles.cancelCtaContent}>
                   <ListRow

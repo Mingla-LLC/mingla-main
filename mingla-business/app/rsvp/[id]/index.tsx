@@ -698,7 +698,8 @@ export default function RsvpDetailScreen(): React.ReactElement {
 
         {/* #3645 — same two controls, in the same place, as the experience
             dashboard. Return to draft is offered before the RSVP starts;
-            Cancel while it is upcoming or live. Event managers and above. */}
+            Cancel while it is upcoming or live, or its date is cancelled
+            (#3281 7e). Event managers and above. */}
         {status === "upcoming" &&
         event.status !== "cancelled" &&
         canManageLifecycle ? (
@@ -713,7 +714,9 @@ export default function RsvpDetailScreen(): React.ReactElement {
             />
           </View>
         ) : null}
-        {(status === "live" || status === "upcoming") &&
+        {(status === "live" ||
+          status === "upcoming" ||
+          deriveEventPhase(event).noLiveDates) &&
         event.status !== "cancelled" &&
         canManageLifecycle ? (
           <View style={styles.lifecycleCtaWrap}>
