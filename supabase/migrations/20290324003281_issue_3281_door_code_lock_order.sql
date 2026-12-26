@@ -1,41 +1,45 @@
--- issue #3281 bundle 7f-2: a door pay code saved while its trip is edited or
--- its host's account is deleted never deadlocks, and a date marked cancelled by
--- one column is cancelled by both.
+-- issue #3281 bundle 7f-2: a door pay code saved while its trip is edited
+-- never deadlocks, and a date marked cancelled by one column is cancelled by
+-- both.
 --
 -- Found while testing bundle 7f (20290323003281). Saving a door pay code takes
--- its event first, then the event's dates, then (through its foreign keys) the
--- brand. Two older paths took those rows the other way round:
+-- its event first, then the event's dates. Cancelling an event or a date takes
+-- them the same way.
 --
 -- 1. biz_update_live_trip read the event without a lock, moved the master
 --    date, and only then wrote the event. A code saved for the trip in between
 --    held the event and waited for the date; the edit held the date and waited
---    for the event. PostgreSQL ended one of them with 40P01.
+--    for the event. PostgreSQL ended one of them with 40P01. A date cancel
+--    could meet the edit the same way.
 --    The edit now takes the event row when it first reads it (FOR NO KEY
 --    UPDATE: it waits for a code being saved and for a cancel, and does not
---    hold up a checkout's foreign key).
--- 2. biz_delete_host_account locked the user's brands, then their live or
---    upcoming events. A code saved for one of those events in between held the
---    event and waited for the brand; the deletion held the brand and waited for
---    the event. The same went for every other writer that takes an event
---    before its brand (closing a code, finalising a checkout).
---    The deletion now takes those events first, in id order, then the brands,
---    then reads the events again as before. An event published in the instant
---    between the two is still taken after its brand, as it was.
--- 3. A date could carry cancelled_at while its status still said 'active', or
+--    hold up a checkout's foreign key). An edit that waited for a cancel now
+--    reads the cancelled event and is refused.
+-- 2. A date could carry cancelled_at while its status still said 'active', or
 --    the reverse. No function writes that, but a brand's event manager may
 --    update event_dates through the API. The door (issue_3281_door_sale_closed)
 --    reads either column as cancelled; checkout reads status only, so the two
 --    disagreed. A write that newly sets one now sets the other, so every reader
 --    sees a cancelled date. A row that already disagrees is left as it is, and
 --    so is a date set back to 'active' by hand.
+--    The venue space trigger (issue_4490_event_date_space_claims) fires on a
+--    write that names status. A trigger does not count as naming it, so that
+--    trigger now also fires on a write that names cancelled_at, and the
+--    cancelled date gives its space back.
 --
--- Technique: md5 drift guards, then one fragment found exactly once is replaced
--- in each live definition (as in 20290321003281). Signatures, SECURITY DEFINER,
--- search_path and grants do not move. Safe before or after the merge: no app or
--- function calls anything new.
--- Undo: restore the two definitions named below by their md5, then
+-- Not here: biz_delete_host_account takes its brands before their events, so
+-- it can still meet a code being saved (one of the two ends with 40P01). Taking
+-- the events first would instead meet the payout release sweep, which takes a
+-- brand before its events and keeps it across orders. That needs its own change.
+--
+-- Technique: an md5 drift guard, then one fragment found exactly once is
+-- replaced in the live definition (as in 20290321003281). Signature, SECURITY
+-- DEFINER, search_path and grants do not move. Safe before or after the merge:
+-- no app or function calls anything new.
+-- Undo: restore biz_update_live_trip by the md5 below, then
 --   DROP TRIGGER issue_3281_event_date_cancel_in_step ON public.event_dates;
 --   DROP FUNCTION public.issue_3281_event_date_cancel_in_step();
+--   and re-create issue_4490_event_date_space_claims without cancelled_at.
 -- Gate: __tests__/issue_3281_door_code_lock_order.implementor.pg17.test.sql.
 
 BEGIN;
@@ -45,8 +49,7 @@ DO $drift$
 DECLARE r record; v_actual text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.biz_update_live_trip(uuid,jsonb,text)', 'dff0b62c552ced4c23d6f4005be95f6a'),
-    ('public.biz_delete_host_account(uuid)', '2e7be8abbd6187fdc6a248128b0aa22e')
+    ('public.biz_update_live_trip(uuid,jsonb,text)', 'dff0b62c552ced4c23d6f4005be95f6a')
   ) v(sig, expected_md5) LOOP
     SELECT md5(pg_get_functiondef(r.sig::regprocedure)) INTO v_actual;
     IF v_actual IS DISTINCT FROM r.expected_md5 THEN
@@ -93,29 +96,7 @@ SELECT pg_temp.issue_3281_lock_order_patch(
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'trip_not_found');$new$);
 
--- 2. The account deletion takes its events before its brands.
-SELECT pg_temp.issue_3281_lock_order_patch(
-  'public.biz_delete_host_account(uuid)',
-  $old$  -- 3. Live brands this user owns.
-$old$,
-  $new$  -- issue #3281: the events before their brands, as a door pay code, a code
-  -- being closed and a checkout being finalised take them. The same rows as
-  -- step 4, which reads them again once the brands are held.
-  PERFORM 1
-     FROM public.events e
-    WHERE e.brand_id IN (SELECT b.id FROM public.brands b
-                          WHERE b.account_id = p_user_id AND b.deleted_at IS NULL)
-      AND e.deleted_at IS NULL
-      AND e.status IN ('scheduled', 'live')
-      AND EXISTS (SELECT 1 FROM public.event_dates d
-                   WHERE d.event_id = e.id AND d.end_at > statement_timestamp())
-    ORDER BY e.id
-      FOR UPDATE OF e;
-
-  -- 3. Live brands this user owns.
-$new$);
-
--- 3. A date marked cancelled by one column is cancelled by both.
+-- 2. A date marked cancelled by one column is cancelled by both.
 CREATE OR REPLACE FUNCTION public.issue_3281_event_date_cancel_in_step()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -145,5 +126,13 @@ CREATE TRIGGER issue_3281_event_date_cancel_in_step
   BEFORE INSERT OR UPDATE OF status, cancelled_at ON public.event_dates
   FOR EACH ROW
   EXECUTE FUNCTION public.issue_3281_event_date_cancel_in_step();
+
+-- The space a date holds follows its status. Same trigger as 20281203244490,
+-- which now also fires when a write names cancelled_at.
+DROP TRIGGER IF EXISTS issue_4490_event_date_space_claims ON public.event_dates;
+CREATE TRIGGER issue_4490_event_date_space_claims
+  AFTER INSERT OR DELETE OR UPDATE OF start_at, end_at, status, cancelled_at ON public.event_dates
+  FOR EACH ROW
+  EXECUTE FUNCTION public.issue_4490_on_event_space_change();
 
 COMMIT;
