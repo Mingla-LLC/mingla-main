@@ -15,8 +15,6 @@
 -- event_dates and ticket_types look the event up with the reader's own access, so a
 -- signed-in reader gets an extra rule that keeps dates and prices of a listed event
 -- readable without reading the event row.
---
--- MINGLA-INVARIANT: I-4995-RAW-EVENT-ADDRESS-RULE | issue #4995 | a signed-in reader gets a raw events row that stores a withheld address only when they may have that address; every listed event keeps its dates and ticket types readable.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

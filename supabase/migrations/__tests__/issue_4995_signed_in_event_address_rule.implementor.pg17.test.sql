@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4995-RAW-EVENT-ADDRESS-RULE | issue #4995 | a signed-in reader gets a raw events row that stores a withheld address only when they may have that address; every listed event keeps its dates and ticket types readable.
 -- #4995 — the raw events table follows the event's address rule for signed-in readers.
 --
 -- FAILS-ON-REVERT: without 20290323104995, T1 is red on the stranger's first read.
