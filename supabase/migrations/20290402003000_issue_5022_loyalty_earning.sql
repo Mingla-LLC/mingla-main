@@ -38,7 +38,7 @@ CREATE FUNCTION public.loyalty_order_money(p_order_id uuid) RETURNS TABLE(ticket
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   o public.orders%ROWTYPE; l record; t record; v_in numeric; v_all numeric; v_back numeric; v_left numeric; v_price numeric; v_n integer; v_i integer;
-  v_ids uuid[] := '{}'; v_paid numeric[] := '{}'; v_kept numeric[] := '{}'; v_lines numeric := 0; v_sum numeric := 0; v_off numeric; v_extra numeric := 0; v_extra_in numeric := 0; v_extra_all numeric := 0;
+  v_ids uuid[] := '{}'; v_paid numeric[] := '{}'; v_kept numeric[] := '{}'; v_named numeric := 0; v_sum numeric := 0; v_off numeric; v_extra numeric := 0; v_extra_in numeric := 0; v_extra_all numeric := 0;
 BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -57,14 +57,13 @@ BEGIN
   SELECT COALESCE(sum(x.amount_cents), 0) INTO v_extra FROM public.refund_add_on_line_items x JOIN public.refunds r ON r.id = x.refund_id
    WHERE r.order_id = o.id AND r.status = 'succeeded';
 
-  -- Money sent back with no tickets named, and bank reversals the host lost.
-  SELECT COALESCE(sum(r.amount_cents - CASE WHEN o.installment_plan_root THEN 0 ELSE
-           COALESCE((SELECT sum(x.amount_cents) FROM public.refund_add_on_line_items x WHERE x.refund_id = r.id), 0) END), 0) INTO v_back FROM public.refunds r
-   WHERE r.order_id = o.id AND r.status = 'succeeded'
-     AND (o.installment_plan_root OR NOT EXISTS (SELECT 1 FROM public.refund_line_items x WHERE x.refund_id = r.id));
+  -- All the money sent back that was not for an add-on, and bank reversals the
+  -- host lost. What the named tickets take is taken off it further down.
+  SELECT COALESCE(sum(r.amount_cents), 0) INTO v_back FROM public.refunds r WHERE r.order_id = o.id AND r.status = 'succeeded';
   IF o.installment_plan_root THEN
-    SELECT GREATEST(v_back, COALESCE(sum(i.refunded_amount_cents), 0)) - v_extra INTO v_back FROM public.order_installments i WHERE i.order_id = o.id;
+    SELECT GREATEST(v_back, COALESCE(sum(i.refunded_amount_cents), 0)) INTO v_back FROM public.order_installments i WHERE i.order_id = o.id;
   END IF;
+  v_back := v_back - v_extra;
   IF o.payment_status = 'refunded' AND NOT EXISTS (SELECT 1 FROM public.refunds r WHERE r.order_id = o.id AND r.status = 'succeeded') THEN v_back := v_in; END IF;
   v_back := v_back
     + COALESCE((SELECT sum(d.amount) FROM public.stripe_disputes d WHERE d.order_id = o.id AND d.status = 'lost'), 0)
@@ -76,10 +75,10 @@ BEGIN
                              WHERE x.order_line_item_id = li.id AND NOT o.installment_plan_root), 0) AS returned,
                   (SELECT min(f.id::text)::uuid FROM public.order_line_items f WHERE f.order_id = o.id AND f.ticket_type_id = li.ticket_type_id) = li.id AS first_of_type
              FROM public.order_line_items li WHERE li.order_id = o.id ORDER BY li.id LOOP
-    v_lines := v_lines + l.total_cents;
     v_left := l.returned;
     SELECT count(*) INTO v_n FROM public.tickets x WHERE x.order_id = o.id
        AND (x.order_line_item_id = l.id OR x.order_line_item_id IS NULL AND x.ticket_type_id = l.ticket_type_id AND l.first_of_type);
+    v_named := v_named + LEAST(l.returned, l.total_cents);
     v_i := 0;
     -- A named refund lands on tickets that were never used first.
     FOR t IN SELECT x.id FROM public.tickets x WHERE x.order_id = o.id
@@ -93,10 +92,13 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  -- What was not named is spread by price, in line with the money that was
-  -- still there once the add-ons and the named tickets had gone back.
+  -- What the named tickets did not take is spread by price, in line with the
+  -- money that was still there once they and the add-ons had gone back. A
+  -- refund can name a ticket and be for more: a sum sent back from the card
+  -- provider's own page names only the tickets it covers whole.
   v_in := v_in - v_extra;
-  v_left := v_in - (v_lines - v_sum);
+  v_left := v_in - v_named;
+  v_back := v_back - v_named;
   v_off := CASE WHEN v_back <= 0 OR v_in <= 0 THEN 0 WHEN v_back >= v_left THEN v_sum ELSE LEAST(v_sum, v_back * v_sum / v_left) END;
   v_all := v_all - v_extra_all;
   FOR v_i IN 1 .. cardinality(v_ids) LOOP

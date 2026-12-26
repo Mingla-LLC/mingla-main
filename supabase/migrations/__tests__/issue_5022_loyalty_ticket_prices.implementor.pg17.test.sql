@@ -6,7 +6,11 @@
 --
 -- FAILS-ON-REVERT: work points out from the list price in loyalty_order_money
 -- and P-OFF fails; drop the refund_line_items part and P-HALF fails; give the
--- free line a share of the paid one and P-FREE fails.
+-- free line a share of the paid one and P-FREE fails; leave out a refund that
+-- names a ticket, or the part of it the ticket does not cover, and S-REST, S-TWO,
+-- S-ADDON, S-SWEEP and S-MANY fail; spread it without taking off what was named and
+-- S-FIRST fails; drop the order's own total from loyalty_nightly_check and
+-- S-NIGHT-OWN fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-EARNS-WHAT-WAS-PAID | issue #5022 | what a card counts for an order's tickets is the ticket money the order shows after reductions and refunds, never the list price
 
@@ -216,6 +220,172 @@ BEGIN
   PERFORM pg_temp.work();
   PERFORM pg_temp.eq('D-BACK a sum with no ticket named is shared by the two that were paid for', pg_temp.card_of('dot'), '1 30');
   PERFORM pg_temp.agrees('D-BACK-SCREEN', 'd');
+END $t$;
+
+-- ── Sent back from the card provider's own page ─────────────────────────────
+-- A sum, not a ticket: the real commit names the tickets it covers whole, and
+-- the rest of the money is nobody's by name. All of it counts, once.
+CREATE FUNCTION pg_temp.sent_back(p_order text, p_cents integer, p_work boolean DEFAULT true) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('loyalty.note_ms', '', true);
+  PERFORM public.biz_refund_order_commit_from_webhook(pg_temp.u(p_order), 're_page_' || gen_random_uuid(), p_cents, (SELECT currency FROM public.orders WHERE id = pg_temp.u(p_order)), NULL, NULL);
+  IF p_work THEN PERFORM pg_temp.work(); END IF;
+  RETURN (SELECT payment_status FROM public.orders WHERE id = pg_temp.u(p_order));
+END $f$;
+-- A second kind of ticket on an order from pg_temp.buy, tagged <tag>b1. Its
+-- line comes last, so a sum names the first one first.
+CREATE FUNCTION pg_temp.and_one(p_order text, p_event text, p_price integer) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_type uuid := gen_random_uuid(); v_line uuid := ('ffffffff' || substr(gen_random_uuid()::text, 9))::uuid; v uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, quantity_total, is_unlimited, available_online, available_in_person)
+  SELECT v_type, t.event_id, 'Second ' || p_order, p_price, t.currency, 5000, false, true, true FROM public.ticket_types t WHERE t.id = pg_temp.u(p_event || ':type');
+  INSERT INTO public.order_line_items(id, order_id, ticket_type_id, quantity, unit_price_cents, total_cents) VALUES (v_line, pg_temp.u(p_order), v_type, 1, p_price, p_price);
+  INSERT INTO public.tickets(id, order_id, order_line_item_id, ticket_type_id, event_id, qr_code, status, approval_status) VALUES (v, pg_temp.u(p_order), v_line, v_type, pg_temp.u(p_event), 'loy:' || v, 'valid', 'auto');
+  UPDATE public.orders SET total_cents = total_cents + p_price WHERE id = pg_temp.u(p_order);
+  INSERT INTO k VALUES (p_order || 'b1', v);
+END $f$;
+CREATE FUNCTION pg_temp.kept(p_order text) RETURNS text LANGUAGE sql AS $f$ SELECT sum(q.kept)::text FROM public.loyalty_order_money(pg_temp.u(p_order)) q $f$;
+DO $t$
+DECLARE v bigint; v_refund uuid; v_state text;
+BEGIN
+  PERFORM pg_temp.event('page', 'b', interval '1 hour', 2000);
+  -- Two at $20: $30 names one of them, and the other $10 still counts.
+  PERFORM pg_temp.person('s_two'); PERFORM pg_temp.buy('s2', 'page', 's_two', 2); PERFORM pg_temp.come('s21'); PERFORM pg_temp.come('s22'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('S-BEFORE', pg_temp.card_of('s_two'), '1 40');
+  v_state := pg_temp.sent_back('s2', 3000);
+  PERFORM pg_temp.eq('S-SETUP the refund names one ticket', v_state || (SELECT string_agg(x.amount_cents::text, '+') FROM public.refund_line_items x JOIN public.refunds r ON r.id = x.refund_id WHERE r.order_id = pg_temp.u('s2')), 'partial_refund2000');
+  PERFORM pg_temp.eq('S-FIRST $10 of the $40 is still paid', pg_temp.card_of('s_two'), '1 10');
+  PERFORM pg_temp.agrees('S-FIRST-SCREEN', 's2');
+  PERFORM pg_temp.eq('S-REST the rest, and nothing is left', pg_temp.sent_back('s2', 1000) || ' ' || pg_temp.card_of('s_two'), 'refunded 0 0');
+  PERFORM pg_temp.agrees('S-REST-SCREEN', 's2');
+
+  -- $20 and $50, and $50 back in one go. Then the last $20.
+  PERFORM pg_temp.person('s_mix'); PERFORM pg_temp.buy('s3', 'page', 's_mix'); PERFORM pg_temp.and_one('s3', 'page', 5000); PERFORM pg_temp.come('s31'); PERFORM pg_temp.come('s3b1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('S-TWO-BEFORE', pg_temp.card_of('s_mix'), '1 70');
+  PERFORM pg_temp.sent_back('s3', 5000);
+  PERFORM pg_temp.eq('S-TWO $20 kept, 20 points', pg_temp.card_of('s_mix'), '1 20');
+  PERFORM pg_temp.eq('S-TWO-ALL', pg_temp.sent_back('s3', 2000) || ' ' || pg_temp.card_of('s_mix'), 'refunded 0 0');
+
+  -- A ticket given back in the app, then a sum from the page.
+  PERFORM pg_temp.person('s_app'); PERFORM pg_temp.buy('s4', 'page', 's_app', 3); PERFORM pg_temp.come('s41'); PERFORM pg_temp.come('s42'); PERFORM pg_temp.come('s43'); PERFORM pg_temp.work();
+  PERFORM pg_temp.give_back('s4', 1); PERFORM pg_temp.sent_back('s4', 600);
+  PERFORM pg_temp.eq('S-APP', pg_temp.card_of('s_app') || ' ' || pg_temp.kept('s4'), '1 34 3400');
+  PERFORM pg_temp.sent_back('s4', 2400);
+  PERFORM pg_temp.eq('S-APP-MORE', pg_temp.card_of('s_app') || ' ' || pg_temp.kept('s4'), '1 10 1000');
+
+  -- With a $10 add-on. The $10 no ticket is named for is shared with it: a
+  -- third of the $30 left goes, so a third of the other ticket does.
+  PERFORM pg_temp.person('s_add'); PERFORM pg_temp.buy('s5', 'page', 's_add', 2, 2000, 5000); PERFORM pg_temp.come('s51'); PERFORM pg_temp.come('s52');
+  INSERT INTO public.order_add_on_line_items(order_id, ticket_type_id, add_on_name_at_order, ticket_type_name_at_order, quantity, unit_price_cents, total_cents) VALUES (pg_temp.u('s5'), pg_temp.u('page:type'), 'Parking', 'Ticket', 1, 1000, 1000);
+  PERFORM pg_temp.work(); PERFORM pg_temp.sent_back('s5', 3000);
+  PERFORM pg_temp.eq('S-ADDON', pg_temp.card_of('s_add') || ' ' || pg_temp.kept('s5'), '1 13 1333');
+  PERFORM pg_temp.sent_back('s5', 2000);
+  PERFORM pg_temp.eq('S-ADDON-ALL', pg_temp.card_of('s_add'), '0 0');
+
+  -- Bought with a reduction.
+  PERFORM pg_temp.person('s_off'); v := pg_temp.checkout('s6', 'e', 's_off', 2, 'HARMA10'); PERFORM pg_temp.scan('s61'); PERFORM pg_temp.scan('s62');
+  PERFORM pg_temp.sent_back('s6', (v / 2 + 700)::integer);
+  PERFORM pg_temp.eq('S-OFF', pg_temp.kept('s6'), (v / 2 - 700)::text); PERFORM pg_temp.agrees('S-OFF-SCREEN', 's6');
+  PERFORM pg_temp.sent_back('s6', (v / 2 - 700)::integer);
+  PERFORM pg_temp.eq('S-OFF-ALL', pg_temp.card_of('s_off'), '0 0');
+
+  -- Buy two, get one free: the free one was used and never cost anything.
+  PERFORM pg_temp.person('s_free'); PERFORM pg_temp.checkout('s7', 'bxgy', 's_free', 2); PERFORM pg_temp.scan('s71'); PERFORM pg_temp.scan('s72'); PERFORM pg_temp.scan('s7f1');
+  PERFORM pg_temp.sent_back('s7', 3000); PERFORM pg_temp.eq('S-FREE', pg_temp.card_of('s_free') || ' ' || pg_temp.kept('s7'), '1 20 2000');
+  PERFORM pg_temp.sent_back('s7', 2000); PERFORM pg_temp.eq('S-FREE-ALL a free visit is left', pg_temp.card_of('s_free') || ' ' || pg_temp.kept('s7'), '1 20 0');
+
+  -- Naira, with the fee on top: N5,000 twice and N450. N7,500 names one, and
+  -- N2,500 is shared by the N5,450 left.
+  PERFORM pg_temp.person('s_fee'); PERFORM pg_temp.checkout('s8', 'ne', 's_fee', 2, NULL, 45000); PERFORM pg_temp.come('s81'); PERFORM pg_temp.come('s82'); PERFORM pg_temp.work();
+  PERFORM pg_temp.sent_back('s8', 750000);
+  PERFORM pg_temp.eq('S-FEE', pg_temp.kept('s8'), floor(500000 - 250000 * 500000::numeric / 545000)::text);
+  PERFORM pg_temp.eq('S-FEE-ALL', pg_temp.sent_back('s8', 295000) || ' ' || pg_temp.kept('s8') || ' ' || pg_temp.has('n', 's_fee', 'points'), 'refunded 0 0');
+
+  -- On its way changes nothing. Arrived, it counts. Failed after all, it doesn't.
+  PERFORM pg_temp.person('s_way'); PERFORM pg_temp.buy('s9', 'page', 's_way', 2); PERFORM pg_temp.come('s91'); PERFORM pg_temp.come('s92'); PERFORM pg_temp.work();
+  UPDATE public.orders SET stripe_payment_intent_id = 'pi_loy_way' WHERE id = pg_temp.u('s9');
+  INSERT INTO public.refunds(order_id, amount_cents, currency, reason, status, stripe_payment_intent_id, stripe_refund_id, metadata)
+  VALUES (pg_temp.u('s9'), 3000, 'USD', 'Dashboard-initiated refund (Stripe)', 'pending', 'pi_loy_way', 're_loy_way', '{"provider_pending_dashboard": true}') RETURNING id INTO v_refund;
+  PERFORM pg_temp.work(); PERFORM pg_temp.eq('S-PENDING', pg_temp.card_of('s_way'), '1 40');
+  PERFORM set_config('loyalty.note_ms', '', true); PERFORM public.biz_refund_order_commit_from_webhook(pg_temp.u('s9'), 're_loy_way', 3000, 'USD', NULL, NULL); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('S-ARRIVED', pg_temp.card_of('s_way'), '1 10');
+  PERFORM set_config('loyalty.note_ms', '', true); PERFORM public.biz_refund_order_commit_from_webhook(pg_temp.u('s9'), 're_loy_way', 3000, 'USD', NULL, NULL); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('S-TWICE told twice, counted once', pg_temp.card_of('s_way') || ' ' || pg_temp.kept('s9'), '1 10 1000');
+  PERFORM set_config('loyalty.note_ms', '', true); PERFORM public.issue_3645_apply_provider_refund_failure(v_refund, 'stripe', 're_loy_way', NULL, 3000, now()); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('S-FAILED', pg_temp.card_of('s_way') || ' ' || pg_temp.kept('s9'), '1 40 4000');
+END $t$;
+
+-- The note about it was lost. The sweep finds it, and until then the night says so.
+DO $t$
+BEGIN
+  PERFORM pg_temp.person('s_lost'); PERFORM pg_temp.buy('sl', 'page', 's_lost', 2); PERFORM pg_temp.come('sl1'); PERFORM pg_temp.come('sl2'); PERFORM pg_temp.work();
+  PERFORM pg_temp.sent_back('sl', 3000, false); DELETE FROM public.loyalty_queue WHERE done_at IS NULL; PERFORM pg_temp.sent_back('sl', 1000, false); DELETE FROM public.loyalty_queue WHERE done_at IS NULL;
+  PERFORM pg_temp.eq('S-LOST', pg_temp.card_of('s_lost'), '1 40');
+  PERFORM pg_temp.ok('S-NIGHT-YOUNG not within a day', NOT public.loyalty_nightly_check() ? 'refund_not_taken_back');
+  UPDATE public.refunds SET created_at = now() - interval '2 days', processed_at = now() - interval '2 days' WHERE order_id = pg_temp.u('sl');
+  PERFORM pg_temp.eq('S-NIGHT two tickets on two cards', public.loyalty_nightly_check()->>'refund_not_taken_back', '4');
+  PERFORM public.loyalty_sweep(); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('S-SWEEP', pg_temp.card_of('s_lost'), '0 0');
+  PERFORM pg_temp.ok('S-NIGHT-QUIET', NOT public.loyalty_nightly_check() ? 'refund_not_taken_back');
+END $t$;
+
+-- If loyalty_order_money itself were wrong, the sweep would agree with it. The
+-- night compares with the order's own total too.
+DO $t$
+DECLARE v text; v_n integer;
+BEGIN
+  PERFORM pg_temp.person('s_own'); PERFORM pg_temp.buy('so', 'page', 's_own', 2); PERFORM pg_temp.come('so1'); PERFORM pg_temp.come('so2'); PERFORM pg_temp.work();
+  BEGIN
+    CREATE OR REPLACE FUNCTION public.loyalty_order_money(p_order_id uuid) RETURNS TABLE(ticket_id uuid, paid bigint, kept bigint) LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS
+      $q$ SELECT t.id, l.unit_price_cents::bigint, l.unit_price_cents::bigint FROM public.tickets t JOIN public.order_line_items l ON l.id = t.order_line_item_id WHERE t.order_id = p_order_id $q$;
+    PERFORM pg_temp.sent_back('so', 3000);
+    UPDATE public.refunds SET created_at = now() - interval '2 days', processed_at = now() - interval '2 days' WHERE order_id = pg_temp.u('so');
+    v := (SELECT count(*)::text FROM public.loyalty_money_moved(pg_temp.u('b')) m WHERE m.ticket_id IN (pg_temp.u('so1'), pg_temp.u('so2'))) || ' ' || COALESCE(public.loyalty_nightly_check(pg_temp.card('b'))->>'refund_not_taken_back', 'quiet');
+    PERFORM pg_temp.sent_back('so', 1000);
+    UPDATE public.refunds SET created_at = now() - interval '2 days', processed_at = now() - interval '2 days' WHERE order_id = pg_temp.u('so');
+    v := v || ' ' || COALESCE(public.loyalty_nightly_check(pg_temp.card('b'))->>'refund_not_taken_back', 'quiet');
+    RAISE EXCEPTION USING ERRCODE = 'LOY01', MESSAGE = v;
+  EXCEPTION WHEN SQLSTATE 'LOY01' THEN v := SQLERRM;
+  END;
+  -- Part back: the points. All of it back: the points and the stamp.
+  PERFORM pg_temp.eq('S-NIGHT-OWN', v, '0 1 2');
+END $t$;
+
+-- Sixty orders, sent back in random sums until nothing is left: what is kept
+-- only goes down, is never below zero or above the money still paid, and ends at
+-- nothing with every sum given back.
+DO $t$
+DECLARE i integer; v uuid; v_line uuid; v_type uuid; v_left integer; v_kept bigint; v_was bigint; v_cents integer; v_tickets integer; v_sums integer := 0; n integer; q integer; v_price integer; v_fee integer;
+BEGIN
+  PERFORM setseed(0.5022);
+  FOR i IN 1..60 LOOP
+    v := gen_random_uuid(); v_left := 0; v_fee := (ARRAY[0, 0, 137, 450])[1 + floor(random() * 4)::integer];
+    INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_name, payment_status, payment_method, total_cents, currency, source, buyer_phone_e164)
+    VALUES (v, pg_temp.u('page'), pg_temp.u('s_own'), 'Buyer', 'paid', 'online_card', 1, 'USD', 'online_checkout', pg_temp.phone('s_own'));
+    FOR n IN 1..1 + floor(random() * 3)::integer LOOP
+      v_line := gen_random_uuid(); v_type := gen_random_uuid(); q := 1 + floor(random() * 3)::integer; v_price := CASE WHEN n > 1 AND random() < 0.2 THEN 0 ELSE 100 + floor(random() * 6000)::integer END;
+      INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, quantity_total, is_unlimited, available_online, available_in_person) VALUES (v_type, pg_temp.u('page'), 'Many ' || i || ' ' || n, v_price, 'USD', 50, false, true, true);
+      INSERT INTO public.order_line_items(id, order_id, ticket_type_id, quantity, unit_price_cents, total_cents) VALUES (v_line, v, v_type, q, v_price, q * v_price);
+      INSERT INTO public.tickets(id, order_id, order_line_item_id, ticket_type_id, event_id, qr_code, status, approval_status) SELECT gen_random_uuid(), v, v_line, v_type, pg_temp.u('page'), 'loy:' || gen_random_uuid(), 'valid', 'auto' FROM generate_series(1, q);
+      v_left := v_left + q * v_price;
+    END LOOP;
+    IF random() < 0.4 THEN
+      INSERT INTO public.order_add_on_line_items(order_id, ticket_type_id, add_on_name_at_order, ticket_type_name_at_order, quantity, unit_price_cents, total_cents) VALUES (v, v_type, 'Parking', 'Ticket', 1, 900, 900);
+      v_left := v_left + 900;
+    END IF;
+    v_left := v_left + v_fee; UPDATE public.orders SET total_cents = v_left WHERE id = v;
+    SELECT sum(m.kept) INTO v_was FROM public.loyalty_order_money(v) m;
+    WHILE v_left > 0 LOOP
+      v_cents := CASE WHEN random() < 0.25 THEN v_left ELSE LEAST(v_left, 1 + floor(random() * 4000)::integer) END;
+      PERFORM public.biz_refund_order_commit_from_webhook(v, 're_many_' || gen_random_uuid(), v_cents, 'USD', NULL, NULL);
+      v_left := v_left - v_cents; v_sums := v_sums + 1;
+      SELECT sum(m.kept), count(*) FILTER (WHERE m.kept < 0 OR m.kept > m.paid) INTO v_kept, v_tickets FROM public.loyalty_order_money(v) m;
+      IF v_kept > v_was OR v_kept > v_left OR v_tickets > 0 THEN RAISE EXCEPTION 'FAIL S-MANY order %: % sent back, % left, % kept, % before', i, v_cents, v_left, v_kept, v_was; END IF;
+      v_was := v_kept;
+    END LOOP;
+    IF v_was <> 0 THEN RAISE EXCEPTION 'FAIL S-MANY order %: all sent back, % kept', i, v_was; END IF;
+  END LOOP;
+  PERFORM pg_temp.ok('S-MANY ' || v_sums || ' sums over sixty orders', v_sums > 120);
 END $t$;
 
 ROLLBACK;
