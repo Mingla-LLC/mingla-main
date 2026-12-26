@@ -12,6 +12,7 @@
   "remove_friend_title": "友達を削除",
   "remove_friend_body": "{{name}}を友達から削除しますか？",
   "remove_friend_body_alt": "{{name}}を友達から削除してもよろしいですか？",
+  "remove_friend_body_paired": "{{name}}を友達から削除してもよろしいですか？ペアも解除され、お互いのために保存した日付は削除されます。",
   "muted_title": "友達をミュートしました",
   "muted_body": "{{name}}からの通知を受け取らなくなります。",
   "unmuted_title": "ミュートを解除しました",

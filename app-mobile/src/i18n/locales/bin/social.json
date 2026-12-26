@@ -90,6 +90,7 @@
   "blockTitle": "Mu {{name}} do?",
   "blockDescription": "Ne u gha mu ọghe do:",
   "blockBulletFriendsList": "A ma rhan iran kua vbe ebe ẹre ọre",
+  "blockBulletPairing": "If you're paired, you'll be unpaired and the dates you saved for each other will be deleted",
   "blockBulletMessage": "Iran i ghi gha tiẹ ọ ẹmwẹ",
   "blockBulletSearch": "Iran i ghi gha mwẹ ọ vbe iwa",
   "blockBulletCollaboration": "Ẹghẹ iwinna ne ọ re i ghi rhan",

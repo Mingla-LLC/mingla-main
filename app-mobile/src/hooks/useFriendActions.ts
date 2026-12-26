@@ -174,7 +174,10 @@ export function useFriendActions(args: UseFriendActionsArgs): FriendActionsApi {
   }, [isMuteLoading, friendUserId, friendName, mutedQuery]);
 
   const removeFriend = useCallback(() => {
-    Alert.alert("Remove friend", `Remove ${friendName} from your friends?`, [
+    const body = isPaired
+      ? `Remove ${friendName} from your friends? You'll be unpaired too, and the dates you saved for each other will be deleted.`
+      : `Remove ${friendName} from your friends?`;
+    Alert.alert("Remove friend", body, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -190,7 +193,7 @@ export function useFriendActions(args: UseFriendActionsArgs): FriendActionsApi {
         },
       },
     ]);
-  }, [friendName, friendUsername, currentUserId, friendUserId, removeFriendMutation]);
+  }, [friendName, friendUsername, currentUserId, friendUserId, isPaired, removeFriendMutation]);
 
   const openAddToSession = useCallback(() => setAddToSessionVisible(true), []);
   const closeAddToSession = useCallback(() => setAddToSessionVisible(false), []);

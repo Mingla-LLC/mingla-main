@@ -12,6 +12,7 @@
   "remove_friend_title": "移除好友",
   "remove_friend_body": "确定要将 {{name}} 从好友中移除吗？",
   "remove_friend_body_alt": "确定要移除好友 {{name}} 吗？",
+  "remove_friend_body_paired": "确定要移除好友 {{name}} 吗？你们的配对也会解除，为彼此保存的日期将被删除。",
   "muted_title": "好友已静音",
   "muted_body": "您将不再收到 {{name}} 的通知。",
   "unmuted_title": "好友已取消静音",

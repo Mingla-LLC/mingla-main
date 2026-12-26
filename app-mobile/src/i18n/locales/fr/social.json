@@ -90,6 +90,7 @@
   "blockTitle": "Bloquer {{name}} ?",
   "blockDescription": "Quand vous bloquez quelqu'un :",
   "blockBulletFriendsList": "Cette personne sera retirée de votre liste d'amis",
+  "blockBulletPairing": "Si vous êtes jumelés, le jumelage sera annulé et les dates enregistrées l'un pour l'autre seront supprimées",
   "blockBulletMessage": "Elle ne pourra plus vous envoyer de messages",
   "blockBulletSearch": "Elle ne pourra plus vous trouver dans la recherche",
   "blockBulletCollaboration": "Les sessions de collaboration existantes ne sont pas affectées",
