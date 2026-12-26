@@ -153,10 +153,10 @@ BEGIN
     SELECT jsonb_build_object('cardId', c.id, 'line', CASE WHEN g.kind = 'visits' THEN format('%s of %s visits', GREATEST(b.amount, 0), b.promise->>'visitsNeeded')
         ELSE public.loyalty_count(public.loyalty_can_spend(b.id), 'point', 'points') END, 'kind', g.kind,
         'have', CASE WHEN g.kind = 'visits' THEN GREATEST(b.amount, 0) ELSE public.loyalty_can_spend(b.id) END,
-        'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_now(g.id))->'rewards') END,
+        'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') END,
         -- What they are collecting towards: on their own deal for visits, the nearest price for points.
         'rewardTitle', CASE WHEN g.kind = 'visits' THEN b.promise->'rewards'->0->>'title' ELSE (SELECT x.value->>'title'
-          FROM jsonb_array_elements(public.loyalty_deal(public.loyalty_version_now(g.id))->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1) END) INTO v_mine
+          FROM jsonb_array_elements(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1) END) INTO v_mine
       FROM public.loyalty_holders h JOIN public.loyalty_balances b ON b.holder_id = h.id JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'
      WHERE h.card_id = c.id AND h.account_id = v_user ORDER BY g.kind DESC LIMIT 1;
   END IF;
@@ -165,52 +165,106 @@ END $fn$;
 
 -- ── The host's card ─────────────────────────────────────────────────────────
 -- Everyone on the list for an event who was not checked in, or was.
-CREATE FUNCTION public.loyalty_event_guests(p_event_id uuid) RETURNS TABLE(ref text, kind text, id uuid, name text, account_id uuid, came boolean, started boolean, ticket_type_id uuid, own_day date)
+CREATE FUNCTION public.loyalty_event_guests(p_event_id uuid) RETURNS TABLE(ref text, kind text, id uuid, name text, account_id uuid, came boolean, started boolean, ticket_type_id uuid, own_day date, came_at timestamptz, money_back boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT 'ticket:' || t.id, 'ticket', t.id, COALESCE(NULLIF(btrim(t.holder_name), ''), NULLIF(btrim(t.attendee_name), ''), NULLIF(btrim(o.buyer_name), ''), 'Guest'),
          CASE WHEN t.transfer_state = 'claimed' THEN t.holder_user_id ELSE o.buyer_user_id END, t.used_at IS NOT NULL,
          -- A ticket for a later date has not come yet. A pass for every date has.
          COALESCE(o.booked_start_at, d.start_at, '-infinity') <= now(), t.ticket_type_id,
          -- The day a ticket for one date or a booking is for. The rest go by the night asked about.
-         CASE WHEN o.event_date_id IS NOT NULL OR o.booked_start_at IS NOT NULL THEN public.loyalty_host_day(t.event_id, o.event_date_id, o.booked_start_at, now()) END
+         CASE WHEN o.event_date_id IS NOT NULL OR o.booked_start_at IS NOT NULL THEN public.loyalty_host_day(t.event_id, o.event_date_id, o.booked_start_at, now()) END, t.used_at,
+         -- Money may have gone back, so what was kept has to be worked out.
+         o.installment_plan_root OR o.payment_status NOT IN ('paid','pending') OR EXISTS (SELECT 1 FROM public.refunds r WHERE r.order_id = o.id)
+           OR EXISTS (SELECT 1 FROM public.stripe_disputes s WHERE s.order_id = o.id) OR EXISTS (SELECT 1 FROM public.paystack_disputes s WHERE s.order_id = o.id)
     FROM public.tickets t JOIN public.orders o ON o.id = t.order_id LEFT JOIN public.event_dates d ON d.id = o.event_date_id
    WHERE t.event_id = p_event_id AND t.status IN ('valid','used') AND t.approval_status IN ('auto','approved') AND public.issue_3281_order_admits(o.payment_status, o.cancelled_at)
   UNION ALL
-  SELECT 'rsvp:' || r.id, 'rsvp', r.id, COALESCE(NULLIF(btrim(r.guest_name), ''), 'Guest'), r.user_id, r.checked_in_at IS NOT NULL, true, NULL, NULL
+  SELECT 'rsvp:' || r.id, 'rsvp', r.id, COALESCE(NULLIF(btrim(r.guest_name), ''), 'Guest'), r.user_id, r.checked_in_at IS NOT NULL, true, NULL, NULL, r.checked_in_at, false
     FROM public.event_rsvps r WHERE r.event_id = p_event_id AND r.rsvp_status = 'going' AND r.approval_status = 'approved'
   UNION ALL
-  SELECT 'guest:' || x.id, 'rsvp_guest', x.id, COALESCE(NULLIF(btrim(x.name), ''), 'Guest'), CASE WHEN x.claimed_at IS NOT NULL THEN x.matched_user_id END, x.checked_in_at IS NOT NULL, true, NULL, NULL
+  SELECT 'guest:' || x.id, 'rsvp_guest', x.id, COALESCE(NULLIF(btrim(x.name), ''), 'Guest'), CASE WHEN x.claimed_at IS NOT NULL THEN x.matched_user_id END, x.checked_in_at IS NOT NULL, true, NULL, NULL, x.checked_in_at, false
     FROM public.event_rsvp_guests x JOIN public.event_rsvps r ON r.id = x.rsvp_id WHERE r.event_id = p_event_id AND r.rsvp_status = 'going' AND r.approval_status = 'approved'
 $fn$;
 
 -- Can this guest's visit on this day still be added by the host? The same day
--- rule at both ends: not before a program's first day, not after its last.
-CREATE FUNCTION public.loyalty_can_tick(p_card_id uuid, p_account_id uuid, p_event_id uuid, p_ticket_type_id uuid, p_day date, p_at timestamptz) RETURNS boolean
+-- rule at both ends: not before a program's first day, not after its last. With
+-- p_kind and p_id, a program that ticket already counts on is left out.
+CREATE FUNCTION public.loyalty_can_tick(p_card_id uuid, p_account_id uuid, p_event_id uuid, p_ticket_type_id uuid, p_day date, p_at timestamptz, p_kind text DEFAULT NULL, p_id uuid DEFAULT NULL) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_holder uuid; v_zone text;
+DECLARE v_holder uuid; v_zone text; v_brand uuid;
 BEGIN
-  SELECT public.loyalty_timezone(c.brand_id) INTO v_zone FROM public.loyalty_cards c WHERE c.id = p_card_id;
+  SELECT c.brand_id, public.loyalty_timezone(c.brand_id) INTO v_brand, v_zone FROM public.loyalty_cards c WHERE c.id = p_card_id;
   SELECT h.id INTO v_holder FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND h.account_id = p_account_id;
   RETURN EXISTS (SELECT 1 FROM public.loyalty_programs x WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing')
-     AND p_day >= (x.started_at AT TIME ZONE v_zone)::date AND public.loyalty_earns_on(x.last_earn_at, v_zone, p_day, p_at)
+     AND p_day >= (x.started_at AT TIME ZONE v_zone)::date AND public.loyalty_earns_on(v_brand, x.last_earn_at, p_day, p_at)
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.program_id = x.id AND s.kind = p_kind AND s.subject_id = p_id AND s.stands)
      AND (x.stage = 'live' OR EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.program_id = x.id AND b.holder_id = v_holder))
      AND public.loyalty_counts_for(v_holder, x.id, p_event_id, p_ticket_type_id));
 END $fn$;
 
--- Everyone on an event's list, with can: loyalty_can_tick for each. Guests who
--- hold the same thing on the same kind of ticket get one answer between them, so
--- a list of thousands is a few questions.
+-- The same for a guest with a history: checked in, counted somewhere, taken off
+-- or refunded. True only if ticking them would add something.
+CREATE FUNCTION public.loyalty_can_stamp(p_card_id uuid, p_kind text, p_id uuid, p_account_id uuid, p_event_id uuid, p_ticket_type_id uuid, p_day date, p_at timestamptz, p_came_at timestamptz) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; f record; s record; v_owner uuid; v_holder uuid; v_moved boolean := false;
+BEGIN
+  IF p_came_at IS NULL THEN
+    IF public.loyalty_spent(p_card_id, p_kind, p_id) OR NOT public.loyalty_can_tick(p_card_id, p_account_id, p_event_id, p_ticket_type_id, p_day, p_at, p_kind, p_id) THEN RETURN false; END IF;
+    RETURN (SELECT NOT (x.paid > 0 AND x.kept = 0) FROM public.loyalty_facts(p_kind, p_id) x);
+  END IF;
+  -- Checked in: the worker decides. Most have counted already, so ask that first.
+  IF NOT EXISTS (SELECT 1 FROM public.loyalty_programs x WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') AND p_came_at >= x.started_at
+      AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources z WHERE z.program_id = x.id AND z.kind = p_kind AND z.subject_id = p_id AND (z.stands OR z.removed_at IS NOT NULL))) THEN RETURN false; END IF;
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id;
+  SELECT * INTO f FROM public.loyalty_facts(p_kind, p_id);
+  IF c.host_left_at IS NOT NULL OR f.paid > 0 AND f.kept = 0 THEN RETURN false; END IF;
+  -- Whoever held it at the check-in, as in loyalty_reconcile.
+  f.account_id := COALESCE((SELECT q.account_id FROM public.loyalty_queue q WHERE q.subject_kind = p_kind AND q.subject_id = p_id AND q.action = 'earn'
+    AND q.source = (extract(epoch FROM p_came_at) * 1000000)::bigint::text), f.account_id);
+  SELECT h.account_id, NOT bool_or(z.stands) AND NOT bool_or(z.removed_at IS NOT NULL) AND h.account_id <> f.account_id INTO v_owner, v_moved
+    FROM public.loyalty_sources z JOIN public.loyalty_visits v ON v.id = z.visit_id JOIN public.loyalty_holders h ON h.id = v.holder_id WHERE z.kind = p_kind AND z.subject_id = p_id GROUP BY h.account_id;
+  IF v_owner IS NULL OR v_moved THEN
+    IF NOT COALESCE(v_moved, false) AND public.loyalty_spent(p_card_id, p_kind, p_id) THEN RETURN false; END IF;
+    IF p_came_at >= c.clock_stopped_since OR EXISTS (SELECT 1 FROM public.loyalty_pauses z WHERE z.card_id = c.id AND p_came_at >= z.from_at AND p_came_at < z.to_at) THEN RETURN false; END IF;
+    IF NOT public.loyalty_may_earn(c.brand_id, p_event_id, f.account_id) THEN RETURN false; END IF;
+    v_owner := f.account_id;
+  END IF;
+  SELECT h.id INTO v_holder FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND h.account_id = v_owner;
+  FOR g IN SELECT * FROM public.loyalty_programs x WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') LOOP
+    SELECT z.stands, z.removed_at, z.by_hand, z.checked_in_at INTO s FROM public.loyalty_sources z WHERE z.program_id = g.id AND z.kind = p_kind AND z.subject_id = p_id;
+    IF NOT FOUND OR v_moved THEN
+      IF public.loyalty_scan_counts(g, c.brand_id, v_holder, p_event_id, f.ticket_type_id, f.host_day, p_came_at) THEN RETURN true; END IF;
+    ELSIF NOT s.stands AND s.removed_at IS NULL AND (s.by_hand OR p_came_at = s.checked_in_at OR public.loyalty_earns_on(c.brand_id, g.last_earn_at, f.host_day, p_came_at, p_came_at)) THEN RETURN true;
+    END IF;
+  END LOOP;
+  RETURN false;
+END $fn$;
+
+-- Everyone on an event's list, with can: would ticking them add something? The
+-- list and the number on the host's card both read it from here. Guests with no
+-- history who hold the same thing on the same kind of ticket get one answer
+-- between them, so a list of thousands is a few questions.
 CREATE FUNCTION public.loyalty_night_guests(p_card_id uuid, p_event_id uuid, p_day date, p_at timestamptz)
-RETURNS TABLE(ref text, kind text, id uuid, name text, account_id uuid, came boolean, started boolean, day date, can boolean)
+RETURNS TABLE(ref text, kind text, id uuid, name text, account_id uuid, came boolean, stamped boolean, can boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  WITH g AS MATERIALIZED (SELECT q.*, COALESCE(q.own_day, p_day) AS day, COALESCE(q.ticket_type_id::text, '') AS type_key,
-      COALESCE((SELECT jsonb_agg(jsonb_build_array(b.program_id, b.promise IS NULL, b.promise->'counts', b.ahead->-1 IS NULL, b.ahead->-1->'counts') ORDER BY b.program_id)
-         FROM public.loyalty_holders h JOIN public.loyalty_balances b ON b.holder_id = h.id WHERE h.card_id = p_card_id AND h.account_id = q.account_id), '[]') AS holds
-      FROM public.loyalty_event_guests(p_event_id) q),
+  WITH q AS MATERIALIZED (SELECT * FROM public.loyalty_event_guests(p_event_id)),
+  -- What each holds, gathered once for the whole list.
+  b AS MATERIALIZED (SELECT h.account_id, jsonb_agg(jsonb_build_array(b.program_id, b.promise IS NULL, b.promise->'counts', b.ahead->-1 IS NULL, b.ahead->-1->'counts') ORDER BY b.program_id) AS holds
+      FROM public.loyalty_holders h JOIN public.loyalty_balances b ON b.holder_id = h.id WHERE h.card_id = p_card_id AND h.account_id = ANY (ARRAY(SELECT q.account_id FROM q)) GROUP BY h.account_id),
+  g AS MATERIALIZED (SELECT q.*, COALESCE(q.own_day, p_day) AS day, COALESCE(q.ticket_type_id::text, '') AS type_key,
+      COALESCE(b.holds, '[]') AS holds,
+      EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = q.kind AND s.subject_id = q.id AND s.stands) AS stamped,
+      q.came OR q.money_back OR EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = q.kind AND s.subject_id = q.id) OR public.loyalty_spent(p_card_id, q.kind, q.id) AS known
+      FROM q LEFT JOIN b ON b.account_id = q.account_id),
   k AS MATERIALIZED (SELECT x.type_key, x.day, x.holds, public.loyalty_can_tick(p_card_id, x.who, p_event_id, NULLIF(x.type_key, '')::uuid, x.day, p_at) AS can
-      FROM (SELECT g.type_key, g.day, g.holds, min(g.account_id::text)::uuid AS who FROM g WHERE g.account_id IS NOT NULL GROUP BY 1, 2, 3) x)
-  SELECT g.ref, g.kind, g.id, g.name, g.account_id, g.came, g.started, g.day, g.account_id IS NOT NULL AND k.can
-    FROM g LEFT JOIN k ON k.type_key = g.type_key AND k.day = g.day AND k.holds = g.holds
+      FROM (SELECT g.type_key, g.day, g.holds, min(g.account_id::text)::uuid AS who FROM g WHERE g.account_id IS NOT NULL AND g.started AND NOT g.known GROUP BY 1, 2, 3) x),
+  m AS MATERIALIZED (SELECT x AS id FROM public.loyalty_who_may_earn((SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = p_card_id), p_event_id, ARRAY(SELECT DISTINCT g.account_id FROM g WHERE g.account_id IS NOT NULL)) x)
+  SELECT g.ref, g.kind, g.id, g.name, g.account_id, g.came, g.stamped,
+         -- In turn, so nothing slow is asked about someone already ruled out.
+         CASE WHEN g.account_id IS NULL OR g.account_id = auth.uid() OR NOT (g.started OR g.came) OR c.clock_stopped_since IS NOT NULL THEN false
+              WHEN NOT CASE WHEN g.known THEN public.loyalty_can_stamp(p_card_id, g.kind, g.id, g.account_id, p_event_id, g.ticket_type_id, g.day, p_at, g.came_at) ELSE COALESCE(k.can, false) END THEN false
+              ELSE m.id IS NOT NULL END
+    FROM g JOIN public.loyalty_cards c ON c.id = p_card_id LEFT JOIN k ON k.type_key = g.type_key AND k.day = g.day AND k.holds = g.holds LEFT JOIN m ON m.id = g.account_id
 $fn$;
 
 -- The night "Who came?" is about: the last one that began, and when asking stops: at the end of the seventh day after it.
@@ -222,23 +276,24 @@ $fn$;
 
 CREATE FUNCTION public.loyalty_host_view(p_brand_id uuid, p_role text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE; v_currency text := public.loyalty_brand_currency(p_brand_id); v_programs jsonb; v_came jsonb := '[]'; v_total record; v_usual jsonb := public.loyalty_usual_spend(p_brand_id, v_currency); v_live boolean; v_name text; v_zone text := public.loyalty_timezone(p_brand_id);
+DECLARE c public.loyalty_cards%ROWTYPE; v_currency text := public.loyalty_brand_currency(p_brand_id); v_programs jsonb; v_came jsonb := '[]'; v_total record; v_usual jsonb := public.loyalty_usual_spend(p_brand_id, v_currency); v_live boolean; v_name text; v_zone text := public.loyalty_timezone(p_brand_id); v_first date; e record; v_n integer;
 BEGIN
   SELECT * INTO c FROM public.loyalty_cards WHERE brand_id = p_brand_id;
   SELECT name INTO v_name FROM public.brands WHERE id = p_brand_id;
-  SELECT COALESCE(jsonb_agg(public.loyalty_host_program(g.id, v_usual) ORDER BY g.stage = 'closed', g.kind DESC, g.created_at DESC), '[]'), bool_or(g.stage = 'live')
-    INTO v_programs, v_live FROM public.loyalty_programs g WHERE g.card_id = c.id;
-  IF v_live THEN
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('eventId', x.id, 'title', x.title, 'on', x.day, 'waiting', x.n) ORDER BY x.start_at DESC), '[]') INTO v_came FROM (
-      SELECT e.id, e.title, n.start_at, w.day,
-             (SELECT count(*) FROM public.loyalty_night_guests(c.id, e.id, w.day, n.start_at) q WHERE NOT q.came AND q.started AND q.can
-               AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = q.kind AND s.subject_id = q.id AND s.stands)) AS n
-        FROM public.events e CROSS JOIN LATERAL public.loyalty_last_night(e.id) n CROSS JOIN LATERAL (SELECT public.loyalty_host_day(e.id, n.event_date_id, NULL, n.start_at) AS day) w
-       WHERE e.brand_id = p_brand_id AND e.deleted_at IS NULL AND e.event_type <> 'trip' AND e.status <> 'cancelled' AND n.closes_at > now() AND n.end_at < now()
-         -- One from before every program that is running can't add anything, whoever came.
-         AND w.day >= (SELECT (min(g.started_at) AT TIME ZONE v_zone)::date FROM public.loyalty_programs g WHERE g.card_id = c.id AND g.stage IN ('live','stopped','closing'))
-       ORDER BY n.start_at DESC LIMIT 5) x WHERE x.n > 0;
-  END IF;
+  SELECT COALESCE(jsonb_agg(public.loyalty_host_program(g.id, v_usual) ORDER BY g.stage = 'closed', g.kind DESC, g.created_at DESC), '[]'), bool_or(g.stage = 'live'),
+         (min(g.started_at) FILTER (WHERE g.stage IN ('live','stopped','closing')) AT TIME ZONE v_zone)::date
+    INTO v_programs, v_live, v_first FROM public.loyalty_programs g WHERE g.card_id = c.id;
+  -- "Who came?", for the newest five nights where the list can still stamp
+  -- someone. The number is everyone the list would let the host tick.
+  FOR e IN SELECT x.id, x.title, n.start_at, w.day FROM public.events x CROSS JOIN LATERAL public.loyalty_last_night(x.id) n
+             CROSS JOIN LATERAL (SELECT public.loyalty_host_day(x.id, n.event_date_id, NULL, n.start_at) AS day) w
+            WHERE x.brand_id = p_brand_id AND x.deleted_at IS NULL AND x.event_type <> 'trip' AND x.status <> 'cancelled' AND n.closes_at > now() AND n.end_at < now()
+              -- One from before every program that is running can't add anything, whoever came.
+              AND w.day >= v_first ORDER BY n.start_at DESC, x.id LOOP
+    SELECT count(*) INTO v_n FROM public.loyalty_night_guests(c.id, e.id, e.day, e.start_at) q WHERE q.can AND NOT q.stamped;
+    IF v_n > 0 THEN v_came := v_came || jsonb_build_object('eventId', e.id, 'title', e.title, 'on', e.day, 'waiting', v_n); END IF;
+    EXIT WHEN jsonb_array_length(v_came) = 5;
+  END LOOP;
   SELECT num, den INTO v_total FROM public.loyalty_card_share(p_brand_id, '{}', v_usual);
   RETURN jsonb_build_object('cardId', c.id, 'brandId', p_brand_id, 'brandName', COALESCE(v_name, c.brand_name), 'currency', COALESCE(c.currency, v_currency),
     'stepMinor', public.loyalty_step(COALESCE(c.currency, v_currency)),
@@ -277,7 +332,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
       'programs', (SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', g.id, 'kind', g.kind, 'round', b.round, 'have', GREATEST(b.amount, 0),
           'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END) ORDER BY g.kind DESC), '[]')
         FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'
-        JOIN public.loyalty_program_versions v ON v.id = public.loyalty_version_now(g.id) WHERE b.holder_id = h.id))
+        JOIN public.loyalty_program_versions v ON v.id = CASE WHEN g.kind = 'points' THEN public.loyalty_version_for(g.id, NULL, h.account_id) ELSE public.loyalty_version_now(g.id) END WHERE b.holder_id = h.id))
     || CASE WHEN p_full THEN jsonb_build_object('history', public.loyalty_history(h.id, true),
       'rewards', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', r.state, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
           'endsOn', d.ends_on, 'expiresAt', public.loyalty_day_end(d.ends_on::timestamp AT TIME ZONE d.zone, d.zone)) ORDER BY r.created_at DESC), '[]')
@@ -316,16 +371,17 @@ END $fn$;
 -- Counts one ticket or RSVP as if it had been checked in, without touching it.
 CREATE FUNCTION public.loyalty_tick(p_card_id uuid, p_account_id uuid, p_kind text, p_id uuid, p_day date, p_at timestamptz, p_by uuid, p_reason text) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE h public.loyalty_holders%ROWTYPE; g record; v_type uuid; v_event uuid; v_n integer := 0; v_zone text := public.loyalty_timezone((SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = p_card_id));
+DECLARE h public.loyalty_holders%ROWTYPE; g record; v_type uuid; v_event uuid; v_back boolean; v_n integer := 0; v_brand uuid := (SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = p_card_id); v_zone text := public.loyalty_timezone(v_brand);
 BEGIN
   IF public.loyalty_spent(p_card_id, p_kind, p_id) THEN RETURN false; END IF;
   PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = p_card_id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
-  SELECT f.ticket_type_id, f.event_id INTO v_type, v_event FROM public.loyalty_facts(p_kind, p_id) f;
-  IF NOT public.loyalty_can_tick(p_card_id, p_account_id, v_event, v_type, p_day, p_at) THEN RETURN false; END IF;
+  SELECT f.ticket_type_id, f.event_id, f.paid > 0 AND f.kept = 0 INTO v_type, v_event, v_back FROM public.loyalty_facts(p_kind, p_id) f;
+  -- Refunded in full: it would never stand.
+  IF v_back OR NOT public.loyalty_can_tick(p_card_id, p_account_id, v_event, v_type, p_day, p_at, p_kind, p_id) THEN RETURN false; END IF;
   h := public.loyalty_hold_card(p_card_id, p_account_id);
   FOR g IN SELECT x.*, b.id AS balance_id
              FROM public.loyalty_programs x LEFT JOIN public.loyalty_balances b ON b.program_id = x.id AND b.holder_id = h.id
-            WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') AND public.loyalty_earns_on(x.last_earn_at, v_zone, p_day, p_at) AND p_day >= (x.started_at AT TIME ZONE v_zone)::date LOOP
+            WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') AND public.loyalty_earns_on(v_brand, x.last_earn_at, p_day, p_at) AND p_day >= (x.started_at AT TIME ZONE v_zone)::date LOOP
     CONTINUE WHEN g.balance_id IS NULL AND g.stage <> 'live' OR NOT public.loyalty_counts_for(h.id, g.id, v_event, v_type);
     INSERT INTO public.loyalty_sources(visit_id, program_id, kind, subject_id, event_id, checked_in_at, by_hand, by_user, reason, stands)
     VALUES (public.loyalty_open_visit(h.id, g.id, p_day), g.id, p_kind, p_id, v_event, p_at, true, p_by, p_reason, false)
@@ -345,7 +401,7 @@ $fn$;
 -- nothing behind it, it is a plain visit.
 CREATE FUNCTION public.loyalty_add_day(p_holder_id uuid, p_day date, p_by uuid, p_reason text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE h public.loyalty_holders%ROWTYPE; c public.loyalty_cards%ROWTYPE; x record; g record; v_any boolean := false; v_spent boolean := false; v_new uuid := gen_random_uuid(); v_visit uuid; v_at timestamptz; v_today date; v_zone text;
+DECLARE h public.loyalty_holders%ROWTYPE; c public.loyalty_cards%ROWTYPE; x record; g record; v_any boolean := false; v_spent boolean := false; v_new uuid := gen_random_uuid(); v_visit uuid; v_at timestamptz; v_today date; v_zone text; v_last date;
 BEGIN
   SELECT * INTO h FROM public.loyalty_holders WHERE id = p_holder_id;
   SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
@@ -365,7 +421,9 @@ BEGIN
   v_at := LEAST(now(), (p_day + time '20:00') AT TIME ZONE public.loyalty_timezone(c.brand_id));
   -- Something a manager took off that day goes back on.
   FOR x IN SELECT DISTINCT s.kind, s.subject_id FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id WHERE v.holder_id = h.id AND v.host_day = p_day AND s.removed_at IS NOT NULL LOOP
-    UPDATE public.loyalty_sources SET removed_at = NULL, by_hand = true, by_user = p_by, reason = p_reason, stands = (kind = 'hand') WHERE kind = x.kind AND subject_id = x.subject_id;
+    UPDATE public.loyalty_sources s SET removed_at = NULL, by_hand = true, by_user = p_by, reason = p_reason, stands = (s.kind = 'hand') FROM public.loyalty_programs p
+     WHERE s.kind = x.kind AND s.subject_id = x.subject_id AND p.id = s.program_id AND p.stage IN ('live','stopped','closing') AND public.loyalty_earns_on(c.brand_id, p.last_earn_at, p_day, v_at);
+    CONTINUE WHEN NOT FOUND;
     IF x.kind = 'hand' THEN PERFORM public.loyalty_settle_visit(s.visit_id) FROM (SELECT DISTINCT visit_id FROM public.loyalty_sources WHERE kind = 'hand' AND subject_id = x.subject_id) s;
     ELSE PERFORM public.loyalty_reconcile(x.kind, x.subject_id); END IF;
     v_any := true;
@@ -389,7 +447,7 @@ BEGIN
     -- That night already counted, on a card that is gone or in a head start.
     IF v_spent THEN PERFORM public.loyalty_refuse('day_taken'); END IF;
     v_any := false;
-    FOR g IN SELECT p.id, p.kind FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing') AND public.loyalty_earns_on(p.last_earn_at, v_zone, p_day, v_at)
+    FOR g IN SELECT p.id, p.kind FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing') AND public.loyalty_earns_on(c.brand_id, p.last_earn_at, p_day, v_at)
         AND p_day >= (p.started_at AT TIME ZONE v_zone)::date AND (p.stage = 'live' OR EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.program_id = p.id AND b.holder_id = h.id))
         AND (p.kind = 'visits' OR NOT EXISTS (SELECT 1 FROM public.loyalty_programs q WHERE q.card_id = c.id AND q.kind = 'visits' AND q.stage IN ('live','stopped','closing')
           AND p_day >= (q.started_at AT TIME ZONE v_zone)::date)) LOOP
@@ -398,7 +456,17 @@ BEGIN
       PERFORM public.loyalty_settle_visit(v_visit);
       v_any := true;
     END LOOP;
-    IF NOT v_any THEN PERFORM public.loyalty_refuse('wrong_stage'); END IF;
+    IF NOT v_any THEN
+      -- Why not, in words the host can act on.
+      SELECT max(public.loyalty_last_on(c.brand_id, p.last_earn_at)) INTO v_last FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage = 'closing'
+         AND p_day >= (p.started_at AT TIME ZONE v_zone)::date AND NOT public.loyalty_earns_on(c.brand_id, p.last_earn_at, p_day, v_at);
+      IF p_day > v_last THEN
+        PERFORM public.loyalty_refuse('too_late', jsonb_build_object('message', format('The last day to earn was %s, so a later visit can’t be added.', public.loyalty_day_words(v_last))));
+      ELSIF v_last IS NOT NULL THEN
+        PERFORM public.loyalty_refuse('too_late', jsonb_build_object('message', format('The last day to earn was %s. A visit up to then can be added for 30 days after the visit.', public.loyalty_day_words(v_last))));
+      END IF;
+      PERFORM public.loyalty_refuse('wrong_stage');
+    END IF;
   END IF;
   PERFORM public.loyalty_visit_dates(h.id);
 END $fn$;
@@ -468,8 +536,7 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('ok', true, 'attendance', jsonb_build_object('eventId', e.id, 'title', e.title, 'on', v_day, 'closesOn', (n.closes_at AT TIME ZONE public.loyalty_timezone(e.brand_id))::date, 'closesAt', n.closes_at, 'added', v_added,
     'guests', (SELECT COALESCE(jsonb_agg(jsonb_build_object('ref', x.ref, 'name', x.name, 'checkedIn', x.came,
-        'stamped', EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = x.kind AND s.subject_id = x.id AND s.stands),
-        'canStamp', (x.started OR x.came) AND x.can AND x.account_id <> v_user AND public.loyalty_may_earn(e.brand_id, e.id, x.account_id)) ORDER BY x.came, lower(x.name), x.ref), '[]')
+        'stamped', x.stamped, 'canStamp', x.can) ORDER BY x.came, lower(x.name), x.ref), '[]')
       FROM public.loyalty_night_guests(c.id, e.id, v_day, n.start_at) x)));
 EXCEPTION WHEN SQLSTATE 'LY001' THEN
   GET STACKED DIAGNOSTICS v_code = MESSAGE_TEXT, v_more = PG_EXCEPTION_DETAIL;

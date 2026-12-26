@@ -1,20 +1,28 @@
 \set ON_ERROR_STOP on
 
 -- #5022: a last day includes the whole of that day where the host is, and an
--- event that began on it counts past midnight. "Who came?" leaves out events
--- from before the card could count them, and a second "Can't give" changes
--- nothing. Everything rolls back.
+-- event with that date counts until it is over, wherever it is. A visit can be
+-- added for 30 days after it. "Who came?" counts exactly the guests a tick would
+-- add something for, and a second "Can't give" changes nothing. Everything rolls
+-- back.
 --
 -- FAILS-ON-REVERT: compare a last day with the clock alone in
 -- loyalty_still_open and N-USE, N-GIVE and M-USE fail; drop the event half of
--- loyalty_open_from and P- and N- fail; go back to the exact moment in
--- loyalty_earns_on and M-EARN, M-LATE and N-EARN fail; let the care round use
--- today alone and N-KEPT and N-CLOSING fail; take the price from
--- loyalty_version_now at the door and V-OLD fails; move dates by the exact
--- moment in loyalty_move_dates and S-MOVED fails; drop loyalty_can_tick from the
--- list or the count and W-BEFORE fails; take the exact moment in
--- loyalty_can_earn and M-SHARE fails; drop the repeat check from
--- loyalty_reward_give and R-AGAIN fails.
+-- loyalty_open_from and P-, N- and A-RANDOM fail; look there only at events that
+-- have begun and A-WEST, A-FORWARD and A-RANDOM fail; wait there for the event's
+-- own day to begin and A-WEST fails; go back to the exact moment in
+-- loyalty_earns_on and M-EARN and N-EARN fail; drop its 30 days and L-HAND,
+-- L-ASKED, L-BACK and L-TICKET fail; put a day back in loyalty_add_day without
+-- asking it and L-BACK fails; leave the 30 days out of loyalty_can_earn and
+-- N-SHARE and A-RANDOM fail; let the care round use today alone and N-KEPT and
+-- N-CLOSING fail; take the price from loyalty_version_now at the door and V-OLD
+-- fails; move dates by the exact moment in loyalty_move_dates and S-MOVED fails;
+-- drop the first day from loyalty_can_tick and W-BEFORE and G-RANDOM fail; leave
+-- loyalty_who_may_earn out of loyalty_night_guests and G-TEAM fails; answer
+-- loyalty_can_stamp with loyalty_can_tick alone and G-RANDOM fails; look only at
+-- live programs in loyalty_host_view and G-STOPPING fails; drop the repeat check
+-- from loyalty_reward_give_once and R-AGAIN fails; look only at the latest
+-- refusal there and R-TWO-DOORS fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-WHOLE-LAST-DAY | issue #5022 | a last day to earn, use or keep something is never over before that day ends in the host's time zone, an event that began on or before it still counts past midnight, and every screen is sent the same plain date (this whole suite)
 
@@ -63,7 +71,8 @@ BEGIN
   PERFORM pg_temp.eq('P-PLAIN the plain day asks about no event', (public.loyalty_open_from(v, p_nights => false, p_at => '2027-03-14 01:30-05') AT TIME ZONE ny)::text, '2027-03-14 00:00:00');
   PERFORM pg_temp.home('ny', 'Africa/Lagos');
   PERFORM pg_temp.eq('P-LAGOS their day starts an hour before UTC''s', public.loyalty_open_from(v, p_at => '2027-05-01 23:30+00')::text, ('2027-05-01 23:00+00'::timestamptz)::text);
-  PERFORM pg_temp.eq('E-DAY by the event''s day, or never sooner than the moment', (SELECT string_agg(public.loyalty_earns_on(x.last, ny, x.day, x.at)::text, ' ' ORDER BY x.n) FROM (VALUES
+  PERFORM pg_temp.home('ny', ny);
+  PERFORM pg_temp.eq('E-DAY by the event''s day, or never sooner than the moment', (SELECT string_agg(public.loyalty_earns_on(v, x.last, x.day, x.at, x.at)::text, ' ' ORDER BY x.n) FROM (VALUES
     (1, '2027-03-13 10:00-05'::timestamptz, '2027-03-13'::date, '2027-03-13 21:00-05'::timestamptz), (2, '2027-03-13 10:00-05', '2027-03-13', '2027-03-14 01:30-05'),
     (3, '2027-03-13 10:00-05', '2027-03-14', '2027-03-14 01:30-05'), (4, '2027-03-13 10:00-05', '2027-03-14', '2027-03-13 09:59-05'), (5, NULL, '2027-03-14', '2027-03-14 01:30-05')) x(n, last, day, at)), 'true true false true true');
 END $t$;
@@ -141,7 +150,11 @@ BEGIN
   PERFORM pg_temp.eq('M-CLOSES-ON seven whole days', (r->>'closesOn') || ' ' || ((r->>'closesAt')::timestamptz = public.loyalty_day_end(pg_temp.t('n', 6, '12:00'), z)), pg_temp.day('n', 6) || ' true');
   PERFORM pg_temp.as_a('n_owner', format('public.loyalty_attendance(%L, ARRAY[%L])', pg_temp.u('nn'), 'ticket:' || pg_temp.u('nj1')));
   PERFORM pg_temp.eq('M-LATE and it lands', pg_temp.has('n', 'jon')::text, '2');
-  PERFORM pg_temp.ok('N-SHARE until then', NOT public.loyalty_can_earn(pg_temp.prog('n', 'visits')));
+  PERFORM pg_temp.ok('N-SHARE still, while that night can be added', public.loyalty_can_earn(pg_temp.prog('n', 'visits')));
+  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t('n', -30, '09:00') WHERE id = pg_temp.prog('n', 'visits');
+  PERFORM pg_temp.ok('N-SHARE on the thirtieth day', public.loyalty_can_earn(pg_temp.prog('n', 'visits')));
+  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t('n', -31, '23:00') WHERE id = pg_temp.prog('n', 'visits');
+  PERFORM pg_temp.ok('N-SHARE not on the one after', NOT public.loyalty_can_earn(pg_temp.prog('n', 'visits')));
   PERFORM pg_temp.care();
   PERFORM pg_temp.eq('N-OVER with nothing on, yesterday is over', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('n', 'points')) || ' ' || (SELECT state FROM public.loyalty_rewards WHERE id = s), 'closed expired');
 END $t$;
@@ -223,6 +236,224 @@ BEGIN
   PERFORM pg_temp.use('oz', v); PERFORM pg_temp.give('r_scanner', 'rn', v, 'cant');
   PERFORM pg_temp.eq('R-NEW-HOLD a new hold is a new refusal', (SELECT count(*) FROM public.loyalty_reward_events WHERE reward_id = v AND kind = 'refused') || ' ' || (SELECT expires_at - now() FROM public.loyalty_rewards WHERE id = v), '2 30 days');
   PERFORM pg_temp.eq('R-GIVE and it can still be given', pg_temp.give('r_scanner', 'rn', v), 'true');
+END $t$;
+
+-- ── An event in another time zone ───────────────────────────────────────────
+-- The host's midnight comes first when the event is further west: the event
+-- still has the old date, and may not have begun.
+DO $t$
+DECLARE v uuid; x record; v_bad text := ''; v_n integer := 0; v_was timestamptz; v_is timestamptz; v_at timestamptz; b text; e text; d timestamptz; k integer;
+  zones text[] := ARRAY[NULL, 'Africa/Lagos', 'America/New_York', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Europe/London', 'Asia/Kolkata'];
+  days text[] := ARRAY['2027-03-13','2027-03-14','2027-11-06','2027-11-07','2027-03-27','2027-10-30','2027-06-15','2027-12-31'];
+BEGIN
+  PERFORM pg_temp.brand('aw'); PERFORM pg_temp.event('awe', 'aw'); PERFORM pg_temp.person('una'); PERFORM pg_temp.buy('au', 'awe', 'una'); v := pg_temp.u('aw');
+  FOR x IN SELECT * FROM (VALUES
+    ('New York host, 21:30 in Los Angeles', 'America/New_York', 'America/Los_Angeles', '2027-03-10 21:30-08'::timestamptz, '2027-03-11 00:05-05'::timestamptz, '2027-03-10'),
+    ('and long after it ends', 'America/New_York', 'America/Los_Angeles', '2027-03-10 21:30-08', '2027-03-11 16:31-05', '2027-03-11'),
+    ('over the clock change', 'America/New_York', 'America/Los_Angeles', '2027-03-13 21:30-08', '2027-03-14 00:05-05', '2027-03-13'),
+    ('no zone, 20:00 in New York', NULL, 'America/New_York', '2027-03-10 20:00-05', '2027-03-11 00:05+00', '2027-03-10'),
+    ('Lagos host, 22:00 in New York', 'Africa/Lagos', 'America/New_York', '2027-03-10 22:00-05', '2027-03-11 00:05+01', '2027-03-10'),
+    ('a whole day apart', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', '2027-03-10 22:00-11', '2027-03-11 00:05+14', '2027-03-10'),
+    ('an event further east began on the host''s next day', 'America/Los_Angeles', 'Africa/Lagos', '2027-03-11 00:30+01', '2027-03-10 20:00-08', '2027-03-10'),
+    ('and does not hold the day before open', 'America/Los_Angeles', 'Africa/Lagos', '2027-03-11 00:30+01', '2027-03-11 00:05-08', '2027-03-11')) q(what, host, there, starts, at, want) LOOP
+    PERFORM pg_temp.home('aw', x.host); PERFORM pg_temp.at('awe', x.starts, x.starts + interval '4 hours', x.there);
+    PERFORM pg_temp.eq('A-WEST ' || x.what, (SELECT string_agg(DISTINCT (o AT TIME ZONE public.loyalty_timezone(v))::date::text, ' ') FROM unnest(ARRAY[
+      public.loyalty_open_from(v, pg_temp.u('awe'), NULL, true, x.at), public.loyalty_open_from(v, NULL, pg_temp.u('una'), true, x.at), public.loyalty_open_from(v, NULL, NULL, true, x.at)]) o), x.want);
+  END LOOP;
+  -- Hour by hour it only moves on, so a price never goes back and nothing ended opens again.
+  PERFORM setseed(0.5022);
+  FOR i IN 1..60 LOOP
+    b := zones[1 + floor(random() * 8)]; e := COALESCE(zones[1 + floor(random() * 8)], 'UTC');
+    d := (days[1 + floor(random() * 8)]::date + make_interval(hours => floor(random() * 24)::integer)) AT TIME ZONE e;
+    PERFORM pg_temp.home('aw', b); PERFORM pg_temp.at('awe', d, d + make_interval(hours => (ARRAY[2,6,30,80])[1 + floor(random() * 4)]), e);
+    FOR k IN 1..3 LOOP
+      v_was := NULL;
+      FOR h IN -60..120 LOOP
+        v_at := d + make_interval(hours => h, mins => 7); v_n := v_n + 1;
+        v_is := public.loyalty_open_from(v, CASE k WHEN 1 THEN pg_temp.u('awe') END, CASE k WHEN 2 THEN pg_temp.u('una') END, true, v_at);
+        IF v_is < v_was THEN v_bad := v_bad || format('[%s %s %s %s] ', b, e, k, v_at); END IF;
+        v_was := v_is;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  PERFORM pg_temp.eq('A-FORWARD in ' || v_n || ' hours', left(v_bad, 600), '');
+END $t$;
+
+-- Every place that asks about a last day, against a plain sum of the dates.
+DO $t$
+DECLARE
+  zones text[] := ARRAY[NULL, 'Africa/Lagos', 'America/New_York', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Europe/London', 'Asia/Kolkata'];
+  bz text; ez text; st timestamptz; en timestamptz; lt timestamptz; today date; v_last date; ed date; v_day boolean; v_night boolean; v_on boolean; v_west integer := 0; v_n integer := 0; v_open integer := 0;
+  v_bad text := ''; got text; want text; r1 uuid; r2 uuid; g uuid; gv uuid; ago integer; x record;
+BEGIN
+  PERFORM pg_temp.brand('ar'); PERFORM pg_temp.live('ar', pg_temp.draft('visits', 3)); PERFORM pg_temp.live('ar', pg_temp.draft('points', NULL, 200));
+  PERFORM pg_temp.event('are', 'ar'); PERFORM pg_temp.person('abe'); PERFORM pg_temp.person('bo'); PERFORM pg_temp.person('cy');
+  PERFORM pg_temp.stamps('ar', 'abe', 3, 5); PERFORM pg_temp.stamps('ar', 'bo', 3, 5); PERFORM pg_temp.stamps('ar', 'cy', 1, 5);
+  PERFORM pg_temp.buy('ara', 'are', 'abe'); PERFORM pg_temp.buy('arc', 'are', 'cy');
+  r1 := pg_temp.reward('ar', 'abe'); r2 := pg_temp.reward('ar', 'bo'); g := pg_temp.prog('ar', 'points'); gv := pg_temp.prog('ar', 'visits');
+  PERFORM pg_temp.event('arp', 'ar', interval '10 days'); PERFORM pg_temp.buy('arb', 'arp', 'bo', 1, 22000); PERFORM pg_temp.come('arb1', interval '10 days'); PERFORM pg_temp.work();
+  PERFORM pg_temp.save('ar', pg_temp.draft('points', NULL, 260));
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.loyalty_program_versions SET made_at = now() - interval '95 days', starts_at = now() - interval '95 days' WHERE program_id = g AND number = 1;
+  UPDATE public.loyalty_program_versions SET made_at = now() - interval '90 days' WHERE program_id = g AND number = 2;
+  SET LOCAL session_replication_role = origin;
+  PERFORM setseed(0.2205);
+  FOR i IN 1..150 LOOP
+    bz := zones[1 + floor(random() * 8)]; ez := COALESCE(zones[1 + floor(random() * 8)], 'UTC');
+    st := now() + make_interval(mins => floor(random() * 3000)::integer - 2000); en := st + make_interval(hours => (ARRAY[2,4,8,30])[1 + floor(random() * 4)]);
+    lt := now() - make_interval(mins => floor(random() * 2400)::integer - 200); ago := 28 + floor(random() * 6)::integer;
+    -- One in six is yesterday's last day with an event a day further west half an hour from starting, whatever the time is.
+    IF i % 6 = 0 THEN bz := 'Pacific/Kiritimati'; ez := 'Pacific/Pago_Pago'; st := now() + interval '30 minutes'; en := st + interval '4 hours'; lt := now() - interval '24 hours'; END IF;
+    -- The sums, from the dates alone.
+    today := (now() AT TIME ZONE COALESCE(bz, 'UTC'))::date; v_last := (lt AT TIME ZONE COALESCE(bz, 'UTC'))::date; ed := (st AT TIME ZONE ez)::date;
+    v_on := en + interval '12 hours' >= now(); v_day := v_last >= today; v_night := v_on AND ed <= v_last;
+    IF v_night AND NOT v_day THEN v_open := v_open + 1; IF st > now() THEN v_west := v_west + 1; END IF; END IF;
+    BEGIN
+      PERFORM pg_temp.home('ar', bz); PERFORM pg_temp.at('are', st, en, ez); UPDATE public.events SET timezone = ez WHERE id = pg_temp.u('are');
+      UPDATE public.loyalty_rewards SET expires_at = lt, first_ends_at = lt WHERE id IN (r1, r2);
+      SET LOCAL session_replication_role = replica;
+      UPDATE public.loyalty_program_versions SET starts_at = today::timestamp AT TIME ZONE COALESCE(bz, 'UTC') WHERE program_id = g AND number = 2;
+      UPDATE public.loyalty_programs SET stage = 'closing', closing_from = 'live', closing_at = now() - interval '91 days', last_earn_at = lt - make_interval(days => ago), last_use_at = lt, halfway_checked_at = now() WHERE id = g;
+      UPDATE public.loyalty_programs SET stage = 'closing', closing_from = 'live', closing_at = now() - interval '91 days', last_earn_at = lt, last_use_at = now() + interval '60 days', halfway_checked_at = now() WHERE id = gv;
+      SET LOCAL session_replication_role = origin;
+      got := ''; want := '';
+      got := concat_ws(' ', 'prices', (SELECT string_agg((SELECT z->'rewards'->0->>'price' FROM public.loyalty_deal(public.loyalty_version_for(g, q.e, q.a)) z), ',' ORDER BY q.n) FROM (VALUES (1, pg_temp.u('are'), NULL::uuid), (2, NULL, pg_temp.u('abe')), (3, NULL, pg_temp.u('bo'))) q(n, e, a)));
+      want := concat_ws(' ', 'prices', CASE WHEN v_on AND ed < today THEN '200,200,260' ELSE '260,260,260' END);
+      got := concat_ws(' ', got, 'share', public.loyalty_can_earn(g), public.loyalty_can_earn(gv));
+      want := concat_ws(' ', want, 'share', today - (((lt - make_interval(days => ago)) AT TIME ZONE COALESCE(bz, 'UTC'))::date) <= 30, true);
+      PERFORM pg_temp.care();
+      got := concat_ws(' ', got, 'kept', (SELECT state FROM public.loyalty_rewards WHERE id = r1), 'closing', (SELECT stage FROM public.loyalty_programs WHERE id = g));
+      want := concat_ws(' ', want, 'kept', CASE WHEN v_day OR v_night THEN 'ready' ELSE 'expired' END, 'closing', CASE WHEN v_day OR v_night THEN 'closing' ELSE 'closed' END);
+      IF v_on AND ed <= (now() AT TIME ZONE ez)::date THEN
+        got := concat_ws(' ', got, 'door', (SELECT COALESCE(max(z->>'state'), 'none') = 'ready' FROM jsonb_array_elements(pg_temp.door('ar_scanner', 'are', 'ara1')->'rewards') z WHERE z->>'rewardId' = r1::text), 'give', pg_temp.give('ar_scanner', 'are', r1));
+        want := concat_ws(' ', want, 'door', v_day OR v_night, 'give', CASE WHEN v_day OR v_night THEN 'true' ELSE 'expired' END);
+      ELSE
+        got := concat_ws(' ', got, 'use', pg_temp.use('abe', r1)); want := concat_ws(' ', want, 'use', CASE WHEN v_day OR v_night THEN 'true' ELSE 'expired' END);
+      END IF;
+      got := concat_ws(' ', got, 'elsewhere', pg_temp.use('bo', r2)); want := concat_ws(' ', want, 'elsewhere', CASE WHEN v_day THEN 'true' ELSE 'expired' END);
+      PERFORM pg_temp.come('arc1'); PERFORM pg_temp.work();
+      got := concat_ws(' ', got, 'earned', pg_temp.has('ar', 'cy')); want := concat_ws(' ', want, 'earned', CASE WHEN ed <= v_last OR clock_timestamp() < lt THEN 2 ELSE 1 END);
+      RAISE EXCEPTION USING ERRCODE = 'ZZ001', MESSAGE = 'undo';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN v_n := v_n + 1;
+      IF got <> want THEN v_bad := v_bad || format(E'\n#%s host %s event %s %s..%s last %s\n  got  %s\n  want %s', i, bz, ez, st, en, lt, got, want); END IF;
+    END;
+  END LOOP;
+  PERFORM pg_temp.eq('A-RANDOM ' || v_n || ' hosts and events', left(v_bad, 2500), '');
+  PERFORM pg_temp.ok('A-RANDOM reaches the nights that matter: ' || v_open || ', not begun ' || v_west, v_open >= 25 AND v_west >= 25);
+END $t$;
+
+-- ── A visit remembered after the last day to earn ───────────────────────────
+DO $t$
+DECLARE z text := pg_temp.zone(20); v uuid; h uuid; r jsonb; q text; x record; v_left date;
+BEGIN
+  PERFORM pg_temp.brand('l'); PERFORM pg_temp.home('l', z); PERFORM pg_temp.live('l', pg_temp.draft('visits', 9)); v := pg_temp.prog('l', 'visits');
+  UPDATE public.loyalty_programs SET started_at = now() - interval '200 days' WHERE id = v;
+  FOREACH q IN ARRAY ARRAY['lea','lil','lyn','lux','lex'] LOOP PERFORM pg_temp.person(q); PERFORM pg_temp.stamps('l', q, 1, 100); END LOOP;
+  h := pg_temp.holder('l', 'lea');
+  q := 'public.loyalty_entry_by_hand(%L, ''add'', %L, ''Was there'')';
+  PERFORM pg_temp.eq('L-LIVE ninety days while it runs', pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -90)))) || ' ' || pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -91)))), 'true too_late');
+  PERFORM pg_temp.stage('l', 'visits', 'close');
+  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t('l', 5, '09:00') WHERE id = v;
+  PERFORM pg_temp.eq('L-CLOSING and while it can still earn', pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -80)))), 'true');
+  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t('l', -10, '09:00') WHERE id = v;
+  FOR x IN SELECT * FROM (VALUES ('the last day', -10, 'true'), ('thirty days back', -30, 'true'), ('thirty-one', -31, 'too_late'), ('the day after the last', -9, 'too_late'), ('today', 0, 'too_late')) y(what, d, want) LOOP
+    PERFORM pg_temp.eq('L-HAND ' || x.what, pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', x.d)))), x.want);
+  END LOOP;
+  PERFORM pg_temp.eq('L-WORDS', (SELECT string_agg(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', d)))->>'message', ' | ' ORDER BY d) FROM (VALUES (-31), (-9)) y(d)),
+    format('The last day to earn was %1$s. A visit up to then can be added for 30 days after the visit. | The last day to earn was %1$s, so a later visit can’t be added.', public.loyalty_day_words(pg_temp.day('l', -10)::date)));
+  -- One taken off goes back on by the same rule.
+  r := pg_temp.as_a('l_owner', format('public.loyalty_entry_by_hand(%L, ''remove'', %L, ''Wrong night'')', h, pg_temp.day('l', -80)));
+  PERFORM pg_temp.eq('L-BACK too late to put back', (r->>'ok') || ' ' || pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -80)))) || ' ' || pg_temp.has('l', 'lea'), 'true too_late 4');
+  -- By request.
+  PERFORM pg_temp.as_a('lil', format('public.loyalty_request(''ask'', %L, %L)', pg_temp.card('l'), pg_temp.day('l', -10)));
+  PERFORM pg_temp.as_a('lyn', format('public.loyalty_request(''ask'', %L, %L)', pg_temp.card('l'), pg_temp.day('l', -10)));
+  UPDATE public.loyalty_requests SET visit_on = pg_temp.day('l', -31)::date WHERE account_id = pg_temp.u('lyn');
+  PERFORM pg_temp.eq('L-ASKED', (SELECT string_agg(pg_temp.code(pg_temp.as_a('l_owner', format('public.loyalty_request(''answer'', p_request_id => %L, p_answer => ''added'')', y.id))) || pg_temp.has('l', y.who), ' ' ORDER BY y.who)
+    FROM (SELECT t.id, k.tag AS who FROM public.loyalty_requests t JOIN k ON k.id = t.account_id WHERE t.card_id = pg_temp.card('l')) y), 'true2 too_late1');
+  -- An old ticket marked today: by the event's day.
+  PERFORM pg_temp.event('l20', 'l', interval '20 days'); PERFORM pg_temp.event('l45', 'l', interval '45 days');
+  PERFORM pg_temp.buy('lx', 'l20', 'lux'); PERFORM pg_temp.buy('ly', 'l45', 'lex'); PERFORM pg_temp.come('lx1'); PERFORM pg_temp.come('ly1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('L-TICKET twenty days on, and forty-five', pg_temp.has('l', 'lux') || ' ' || pg_temp.has('l', 'lex'), '2 1');
+  -- Closed is closed.
+  UPDATE public.loyalty_programs SET stage = 'closed' WHERE id = v;
+  PERFORM pg_temp.eq('L-CLOSED', pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -11)))), 'wrong_stage');
+END $t$;
+
+-- ── Who came: the number is the list, and the list is what a tick does ──────
+DO $t$
+DECLARE r jsonb; v uuid; v_bad text := ''; v_can boolean; v_did boolean; v_wait integer; v_list integer; v_n integer := 0; v_yes integer := 0; v_no integer := 0; v_q text; y text; v_was bigint; v_sources text;
+  who text[] := ARRAY['g_plain','g_card','g_came','g_late','g_off','g_back','g_undone','g_event_manager','g_intern','g_block'];
+BEGIN
+  PERFORM pg_temp.brand('g'); PERFORM pg_temp.live('g', pg_temp.draft('visits', 6)); PERFORM pg_temp.live('g', pg_temp.draft('points', NULL, 200)); PERFORM pg_temp.event('ge', 'g', interval '30 hours');
+  FOREACH y IN ARRAY who LOOP
+    IF y <> 'g_event_manager' THEN PERFORM pg_temp.person(y); END IF;
+    PERFORM pg_temp.buy(y || '_o', 'ge', y);
+  END LOOP;
+  UPDATE public.admin_internal_accounts SET is_internal = true WHERE user_id = pg_temp.u('g_intern');
+  INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES (pg_temp.u('g_block'), pg_temp.u('g_owner'));
+  PERFORM pg_temp.stamps('g', 'g_card', 2, 6);
+  v_q := format('public.loyalty_attendance(%L)', pg_temp.u('ge'));
+  r := pg_temp.as_a('g_owner', v_q)->'attendance'->'guests';
+  PERFORM pg_temp.eq('G-TEAM not the team, Mingla''s own, or someone who blocked the host', (SELECT string_agg(k.tag, ' ' ORDER BY k.tag) FROM jsonb_array_elements(r) x JOIN k ON 'ticket:' || k.id = x->>'ref' WHERE NOT (x->>'canStamp')::boolean), 'g_block_o1 g_event_manager_o1 g_intern_o1');
+  PERFORM pg_temp.eq('G-TEAM and the number says the same', pg_temp.as_a('g_owner', format('public.loyalty_host_card(%L)', pg_temp.u('g')))->'card'->'whoCame'->0->>'waiting', '7');
+  -- Asked for a whole list at once, Mingla's own are the ones admin says they are.
+  FOREACH y IN ARRAY ARRAY['i_signin','i_profile','i_business','i_guest','i_said_no','i_said_yes'] LOOP PERFORM pg_temp.person(y); END LOOP;
+  DELETE FROM public.admin_internal_accounts WHERE user_id IN (SELECT id FROM k WHERE tag IN ('i_signin','i_profile','i_business','i_guest'));
+  UPDATE auth.users u SET email = k.tag || CASE WHEN k.tag IN ('i_signin','i_said_no') THEN '@usemingla.com' ELSE '@guestmail.co' END FROM k WHERE k.id = u.id AND k.tag LIKE 'i\_%';
+  UPDATE public.profiles p SET email = k.tag || CASE WHEN k.tag = 'i_profile' THEN '@usemingla.com' ELSE '@guestmail.co' END FROM k WHERE k.id = p.id AND k.tag LIKE 'i\_%';
+  INSERT INTO public.creator_accounts(id, email, display_name) VALUES (pg_temp.u('i_business'), 'i_business@usemingla.com', 'Business') ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;
+  UPDATE public.admin_internal_accounts SET is_internal = true WHERE user_id = pg_temp.u('i_said_yes');
+  PERFORM pg_temp.eq('G-OWN', (SELECT string_agg(k.tag, ' ' ORDER BY k.tag) FROM k JOIN public.loyalty_who_may_earn(pg_temp.u('g'), pg_temp.u('ge'), ARRAY(SELECT id FROM k WHERE tag LIKE 'i\_%')) w ON w = k.id), 'i_guest i_said_no');
+  PERFORM pg_temp.eq('G-OWN as admin says', (SELECT string_agg(k.tag, ' ' ORDER BY k.tag) FROM k WHERE k.tag LIKE 'i\_%' AND NOT public.admin_account_is_internal(k.id)), 'i_guest i_said_no');
+  -- Everything that can have happened to a guest, on programs of every kind.
+  PERFORM pg_temp.come('g_came_o1', interval '29 hours'); PERFORM pg_temp.come('g_off_o1', interval '29 hours'); PERFORM pg_temp.come('g_undone_o1', interval '29 hours'); PERFORM pg_temp.work();
+  PERFORM pg_temp.as_a('g_owner', format('public.loyalty_entry_by_hand(%L, ''remove'', %L, ''Wrong'')', pg_temp.holder('g', 'g_off'), (SELECT host_day FROM public.loyalty_visits WHERE holder_id = pg_temp.holder('g', 'g_off') LIMIT 1)));
+  PERFORM pg_temp.uncome('g_undone_o1'); PERFORM pg_temp.refund('g_back_o', 2000); PERFORM pg_temp.work();
+  PERFORM pg_temp.come('g_late_o1', interval '29 hours');
+  PERFORM setseed(0.77);
+  FOR i IN 1..60 LOOP
+    BEGIN
+      FOR v IN SELECT id FROM public.loyalty_programs WHERE card_id = pg_temp.card('g') LOOP
+        UPDATE public.loyalty_programs SET started_at = now() - (ARRAY[interval '40 days', '31 hours', '29 hours 30 minutes', '28 hours', '2 hours'])[1 + floor(random() * 5)] WHERE id = v;
+        CASE floor(random() * 4)::integer
+          WHEN 1 THEN UPDATE public.loyalty_programs SET stage = 'stopped', stopped_by = 'host', new_people_until = now() - (ARRAY[interval '50 hours', '1 hour'])[1 + floor(random() * 2)] WHERE id = v;
+          WHEN 2 THEN UPDATE public.loyalty_programs SET stage = 'closing', closing_from = 'live', closing_at = now() - interval '90 days', new_people_until = now() - interval '50 hours', last_earn_at = now() - (ARRAY[interval '80 hours', '30 hours', '-2 days'])[1 + floor(random() * 3)], last_use_at = now() + interval '90 days' WHERE id = v;
+          ELSE NULL;
+        END CASE;
+      END LOOP;
+      r := pg_temp.as_a('g_owner', v_q)->'attendance'->'guests';
+      v_wait := COALESCE((pg_temp.as_a('g_owner', format('public.loyalty_host_card(%L)', pg_temp.u('g')))->'card'->'whoCame'->0->>'waiting')::integer, 0);
+      SELECT count(*) INTO v_list FROM jsonb_array_elements(r) x WHERE (x->>'canStamp')::boolean AND NOT (x->>'stamped')::boolean;
+      IF v_wait <> v_list THEN v_bad := v_bad || format('[#%s number %s list %s] ', i, v_wait, v_list); END IF;
+      FOREACH y IN ARRAY who LOOP
+        v_can := (SELECT (x->>'canStamp')::boolean FROM jsonb_array_elements(r) x WHERE x->>'ref' = 'ticket:' || pg_temp.u(y || '_o1'));
+        BEGIN
+          v_sources := (SELECT string_agg(s.program_id || ':' || s.earned, ',' ORDER BY s.program_id) FROM public.loyalty_sources s WHERE s.kind = 'ticket' AND s.subject_id = pg_temp.u(y || '_o1') AND s.stands);
+          PERFORM pg_temp.as_a('g_owner', format('public.loyalty_attendance(%L, ARRAY[%L])', pg_temp.u('ge'), 'ticket:' || pg_temp.u(y || '_o1')));
+          v_did := v_sources IS DISTINCT FROM (SELECT string_agg(s.program_id || ':' || s.earned, ',' ORDER BY s.program_id) FROM public.loyalty_sources s WHERE s.kind = 'ticket' AND s.subject_id = pg_temp.u(y || '_o1') AND s.stands);
+          RAISE EXCEPTION USING ERRCODE = 'ZZ002', MESSAGE = 'undo';
+        EXCEPTION WHEN SQLSTATE 'ZZ002' THEN v_n := v_n + 1; IF v_did THEN v_yes := v_yes + 1; ELSE v_no := v_no + 1; END IF;
+          IF v_can IS DISTINCT FROM v_did THEN v_bad := v_bad || format('[#%s %s can %s did %s %s] ', i, y, v_can, v_did, (SELECT string_agg(kind || ' ' || stage || ' ' || (now() - started_at) || ' ' || COALESCE((now() - last_earn_at)::text, '-'), '; ') FROM public.loyalty_programs WHERE card_id = pg_temp.card('g'))); END IF;
+        END;
+      END LOOP;
+      RAISE EXCEPTION USING ERRCODE = 'ZZ001', MESSAGE = 'undo';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+  END LOOP;
+  PERFORM pg_temp.eq('G-RANDOM ' || v_n || ' ticks', left(v_bad, 2500), '');
+  PERFORM pg_temp.ok('G-RANDOM both ways: ' || v_yes || ' landed, ' || v_no || ' did nothing', v_yes > 50 AND v_no > 50);
+  PERFORM pg_temp.stage('g', 'visits', 'stop'); PERFORM pg_temp.stage('g', 'points', 'close');
+  PERFORM pg_temp.eq('G-STOPPING still asks about those with a card', (pg_temp.as_a('g_owner', format('public.loyalty_host_card(%L)', pg_temp.u('g')))->'card'->'whoCame'->0->>'waiting' IS NOT NULL)::text, 'true');
+END $t$;
+
+-- ── "Can't" at two doors in turn ────────────────────────────────────────────
+DO $t$
+DECLARE v uuid; v_all text;
+BEGIN
+  PERFORM pg_temp.brand('rr'); PERFORM pg_temp.live('rr', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('ra', 'rr'); PERFORM pg_temp.event('rb', 'rr'); PERFORM pg_temp.person('pip'); PERFORM pg_temp.stamps('rr', 'pip', 3, 4);
+  PERFORM pg_temp.buy('rpa', 'ra', 'pip'); PERFORM pg_temp.buy('rpb', 'rb', 'pip'); v := pg_temp.reward('rr', 'pip');
+  FOR i IN 1..3 LOOP v_all := concat_ws(' ', v_all, pg_temp.give('rr_scanner', 'ra', v, 'cant'), pg_temp.give('rr_scanner', 'rb', v, 'cant')); END LOOP;
+  PERFORM pg_temp.eq('R-TWO-DOORS one each', v_all || ' ' || (SELECT count(*) FROM public.loyalty_reward_events WHERE reward_id = v AND kind = 'refused') || ' ' || ((SELECT count(*) FROM public.loyalty_messages WHERE account_id = pg_temp.u('pip') AND kind = 'cant_give') <= 2), 'true true true true true true 2 true');
 END $t$;
 
 ROLLBACK;

@@ -435,11 +435,13 @@ BEGIN
     PERFORM public.loyalty_put_back(r.id, 'undone', v_user, p_event_id, v_words);
   ELSE
     IF r.state = 'used' THEN PERFORM public.loyalty_refuse('already_used'); END IF;
-    -- "Can't give" a second time, with no new hold since: the same answer. No
-    -- more days, no second message, and it counts as one refusal.
-    IF p_action = 'cant' AND r.state IN ('ready','released') AND EXISTS (SELECT 1 FROM (SELECT e.kind, e.event_id, e.created_at FROM public.loyalty_reward_events e
-         WHERE e.reward_id = r.id AND e.kind IN ('held','given','refused','lapsed','undone','upheld') ORDER BY e.id DESC LIMIT 1) l
-         WHERE l.kind = 'refused' AND l.event_id = p_event_id AND l.created_at > now() - interval '12 hours') THEN
+    -- "Can't give" a second time on one night, with no new hold since: the same
+    -- answer, whatever another event said in between. No more days, no second
+    -- message, and it counts as one refusal.
+    IF p_action = 'cant' AND r.state IN ('ready','released') AND EXISTS (SELECT 1 FROM public.loyalty_reward_events l
+         WHERE l.reward_id = r.id AND l.kind = 'refused' AND l.event_id = p_event_id
+           AND public.loyalty_host_day(p_event_id, NULL, NULL, l.created_at) = public.loyalty_host_day(p_event_id, NULL, NULL, now())
+           AND NOT EXISTS (SELECT 1 FROM public.loyalty_reward_events e WHERE e.reward_id = r.id AND e.id > l.id AND e.kind IN ('held','given','lapsed','undone','upheld'))) THEN
       RETURN jsonb_build_object('ok', true, 'door', public.loyalty_door_view(p_event_id, h.account_id, false));
     END IF;
     IF r.state NOT IN ('ready','held') OR r.state = 'ready' AND NOT public.loyalty_still_open(r.expires_at, v_brand, p_event_id) THEN PERFORM public.loyalty_refuse('expired'); END IF;
