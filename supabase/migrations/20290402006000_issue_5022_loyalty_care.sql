@@ -476,8 +476,24 @@ BEGIN
       -- and an instalment that never earned.
       SELECT CASE WHEN m.more THEN 'payment_not_counted' ELSE 'refund_not_taken_back' END, m.brand_id, count(*), min(m.source_id::text) FROM k CROSS JOIN LATERAL public.loyalty_money_moved(k.brand_id) m
        WHERE m.changed_at < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = 'ticket' AND q.subject_id = m.ticket_id AND q.done_at IS NULL AND q.created_at > now() - interval '1 day')
-       GROUP BY 1, m.brand_id)
-    SELECT * FROM wrong
+       GROUP BY 1, m.brand_id
+      UNION ALL
+      -- The same from the order's own total, not from loyalty_order_money, so a
+      -- mistake in there shows too: a card may not count more of an order than
+      -- the buyer has not had back, nor hold a stamp for a paid ticket once all
+      -- of it went back.
+      SELECT 'refund_not_taken_back', z.brand_id, count(*), min(z.example) FROM (
+        SELECT c.brand_id, min(s.id::text) AS example FROM k c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed'
+          JOIN public.loyalty_sources s ON s.program_id = g.id AND s.kind = 'ticket' AND s.stands JOIN public.tickets t ON t.id = s.subject_id
+          JOIN public.orders o ON o.id = t.order_id AND o.refunded_amount_cents > 0 AND NOT o.installment_plan_root
+          LEFT JOIN public.order_line_items l ON l.id = t.order_line_item_id
+         WHERE public.loyalty_serving(c.brand_id) AND NOT EXISTS (SELECT 1 FROM public.refunds r WHERE r.order_id = o.id AND GREATEST(r.created_at, r.processed_at) > now() - interval '1 day')
+           AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = 'ticket' AND q.subject_id = t.id AND q.done_at IS NULL AND q.created_at > now() - interval '1 day')
+         GROUP BY c.brand_id, g.id, o.id
+        HAVING sum(s.kept_minor) > COALESCE(o.buyer_total_cents, o.total_cents) - o.refunded_amount_cents
+            OR o.refunded_amount_cents >= COALESCE(o.buyer_total_cents, o.total_cents) AND bool_or(l.total_cents > 0)) z
+       GROUP BY z.brand_id)
+    SELECT w.kind, w.brand_id, max(w.n) AS n, min(w.example) AS example FROM wrong w GROUP BY w.kind, w.brand_id
   LOOP
     PERFORM public.loyalty_alert(x.kind, x.brand_id::text || ':' || v_day, x.brand_id, jsonb_build_object('count', x.n, 'example', x.example));
     v_n := v_n || jsonb_build_object(x.kind, COALESCE((v_n->>x.kind)::bigint, 0) + x.n);
