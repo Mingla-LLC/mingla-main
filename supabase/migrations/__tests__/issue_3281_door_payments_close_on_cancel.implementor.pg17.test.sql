@@ -20,6 +20,8 @@
 --      session that became an order.
 --   P2 a late payment held for review (built by the refund rail itself) lets
 --      the code close, so the guest can read about the refund.
+--   P3 a checkout linking after the cancel is refused without closing a code
+--      that still has an unconfirmed page.
 --   W1 a live event: open, a code saves, a cancel makes it due.
 --   W2 only cancelled_at, or only the status, set by hand is a cancel too.
 --   W3 two nights cancelled in one transaction: both due, one wake.
@@ -27,7 +29,8 @@
 --   W5 the Host cancelling the whole event wakes the sweep and lists the tap.
 --   T1 taps_to_stop: created with a PaymentIntent, under 24 hours, seen or not,
 --      on the closed night only; not recorded, cancelled, uncharged or older.
---   T2 the limit holds, none or zero is safe, newest first. T3 a tap that went through still records after.
+--   T2 the limit holds, none or zero is safe, and no tap hides
+--     another for good. T3 a tap that went through still records after.
 --   K1 a cancel with an unfinished tap queues one wake with the sweep's body.
 --   K2 no tap, K3 a tap on an open night: no wake.
 --   K4 no Vault secrets: the cancel stands, codes are due, nothing raises.
@@ -265,9 +268,19 @@ BEGIN
     v := public.issue_4271_door_pay_code_live_pages(c);
     PERFORM pg_temp.ok(v->'pages' = jsonb_build_array(jsonb_build_object('checkoutSessionId','cs_issue3281f7',
       'stripeAccountId','acct_issue3281f7','idempotencyKey','f7key:expire')), 'P1 '||v_state||' page is listed: '||v::text);
-    PERFORM pg_temp.ok(public.issue_4271_door_pay_code_close(c,'expired',ARRAY[]::text[])->>'status' = 'retry'
-      AND (SELECT status = 'opened' FROM public.door_pay_codes WHERE id = c), 'P1 '||v_state||' close waits for Stripe');
+    PERFORM pg_temp.ok(public.issue_4271_door_pay_code_close(c,'expired',ARRAY[]::text[])->>'status' = 'retry', 'P1 '||v_state||' close asks Stripe first');
+    PERFORM pg_temp.ok((SELECT status = 'opened' FROM public.door_pay_codes WHERE id = c), 'P1 '||v_state||' close waits for Stripe');
   END LOOP;
+  INSERT INTO public.ticket_checkout_sessions(id,event_id,brand_id,buyer_name,buyer_email,buyer_phone_e164,total_cents,
+    currency,status,idempotency_key,expires_at)
+  VALUES (pg_temp.fid(6,12), pg_temp.fid(1,20), pg_temp.fid(0,2), 'Guest', 'guest.f7@example.test', '+447700900123', 1560, 'GBP',
+          'awaiting_web_redirect', 'f7-12', now() + interval '15 minutes');
+  PERFORM pg_temp.ok(public.issue_4271_door_pay_code_link_session(c, pg_temp.fid(6,12)) = 'expired',
+    'P3 a checkout that links after the cancel is refused');
+  -- Its own statement: one that also makes the call would read the row as it was before.
+  PERFORM pg_temp.ok((SELECT status = 'opened' AND expires_at <= now() FROM public.door_pay_codes WHERE id = c)
+    AND c = ANY(public.issue_4271_door_pay_codes_due(200)),
+    'P3 the code still waits for Stripe');
   FOREACH v_state IN ARRAY ARRAY['neutralized','paid_reversal_pending','paid_reversed'] LOOP
     UPDATE public.ticket_checkout_provider_attempts SET state = v_state WHERE id = a;
     PERFORM pg_temp.ok(public.issue_4271_door_pay_code_live_pages(c)->'pages' = '[]'::jsonb, 'P1 '||v_state||' page is settled');
@@ -332,9 +345,11 @@ BEGIN
   PERFORM pg_temp.ok((SELECT count(*) FROM public.issue_3281_door_taps_to_stop(1)) = 1
     AND (SELECT count(*) FROM public.issue_3281_door_taps_to_stop(0)) = 1
     AND (SELECT count(*) FROM public.issue_3281_door_taps_to_stop(NULL)) >= 3, 'T2 the limit holds');
-  SELECT array_agg(t.id ORDER BY t.o) INTO v_ids
-    FROM public.issue_3281_door_taps_to_stop(200) WITH ORDINALITY AS t(id,b,e,pi,acct,who,title,o) WHERE t.e = pg_temp.fid(1,30);
-  PERFORM pg_temp.ok(v_ids = ARRAY[pg_temp.fid(5,1), pg_temp.fid(5,8), pg_temp.fid(5,2)], 'T2 newest first: '||v_ids::text);
+  -- A tap Stripe won't stop stays listed; it must not hide the others for good.
+  SELECT array_agg(DISTINCT x.id ORDER BY x.id) INTO v_ids
+    FROM generate_series(1, 300) g CROSS JOIN LATERAL (SELECT t.id FROM public.issue_3281_door_taps_to_stop(1 + 0 * g) t) x
+   WHERE x.id IN (pg_temp.fid(5,1), pg_temp.fid(5,2), pg_temp.fid(5,8));
+  PERFORM pg_temp.ok(cardinality(v_ids) = 3, 'T2 every tap gets its turn when the list is longer than a run: '||v_ids::text);
 
   v_r := public.biz_door_tap_record('pi_issue3281f71', 'ch_issue3281f71', 1560, 'visa', '4242');
   PERFORM pg_temp.ok((SELECT status = 'recorded' AND order_id IS NOT NULL FROM public.door_tap_intents WHERE id = pg_temp.fid(5,1)),

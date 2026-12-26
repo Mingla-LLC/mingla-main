@@ -42,6 +42,9 @@
 --      about and say nothing was charged on a guess. A page whose payment is
 --      already owed back is not listed, so its code closes and the guest reads
 --      about the refund.
+--   6. issue_4271_door_pay_code_link_session, re-emitted the same way: a guest
+--      whose checkout started before the cancel and links after it is refused as
+--      before, but no longer closes a code that still has such a page.
 --
 -- Not changed: a payment that already went through is recorded (tap) or
 -- refunded in full by the existing late-payment rail (code); Till taps; a sale
@@ -57,7 +60,8 @@
 --   DROP TRIGGER issue_3281_door_code_needs_open_sale ON public.door_pay_codes;
 --   DROP FUNCTION public.issue_3281_door_close_on_cancel(), public.issue_3281_door_code_needs_open_sale();
 --   DELETE FROM public.ops_wake WHERE job_key = 'issue_4271_door_tap_unfinished_sweep';
---   re-apply issue_4271_door_pay_code_live_pages from 20280404004271.
+--   re-apply issue_4271_door_pay_code_live_pages and
+--   issue_4271_door_pay_code_link_session from 20280404004271.
 --   Keep the two read functions while the door-tap-intent function calls them.
 
 BEGIN;
@@ -67,7 +71,8 @@ DO $drift$
 DECLARE r record; v_actual text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.issue_4271_door_pay_code_live_pages(uuid)','92c99675eb2d48f4da53a1989df7c184')
+    ('public.issue_4271_door_pay_code_live_pages(uuid)','92c99675eb2d48f4da53a1989df7c184'),
+    ('public.issue_4271_door_pay_code_link_session(uuid,uuid)','d3197dd6a66609541e806088f519061c')
   ) v(sig,expected_md5) LOOP
     SELECT md5(pg_get_functiondef(r.sig::regprocedure)) INTO v_actual;
     IF v_actual IS DISTINCT FROM r.expected_md5 THEN
@@ -115,6 +120,8 @@ CREATE INDEX IF NOT EXISTS door_tap_intents_created_event_idx
   ON public.door_tap_intents (created_at)
   WHERE status = 'created' AND event_id IS NOT NULL;
 
+-- In random order: a tap Stripe won't stop stays on this list, so in a fixed order
+-- enough of them would fill every run and hide the rest.
 CREATE OR REPLACE FUNCTION public.issue_3281_door_taps_to_stop(p_limit integer)
 RETURNS TABLE (
   id uuid,
@@ -139,12 +146,12 @@ AS $function$
      AND i.stripe_payment_intent_id IS NOT NULL
      AND i.created_at > now() - interval '24 hours'
      AND public.issue_3281_door_sale_closed(i.event_id, i.event_date_id) IS NOT NULL
-   ORDER BY i.created_at DESC
+   ORDER BY random()
    LIMIT greatest(1, least(coalesce(p_limit, 100), 200));
 $function$;
 
 COMMENT ON FUNCTION public.issue_3281_door_taps_to_stop(integer) IS
-  'issue #3281: Tap to Pay payments not finished when their date or event was cancelled, newest first. Ask Stripe before stopping one.';
+  'issue #3281: Tap to Pay payments not finished when their date or event was cancelled, in random order. Ask Stripe before stopping one.';
 
 REVOKE ALL ON FUNCTION public.issue_3281_door_taps_to_stop(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_door_taps_to_stop(integer) TO service_role;
@@ -243,6 +250,9 @@ AS $function$
 DECLARE v_closed text;
 BEGIN
   PERFORM 1 FROM public.events e WHERE e.id = NEW.event_id FOR SHARE;
+  -- The dates too: a direct UPDATE of a date does not lock its event. Event
+  -- first, then dates, as the cancel does.
+  PERFORM 1 FROM public.event_dates d WHERE d.event_id = NEW.event_id ORDER BY d.id FOR SHARE;
   v_closed := public.issue_3281_door_sale_closed(NEW.event_id, NEW.event_date_id);
   IF v_closed = 'date' THEN
     RAISE EXCEPTION 'ticket_not_valid_on_chosen_days' USING ERRCODE = '22023';
@@ -302,6 +312,71 @@ $function$;
 REVOKE ALL ON FUNCTION public.issue_4271_door_pay_code_live_pages(uuid)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4271_door_pay_code_live_pages(uuid)
+  TO service_role;
+
+-- ── 6. A guest who retries a code past its time ─────────────────────────────
+CREATE OR REPLACE FUNCTION public.issue_4271_door_pay_code_link_session(
+  p_code_id uuid,
+  p_checkout_session_id uuid
+) RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_code public.door_pay_codes%ROWTYPE;
+BEGIN
+  -- Event, brand, sessions, then the code (the finalize order).
+  PERFORM public.issue_4271_door_lock_event_brand(p_code_id);
+  PERFORM 1 FROM public.ticket_checkout_sessions
+    WHERE id = p_checkout_session_id OR door_pay_code_id = p_code_id
+    ORDER BY id FOR UPDATE;
+  SELECT * INTO v_code FROM public.door_pay_codes WHERE id = p_code_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'door_code_unavailable:not_found' USING ERRCODE = 'PT409';
+  END IF;
+  IF v_code.status IN ('open', 'opened') AND v_code.expires_at <= now() THEN
+    -- issue #3281: with a page nobody has confirmed closed, only refuse. The code
+    -- stays due, and the sweep or the guest's page closes it, Stripe first.
+    IF public.issue_4271_door_pay_code_live_pages(p_code_id) -> 'pages' = '[]'::jsonb THEN
+      PERFORM public.issue_4271_door_pay_code_revoke(p_code_id, 'expired');
+    END IF;
+    RETURN 'expired';
+  END IF;
+  IF v_code.status NOT IN ('open', 'opened') THEN
+    RETURN v_code.status;
+  END IF;
+  -- A session belongs to one code for life: moving it would leave a live
+  -- provider page paying a code the old code's host still shows.
+  IF EXISTS (
+    SELECT 1 FROM public.ticket_checkout_sessions
+     WHERE id = p_checkout_session_id
+       AND door_pay_code_id IS NOT NULL
+       AND door_pay_code_id <> p_code_id
+  ) THEN
+    RAISE EXCEPTION 'door_code_unavailable:session' USING ERRCODE = 'PT409';
+  END IF;
+  UPDATE public.ticket_checkout_sessions
+     SET door_pay_code_id = p_code_id, updated_at = now()
+   WHERE id = p_checkout_session_id
+     AND order_id IS NULL
+     AND event_id = v_code.event_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'door_code_unavailable:session' USING ERRCODE = 'PT409';
+  END IF;
+  UPDATE public.door_pay_codes
+     SET checkout_session_id = p_checkout_session_id,
+         status = 'opened',
+         opened_at = coalesce(opened_at, now()),
+         updated_at = now()
+   WHERE id = p_code_id;
+  RETURN 'linked';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4271_door_pay_code_link_session(uuid, uuid)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4271_door_pay_code_link_session(uuid, uuid)
   TO service_role;
 
 COMMIT;
