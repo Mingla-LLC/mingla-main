@@ -59,7 +59,7 @@
   "endedOn": "Kết thúc ngày {{date}}",
   "stampsEnd": "Ngày cuối nhận dấu: {{date}}",
   "pointsEnd": "Ngày cuối nhận điểm: {{date}}",
-  "useBy": "Dùng phần thưởng trước {{date}}",
+  "useBy": "Dùng phần thưởng đến {{date}}",
   "programClosed": "Chương trình đã đóng. Không thể tích thêm.",
   "hostLeftBody": "Thẻ này không thể tích hay dùng nữa, và phần thưởng chưa dùng sẽ không được nhận.",
   "pausedTitle": "Chủ sự kiện này đang tạm dừng",

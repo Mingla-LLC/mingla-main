@@ -59,7 +59,7 @@
   "endedOn": "Terminó el {{date}}",
   "stampsEnd": "Último día para sellos: {{date}}",
   "pointsEnd": "Último día para puntos: {{date}}",
-  "useBy": "Usa tus recompensas antes del {{date}}",
+  "useBy": "Usa tus recompensas hasta el {{date}}",
   "programClosed": "Esto se cerró. Ya no se puede ganar nada más aquí.",
   "hostLeftBody": "Ya no se puede ganar ni usar nada en esta tarjeta, y las recompensas sin usar no se pueden canjear.",
   "pausedTitle": "Este anfitrión está en pausa",

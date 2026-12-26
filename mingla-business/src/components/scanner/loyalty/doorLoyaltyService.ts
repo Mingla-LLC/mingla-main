@@ -28,6 +28,7 @@ function readReward(value: unknown): LoyaltyDoorCard["rewards"][number] | null {
     // When it isn't clear, staff are asked to check.
     checkId: value.checkId !== false && value.checkId !== null && value.checkId !== undefined,
     swapTitle: wordOrNull(value.swapTitle),
+    endsOn: wordOrNull(value.endsOn) ?? "",
     expiresAt: wordOrNull(value.expiresAt) ?? "",
     heldUntil: wordOrNull(value.heldUntil),
     canGive: value.canGive === true,

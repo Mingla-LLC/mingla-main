@@ -139,10 +139,10 @@ function PersonBody({
                 icon="gift"
                 title={reward.title}
                 detail={
-                  reward.state === "used" && reward.usedAt
-                    ? `Given ${loyaltyDay(reward.usedAt, today)}`
+                  reward.state === "used" && reward.usedOn
+                    ? `Given ${loyaltyDay(reward.usedOn, today)}`
                     : reward.state === "ready"
-                      ? `Ready until ${loyaltyDay(reward.expiresAt, today)}`
+                      ? `Ready until ${loyaltyDay(reward.endsOn, today)}`
                       : REWARD_STATE[reward.state]
                 }
               />

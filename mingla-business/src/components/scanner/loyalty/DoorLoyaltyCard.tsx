@@ -32,7 +32,7 @@ export const NOT_GIVEN = "Not given. They\u00a0keep\u00a0the\u00a0reward.";
 export function wentThrough(action: DoorAction, before: Reward, now: Reward | undefined): boolean {
   if (action === "given") return now?.state === "used";
   if (action === "undo") return now?.state !== "used";
-  return now === undefined || now.state !== before.state || now.expiresAt !== before.expiresAt;
+  return now === undefined || now.state !== before.state || now.endsOn !== before.endsOn;
 }
 const PROBLEM_AFTER_LOOK = {
   done: "We didn’t hear back, but it did go through.",

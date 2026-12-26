@@ -15,7 +15,6 @@ import { useAppStore } from "../../store/appStore";
 import {
   holdEnding,
   loyaltyDay,
-  loyaltyMoment,
   quietWords,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
@@ -150,7 +149,6 @@ function CardBody({
 
   const year = new Date(card.now).getFullYear();
   const day = (ymd: string): string => loyaltyDay(ymd, locale, year);
-  const moment = (iso: string): string => loyaltyMoment(iso, locale, year);
 
   const held = card.rewards.find(isHeld) ?? null;
   // They may have tapped "Use" far down the page: the countdown opens in full view.
@@ -219,7 +217,7 @@ function CardBody({
             <RewardRow
               key={reward.rewardId}
               title={reward.title}
-              body={t("readyUntil", { date: moment(reward.expiresAt) })}
+              body={t("readyUntil", { date: day(reward.endsOn) })}
               disabled={!online}
               onUse={() =>
                 setChoice({
@@ -302,8 +300,8 @@ function CardBody({
               title={reward.title}
               body={
                 reward.state === "used"
-                  ? t("usedOn", { date: moment(reward.usedAt ?? reward.expiresAt) })
-                  : t("endedOn", { date: moment(reward.expiresAt) })
+                  ? t("usedOn", { date: day(reward.usedOn ?? reward.endsOn) })
+                  : t("endedOn", { date: day(reward.endsOn) })
               }
               action={
                 reward.canSayMissing && online && told !== reward.rewardId

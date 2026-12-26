@@ -144,7 +144,7 @@ export interface LoyaltyGuestProgram {
   stampDays: string[]
   /** This guest's own deal, which can be better than what new people get. */
   deal: LoyaltyDeal
-  /** A change that will make a points deal worse, and the day it starts. */
+  /** A change that will make a points deal worse, and the first day of it. */
   change: { startsOn: string; deal: LoyaltyDeal } | null
   lastEarnOn: string | null
   lastUseOn: string | null
@@ -159,9 +159,13 @@ export interface LoyaltyGuestReward {
   checkId: boolean
   swapTitle: string | null
   pointsPrice: number | null
+  /** Its last day, on the host's calendar. Show this one; `expiresAt` is the last moment of it. */
+  endsOn: string
   expiresAt: string
   /** Set while held. Count down against `now` in the same answer. */
   heldUntil: string | null
+  /** The day it was used: the event's own day when it was given at one. */
+  usedOn: string | null
   usedAt: string | null
   /** Show "I didn't get it". */
   canSayMissing: boolean
@@ -341,7 +345,7 @@ export interface LoyaltySaved {
   /** Ready-made lines: "8 visits instead of 6". */
   better: string[]
   worse: string[]
-  /** When the worse part starts. Null for visits: only new rounds get it. */
+  /** The first day of the worse part. Null for visits: only new rounds get it. */
   worseStartsOn: string | null
   people: number
   quote: LoyaltyQuote
@@ -377,7 +381,7 @@ export interface LoyaltyPerson {
 }
 export interface LoyaltyPersonDetail extends LoyaltyPerson {
   history: { on: string; title: string; how: LoyaltyGuestVisit['how']; stamp: boolean; points: number; by: string | null; reason: string | null }[]
-  rewards: { rewardId: string; title: string; state: LoyaltyRewardState; usedAt: string | null; expiresAt: string }[]
+  rewards: { rewardId: string; title: string; state: LoyaltyRewardState; usedOn: string | null; usedAt: string | null; endsOn: string; expiresAt: string }[]
 }
 export interface LoyaltyPeople {
   people: LoyaltyPerson[]
@@ -390,6 +394,8 @@ export interface LoyaltyAttendance {
   eventId: string
   title: string
   on: string
+  /** The last day to tick people. Show this one; `closesAt` is the end of it. */
+  closesOn: string
   closesAt: string
   guests: {
     /** 'ticket:<id>', 'rsvp:<id>' or 'guest:<id>' */
@@ -432,6 +438,8 @@ export interface LoyaltyDoorCard {
     state: 'ready' | 'held' | 'used'
     checkId: boolean
     swapTitle: string | null
+    /** Its last day, on the host's calendar. */
+    endsOn: string
     expiresAt: string
     heldUntil: string | null
     canGive: boolean

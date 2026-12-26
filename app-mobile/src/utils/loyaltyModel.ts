@@ -157,20 +157,6 @@ export function loyaltyDay(ymd: string, locale: string, thisYear?: number): stri
   );
 }
 
-/** A moment (ISO with a time) on the reader's own clock. */
-export function loyaltyMoment(iso: string, locale: string, thisYear?: number): string {
-  const at = new Date(iso);
-  const other = thisYear !== undefined && at.getFullYear() !== thisYear;
-  return wholeDate(
-    at.toLocaleDateString(locale, {
-      ...DATE_DIGITS,
-      month: "short",
-      day: "numeric",
-      ...(other ? { year: "numeric" } : {}),
-    }),
-  );
-}
-
 export function lastSeenText(updatedAt: number, nowMs: number, locale: string): string {
   const at = new Date(updatedAt);
   const sameDay = at.toDateString() === new Date(nowMs).toDateString();

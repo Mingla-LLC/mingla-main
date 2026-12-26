@@ -26,10 +26,10 @@ const FULL_MONTHS = [
 
 /**
  * Days arrive as YYYY-MM-DD on the host's calendar and are never shifted by a
- * zone. A moment (with a time) is said on this device's day, as the guest's is.
+ * zone. Never pass a moment (with a time): the server sends the day beside it.
  */
 export function loyaltyDay(day: string, today: string): string {
-  const [y, m, d] = (day.includes("T") ? localToday(new Date(day)) : day).split("-").map(Number);
+  const [y, m, d] = day.split("-").map(Number);
   const words = `${MONTHS[m - 1]}\u00a0${d}`;
   return y === Number(today.slice(0, 4)) ? words : `${words},\u00a0${y}`;
 }

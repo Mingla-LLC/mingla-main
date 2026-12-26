@@ -48,10 +48,22 @@ Deno.test('every refusal the database can send is in the contract, word for word
 })
 
 Deno.test('every alert the database can raise is in the contract', () => {
-  const nightly = between('FUNCTION public.loyalty_nightly_check', 'SELECT * FROM wrong')
-  const raised = [
-    ...found(sql, /loyalty_alert\('(\w+)'/g),
-    ...found(nightly, /SELECT '(\w+)'|THEN '(\w+)' ELSE '(\w+)' END/g),
-  ]
-  same(inOrder(raised), inOrder(LOYALTY_ALERT_KINDS), 'the alerts')
+  // Every place that raises one names it, except the nightly check, which raises
+  // what its list of wrong things found: one kind for each part of that list.
+  const named = found(sql, /loyalty_alert\((?!p_kind text)\s*([^,\s]+)\s*,/g)
+  const odd = named.filter((kind) => !/^'\w+'$/.test(kind))
+  same(odd, ['x.kind'], `alerts not named in place: ${odd}`)
+  const nightly = between('FUNCTION public.loyalty_nightly_check', 'END $fn$;').replace(/--.*/g, '')
+  const from = nightly.indexOf('wrong AS (')
+  const to = nightly.indexOf('SELECT w.kind,', from)
+  if (from < 0 || to < 0 || !nightly.slice(to).includes('loyalty_alert(x.kind,')) throw new Error("can't find the list of wrong things")
+  const parts = nightly.slice(from + 'wrong AS ('.length, to).split('UNION ALL')
+  if (parts.length < 7) throw new Error(`only ${parts.length} parts read`)
+  const wrong = parts.flatMap((part) => {
+    const kind = /^\s*SELECT (?:'(\w+)'|CASE WHEN [^']+ THEN '(\w+)' ELSE '(\w+)' END)(?: AS kind)?,/.exec(part)
+    if (kind === null) throw new Error(`can't read the kind of: ${part.trim().slice(0, 80)}`)
+    return kind.slice(1).filter(Boolean)
+  })
+  const raised = [...named.filter((kind) => kind !== 'x.kind').map((kind) => kind.slice(1, -1)), ...wrong]
+  same(inOrder(raised), inOrder(LOYALTY_ALERT_KINDS), `the alerts (${inOrder(raised)})`)
 })

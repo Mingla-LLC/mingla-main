@@ -313,8 +313,10 @@ const READY = {
   checkId: true,
   swapTitle: "A free soft drink",
   pointsPrice: null,
-  expiresAt: "2027-02-20T12:00:00Z",
+  endsOn: "2027-02-20",
+  expiresAt: "2027-02-21T04:59:59.999Z",
   heldUntil: null,
+  usedOn: null,
   usedAt: null,
   canSayMissing: false,
 };
@@ -325,6 +327,17 @@ const withReward = (reward: object): void => {
 const HELD = { state: "held", heldUntil: "2026-12-24T20:10:00Z" };
 
 describe("the card", () => {
+  // FAILS ON REVERT: work a day out from the moment beside it. Here the two are
+  // days apart, so no clock this runs on can make them agree.
+  it.each<[string, object, string]>([
+    ["ready", { endsOn: "2027-02-20", expiresAt: "2027-02-10T12:00:00Z" }, "Ready until Feb 20, 2027"],
+    ["used", { state: "used", usedOn: "2026-12-14", usedAt: "2026-12-04T12:00:00Z" }, "Used on Dec 14"],
+    ["ended", { state: "expired", endsOn: "2026-12-20", expiresAt: "2026-12-04T12:00:00Z" }, "Ended on Dec 20"],
+  ])("a %s reward shows the day the server names", async (_what, reward, line) => {
+    withReward(reward);
+    expect(text(await show(<LoyaltyCardScreen />)).replace(/[\u00a0\u2060]/g, " ")).toContain(line);
+  });
+
   it("reads the stamps out as one sentence", async () => {
     const card = (answers.loyalty_card as any).card;
     const screen = await show(<LoyaltyCardScreen />);
@@ -458,7 +471,7 @@ describe("the card", () => {
   });
 
   it.each([
-    ["given", { state: "used", heldUntil: null, usedAt: "2026-12-24T20:01:00Z", canSayMissing: true }, "Enjoy it"],
+    ["given", { state: "used", heldUntil: null, usedOn: "2026-12-24", usedAt: "2026-12-24T20:01:00Z", canSayMissing: true }, "Enjoy it"],
     ["refused", {}, "Staff couldn't give it this time"],
   ])("says when staff have it %s", async (_what, after, title) => {
     withReward(HELD);

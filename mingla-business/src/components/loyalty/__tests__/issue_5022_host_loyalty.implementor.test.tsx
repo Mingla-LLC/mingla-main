@@ -334,7 +334,7 @@ describe("one program", () => {
 
   it("an announced change shows its day", async () => {
     await open("Program", { programId: "50220000-0000-4000-8000-000000000004" });
-    expect(words()).toContain("From Mar 24, 2027: $10 off at 250 points.");
+    expect(words()).toContain("From Mar 25, 2027: $10 off at 250 points.");
   });
 });
 
@@ -850,6 +850,33 @@ describe("people", () => {
 });
 
 describe("what the phone check found", () => {
+  // FAILS ON REVERT: work a day out from the moment beside it. Here the two are
+  // days apart, so no clock this runs on can make them agree.
+  it("a reward's days are the ones the server names", async () => {
+    answers.loyalty_people = () => {
+      const answer = example("loyalty_people");
+      const [reward] = answer.person.rewards;
+      const moments = { usedAt: "2026-11-01T12:00:00Z", expiresAt: "2027-01-01T12:00:00Z" };
+      answer.person.rewards = [
+        { ...reward, ...moments, rewardId: "a", state: "used", usedOn: "2026-11-20" },
+        { ...reward, ...moments, rewardId: "b", state: "ready", usedOn: null, usedAt: null, endsOn: "2027-01-10" },
+      ];
+      return answer;
+    };
+    await open("Person", { holderId: ids.holder });
+    expect(words()).toContain("Given Nov 20");
+    expect(words()).toContain("Ready until Jan 10, 2027");
+  });
+  it("the last day to tick who came is the one the server names", async () => {
+    answers.loyalty_attendance = () => {
+      const answer = example("loyalty_attendance");
+      Object.assign(answer.attendance, { closesOn: "2026-12-21", closesAt: "2026-12-29T12:00:00Z" });
+      return answer;
+    };
+    await open("Came", { eventId: ids.event });
+    expect(words()).toContain("Tick who came by Dec 21 and their stamps land.");
+  });
+
   const { unsavedWork } = require("../../../hooks/useUnsavedChangesGuard");
   const never = () => new Promise(() => undefined);
   // FAILS ON REVERT: drop the guard, or leave the edge swipe on while there's something to lose.
@@ -1017,21 +1044,6 @@ describe("words", () => {
   it("days never shift, years show only when they differ", () => {
     expect(loyaltyDay("2026-12-14", "2026-12-24")).toBe("Dec\u00a014");
     expect(loyaltyDay("2027-03-01", "2026-12-24")).toBe("Mar\u00a01,\u00a02027");
-  });
-  // FAILS ON REVERT: cut the day out of the moment's text, which is the day in London.
-  it("a moment is said on this device's day, as the guest's app does", () => {
-    const west = (at: Date): Date => new Date(at.getTime() - 5 * 3600_000);
-    const spies = [
-      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (this: Date) { return west(this).getUTCFullYear(); }),
-      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (this: Date) { return west(this).getUTCMonth(); }),
-      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (this: Date) { return west(this).getUTCDate(); }),
-    ];
-    try {
-      expect(loyaltyDay("2026-12-15T03:00:00Z", "2026-12-24")).toBe("Dec\u00a014");
-      expect(loyaltyDay("2026-12-15", "2026-12-24")).toBe("Dec\u00a015");
-    } finally {
-      spies.forEach((spy) => spy.mockRestore());
-    }
   });
   it("a deal names its cheapest reward", () => {
     const [visits, points] = example("loyalty_host_card").card.programs;

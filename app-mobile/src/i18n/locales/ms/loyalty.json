@@ -59,7 +59,7 @@
   "endedOn": "Tamat pada {{date}}",
   "stampsEnd": "Hari terakhir untuk cop: {{date}}",
   "pointsEnd": "Hari terakhir untuk mata: {{date}}",
-  "useBy": "Gunakan ganjaran anda sebelum {{date}}",
+  "useBy": "Gunakan ganjaran anda hingga {{date}}",
   "programClosed": "Ini telah ditutup. Tiada lagi yang boleh dikumpul.",
   "hostLeftBody": "Tiada lagi yang boleh dikumpul atau digunakan pada kad ini, dan ganjaran yang belum digunakan tidak dapat diberi.",
   "pausedTitle": "Penganjur ini dijeda",

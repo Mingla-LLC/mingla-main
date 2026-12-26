@@ -59,7 +59,7 @@
   "endedOn": "Ya ƙare {{date}}",
   "stampsEnd": "Ranar ƙarshe ta tambari: {{date}}",
   "pointsEnd": "Ranar ƙarshe ta maki: {{date}}",
-  "useBy": "Yi amfani da ladanka kafin {{date}}",
+  "useBy": "Yi amfani da ladanka har {{date}}",
   "programClosed": "An rufe wannan. Ba za a ƙara samun komai a kansa ba.",
   "hostLeftBody": "Ba za a ƙara samu ko amfani da komai a wannan katin ba, kuma ba za a iya ba da ladan da suka rage ba.",
   "pausedTitle": "An dakatar da wannan mai shiryawa",

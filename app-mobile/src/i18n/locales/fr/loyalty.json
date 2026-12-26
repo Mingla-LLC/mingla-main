@@ -59,7 +59,7 @@
   "endedOn": "Terminée le {{date}}",
   "stampsEnd": "Dernier jour pour les tampons : {{date}}",
   "pointsEnd": "Dernier jour pour les points : {{date}}",
-  "useBy": "Utilisez vos récompenses avant le {{date}}",
+  "useBy": "Utilisez vos récompenses jusqu'au {{date}}",
   "programClosed": "C'est fermé. On ne peut plus rien y gagner.",
   "hostLeftBody": "On ne peut plus rien gagner ni utiliser sur cette carte, et les récompenses restantes ne peuvent pas être honorées.",
   "pausedTitle": "Cet organisateur est en pause",

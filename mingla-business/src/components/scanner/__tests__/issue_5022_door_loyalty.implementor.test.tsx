@@ -668,7 +668,7 @@ describe("handing it over", () => {
       expect(wentThrough("undo", used, before)).toBe(true);
       expect(wentThrough("undo", used, used)).toBe(false);
       expect(wentThrough("cant", before, { ...before })).toBe(false);
-      expect(wentThrough("cant", before, { ...before, expiresAt: "2027-09-09T00:00:00Z" })).toBe(true);
+      expect(wentThrough("cant", before, { ...before, endsOn: "2027-09-09" })).toBe(true);
     });
   });
 
@@ -709,6 +709,7 @@ describe("the read itself", () => {
     const read = readDoorCard(card);
     expect(read.rewards).toHaveLength(1);
     expect(read.rewards[0].checkId).toBe(true);
+    expect(read.rewards[0].endsOn).toBe(good().door.rewards[0].endsOn);
     for (const bad of [null, 1, "x", [], {}, { ok: true }, { ok: true, door: [] }, { ok: true, door: { state: "nothing" } }]) {
       expect(readDoorCard(bad)).toBeNull();
     }

@@ -82,7 +82,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
           <Text style={loyaltyText.strong}>{list.title}</Text>
           <Text style={loyaltyText.soft}>
             {wholeEnding(
-              `${loyaltyDay(list.on, today)}. Tick who came by ${loyaltyDay(list.closesAt, today)} and their stamps land.`,
+              `${loyaltyDay(list.on, today)}. Tick who came by ${loyaltyDay(list.closesOn, today)} and their stamps land.`,
             )}
           </Text>
           {tick.error ? <Note tone="stop">{loyaltyProblemWords(tick.error)}</Note> : null}

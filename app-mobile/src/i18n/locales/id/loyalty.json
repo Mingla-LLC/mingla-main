@@ -59,7 +59,7 @@
   "endedOn": "Berakhir {{date}}",
   "stampsEnd": "Hari terakhir untuk stempel: {{date}}",
   "pointsEnd": "Hari terakhir untuk poin: {{date}}",
-  "useBy": "Pakai hadiahmu sebelum {{date}}",
+  "useBy": "Pakai hadiahmu sampai {{date}}",
   "programClosed": "Ini sudah ditutup. Tidak bisa dikumpulkan lagi.",
   "hostLeftBody": "Tidak ada lagi yang bisa dikumpulkan atau dipakai di kartu ini, dan hadiah yang belum dipakai tidak berlaku.",
   "pausedTitle": "Penyelenggara ini sedang dijeda",

@@ -134,7 +134,7 @@
        "blackoutDays": []
       },
       "change": {
-       "startsOn": "2027-03-24",
+       "startsOn": "2027-03-25",
        "deal": {
         "kind": "points",
         "counts": {
@@ -174,8 +174,10 @@
       "checkId": false,
       "swapTitle": null,
       "pointsPrice": 200,
-      "expiresAt": "2027-02-20T00:00:00Z",
+      "endsOn": "2027-02-20",
+      "expiresAt": "2027-02-21T04:59:59.999Z",
       "heldUntil": null,
+      "usedOn": "2026-12-14",
       "usedAt": "2026-12-14T21:10:00Z",
       "canSayMissing": true,
       "lastHold": {
@@ -419,7 +421,7 @@
        "blackoutDays": []
       },
       "change": {
-       "startsOn": "2027-03-24",
+       "startsOn": "2027-03-25",
        "deal": {
         "kind": "points",
         "counts": {
@@ -740,8 +742,10 @@
       "rewardId": "50220000-0000-4000-8000-000000000005",
       "title": "A free cocktail",
       "state": "used",
-      "usedAt": "2026-11-20T21:10:00Z",
-      "expiresAt": "2027-01-10T00:00:00Z"
+      "usedOn": "2026-11-20",
+      "usedAt": "2026-11-21T02:10:00Z",
+      "endsOn": "2027-01-10",
+      "expiresAt": "2027-01-11T04:59:59.999Z"
      }
     ]
    }
@@ -781,8 +785,10 @@
       "rewardId": "50220000-0000-4000-8000-000000000005",
       "title": "A free cocktail",
       "state": "used",
-      "usedAt": "2026-11-20T21:10:00Z",
-      "expiresAt": "2027-01-10T00:00:00Z"
+      "usedOn": "2026-11-20",
+      "usedAt": "2026-11-21T02:10:00Z",
+      "endsOn": "2027-01-10",
+      "expiresAt": "2027-01-11T04:59:59.999Z"
      }
     ]
    }
@@ -793,7 +799,8 @@
     "eventId": "50220000-0000-4000-8000-000000000007",
     "title": "Wine tasting",
     "on": "2026-12-14",
-    "closesAt": "2026-12-21T23:00:00Z",
+    "closesOn": "2026-12-21",
+    "closesAt": "2026-12-22T04:59:59.999Z",
     "added": 0,
     "guests": [
      {
@@ -843,7 +850,8 @@
       "state": "ready",
       "checkId": true,
       "swapTitle": "A free soft drink and snack",
-      "expiresAt": "2027-02-20T00:00:00Z",
+      "endsOn": "2027-02-20",
+      "expiresAt": "2027-02-21T04:59:59.999Z",
       "heldUntil": null,
       "canGive": true,
       "canUndo": false,
@@ -864,8 +872,10 @@
     "checkId": false,
     "swapTitle": null,
     "pointsPrice": 200,
-    "expiresAt": "2027-02-20T00:00:00Z",
+    "endsOn": "2027-02-20",
+    "expiresAt": "2027-02-21T04:59:59.999Z",
     "heldUntil": "2026-12-24T21:10:00Z",
+    "usedOn": null,
     "usedAt": null,
     "canSayMissing": false,
     "lastHold": null
@@ -896,7 +906,8 @@
       "state": "used",
       "checkId": true,
       "swapTitle": "A free soft drink and snack",
-      "expiresAt": "2027-02-20T00:00:00Z",
+      "endsOn": "2027-02-20",
+      "expiresAt": "2027-02-21T04:59:59.999Z",
       "heldUntil": null,
       "canGive": false,
       "canUndo": true,
@@ -917,8 +928,10 @@
     "checkId": false,
     "swapTitle": null,
     "pointsPrice": 200,
-    "expiresAt": "2027-02-20T00:00:00Z",
+    "endsOn": "2027-02-20",
+    "expiresAt": "2027-02-21T04:59:59.999Z",
     "heldUntil": null,
+    "usedOn": "2026-12-22",
     "usedAt": "2026-12-22T21:10:00Z",
     "canSayMissing": false,
     "lastHold": {
@@ -1058,7 +1071,7 @@
        "blackoutDays": []
       },
       "change": {
-       "startsOn": "2027-03-24",
+       "startsOn": "2027-03-25",
        "deal": {
         "kind": "points",
         "counts": {

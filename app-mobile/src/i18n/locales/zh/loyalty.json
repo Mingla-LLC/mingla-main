@@ -59,7 +59,7 @@
   "endedOn": "结束于 {{date}}",
   "stampsEnd": "集章截止日：{{date}}",
   "pointsEnd": "积分截止日：{{date}}",
-  "useBy": "请在 {{date}} 前使用奖励",
+  "useBy": "奖励最后使用日：{{date}}",
   "programClosed": "该计划已结束，无法再累积。",
   "hostLeftBody": "这张卡无法再累积或使用，未使用的奖励也无法兑现。",
   "pausedTitle": "该主办方已暂停",
