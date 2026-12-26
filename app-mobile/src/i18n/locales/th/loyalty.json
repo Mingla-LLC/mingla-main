@@ -47,6 +47,7 @@
   "use": "ใช้",
   "useSpoken": "ใช้: {{reward}}",
   "readyUntil": "ใช้ได้ถึง {{date}}",
+  "goodUntil": "ใช้ได้ถึง {{date}}",
   "useFrom": "ใช้ได้ตั้งแต่ {{date}}",
   "history": "การเข้าร่วมของคุณ",
   "historyEmpty": "การเข้าร่วมจะแสดงที่นี่หลังเช็กอิน",

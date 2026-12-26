@@ -47,6 +47,7 @@
   "use": "Loo ẹre",
   "useSpoken": "Loo ẹre: {{reward}}",
   "readyUntil": "Ọ rrọọ ya sẹ {{date}}",
+  "goodUntil": "A sẹtin loo ẹre ya sẹ {{date}}",
   "useFrom": "U sẹtin loo ẹre ke {{date}}",
   "history": "Iyo ruẹ",
   "historyEmpty": "Iyo ruẹ gha rhie egbe ma vbe emwa vbe a gha gbẹn eni ruẹ yi nẹ.",

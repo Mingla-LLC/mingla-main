@@ -47,6 +47,7 @@
   "use": "使う",
   "useSpoken": "使う：{{reward}}",
   "readyUntil": "{{date}}まで使えます",
+  "goodUntil": "有効期限：{{date}}",
   "useFrom": "{{date}}から使えます",
   "history": "来場の記録",
   "historyEmpty": "受付が済むと、ここに来場が表示されます。",

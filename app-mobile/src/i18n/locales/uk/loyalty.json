@@ -47,6 +47,7 @@
   "use": "Використати",
   "useSpoken": "Використати: {{reward}}",
   "readyUntil": "Діє до {{date}}",
+  "goodUntil": "Діє до {{date}}",
   "useFrom": "Можна використати з {{date}}",
   "history": "Ваші візити",
   "historyEmpty": "Візити з'являться тут після позначки на вході.",

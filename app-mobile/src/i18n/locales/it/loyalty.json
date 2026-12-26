@@ -47,6 +47,7 @@
   "use": "Usa",
   "useSpoken": "Usa: {{reward}}",
   "readyUntil": "Pronto fino al {{date}}",
+  "goodUntil": "Valido fino al {{date}}",
   "useFrom": "Puoi usarlo dal {{date}}",
   "history": "Le tue visite",
   "historyEmpty": "Le tue visite compaiono qui dopo la registrazione all'ingresso.",

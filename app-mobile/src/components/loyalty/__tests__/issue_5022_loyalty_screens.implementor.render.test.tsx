@@ -808,8 +808,8 @@ describe("a reward that can't be used now", () => {
       const words = text(screen);
       expect(words).toContain(`${READY.title} | ${says}`);
       expect(words).toContain(`$10 off | 200 points\n${says}`);
-      expect(words).not.toMatch(/You can use now|Ready to use|Keep going|to go/);
-      expect(words.includes("Ready until Feb 20, 2027")).toBe(Boolean(why.nextOn));
+      expect(words).not.toMatch(/You can use now|Ready|Keep going|to go/);
+      expect(words.includes("Good until Feb 20, 2027")).toBe(Boolean(why.nextOn));
       expect(byLabel(screen, `Use: ${READY.title}`)).toHaveLength(0);
       expect(byLabel(screen, "Use: $10 off")).toHaveLength(0);
     },

@@ -47,6 +47,7 @@
   "use": "Guna",
   "useSpoken": "Guna: {{reward}}",
   "readyUntil": "Sedia hingga {{date}}",
+  "goodUntil": "Sah hingga {{date}}",
   "useFrom": "Boleh digunakan mulai {{date}}",
   "history": "Lawatan anda",
   "historyEmpty": "Lawatan anda muncul di sini selepas daftar masuk.",

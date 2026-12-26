@@ -47,6 +47,7 @@
   "use": "Lò ó",
   "useSpoken": "Lò ó: {{reward}}",
   "readyUntil": "Ó ṣetán títí di {{date}}",
+  "goodUntil": "Ó wúlò títí di {{date}}",
   "useFrom": "O lè lò ó láti {{date}}",
   "history": "Àwọn ìbẹ̀wò rẹ",
   "historyEmpty": "Àwọn ìbẹ̀wò rẹ yóò hàn níbí lẹ́yìn tí wọ́n bá forúkọ ìwọlé rẹ sílẹ̀.",

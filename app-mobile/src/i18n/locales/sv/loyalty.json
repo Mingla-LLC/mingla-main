@@ -47,6 +47,7 @@
   "use": "Använd",
   "useSpoken": "Använd: {{reward}}",
   "readyUntil": "Klar till {{date}}",
+  "goodUntil": "Giltig till och med {{date}}",
   "useFrom": "Kan användas från {{date}}",
   "history": "Dina besök",
   "historyEmpty": "Dina besök visas här när du har checkats in.",

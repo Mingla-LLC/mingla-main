@@ -47,6 +47,7 @@
   "use": "Gebruiken",
   "useSpoken": "Gebruiken: {{reward}}",
   "readyUntil": "Klaar t/m {{date}}",
+  "goodUntil": "Geldig t/m {{date}}",
   "useFrom": "Te gebruiken vanaf {{date}}",
   "history": "Je bezoeken",
   "historyEmpty": "Je bezoeken verschijnen hier nadat je bent ingecheckt.",

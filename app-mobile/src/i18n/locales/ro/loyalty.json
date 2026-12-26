@@ -47,6 +47,7 @@
   "use": "Folosește",
   "useSpoken": "Folosește: {{reward}}",
   "readyUntil": "Gata până pe {{date}}",
+  "goodUntil": "Valabilă până pe {{date}}",
   "useFrom": "O poți folosi din {{date}}",
   "history": "Vizitele tale",
   "historyEmpty": "Vizitele apar aici după ce ți se înregistrează intrarea.",

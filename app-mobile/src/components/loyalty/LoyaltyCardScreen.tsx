@@ -281,7 +281,7 @@ function CardBody({
               body={[
                 "price" in reward ? t("pointsCount", { n: reward.price }) : null,
                 why(reward),
-                "endsOn" in reward && reward.nextOn ? t("readyUntil", { date: day(reward.endsOn) }) : null,
+                "endsOn" in reward && reward.nextOn ? t("goodUntil", { date: day(reward.endsOn) }) : null,
               ]
                 .filter(Boolean)
                 .join("\n")}

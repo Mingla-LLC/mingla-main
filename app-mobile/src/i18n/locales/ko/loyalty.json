@@ -47,6 +47,7 @@
   "use": "사용",
   "useSpoken": "사용: {{reward}}",
   "readyUntil": "{{date}}까지 사용 가능",
+  "goodUntil": "{{date}}까지 유효",
   "useFrom": "{{date}}부터 사용할 수 있어요",
   "history": "내 방문",
   "historyEmpty": "체크인하면 방문 기록이 여기에 표시돼요.",

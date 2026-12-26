@@ -47,6 +47,7 @@
   "use": "שימוש",
   "useSpoken": "שימוש: {{reward}}",
   "readyUntil": "מוכן עד {{date}}",
+  "goodUntil": "בתוקף עד {{date}}",
   "useFrom": "אפשר להשתמש החל מ-{{date}}",
   "history": "הביקורים שלך",
   "historyEmpty": "הביקורים יופיעו כאן אחרי רישום הכניסה שלך.",

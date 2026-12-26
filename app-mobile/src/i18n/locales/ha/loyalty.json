@@ -47,6 +47,7 @@
   "use": "Yi amfani",
   "useSpoken": "Yi amfani: {{reward}}",
   "readyUntil": "A shirye har {{date}}",
+  "goodUntil": "Yana aiki har {{date}}",
   "useFrom": "Za ka iya amfani da shi daga {{date}}",
   "history": "Zuwanka",
   "historyEmpty": "Zuwanka zai bayyana a nan bayan an yi maka rajistar shiga.",

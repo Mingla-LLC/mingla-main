@@ -47,6 +47,7 @@
   "use": "Einlösen",
   "useSpoken": "Einlösen: {{reward}}",
   "readyUntil": "Bereit bis {{date}}",
+  "goodUntil": "Gültig bis {{date}}",
   "useFrom": "Einlösbar ab {{date}}",
   "history": "Deine Besuche",
   "historyEmpty": "Deine Besuche erscheinen hier, sobald du eingecheckt bist.",

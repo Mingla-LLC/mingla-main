@@ -87,6 +87,6 @@ Deno.test("#5022 the last day to use a reward counts in every language", async (
   const before = /قبل|antes de|avant|kafin|sebelum|tupu|vóór|voor |trước|kí .* dé|前|before|prima|înainte|przed|innan|önce|vor /i;
   for (const language of await locales()) {
     const words = await read(language);
-    for (const key of ["useBy", "readyUntil"]) if (before.test(words[key])) throw new Error(`${language} ${key}: ${words[key]}`);
+    for (const key of ["useBy", "readyUntil", "goodUntil"]) if (before.test(words[key])) throw new Error(`${language} ${key}: ${words[key]}`);
   }
 });

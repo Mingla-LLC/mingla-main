@@ -47,6 +47,7 @@
   "use": "使用",
   "useSpoken": "使用：{{reward}}",
   "readyUntil": "有效期至 {{date}}",
+  "goodUntil": "有效期至 {{date}}",
   "useFrom": "自 {{date}} 起可以使用",
   "history": "你的到访",
   "historyEmpty": "签到后，你的到访会显示在这里。",

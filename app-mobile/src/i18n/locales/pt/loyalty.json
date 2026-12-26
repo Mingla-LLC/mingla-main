@@ -47,6 +47,7 @@
   "use": "Usar",
   "useSpoken": "Usar: {{reward}}",
   "readyUntil": "Pronta até {{date}}",
+  "goodUntil": "Válida até {{date}}",
   "useFrom": "Você pode usar a partir de {{date}}",
   "history": "Suas visitas",
   "historyEmpty": "Suas visitas aparecem aqui depois que sua entrada é registrada.",

@@ -47,6 +47,7 @@
   "use": "استخدام",
   "useSpoken": "استخدام: {{reward}}",
   "readyUntil": "جاهزة حتى {{date}}",
+  "goodUntil": "صالحة حتى {{date}}",
   "useFrom": "يمكنك استخدامها من {{date}}",
   "history": "زياراتك",
   "historyEmpty": "تظهر زياراتك هنا بعد تسجيل دخولك عند الباب.",

@@ -47,6 +47,7 @@
   "use": "Dùng",
   "useSpoken": "Dùng: {{reward}}",
   "readyUntil": "Dùng được đến {{date}}",
+  "goodUntil": "Có hiệu lực đến {{date}}",
   "useFrom": "Dùng được từ {{date}}",
   "history": "Các lần ghé của bạn",
   "historyEmpty": "Lần ghé sẽ hiện ở đây sau khi bạn được check-in.",

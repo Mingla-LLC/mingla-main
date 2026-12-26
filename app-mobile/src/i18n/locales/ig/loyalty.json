@@ -47,6 +47,7 @@
   "use": "Jiri",
   "useSpoken": "Jiri: {{reward}}",
   "readyUntil": "Dị njikere ruo {{date}}",
+  "goodUntil": "Ọ ga-adị ruo {{date}}",
   "useFrom": "Ị nwere ike iji ya site na {{date}}",
   "history": "Ọbịbịa gị",
   "historyEmpty": "Ọbịbịa gị ga-apụta ebe a mgbe e debanyere mbata gị.",

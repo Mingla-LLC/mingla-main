@@ -47,6 +47,7 @@
   "use": "Kullan",
   "useSpoken": "Kullan: {{reward}}",
   "readyUntil": "Son kullanım: {{date}}",
+  "goodUntil": "Son geçerlilik günü: {{date}}",
   "useFrom": "Kullanım başlangıcı: {{date}}",
   "history": "Ziyaretlerin",
   "historyEmpty": "Girişin kaydedilince ziyaretlerin burada görünür.",
