@@ -1,6 +1,6 @@
 -- #4995 — a published event keeps no copy of its host draft.
 --
--- MINGLA-INVARIANT: I-4995-PUBLISHED-EVENT-NO-DRAFT-COPY | issue #4995 | no non-draft event stores or publicly returns the host draft, at the top level or inside business_event.theme; the host's own load, edit and unpublish keep the address.
+-- MINGLA-INVARIANT: I-4995-PUBLISHED-EVENT-NO-DRAFT-COPY | issue #4995 | no published event stores or publicly returns the host's unpublished copy, at the top level or inside business_event.theme; the host's own load, edit and unpublish keep the address.
 --
 -- FAILS-ON-REVERT: without 20290321104995, T1 is red on the first signed-out read.
 \set ON_ERROR_STOP on
