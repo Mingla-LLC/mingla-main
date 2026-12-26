@@ -14,6 +14,9 @@
 --   F Admin cancels the event      G Admin deletes it
 -- And against a date cancelled by a direct UPDATE, which never locks the event:
 --   H a code for that night         I a code with no night chosen
+-- And the last two nights of an event cancelled at once, with a code for no
+-- night open (the event closes only when both are cancelled):
+--   J both by a direct UPDATE   K Host's cancel, then an UPDATE   L the reverse
 -- What must hold: nobody ends in a deadlock (40P01), a tap that went through is
 -- always recorded, the code never keeps its old time once the night is
 -- cancelled, no new code is saved for it, and a checkout is never left linked and
@@ -21,7 +24,7 @@
 -- FAILS-ON-REVERT: the cancel trigger taking the tap rows FOR UPDATE -> 40P01
 -- in D; the new-code trigger
 -- dropped -> E, F, G; its lock on the event removed -> G (and F),
--- on the dates -> H and I; the cancel trigger dropped -> A, B
+-- on the dates -> H and I; the cancel trigger not taking turns -> J and K; the cancel trigger dropped -> A, B
 -- and C (the code keeps its time and the guest links).
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS dblink;
@@ -179,11 +182,71 @@ BEGIN
 END
 $race$;
 
+-- J, K, L: event a, b, c with two nights each and one code for no night.
+INSERT INTO public.events(id,brand_id,created_by,title,slug,event_type,status,visibility,timezone,currency,is_multi_date)
+SELECT ('3281f7b0-0000-4000-8100-0000000001'||x)::uuid,'3281f7b0-0000-4000-8000-000000000002','3281f7b0-0000-4000-8000-000000000001',
+  'Two nights '||x,'issue-3281-f7race-two-'||x,'event','scheduled','public','UTC','GBP',true FROM unnest(ARRAY['0a','0b','0c']) x;
+DELETE FROM public.event_dates WHERE event_id::text LIKE '3281f7b0-0000-4000-8100-0000000001%';
+INSERT INTO public.event_dates(id,event_id,start_at,end_at,timezone,is_master,occurrence_key)
+SELECT ('3281f7b0-0000-4000-8200-000000000'||d||x)::uuid,('3281f7b0-0000-4000-8100-0000000001'||x)::uuid,
+  now()+make_interval(days => d),now()+make_interval(days => d, hours => 3),'UTC',d = 1,'k'||d
+  FROM unnest(ARRAY['0a','0b','0c']) x, generate_series(1,2) d;
+INSERT INTO public.door_pay_codes(id,brand_id,event_id,code,lines,currency,subtotal_cents,fee_cents,total_cents,provider,status,expires_at,created_by)
+SELECT ('3281f7b0-0000-4000-8400-0000000001'||x)::uuid,'3281f7b0-0000-4000-8000-000000000002',('3281f7b0-0000-4000-8100-0000000001'||x)::uuid,
+  'RACETW'||upper(translate(x,'0','X')),
+  jsonb_build_array(jsonb_build_object('ticketTypeId','3281f7b0-0000-4000-8300-000000000001','quantity',1)),
+  'GBP',1500,60,1560,'stripe','open',now()+interval '10 minutes','3281f7b0-0000-4000-8000-000000000001' FROM unnest(ARRAY['0a','0b','0c']) x;
+
+DO $two$
+DECLARE
+  v_conn text := format('dbname=%L user=%L host=127.0.0.1 port=%L', current_database(), current_user, current_setting('port'));
+  x text; v_name text; v_sql text[]; v_a text; v_b text; v_err text; d int;
+BEGIN
+  FOREACH x IN ARRAY ARRAY['0a','0b','0c'] LOOP
+    v_name := CASE x WHEN '0a' THEN 'J last two nights, both direct' WHEN '0b' THEN 'K last two nights, Host then direct'
+      ELSE 'L last two nights, direct then Host' END;
+    v_sql := ARRAY[]::text[];
+    FOR d IN 1..2 LOOP
+      v_sql := v_sql || CASE WHEN (x = '0b' AND d = 1) OR (x = '0c' AND d = 2) THEN
+        format($q$SELECT public.business_cancel_event_date('3281f7b0-0000-4000-8100-0000000001%1$s','3281f7b0-0000-4000-8200-000000000%2$s%1$s',
+          'The venue closed for the season',false)::text
+          FROM (SELECT set_config('request.jwt.claim.sub','3281f7b0-0000-4000-8000-000000000001',true)) c$q$, x, d)
+      ELSE format($q$UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now()
+        WHERE id = '3281f7b0-0000-4000-8200-000000000%2$s%1$s' RETURNING id::text$q$, x, d) END;
+    END LOOP;
+    BEGIN
+      PERFORM dblink_connect('f7a', v_conn); PERFORM dblink_connect('f7b', v_conn);
+      PERFORM dblink_exec('f7a', 'BEGIN');
+      SELECT t.x INTO v_a FROM dblink('f7a', v_sql[1]) AS t(x text);
+      PERFORM dblink_send_query('f7b', v_sql[2]);
+      PERFORM pg_sleep(0.4);
+      PERFORM dblink_exec('f7a', 'COMMIT');
+      v_b := NULL;
+      SELECT t.x INTO v_b FROM dblink_get_result('f7b', false) AS t(x text);
+      v_err := dblink_error_message('f7b');
+      IF v_b IS NULL THEN RAISE EXCEPTION 'the second session failed: %', v_err; END IF;
+      PERFORM dblink_disconnect('f7a'); PERFORM dblink_disconnect('f7b');
+      IF EXISTS (SELECT 1 FROM public.event_dates e WHERE e.event_id = ('3281f7b0-0000-4000-8100-0000000001'||x)::uuid AND e.cancelled_at IS NULL) THEN
+        RAISE EXCEPTION 'a night was not cancelled: % %', v_a, v_b;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.door_pay_codes c WHERE c.id = ('3281f7b0-0000-4000-8400-0000000001'||x)::uuid
+          AND c.expires_at <= clock_timestamp()) THEN
+        RAISE EXCEPTION 'the code for no night kept its old time';
+      END IF;
+      INSERT INTO f7_result VALUES (v_name, 'PASS');
+    EXCEPTION WHEN OTHERS THEN
+      INSERT INTO f7_result VALUES (v_name, SQLSTATE || ' ' || SQLERRM);
+      PERFORM dblink_disconnect(c) FROM unnest(dblink_get_connections()) AS c;
+    END;
+  END LOOP;
+END
+$two$;
+
 SELECT pg_temp.clean();
 SELECT pair || ': ' || verdict FROM f7_result;
 DO $verdict$
 BEGIN
-  IF (SELECT count(*) FROM f7_result WHERE verdict = 'PASS') <> 15 THEN
+  IF (SELECT count(*) FROM f7_result WHERE verdict = 'PASS') <> 18 THEN
     RAISE EXCEPTION 'issue #3281 7f races FAIL: %', (SELECT string_agg(pair || ': ' || verdict, '; ') FROM f7_result WHERE verdict <> 'PASS');
   END IF;
 END $verdict$;

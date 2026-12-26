@@ -179,6 +179,10 @@ DECLARE
 BEGIN
   IF TG_ARGV[0] = 'date' THEN
     v_event := NEW.event_id;
+    -- Cancels of one event's dates take turns here. A direct UPDATE does not lock
+    -- the event, so two of them could each see the other's date still open and
+    -- leave a code with no date alive. The one that waited reads the other's result.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_event::text, 3281));
   ELSE
     v_event := NEW.id;
   END IF;
