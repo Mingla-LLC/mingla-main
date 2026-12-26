@@ -119,6 +119,8 @@ export interface LoyaltyCardRow {
   /** The program `line` is about, and where they are on it. All null once nothing is running. */
   kind: LoyaltyProgramKind | null
   have: number | null
+  /** The part of `have` set aside for a reward waiting to be handed over: 0 when none. Something can be used only when have - held >= need. */
+  held?: number
   need: number | null
 }
 
@@ -221,8 +223,12 @@ export interface LoyaltyOffer {
   programs: LoyaltyDeal[]
   /** Does the event you asked about count? True when no event was sent. */
   counts: boolean
-  /** rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`. */
-  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; need: number; rewardTitle?: string | null } | null
+  /**
+   * `have` is everything they have, and `held` the part of it set aside for a reward waiting to be
+   * handed over (0 when none): it is ready to use only when have - held >= need.
+   * rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`.
+   */
+  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; held?: number; need: number; rewardTitle?: string | null } | null
 }
 
 // ── Host ───────────────────────────────────────────────────────────────────
@@ -432,6 +438,8 @@ export interface LoyaltyRequest {
   visitOn: string
   words: string | null
   answer: 'added' | 'not_found' | null
+  /** Only with 'not_found', and only when nobody refused it: the program ended before anyone answered. */
+  endedByClosing?: boolean
   askedAt: string
   /** Hosts only. */
   name: string | null

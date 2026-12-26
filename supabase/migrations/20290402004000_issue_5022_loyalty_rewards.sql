@@ -121,6 +121,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
            WHERE r.balance_id = b.id AND r.state = 'held' AND r.held_until > now()), 0))::bigint FROM public.loyalty_balances b WHERE b.id = p_balance_id
 $fn$;
 
+-- What is set aside for a reward waiting to be handed over. Only points can be:
+-- stamps leave the count when they fill a reward, so 0 for those.
+CREATE FUNCTION public.loyalty_on_hold(p_balance_id uuid) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT COALESCE((SELECT GREATEST(b.amount, 0) - public.loyalty_can_spend(b.id) FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id AND g.kind = 'points' WHERE b.id = p_balance_id), 0)::bigint
+$fn$;
+
 -- Three different people refused in 30 days stops new people joining. A
 -- refusal is "can't give it now", a hold that ran out while they were there,
 -- or "I didn't get it".

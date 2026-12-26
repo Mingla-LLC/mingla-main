@@ -82,6 +82,10 @@ BEGIN
   PERFORM pg_temp.stage('b', 'visits', 'close');
   PERFORM pg_temp.as_a('ada', format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', pg_temp.prog('b', 'points'), (SELECT rewards->0->>'key' FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b', 'points') LIMIT 1)));
   PERFORM pg_temp.fits('loyalty_card', pg_temp.as_a('ada', format('public.loyalty_card(%L)', pg_temp.card('b'))));
+  PERFORM pg_temp.fits('my_loyalty_cards', pg_temp.as_a('ada', 'public.my_loyalty_cards()'));
+  PERFORM pg_temp.fits('loyalty_offer', pg_temp.as_a('ada', format('public.loyalty_offer(%L)', pg_temp.u('b'))));
+  UPDATE public.loyalty_requests SET answered_by = NULL, ended_by_closing = true WHERE card_id = pg_temp.card('b') AND answer = 'not_found';
+  PERFORM pg_temp.eq('ENDED a request the program ended has the second shape', pg_temp.shape((SELECT all_of->'answers'->'loyalty_card'->'card'->'requests'->1 FROM ex), pg_temp.as_a('ada', format('public.loyalty_card(%L)', pg_temp.card('b')))->'card'->'requests'->0, 'request'), '');
   PERFORM pg_temp.fits('loyalty_host_card', pg_temp.as_a('b_owner', format('public.loyalty_host_card(%L)', pg_temp.u('b'))));
 
   -- Mingla.
