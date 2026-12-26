@@ -773,7 +773,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5040 end friendship: migration 20290323005040_issue_5040_end_friendship registered after 20290322005023 in the #1857, #1931 and #2117 inventories, not skipped by either filtered replay (every function it replaces is in the baseline); one pg17 suite added to both suite inventories; re-sealed.
 // #3281 bundle 7f (door payments close on cancel): migration 20290323003281_issue_3281_door_payments_close_on_cancel registered after 20290322005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and replaces a #4271 door body that migrations skipped there define); its two pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #5023 City report page reading: migration 20290324005023_issue_5023_city_report_page_reading registered after 20290323005040 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it replaces a City report function of 20290320004023, which they skip); its checks are in the existing City report suite; re-sealed.
-export const BOOTSTRAP_SHA256 = "0de5db32c4513fc7fe53c82aac3926b1a8d5c9f1800e83302eab2a0fbe7a1f34";
+// #4995 signed-in event address rule: migration 20290323104995_issue_4995_signed_in_event_address_rule registered after 20290323005040 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it calls the #2489 address test they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
+export const BOOTSTRAP_SHA256 = "c41550ba4905cb3cd5806811dc132d237e0a56a7075121dea9ffbb0335145d30";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

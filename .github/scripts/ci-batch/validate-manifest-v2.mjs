@@ -1025,7 +1025,8 @@ export function phase3dContractDigest(manifest) {
 // #5040 end friendship: migration 20290323005040_issue_5040_end_friendship registered after 20290322005023 in the #1857, #1931 and #2117 inventories, not skipped by either filtered replay (every function it replaces is in the baseline); one pg17 suite added to both suite inventories; re-sealed.
 // #3281 bundle 7f (door payments close on cancel): migration 20290323003281_issue_3281_door_payments_close_on_cancel registered after 20290322005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and replaces a #4271 door body that migrations skipped there define); its two pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #5023 City report page reading: migration 20290324005023_issue_5023_city_report_page_reading registered after 20290323005040 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it replaces a City report function of 20290320004023, which they skip); its checks are in the existing City report suite; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "b8cff20ae9623e4af4ac5837b7acf327b83ca20e0ea49f34310442c29e9ebcbe";
+// #4995 signed-in event address rule: migration 20290323104995_issue_4995_signed_in_event_address_rule registered after 20290323005040 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it calls the #2489 address test they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "69200b1ccb8dc2e12b4d81f789748c477bc923a976493ee2093ee503e61fdaa0";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
