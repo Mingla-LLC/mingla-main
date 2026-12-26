@@ -58,13 +58,6 @@ secret:
     - name: "Issue 4571 test-only scheduler token fixture"
       match: "3f1c2b8e-9a47-4d1e-b6a2-0c9e7d5f4a31"
 
-    # toward #3281 bundle 7f — a made-up Vault value in one rolled-back PG17
-    # suite, flagged on PR #5047. It is not a credential. The tip now uses the
-    # shared 'local-key' fixture; this match keeps the earlier commits from
-    # red-failing the PR's full-history scan.
-    - name: "Issue 3281 7f PG17 Vault fixture"
-      match: "t3281f7-not-a-key"
-
     # toward #3697 Wave 6 — deterministic PG17 fixture UUIDs. GitGuardian's
     # Generic High Entropy detector flagged one of these in PR #3814 as if it
     # were a live secret; they are issue-scoped test ids only (same class as
