@@ -979,6 +979,7 @@
     {
       "capability_key": "discover-events",
       "paths": [
+        "supabase/migrations/20290322003281_issue_3281_event_cards_from_price.sql",
         "app-mobile/src/components/discover/discoverLoadState.ts",
         "app-mobile/src/hooks/discoverQueryKeys.ts",
         "app-mobile/src/hooks/useDiscoverCityWatch.ts",
@@ -3537,6 +3538,7 @@
         "mingla-business/src/wrappers/KeyboardRoot.native.tsx",
         "mingla-business/src/wrappers/SmartScrollView.native.tsx",
         "supabase/migrations/20280724004420_issue_4420_event_location_follows_address_rule.sql",
+        "supabase/migrations/20290321104995_issue_4995_published_event_drops_draft_copy.sql",
         "mingla-business/src/constants/eventTaxonomy.ts",
         "supabase/functions/_shared/eventTaxonomy.ts",
         "packages/offering-rendering/taxonomyLabels.ts",
@@ -4311,6 +4313,7 @@
     {
       "capability_key": "rsvp-create",
       "paths": [
+        "supabase/migrations/20290321104995_issue_4995_published_event_drops_draft_copy.sql",
         "mingla-business/src/components/event/FoundationRsvpPreview.tsx",
         "mingla-business/src/components/rsvp/RsvpStep7Preview.tsx",
         "packages/offering-rendering/RsvpChipInPanel.tsx",
