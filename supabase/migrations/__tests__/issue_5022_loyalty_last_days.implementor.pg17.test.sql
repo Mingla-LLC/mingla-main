@@ -28,7 +28,9 @@
 -- round and L-CLOSED fails; share one answer in loyalty_night_guests between
 -- guests checked in on different sides of a date and G-RANDOM fails; say
 -- anything of its own about a block and Y-WHY fails; take what is on hold off
--- the event page's points and P-HELD fails.
+-- the event page's points and P-HELD fails; leave held out of the event page
+-- or the list of cards and P-THREE fails; tell who ended a request by
+-- answered_by and L-ENDED fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-WHOLE-LAST-DAY | issue #5022 | a last day to earn, use or keep something is never over before that day ends in the host's time zone, an event that began on or before it still counts past midnight, and every screen is sent the same plain date (this whole suite)
 
@@ -401,12 +403,18 @@ BEGIN
   PERFORM pg_temp.buy('lx', 'l20', 'lux'); PERFORM pg_temp.buy('ly', 'l45', 'lex'); PERFORM pg_temp.come('lx1'); PERFORM pg_temp.come('ly1'); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('L-TICKET twenty days on, and forty-five', pg_temp.has('l', 'lux') || ' ' || pg_temp.has('l', 'lex'), '2 1');
   -- Closed is closed.
+  -- One said no to by someone who then deletes their account.
+  PERFORM pg_temp.as_a('l_owner', replace(format(v_yes, (SELECT id FROM public.loyalty_requests WHERE account_id = pg_temp.u('qb'))), 'added', 'not_found'));
+  UPDATE public.loyalty_requests SET answered_by = NULL WHERE account_id = pg_temp.u('qb') AND answer = 'not_found';
   UPDATE public.loyalty_programs SET last_use_at = pg_temp.t('l', -1, '09:00') WHERE id = v;
   PERFORM pg_temp.care();
   PERFORM pg_temp.eq('L-CLOSED a question still open is answered, and says why', (SELECT stage FROM public.loyalty_programs WHERE id = v) || ' ' || (SELECT answer FROM public.loyalty_requests WHERE account_id = pg_temp.u('qe')) || ' ' || pg_temp.told('qe', 'request_answered'),
     format('closed not_found Lantern Room’s program has ended, so a stamp for %s can’t be added.', public.loyalty_day_words(pg_temp.day('l', -40)::date)));
   PERFORM pg_temp.eq('L-CLOSED a yes after that adds nothing', pg_temp.code(pg_temp.as_a('l_owner', format(v_yes, (SELECT id FROM public.loyalty_requests WHERE account_id = pg_temp.u('qe'))))) || ' ' || pg_temp.has('l', 'qe'), 'already_answered 1');
-  UPDATE public.loyalty_requests SET answer = NULL, answered_at = NULL WHERE account_id = pg_temp.u('qe');
+  PERFORM pg_temp.eq('L-ENDED the card says the program ended it', (SELECT jsonb_agg(w - 'requestId' - 'askedAt')::text FROM jsonb_array_elements(pg_temp.as_a('qe', format('public.loyalty_card(%L)', pg_temp.card('l')))->'card'->'requests') w),
+    jsonb_build_array(jsonb_build_object('visitOn', pg_temp.day('l', -40), 'words', NULL, 'answer', 'not_found', 'name', NULL, 'endedByClosing', true))::text);
+  PERFORM pg_temp.eq('L-ENDED not one a person said no to, even once that person is gone, nor a yes', (SELECT string_agg((w->>'answer') || ' ' || (w ? 'endedByClosing'), ', ' ORDER BY w->>'answer') FROM unnest(ARRAY['qa','qb']) a, jsonb_array_elements(pg_temp.as_a(a, format('public.loyalty_card(%L)', pg_temp.card('l')))->'card'->'requests') w), 'added false, not_found false');
+  UPDATE public.loyalty_requests SET answer = NULL, answered_at = NULL, ended_by_closing = false WHERE account_id = pg_temp.u('qe');
   PERFORM pg_temp.eq('L-CLOSED even one that was left open', pg_temp.code(pg_temp.as_a('l_owner', format(v_yes, (SELECT id FROM public.loyalty_requests WHERE account_id = pg_temp.u('qe'))))) || ' ' || pg_temp.has('l', 'qe'), 'wrong_stage 1');
   PERFORM pg_temp.eq('L-CLOSED and nobody can ask any more', pg_temp.code(pg_temp.as_a('lea', format('public.loyalty_request(''ask'', %L, %L)', pg_temp.card('l'), pg_temp.day('l', -3)))), 'wrong_stage');
   PERFORM pg_temp.eq('L-CLOSED', pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -11)))), 'wrong_stage');
@@ -519,13 +527,23 @@ BEGIN
 END $t$;
 
 -- ── Points while a reward is held ───────────────────────────────────────────
+-- One guest on the event page, the list of cards and the card: everything they have, what is set aside, whether enough is left for one more; the
+-- card sends what can be spent, so what is on hold is added back; then whether any reward can be used, and what the first two say.
+CREATE FUNCTION pg_temp.three(p_who text, p_brand text, p_kind text DEFAULT 'points') RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' | ', concat_ws(' ', m->>'have', m->>'held', (m->>'have')::bigint - (m->>'held')::bigint >= (m->>'need')::bigint), concat_ws(' ', w->>'have', w->>'held', (w->>'have')::bigint - (w->>'held')::bigint >= (w->>'need')::bigint),
+      concat_ws(' ', (x->>'have')::bigint + h.held, h.held, (x->>'have')::bigint >= (x->>'need')::bigint), (SELECT bool_or((y->>'canUse')::boolean) FROM jsonb_array_elements(c->'pointsChoices') y), m->>'line', w->>'line')
+    FROM (SELECT pg_temp.as_a(p_who, format('public.loyalty_offer(%L)', pg_temp.u(p_brand)))->'offer'->'mine' AS m, pg_temp.as_a(p_who, 'public.my_loyalty_cards()')->'cards'->0 AS w, pg_temp.as_a(p_who, format('public.loyalty_card(%L)', pg_temp.card(p_brand)))->'card' AS c) q
+    CROSS JOIN LATERAL jsonb_array_elements(c->'programs') x CROSS JOIN LATERAL (SELECT COALESCE(sum((y->>'pointsPrice')::bigint), 0) AS held FROM jsonb_array_elements(c->'rewards') y WHERE y->>'state' = 'held') h WHERE x->>'kind' = p_kind $f$;
 DO $t$
 DECLARE g uuid; v_use text; r jsonb; c jsonb; m jsonb;
 BEGIN
   PERFORM pg_temp.brand('pt'); PERFORM pg_temp.live('pt', pg_temp.draft('points', NULL, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free bottle","worthMinor":2000,"price":900},{"key":null,"kind":"item","title":"A free soda","worthMinor":300,"price":150}]}')); PERFORM pg_temp.event('pte', 'pt', interval '1 hour', 10000); PERFORM pg_temp.person('pat'); PERFORM pg_temp.buy('pto', 'pte', 'pat', 1, 10000); PERFORM pg_temp.come('pto1'); PERFORM pg_temp.work();
   g := pg_temp.prog('pt', 'points');
   -- Enough for either, not for both.
+  UPDATE public.loyalty_balances SET amount = 100 WHERE program_id = g;
+  PERFORM pg_temp.eq('P-THREE nothing held, not enough', pg_temp.three('pat', 'pt'), '100 0 f | 100 0 f | 100 0 f | f | 100 points | 50 points to go');
   UPDATE public.loyalty_balances SET amount = 950 WHERE program_id = g;
+  PERFORM pg_temp.eq('P-THREE nothing held, enough', pg_temp.three('pat', 'pt'), '950 0 t | 950 0 t | 950 0 t | t | 950 points | Ready to use');
   SELECT string_agg(format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', g, x.value->>'key'), '|' ORDER BY (x.value->>'price')::bigint DESC) INTO v_use FROM public.loyalty_program_versions v, jsonb_array_elements(v.rewards) x WHERE v.program_id = g AND v.status = 'live';
   r := pg_temp.as_a('pat', split_part(v_use, '|', 1))->'reward';
   m := pg_temp.as_a('pat', format('public.loyalty_offer(%L, %L)', pg_temp.u('pt'), pg_temp.u('pte')))->'offer'->'mine';
@@ -536,6 +554,15 @@ BEGIN
   PERFORM pg_temp.eq('P-HELD a second one still can''t be used', (SELECT bool_or((x->>'canUse')::boolean) FROM jsonb_array_elements(c->'pointsChoices') x) || ' ' || pg_temp.code(pg_temp.as_a('pat', split_part(v_use, '|', 2))) || ' ' || (SELECT count(*) FROM public.loyalty_rewards WHERE program_id = g AND state = 'held') || ' ' || public.loyalty_can_spend((SELECT id FROM public.loyalty_balances WHERE program_id = g)), 'false already_held 1 50');
   -- Nor when the guest isn't stopped by the hold itself, only by the points on it.
   PERFORM pg_temp.eq('P-HELD short by what is on hold', (SELECT string_agg(x->>'shortBy', ' ' ORDER BY (x->>'price')::bigint) FROM jsonb_array_elements(c->'pointsChoices') x), '100 850');
+  PERFORM pg_temp.eq('P-THREE one held, too little left for another', pg_temp.three('pat', 'pt'), '950 900 f | 950 900 f | 950 900 f | f | 950 points | Show this at the door');
+  UPDATE public.loyalty_balances SET amount = 1100 WHERE program_id = g;
+  PERFORM pg_temp.eq('P-THREE one held, enough left for another', pg_temp.three('pat', 'pt'), '1100 900 t | 1100 900 t | 1100 900 t | t | 1,100 points | Show this at the door');
+  UPDATE public.loyalty_rewards SET held_until = now() - interval '1 second' WHERE program_id = g;
+  PERFORM pg_temp.eq('P-THREE a hold that has run out is not one', pg_temp.three('pat', 'pt'), '1100 0 t | 1100 0 t | 1100 0 t | t | 1,100 points | Ready to use');
+  -- A reward from stamps: they left the count when it filled, so none are set aside.
+  PERFORM pg_temp.brand('ps'); PERFORM pg_temp.live('ps', pg_temp.draft('visits', 3)); PERFORM pg_temp.person('sid'); PERFORM pg_temp.stamps('ps', 'sid', 4);
+  PERFORM pg_temp.use('sid', pg_temp.reward('ps', 'sid'));
+  PERFORM pg_temp.eq('P-THREE stamps', (SELECT state FROM public.loyalty_rewards WHERE id = pg_temp.reward('ps', 'sid')) || ' ' || pg_temp.three('sid', 'ps', 'visits'), 'held 1 0 f | 1 0 f | 1 0 f | 1 of 3 visits | Show this at the door');
 END $t$;
 
 -- ── Open questions when a program ends at once, or the host leaves ──────────

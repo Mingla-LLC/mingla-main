@@ -13,7 +13,8 @@ CREATE FUNCTION public.loyalty_requests_for(p_card_id uuid, p_account_id uuid, p
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT COALESCE(jsonb_agg(x.j ORDER BY x.waiting DESC, x.created_at DESC), '[]') FROM (
     SELECT jsonb_build_object('requestId', q.id, 'visitOn', q.visit_on, 'words', q.words, 'answer', q.answer, 'askedAt', q.created_at,
-             'name', CASE WHEN p_for_host THEN public.loyalty_name(q.account_id) END) AS j, q.answer IS NULL AS waiting, q.created_at
+             'name', CASE WHEN p_for_host THEN public.loyalty_name(q.account_id) END)
+             || CASE WHEN q.ended_by_closing THEN '{"endedByClosing": true}'::jsonb ELSE '{}'::jsonb END AS j, q.answer IS NULL AS waiting, q.created_at
       FROM public.loyalty_requests q WHERE q.card_id = p_card_id AND (p_account_id IS NULL OR q.account_id = p_account_id)
        AND (q.answer IS NULL OR q.created_at > now() - interval '60 days') ORDER BY q.answer IS NULL DESC, q.created_at DESC LIMIT 100) x
 $fn$;
@@ -104,11 +105,14 @@ BEGIN
       'rewardTitle', COALESCE(r.title, (SELECT x.value->>'title' FROM jsonb_array_elements(n.p->'deal'->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1)),
       'rewardsReady', r.n, 'toGo', CASE WHEN f.j->>'state' IN ('collecting','closing') THEN (n.p->>'toGo')::bigint END,
       'toGoUnit', CASE WHEN f.j->>'state' IN ('collecting','closing') THEN n.p->>'kind' END,
-      'kind', a.p->'kind', 'have', a.p->'have', 'need', a.p->'need')
+      'kind', a.p->'kind',
+      -- Everything on the program, as on the event page. The card itself sends what can be spent.
+      'have', (a.p->>'have')::bigint + o.held, 'held', o.held, 'need', a.p->'need')
       ORDER BY f.j->>'state' = 'held' DESC, f.j->>'state' = 'ready' DESC, f.j->>'state' IN ('collecting','closing') DESC,
         (n.p->>'toGo')::numeric / GREATEST((n.p->>'need')::numeric, 1), f.j->>'brandName'), '[]') INTO v_cards
     FROM full_card f LEFT JOIN near n ON n.id = f.id JOIN ready r ON r.id = f.id
-    CROSS JOIN LATERAL (SELECT COALESCE((SELECT x.value FROM jsonb_array_elements(f.j->'programs') x WHERE x.value->>'programId' = r.program), n.p) AS p) a;
+    CROSS JOIN LATERAL (SELECT COALESCE((SELECT x.value FROM jsonb_array_elements(f.j->'programs') x WHERE x.value->>'programId' = r.program), n.p) AS p) a
+    CROSS JOIN LATERAL (SELECT COALESCE((SELECT public.loyalty_on_hold(b.id) FROM public.loyalty_balances b WHERE b.holder_id = f.id AND b.program_id = (a.p->>'programId')::uuid), 0) AS held) o;
   RETURN jsonb_build_object('ok', true, 'cards', v_cards, 'rewardsReady', (SELECT COALESCE(sum((x.value->>'rewardsReady')::bigint), 0) FROM jsonb_array_elements(v_cards) x));
 END $fn$;
 
@@ -152,8 +156,8 @@ BEGIN
   IF v_user IS NOT NULL THEN
     SELECT jsonb_build_object('cardId', c.id, 'line', CASE WHEN g.kind = 'visits' THEN format('%s of %s visits', GREATEST(b.amount, 0), b.promise->>'visitsNeeded')
         ELSE public.loyalty_count(GREATEST(b.amount, 0), 'point', 'points') END, 'kind', g.kind,
-        -- Points on a held reward are still theirs, as on their card. What can be spent is worked out when they use one.
-        'have', GREATEST(b.amount, 0),
+        -- Points on a held reward are still theirs. Something is ready only when have less held is enough.
+        'have', GREATEST(b.amount, 0), 'held', public.loyalty_on_hold(b.id),
         'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') END,
         -- What they are collecting towards: on their own deal for visits, the nearest price for points.
         'rewardTitle', CASE WHEN g.kind = 'visits' THEN b.promise->'rewards'->0->>'title' ELSE (SELECT x.value->>'title'

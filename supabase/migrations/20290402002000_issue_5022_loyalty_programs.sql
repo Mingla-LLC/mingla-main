@@ -438,7 +438,7 @@ BEGIN
   SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id;
   -- Accounts first, in one order, as everywhere.
   PERFORM 1 FROM auth.users u WHERE u.id IN (SELECT q.account_id FROM public.loyalty_requests q WHERE q.card_id = c.id AND q.answer IS NULL) ORDER BY u.id FOR KEY SHARE;
-  FOR x IN UPDATE public.loyalty_requests q SET answer = 'not_found', answered_at = now() WHERE q.card_id = c.id AND q.answer IS NULL
+  FOR x IN UPDATE public.loyalty_requests q SET answer = 'not_found', answered_at = now(), ended_by_closing = true WHERE q.card_id = c.id AND q.answer IS NULL
       AND (c.host_left_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.card_id = c.id AND g.stage IN ('live','stopped','closing')
         AND q.visit_on >= (g.started_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date)) RETURNING q.id, q.account_id, q.visit_on LOOP
     -- Someone whose host has left hears that, once.

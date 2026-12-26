@@ -20,6 +20,7 @@
      "toGoUnit": null,
      "kind": "points",
      "have": 210,
+     "held": 0,
      "need": 200
     },
     {
@@ -38,7 +39,27 @@
      "toGoUnit": "visits",
      "kind": "visits",
      "have": 3,
+     "held": 0,
      "need": 6
+    },
+    {
+     "cardId": "50220000-0000-4000-8000-000000000012",
+     "brandId": "50220000-0000-4000-8000-000000000013",
+     "brandName": "Harmattan Club",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "held",
+     "line": "Show this at the door",
+     "rewardTitle": "$10 off a ticket",
+     "rewardsReady": 1,
+     "toGo": null,
+     "toGoUnit": null,
+     "kind": "points",
+     "have": 210,
+     "held": 200,
+     "need": 200
     }
    ]
   },
@@ -216,6 +237,15 @@
       "answer": null,
       "askedAt": "2026-12-10T09:00:00Z",
       "name": null
+     },
+     {
+      "requestId": "50220000-0000-4000-8000-000000000014",
+      "visitOn": "2026-12-02",
+      "words": null,
+      "answer": "not_found",
+      "askedAt": "2026-12-10T09:00:00Z",
+      "name": null,
+      "endedByClosing": true
      }
     ],
     "quietEndsOn": "2027-12-14",
@@ -292,6 +322,7 @@
      "line": "3 of 6 visits",
      "kind": "visits",
      "have": 3,
+     "held": 0,
      "need": 6,
      "rewardTitle": "A free cocktail"
     }

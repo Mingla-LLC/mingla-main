@@ -73,13 +73,15 @@ const door: LoyaltyDoorCard = {
   now: '2026-12-24T21:00:00Z',
 }
 const request = { requestId: id(8), visitOn: '2026-12-09', words: 'I was with the Quiz night group', answer: null, askedAt: '2026-12-10T09:00:00Z', name: null }
+const endedRequest = { ...request, requestId: id(14), visitOn: '2026-12-02', words: null, answer: 'not_found', endedByClosing: true } as const
 
 export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   my_loyalty_cards: {
     ok: true, rewardsReady: 1,
     cards: [
-      { cardId: id(9), brandId: id(10), brandName: 'Harmattan Club', look, state: 'ready', line: 'Ready to use', rewardTitle: '$10 off a ticket', rewardsReady: 1, toGo: null, toGoUnit: null, kind: 'points', have: 210, need: 200 },
-      { cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', look, state: 'collecting', line: '3 visits to go', rewardTitle: 'A free cocktail', rewardsReady: 0, toGo: 3, toGoUnit: 'visits', kind: 'visits', have: 3, need: 6 },
+      { cardId: id(9), brandId: id(10), brandName: 'Harmattan Club', look, state: 'ready', line: 'Ready to use', rewardTitle: '$10 off a ticket', rewardsReady: 1, toGo: null, toGoUnit: null, kind: 'points', have: 210, held: 0, need: 200 },
+      { cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', look, state: 'collecting', line: '3 visits to go', rewardTitle: 'A free cocktail', rewardsReady: 0, toGo: 3, toGoUnit: 'visits', kind: 'visits', have: 3, held: 0, need: 6 },
+      { cardId: id(12), brandId: id(13), brandName: 'Harmattan Club', look, state: 'held', line: 'Show this at the door', rewardTitle: '$10 off a ticket', rewardsReady: 1, toGo: null, toGoUnit: null, kind: 'points', have: 210, held: 200, need: 200 },
     ],
   },
   loyalty_card: {
@@ -95,12 +97,12 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
       rewards: [{ ...reward, state: 'used', heldUntil: null, usedOn: '2026-12-14', usedAt: '2026-12-14T21:10:00Z', canSayMissing: true, lastHold: given }],
       pointsChoices: [{ programId: POINTS, rewardKey: 'r1', title: '$10 off', price: 200, checkId: false, canUse: true, shortBy: 0 }],
       visits: [{ on: '2026-12-14', title: 'Wine tasting', how: 'rsvp', stamp: true, points: 20 }],
-      requests: [request], quietEndsOn: '2027-12-14', lastHold: given, now: '2026-12-24T21:00:00Z',
+      requests: [request, endedRequest], quietEndsOn: '2027-12-14', lastHold: given, now: '2026-12-24T21:00:00Z',
     },
   },
   loyalty_offer: {
     ok: true,
-    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, need: 6, rewardTitle: 'A free cocktail' } },
+    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, held: 0, need: 6, rewardTitle: 'A free cocktail' } },
   },
   loyalty_host_card: { ok: true, card: hostCard },
   loyalty_quote: { ok: true, quote },
