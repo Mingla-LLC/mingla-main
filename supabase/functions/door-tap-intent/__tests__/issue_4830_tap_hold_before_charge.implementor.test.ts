@@ -65,6 +65,8 @@ function makeDb(hold: "ok" | "block", existing: Record<string, unknown> | null =
           ? { data: { lines: [], held: true }, error: null }
           : { data: null, error: { message: "offer_free_no_room" } };
       }
+      // #3281: the sale is still open (nothing was cancelled).
+      if (name === "issue_3281_door_sale_closed") return { data: null, error: null };
       return { data: null, error: { message: `unexpected rpc ${name}` } };
     },
   );

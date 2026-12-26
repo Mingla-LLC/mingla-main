@@ -210,6 +210,24 @@ SELECT pg_temp.ok(NOT pg_temp.same('Detty December Day 1', 'Eko Hotel', NULL, 'D
 SELECT pg_temp.ok(NOT pg_temp.same('Sunset Rooftop Session', NULL, '14:00', 'Sunset Rooftop Sessions', NULL, '22:00'), 'afternoon is not night');
 SELECT pg_temp.ok(pg_temp.same('Flytime Fest 2026', 'Eko Hotel', '19:00', 'Flytime Fest', 'Eko Hotel & Suites, Victoria Island', '20:00'), 'a year or a fuller address is still the same event');
 
+-- A longer name for the same night at the same place, as London and New York showed on 25 Dec 2026.
+SAVEPOINT names;
+CREATE FUNCTION pg_temp.longer(a text, b text, va text, vb text, ta time, tb time, pa text DEFAULT 'x', pb text DEFAULT 'x', p_days int DEFAULT 0) RETURNS boolean LANGUAGE sql AS $f$
+  SELECT public.city_report_longer_name(public.city_report_norm(a), va, ta, '2027-01-02', jsonb_build_array(jsonb_build_object('name', 'A', 'url', 'https://a.example/' || pa)),
+                                        public.city_report_norm(b), vb, tb, date '2027-01-02' + p_days, jsonb_build_array(jsonb_build_object('name', 'A', 'url', 'https://a.example/' || pb || '?lng=en'))) $f$;
+SELECT pg_temp.ok(pg_temp.longer('ABBA Voyage', 'ABBA Voyage Saturday 2nd January 2027 Evening', 'ABBA Arena', 'ABBA Arena', '19:45', '19:45') AND pg_temp.longer('Phish New Year''s Run', 'Phish', 'Madison Square Garden', 'Madison Square Garden, New York', NULL, NULL)
+  AND pg_temp.longer('Fever meets 88', 'Fever meets 88 Boxing Day Special', 'The Steel Yard', 'The Steel Yard', NULL, '23:00') AND pg_temp.longer('Live Music', 'Live Music at Between the Bridges', 'Between the Bridges', 'Between the Bridges', '20:30', '20:30', 'x', 'y'), 'a longer name is the same event');
+SELECT pg_temp.ok(NOT pg_temp.longer('ABBA Voyage', 'ABBA Voyage Matinee', 'ABBA Arena', 'ABBA Arena', '19:45', '15:00') AND NOT pg_temp.longer('Boxing Day', 'Boxing Day Brunch', 'The Hall', 'The Hall', NULL, '12:00', 'x', 'y')
+  AND NOT pg_temp.longer('Live Music', 'Live Music at Stanley''s', NULL, 'Stanley''s', '20:00', '20:00') AND NOT pg_temp.longer('Live Music', 'Live Music Night', 'The Hanbury', 'Jazz Cafe', '20:00', '20:00')
+  AND NOT pg_temp.longer('Art', 'Artful Evening', 'The Hall', 'The Hall', '20:00', '20:00') AND NOT pg_temp.longer('Detty Fest', 'Detty Fest with Asha Bell', 'Eko Hotel', 'Eko Hotel', '20:00', '20:00', p_days => 4)
+  AND NOT pg_temp.longer('New Year''s Eve with Ocean', 'New Year''s Eve with Katherine', 'Goodnights', 'Goodnights', '21:30', '22:00'), 'another show, place, time or run is not');
+INSERT INTO public.city_report_jobs (id, report_id, kind, week_start, state, attempts) SELECT pg_temp.u(901), id, 'manual', (SELECT d FROM t), 'running', 1 FROM lagos;
+SELECT pg_temp.ok(public.city_report_finish(pg_temp.u(901), 1, jsonb_build_array(pg_temp.web('Asha Bell', d), pg_temp.web('Asha Bell Live in Concert', d, '{"links":[{"name":"Eventbrite","url":"https://www.eventbrite.com/e/asha"}]}')), 20000, 0) = 1, 'the two halves of a scan add one event, counted once') FROM t;
+SELECT pg_temp.ok((SELECT count(*) = 1 AND min(title) = 'Asha Bell' AND min(confidence) = 'confirmed' AND min(jsonb_array_length(links)) = 2 FROM public.city_report_events WHERE title LIKE 'Asha Bell%'), 'and two sites, one from each half, confirm it');
+ROLLBACK TO SAVEPOINT names;
+SELECT pg_temp.ok(NOT has_function_privilege('authenticated', 'public.city_report_longer_name(text, text, time, date, jsonb, text, text, time, date, jsonb)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.city_report_finish(uuid, integer, jsonb, bigint, integer, jsonb, timestamptz)', 'EXECUTE'), 'only the scanner may use them');
+
 -- 14. Nights, not calendar days
 SELECT pg_temp.ok(public.city_report_first_night('2026-12-27 00:30+01', 'Africa/Lagos') = '2026-12-26' AND public.city_report_first_night('2026-12-26 22:00+01', 'Africa/Lagos') = '2026-12-26', 'half past midnight belongs to the evening before');
 SELECT pg_temp.ok(public.city_report_last_night('2026-12-26 22:00+01', '2026-12-27 06:00+01', 'Africa/Lagos') = '2026-12-26' AND public.city_report_last_night('2026-12-25 12:00+01', '2026-12-27 23:00+01', 'Africa/Lagos') = '2026-12-27', 'a long night is one night; a festival is every day');

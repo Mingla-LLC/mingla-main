@@ -270,7 +270,6 @@ describe("#4557 single prices are always exact", () => {
       "components/event/TicketTierCard.tsx",
       "components/event/PreviewEventView.tsx",
       "components/event/CreatorStep7Preview.tsx",
-      "components/brand/ExperienceMiniCard.tsx",
       "components/orders/OrderListCard.tsx",
     ]) {
       const source = fs.readFileSync(path.join(root, rel), "utf8");

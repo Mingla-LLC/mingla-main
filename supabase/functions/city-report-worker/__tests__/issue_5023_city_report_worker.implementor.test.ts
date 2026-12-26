@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { PAGE_CHARS, pageLines, pageText, readCityPage, robotsAllow } from "../../_shared/cityReportPages.ts";
 import { acceptEvents, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
-import { aiParams, type AiAnswer, type CityReportDeps, runCityReportWorker } from "../../_shared/cityReportWorker.ts";
+import { aiParams, type AiAnswer, type CityReportDeps, halves, runCityReportWorker } from "../../_shared/cityReportWorker.ts";
 import { handleCityReportWorker } from "../index.ts";
 
 const job = (over: Partial<CityReportJob> = {}): CityReportJob => ({
@@ -63,12 +63,13 @@ Deno.test("#5023 what the results do not show is dropped or marked", () => {
   assertEquals(kept({ price: "From ₦90,000" }).price, null); // invented price
   assertEquals(kept({ price: "Free" }).price, null);
   assertEquals(kept({ venue: "Landmark Beach" }).venue, null); // invented venue
-  assertEquals(kept({ starts_on: "2026-12-28" }).confidence, "needs_check"); // the results never say the 28th
+  assertEquals(kept({ starts_on: "2026-12-28" }), undefined); // the results never say the 28th
   assertEquals(kept({ date_certain: false }).confidence, "needs_check");
   assertEquals(kept({ category: "Concert" }).category, "concert");
   assertEquals(kept({ category: "gig" }).category, "other");
   assertEquals(kept({ ends_on: "2027-06-01" }), undefined); // a months-long run is not an event
-  assertEquals(kept({ starts_on: "2026-12-20", ends_on: "2026-12-30" }).ends_on, "2026-12-30"); // still running
+  const running = acceptEvents(job(), [hit("Flytime Fest 2026", "https://tix.africa/flytime", "Until 30 December")], { events: [event({ starts_on: "2026-12-20", ends_on: "2026-12-30" })] });
+  assertEquals(running[0].ends_on, "2026-12-30"); // still running
 });
 
 function world(over: Partial<CityReportDeps> = {}, queue: CityReportJob[] = [job()]) {
@@ -98,7 +99,7 @@ Deno.test("#5023 a first scan saves its events and its real cost", async () => {
   const w = world();
   assertEquals(await runCityReportWorker(w.deps), 1);
   const [done] = w.only("city_report_finish");
-  assertEquals([done.p_actual_microusd, done.p_searches, (done.p_events as unknown[]).length], [4_000 + 1_000 + 2_000, 4, 1]);
+  assertEquals([done.p_actual_microusd, done.p_searches, (done.p_events as unknown[]).length], [4_000 + 2 * (1_000 + 2_000), 4, 2]);
 });
 
 Deno.test("#5023 the Monday scan never uses the full-price AI", async () => {
@@ -106,7 +107,7 @@ Deno.test("#5023 the Monday scan never uses the full-price AI", async () => {
   let sent: string[] = [];
   w.deps.batchCreate = (requests) => (sent = requests.map((r) => r.custom_id), Promise.resolve("batch_1"));
   await runCityReportWorker(w.deps);
-  assertEquals(sent, ["j1", "j2"]);
+  assertEquals(sent, ["j1_1", "j1_2", "j2_1", "j2_2"]);
   assertEquals(w.only("city_report_batched")[0], { p_jobs: ["j1", "j2"], p_batch: "batch_1" });
 });
 
@@ -115,10 +116,10 @@ Deno.test("#5023 a finished batch is saved at half price, and a lost answer is t
   const candidates = { job: job({ kind: "weekly" }), hits: HITS, searches: 12 };
   const rpc = w.deps.rpc;
   w.deps.rpc = (name, args) => name === "city_report_waiting" ? Promise.resolve([{ id: "j1", attempt: 1, candidates, batch_id: "b" }, { id: "j2", attempt: 1, candidates, batch_id: "b" }]) : rpc(name, args);
-  w.deps.batchResults = () => Promise.resolve([{ id: "j2", error: "expired" }, { id: "j1", answer: w.answer }]);
+  w.deps.batchResults = () => Promise.resolve([{ id: "j2_2", error: "expired" }, { id: "j1_2", answer: w.answer }, { id: "j1_1", answer: w.answer }, { id: "j2_1", answer: w.answer }]);
   await runCityReportWorker(w.deps);
-  assertEquals([w.only("city_report_finish")[0].p_actual_microusd, w.only("city_report_finish")[0].p_searches], [12_000 + 1_500, 0]);
-  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["ai_batch:expired", 12_000]);
+  assertEquals([w.only("city_report_finish")[0].p_actual_microusd, w.only("city_report_finish")[0].p_searches], [12_000 + 3_000, 0]);
+  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["ai_batch:expired", 12_000 + 1_500]);
 });
 
 Deno.test("#5023 a batch we lost track of and a search that timed out are both counted as paid", async () => {
@@ -126,14 +127,14 @@ Deno.test("#5023 a batch we lost track of and a search that timed out are both c
   const candidates = { job: job({ kind: "weekly" }), hits: HITS, searches: 12 };
   const rpc = w.deps.rpc;
   w.deps.rpc = (name, args) => name === "city_report_waiting" ? Promise.resolve(["j1", "j2"].map((id) => ({ id, attempt: 1, candidates, batch_id: "b", batch_tries: 2 }))) : rpc(name, args);
-  w.deps.batchResults = () => Promise.resolve([{ id: "j1", answer: w.answer }, { id: "j2", error: "expired" }]);
+  w.deps.batchResults = () => Promise.resolve([{ id: "j1_1", answer: w.answer }, { id: "j1_2", answer: w.answer }, { id: "j2_1", error: "expired" }]);
   await runCityReportWorker(w.deps);
-  assertEquals(w.only("city_report_finish")[0].p_actual_microusd, 12_000 + 3_000);
+  assertEquals(w.only("city_report_finish")[0].p_actual_microusd, 12_000 + 6_000);
   assertEquals(w.only("city_report_fail")[0].p_actual_microusd, null);
   let n = 0;
   const late = world({ search: () => n++ === 0 ? Promise.reject(new Error("The signal has been aborted")) : Promise.resolve(HITS) });
   await runCityReportWorker(late.deps);
-  assertEquals([late.only("city_report_finish")[0].p_actual_microusd, late.only("city_report_finish")[0].p_searches], [4_000 + 3_000, 4]);
+  assertEquals([late.only("city_report_finish")[0].p_actual_microusd, late.only("city_report_finish")[0].p_searches], [4_000 + 6_000, 4]);
 });
 
 Deno.test("#5023 failures say why and what they cost", async () => {
@@ -147,25 +148,25 @@ Deno.test("#5023 failures say why and what they cost", async () => {
   assertEquals(await fail({ search: () => n++ < 2 ? Promise.resolve(HITS) : Promise.reject(new Error("serper_500")) }), ["search_failed:serper_500", 2_000]);
   assertEquals(await fail({ search: () => Promise.resolve([]) }), ["search_empty", 4_000]);
   assertEquals(await fail({ ask: () => Promise.reject(new Error("timeout")) }), ["ai_failed:timeout", null]);
-  const cut: AiAnswer = { text: '{"events":[', stopReason: "max_tokens", inputTokens: 0, outputTokens: 16_000 };
-  assertEquals(await fail({ ask: () => Promise.resolve(cut) }), ["ai_stopped:max_tokens", 12_000]);
+  const cut: AiAnswer = { text: '{"events":[', stopReason: "max_tokens", inputTokens: 0, outputTokens: 7_500 };
+  assertEquals(await fail({ ask: () => Promise.resolve(cut) }), ["ai_stopped:max_tokens", 11_500]);
 });
 
 Deno.test("#5023 an answer that runs out of room keeps its whole events", async () => {
   const whole = JSON.stringify(event());
   const second = JSON.stringify(event({ title: "Harbour {Night}", results: [1] }));
   for (const text of [`{"events":[${whole},{"title":"Half an ev`, `{"events": [\n ${whole},\n {"title":"Harbour {Night} an`, `{"events":[${whole}`]) {
-    const w = world({ ask: () => Promise.resolve({ text, stopReason: "max_tokens", inputTokens: 0, outputTokens: 16_000 }) });
+    const w = world({ ask: () => Promise.resolve({ text, stopReason: "max_tokens", inputTokens: 0, outputTokens: 7_500 }) });
     await runCityReportWorker(w.deps);
     assertEquals(w.only("city_report_fail"), [], text);
     const [done] = w.only("city_report_finish");
-    assertEquals([(done.p_events as { title: string }[]).map((e) => e.title), done.p_actual_microusd], [["Flytime Fest"], 12_000]);
+    assertEquals([(done.p_events as { title: string }[]).map((e) => e.title), done.p_actual_microusd], [["Flytime Fest", "Flytime Fest"], 11_500]);
   }
   assertEquals((readAnswer(`{"events":[${whole},${second},{"ti`, "max_tokens") as { events: unknown[] }).events.length, 2);
   assertThrows(() => readAnswer(`{"events":[${whole}]}`, "refusal"), Error, "ai_stopped:refusal");
   // The events asked for have to fit in the room given: about 150 tokens each, measured on the first live scans.
   const most = Number(/at most (\d+) events/.exec(CITY_REPORT_SYSTEM)?.[1]);
-  assert(most >= 60 && most * 150 <= aiParams({ job: job(), hits: HITS, searches: 4 }).max_tokens, String(most));
+  assert(most >= 45 && most * 150 <= aiParams({ job: job(), hits: HITS, searches: 4 }).max_tokens, String(most));
 });
 
 Deno.test("#5023 all of an answer's room goes to events, and the log says how it was used", async () => {
@@ -174,11 +175,32 @@ Deno.test("#5023 all of an answer's room goes to events, and the log says how it
     assertEquals(aiParams({ job: job({ kind }), hits: HITS, searches: 4 }).thinking, { type: "disabled" }, kind);
   }
   const logs: [string, Record<string, unknown>][] = [];
-  const w = world({ ask: () => Promise.resolve({ text: "", stopReason: "max_tokens", inputTokens: 20_000, outputTokens: 16_000 }), log: (event, fields) => void logs.push([event, fields]) });
+  const w = world({ ask: () => Promise.resolve({ text: "", stopReason: "max_tokens", inputTokens: 20_000, outputTokens: 7_500 }), log: (event, fields) => void logs.push([event, fields]) });
   await runCityReportWorker(w.deps);
   assertEquals(w.only("city_report_fail")[0].p_error, "ai_stopped:max_tokens");
   const [, fields] = logs.find(([event]) => event === "city_report_unreadable")!;
-  assertEquals([fields.stop, fields.output_tokens, fields.text_length], ["max_tokens", 16_000, 0]);
+  assertEquals([fields.stop, fields.output_tokens, fields.text_length], [["max_tokens", "max_tokens"], [7_500, 7_500], [0, 0]]);
+});
+
+Deno.test("#5023 a city scan is read in two halves that miss nothing, and each answer counts its own results", async () => {
+  const many = Array.from({ length: 9 }, (_, i) => hit(`Party ${i}`, `https://a${i}.com/x`));
+  const page = (i: number): SearchHit => ({ ...hit(`List ${i}`, `https://p${i}.com/`, "words"), page: true });
+  const all = [...many, page(1), page(2), page(3)];
+  const parts = halves({ job: job(), hits: all, searches: 4 });
+  assertEquals(parts.map((p) => [p.hits.filter((h) => !h.page).length, p.hits.filter((h) => h.page).length]), [[5, 1], [4, 2]]);
+  assertEquals(parts.flatMap((p) => p.hits.map((h) => h.link)).sort(), all.map((h) => h.link).sort());
+  assertEquals(halves({ job: job(), hits: [HITS[0]], searches: 4 }).length, 1);
+  for (const kind of ["date", "try"] as const) assertEquals(halves({ job: job({ kind }), hits: all, searches: 2 }).length, 1);
+  // Result 1 is the first site for one answer and the second site for the other.
+  let asked = 0;
+  const w = world({ ask: () => Promise.resolve({ text: JSON.stringify({ events: [event()] }), stopReason: "end_turn", inputTokens: 0, outputTokens: 0 }).finally(() => asked++) });
+  await runCityReportWorker(w.deps);
+  assertEquals([asked, (w.only("city_report_finish")[0].p_events as { links: { name: string }[] }[]).map((e) => e.links[0].name)], [2, ["Tix Africa", "Eventbrite"]]);
+  // One half without the other is not a report.
+  let n = 0;
+  const half = world({ ask: () => n++ ? Promise.reject(new Error("timeout")) : Promise.resolve(w.answer) });
+  await runCityReportWorker(half.deps);
+  assertEquals([half.only("city_report_finish").length, half.only("city_report_fail")[0].p_actual_microusd], [0, null]);
 });
 
 Deno.test("#5023 a far-off date with nothing listed is an answer, not a failure", async () => {
@@ -192,9 +214,10 @@ Deno.test("#5023 no job can cost more than was held for it", () => {
   const pages = Array.from({ length: 6 }, (_, i): SearchHit => ({ ...hit("T".repeat(200), `https://b${i}.com/`, "s".repeat(PAGE_CHARS)), page: true }));
   // What city_report_scan_cost holds: 10,000 and 1,400 a search, for the shortest list, the usual one and the longest.
   for (const [kind, searches, held, read] of [["first", 2, 12_800, 6], ["first", 15, 31_000, 6], ["manual", 21, 39_400, 6], ["date", 2, 8_000, 0], ["try", 1, 8_000, 0]] as const) {
-    const params = aiParams({ job: job({ kind }), hits: [...long.slice(0, searches * 10), ...pages.slice(0, read)], searches });
-    const tokensIn = (params.messages[0].content.length + params.system.length) / 3 + 1_000; // three letters a token is a high guess
-    assert(searches * 1_000 + tokensIn * 0.1 + params.max_tokens * 0.5 <= held, kind);
+    const parts = halves({ job: job({ kind }), hits: [...long.slice(0, searches * 10), ...pages.slice(0, read)], searches }).map(aiParams);
+    // Three letters a token is a high guess.
+    const ai = parts.map((params) => ((params.messages[0].content.length + params.system.length) / 3 + 1_000) * 0.1 + params.max_tokens * 0.5).reduce((a, b) => a + b);
+    assert(searches * 1_000 + ai <= held, `${kind} ${searches} ${searches * 1_000 + ai}`);
   }
 });
 
@@ -224,7 +247,7 @@ Deno.test("#5023 an answer that cannot be saved still goes on the books", async 
   const rpc = w.deps.rpc;
   w.deps.rpc = (name, args) => name === "city_report_finish" ? Promise.reject(new Error("db_down")) : rpc(name, args);
   await runCityReportWorker(w.deps);
-  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["db_down", 7_000]);
+  assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["db_down", 10_000]);
 });
 
 Deno.test("#5023 the database and the scanner call each platform by the same name", async () => {
@@ -345,7 +368,44 @@ Deno.test("#5023 a page only backs an event it names, with the date beside it", 
   const filler = "Many other fine evenings are planned across the city this season. ".repeat(20);
   const page: SearchHit = { title: "Full list", link: "https://news.example/list", snippet: `Flytime Fest 25 December Eko Convention Centre ${filler} Palmwine Fest 28 December Landmark`, page: true };
   const got = (title: string, starts_on: string) => acceptEvents(job(), [page], { events: [event({ title, starts_on, venue: null, start_time: null, price: null })] })[0]?.confidence;
-  assertEquals([got("Flytime Fest", "2026-12-25"), got("Flytime Fest", "2026-12-28"), got("Asha Bell Live", "2026-12-28")], ["one_source", "needs_check", undefined]);
+  assertEquals([got("Flytime Fest", "2026-12-25"), got("Flytime Fest", "2026-12-28"), got("Asha Bell Live", "2026-12-28")], ["one_source", undefined, undefined]);
+});
+
+Deno.test("#5023 the AI never picks an event's day itself", () => {
+  const london = job({ city: "London", country_code: "GB", today: "2026-12-26", window_start: "2026-12-26", window_end: "2027-01-19" });
+  const check = (j: CityReportJob, from: SearchHit, title: string, starts_on: string, over: Record<string, unknown> = {}) =>
+    acceptEvents(j, [from], { events: [event({ title, starts_on, venue: null, start_time: null, price: null, ...over })] })[0]?.confidence;
+  // 26 Dec 2026: a list of December gigs, all over by then, came back with that day's date on every one.
+  const gigs: SearchHit = { title: "Best gigs in December 2026", link: "https://www.timeout.com/london/news/gigs", page: true,
+    snippet: `The best gigs: Asha Bell, Tunde Cole and more / Written Tuesday 1 December 2026 / ${"A long introduction. ".repeat(30)} / Asha Bell / Date: Thu Dec 3, 7pm / Venue: The Dome / ${"Great songs. ".repeat(30)} / Tunde Cole / Date: Sat Jan 9, 7pm / Venue: The Dome` };
+  assertEquals([check(london, gigs, "Asha Bell", "2026-12-26"), check(london, gigs, "Tunde Cole", "2026-12-26"), check(london, gigs, "Tunde Cole", "2027-01-09")], [undefined, undefined, "one_source"]);
+  // The date belongs to the event beside it, and next year's is not this year's.
+  const list: SearchHit = { title: "Raleigh concerts", link: "https://concerts.example/december", page: true,
+    snippet: "Raleigh 2026 / Dec 30 Wed • 9:30 PM / Ocean Night / Goodnights / Tickets / Dec 31, 2027 Fri • 4:30 PM / Steve and Friends / Goodnights / Tickets" };
+  const raleigh = job({ city: "Raleigh", country_code: "US" });
+  assertEquals([check(raleigh, list, "Ocean Night", "2026-12-30"), check(raleigh, list, "Ocean Night", "2026-12-31"), check(raleigh, list, "Steve and Friends", "2026-12-31")], ["one_source", undefined, undefined]);
+  // Ways a day is written, each of which must keep a real event.
+  const shown = (words: string, starts_on = "2026-12-26", over = {}, j = london) => check(j, hit("Harbour Night 2026", "https://a.example/x", words), "Harbour Night", starts_on, over);
+  for (const words of ["Sat 26 Dec", "December 26, 2026", "26th of December", "Dec 24, 25 & 26", "26 et 27 décembre", "2026-12-26", "26/12/2026", "26.12.2026", "Sat 26, 7pm", "DATESaturday, 26 ..."]) assertEquals(shown(words), "one_source", words);
+  assertEquals(shown("12/26/2026", "2026-12-26", {}, raleigh), "one_source");
+  for (const words of ["Boxing Day at the Dome", "18 Dec - 3 Jan", "Every Saturday from 9pm"]) assertEquals(shown(words), "needs_check", words);
+  assertEquals([shown("New Year's Eve party", "2026-12-31"), shown("NYE at the Dome", "2026-12-31"), shown("Until 3 January", "2026-12-26", { ends_on: "2027-01-03" })], ["needs_check", "needs_check", "needs_check"]);
+  for (const words of ["Dec 3", "Saturday 2 January", "26 people, doors 7:26pm", "December 2026", "Dec 31, 2025 and Jan 26", "Sunday 26"]) assertEquals(shown(words), undefined, words);
+  // The search's own date is when the page was written, not when the event is.
+  assertEquals(check(london, hit("Harbour Night 2026", "https://a.example/x", "Harbour Night is coming", "Dec 26, 2026"), "Harbour Night", "2026-12-26"), undefined);
+});
+
+Deno.test("#5023 an event in another town never reaches this city", () => {
+  const got = (city: string, country_code: string, link: string, words: string, over: Record<string, unknown> = {}) => {
+    const j = job({ city, country_code });
+    const others = Array.from({ length: 30 }, (_, i) => hit(`Night ${i}`, `https://a.example/${i}`, i < 25 ? "Main St, New York, NY" : "Main St, Newark, NJ"));
+    return acceptEvents(j, [hit("Harbour Night", link, `Sat 26 Dec 2026. ${words}`), ...others], { events: [event({ title: "Harbour Night", starts_on: "2026-12-26", venue: null, start_time: null, price: null, ...over })] }).length;
+  };
+  const skiddle = (town: string) => `https://www.skiddle.com/whats-on/${town}/Soho-Social/Harbour-Night/42477532/`;
+  assertEquals([got("London", "GB", skiddle("Barnsley"), "Live"), got("London", "GB", skiddle("London"), "Live"), got("Port Harcourt", "NG", skiddle("Port-Harcourt"), "Live")], [0, 1, 1]);
+  const page = "https://a.example/harbour";
+  assertEquals([got("New York", "US", page, "Wyndham Garden, York, PA"), got("New York", "US", page, "Main St, Newark, NJ"), got("New York", "US", page, "Pier 17"), got("New York", "US", page, "Wyndham Garden", { town: "York, PA" })], [0, 1, 1, 0]);
+  assertEquals([got("London", "GB", page, "Live", { town: "Leeds", in_area: false }), got("London", "GB", page, "Live", { town: "Croydon", in_area: true })], [0, 1]);
 });
 
 Deno.test("#5023 trying a site answers Admin and never touches a report", async () => {

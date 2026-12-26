@@ -133,12 +133,16 @@ export function buyerDesktopTextFallback(
   return last4 ? fill(BUYER_CLAIM_COPY.desktopTextFallback, { last4 }) : null;
 }
 
-export function buyerOrderReference(orderId: string): string | null {
+/** The bare 8 characters of the reference, for a row already labelled "Order". */
+export function buyerOrderReferenceCode(orderId: string): string | null {
   const compact = orderId.replaceAll("-", "").trim();
   if (!/^[0-9a-fA-F]{8,}$/.test(compact)) return null;
-  return fill(BUYER_CLAIM_COPY.receipt.orderRef, {
-    REF8: compact.slice(0, 8).toUpperCase(),
-  });
+  return compact.slice(0, 8).toUpperCase();
+}
+
+export function buyerOrderReference(orderId: string): string | null {
+  const REF8 = buyerOrderReferenceCode(orderId);
+  return REF8 === null ? null : fill(BUYER_CLAIM_COPY.receipt.orderRef, { REF8 });
 }
 
 export function buyerBusinessSentCopy(firstName: string): {

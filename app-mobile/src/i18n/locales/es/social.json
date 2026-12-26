@@ -90,6 +90,7 @@
   "blockTitle": "¿Bloquear a {{name}}?",
   "blockDescription": "Cuando bloqueas a alguien:",
   "blockBulletFriendsList": "Será eliminado de tu lista de amigos",
+  "blockBulletPairing": "Si estáis emparejados, dejaréis de estarlo y se borrarán las fechas que guardasteis el uno para el otro",
   "blockBulletMessage": "No podrá enviarte mensajes",
   "blockBulletSearch": "No podrá encontrarte en la búsqueda",
   "blockBulletCollaboration": "Las sesiones de colaboración existentes no se verán afectadas",

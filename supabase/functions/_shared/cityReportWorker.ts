@@ -3,7 +3,7 @@
  *
  * Money: a job's cost is reserved in the database before it is handed over, and a run cannot spend more than
  * that reservation: a fixed number of searches at a fixed
- * price, one AI answer with a fixed length (sent twice at most), and at most six pages of fixed length to read.
+ * price, two AI answers with a fixed length (each sent twice at most), and at most six pages of fixed length to read.
  * An attempt that fails reports what it really spent.
  */
 import type { CityPage } from "./cityReportPages.ts";
@@ -58,10 +58,24 @@ interface PageRead {
 
 const code = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 160);
 
+/** Asked about a hundred results at once, the AI skims: New York and London lost a quarter of their events on 25 Dec 2026.
+ * So each half is read by itself, with its own share of the long pages. The same scan always splits the same way. */
+export function halves(prepared: Prepared): Prepared[] {
+  const { job, hits } = prepared;
+  if (job.kind === "date" || job.kind === "try" || hits.length < 2) return [prepared];
+  const found = hits.filter((hit) => !hit.page);
+  const pages = hits.filter((hit) => hit.page);
+  const middle = Math.ceil(found.length / 2);
+  return [0, 1].map((half) => ({
+    ...prepared,
+    hits: [...(half ? found.slice(middle) : found.slice(0, middle)), ...pages.filter((_, i) => (i + found.length) % 2 === half)],
+  })).filter((part) => part.hits.length);
+}
+
 export function aiParams({ job, hits }: Prepared) {
   return {
     model: CITY_REPORT_MODEL,
-    max_tokens: job.kind === "date" || job.kind === "try" ? 6_000 : 16_000,
+    max_tokens: job.kind === "date" || job.kind === "try" ? 6_000 : 7_500,
     system: CITY_REPORT_SYSTEM,
     messages: [{ role: "user", content: cityReportPrompt(job, hits) }],
     // This model thinks by default, inside max_tokens. In a busy city that left no room for a single event.
@@ -70,9 +84,9 @@ export function aiParams({ job, hits }: Prepared) {
   };
 }
 
-/** `tries` counts the batches sent for one answer: an earlier one we lost track of was still paid for. */
-export function costOf(searches: number, answer: AiAnswer | null, batch: boolean, tries = 1): number {
-  const ai = answer ? answer.inputTokens * IN_MICROUSD + answer.outputTokens * OUT_MICROUSD : 0;
+/** `tries` counts the batches sent for one scan: an earlier one we lost track of was still paid for. */
+export function costOf(searches: number, answers: AiAnswer[], batch: boolean, tries = 1): number {
+  const ai = answers.reduce((sum, answer) => sum + answer.inputTokens * IN_MICROUSD + answer.outputTokens * OUT_MICROUSD, 0);
   return Math.ceil(searches * SEARCH_MICROUSD + ai * (batch ? 0.5 * Math.max(1, tries) : 1));
 }
 
@@ -151,16 +165,21 @@ async function gather(deps: CityReportDeps, job: CityReportJob): Promise<Prepare
   return { job, hits: [...mergeHits(resolved), ...read.hits], searches: paid, pages: read.pages };
 }
 
-/** How an answer used its room. Many tokens and little text means something other than events filled it. */
-const room = (answer: AiAnswer) => ({ stop: answer.stopReason, input_tokens: answer.inputTokens, output_tokens: answer.outputTokens, text_length: answer.text.length });
+/** How the answers used their room. Many tokens and little text means something other than events filled it. */
+const room = (answers: AiAnswer[]) => ({
+  stop: answers.map((answer) => answer.stopReason), input_tokens: answers.map((answer) => answer.inputTokens),
+  output_tokens: answers.map((answer) => answer.outputTokens), text_length: answers.map((answer) => answer.text.length),
+});
 
-async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, answer: AiAnswer, batch: boolean, searchesToCount: number, tries = 1): Promise<void> {
-  const cost = costOf(prepared.searches, answer, batch, tries);
+/** `answers` are in the order of `halves(prepared)`. A half that cannot be read fails the scan: half a city would read as a quiet one. */
+async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, answers: AiAnswer[], batch: boolean, searchesToCount: number, tries = 1): Promise<void> {
+  const cost = costOf(prepared.searches, answers, batch, tries);
   let events;
   try {
-    events = acceptEvents(prepared.job, prepared.hits, readAnswer(answer.text, answer.stopReason));
+    // Each answer numbers its own half's results. The database joins an event both halves name.
+    events = halves(prepared).flatMap((part, i) => acceptEvents(part.job, part.hits, readAnswer(answers[i].text, answers[i].stopReason)));
   } catch (error) {
-    deps.log("city_report_unreadable", { city: prepared.job.city, kind: prepared.job.kind, error: code(error), ...room(answer) });
+    deps.log("city_report_unreadable", { city: prepared.job.city, kind: prepared.job.kind, error: code(error), ...room(answers) });
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
@@ -172,7 +191,7 @@ async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, a
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
-  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...room(answer), ...(answer.stopReason === "max_tokens" ? { cut_short: true } : {}) });
+  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...room(answers), ...(answers.some((answer) => answer.stopReason === "max_tokens") ? { cut_short: true } : {}) });
 }
 
 /** One search on one site, answered for the Admin page. Nothing goes into a report. */
@@ -186,7 +205,7 @@ async function runTry(deps: CityReportDeps, job: CityReportJob): Promise<void> {
       const answer = await deps.ask(aiParams(prepared)).catch((error) => {
         throw Object.assign(new Error(`ai_failed:${code(error)}`), { spent: null });
       });
-      spent = costOf(prepared.searches, answer, false);
+      spent = costOf(prepared.searches, [answer], false);
       events = acceptEvents(job, prepared.hits, readAnswer(answer.text, answer.stopReason)).map(({ title, starts_on, venue }) => ({ title, starts_on, venue }));
     }
     await deps.rpc("city_report_tried", {
@@ -213,19 +232,21 @@ async function runJob(deps: CityReportDeps, job: CityReportJob): Promise<void> {
       await deps.rpc("city_report_prepared", { p_job: job.id, p_attempt: job.attempt, p_candidates: prepared, p_searches: prepared.searches });
       return;
     }
-    let answer: AiAnswer;
+    let answers: AiAnswer[];
     try {
-      answer = await deps.ask(aiParams(prepared));
+      answers = await Promise.all(halves(prepared).map((part) => deps.ask(aiParams(part))));
     } catch (error) {
       // The AI may have billed a call we lost, so the full reservation stands.
       await deps.rpc("city_report_fail", { p_job: job.id, p_attempt: job.attempt, p_error: `ai_failed:${code(error)}`, p_actual_microusd: null });
       return;
     }
-    await save(deps, prepared, job.attempt, answer, false, prepared.searches);
+    await save(deps, prepared, job.attempt, answers, false, prepared.searches);
   } catch (error) {
     await deps.rpc("city_report_fail", { p_job: job.id, p_attempt: job.attempt, p_error: code(error), p_actual_microusd: (error as { spent?: number })?.spent ?? spent });
   }
 }
+
+const partId = (job: string, part: number) => `${job}_${part + 1}`;
 
 async function collectBatches(deps: CityReportDeps): Promise<void> {
   const waiting: { id: string; attempt: number; candidates: Prepared; batch_id: string; batch_tries: number }[] = await deps.rpc("city_report_waiting") ?? [];
@@ -234,9 +255,14 @@ async function collectBatches(deps: CityReportDeps): Promise<void> {
       const results = await deps.batchResults(batchId);
       if (!results) continue;
       for (const w of waiting.filter((x) => x.batch_id === batchId)) {
-        const got = results.find((r) => r.id === w.id);
-        if (got && "answer" in got) await save(deps, w.candidates, w.attempt, got.answer, true, 0, w.batch_tries);
-        else await deps.rpc("city_report_fail", { p_job: w.id, p_attempt: w.attempt, p_error: `ai_batch:${got && "error" in got ? got.error : "missing"}`, p_actual_microusd: w.batch_tries > 1 ? null : costOf(w.candidates.searches, null, true) });
+        const got = halves(w.candidates).map((_, i) => results.find((r) => r.id === partId(w.id, i)));
+        const answers = got.flatMap((r) => r && "answer" in r ? [r.answer] : []);
+        if (answers.length === got.length) {
+          await save(deps, w.candidates, w.attempt, answers, true, 0, w.batch_tries);
+          continue;
+        }
+        const lost = got.find((r) => !r || "error" in r);
+        await deps.rpc("city_report_fail", { p_job: w.id, p_attempt: w.attempt, p_error: `ai_batch:${lost && "error" in lost ? lost.error : "missing"}`, p_actual_microusd: w.batch_tries > 1 ? null : costOf(w.candidates.searches, answers, true) });
       }
     } catch (error) {
       // The next run asks again, and after a day the database starts the scan over.
@@ -249,7 +275,7 @@ async function submitBatch(deps: CityReportDeps): Promise<void> {
   const ready: { id: string; attempt: number; candidates: Prepared }[] = await deps.rpc("city_report_take_prepared") ?? [];
   if (!ready.length) return;
   try {
-    const batchId = await deps.batchCreate(ready.map((r) => ({ custom_id: r.id, params: aiParams(r.candidates) })));
+    const batchId = await deps.batchCreate(ready.flatMap((r) => halves(r.candidates).map((part, i) => ({ custom_id: partId(r.id, i), params: aiParams(part) }))));
     await deps.rpc("city_report_batched", { p_jobs: ready.map((r) => r.id), p_batch: batchId });
   } catch (error) {
     // The searches are kept: the jobs go back to "prepared" when their hold runs out, for one more try.
