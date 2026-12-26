@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: noch keine Antwort vom Gastgeber",
   "askAdded": "{{date}}: Stempel hinzugefügt",
   "askNotFound": "{{date}}: Der Gastgeber fand diesen Besuch nicht",
+  "askEnded": "{{date}}: Das Programm endete, bevor der Gastgeber geantwortet hat",
   "notGiven": "Ich habe sie nicht bekommen",
   "notGivenTitle": "Nicht bekommen?",
   "notGivenBody": "Das Personal hat die Ausgabe bestätigt: {{reward}}. Sag uns, wenn du nichts bekommen hast. Mingla geht dem nach.",

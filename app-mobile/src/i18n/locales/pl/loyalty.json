@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: organizator jeszcze nie odpowiedział",
   "askAdded": "{{date}}: dodano pieczątkę",
   "askNotFound": "{{date}}: organizator nie znalazł tej wizyty",
+  "askEnded": "{{date}}: program zakończył się, zanim organizator odpowiedział",
   "notGiven": "Nie mam tej nagrody",
   "notGivenTitle": "Nie masz tej nagrody?",
   "notGivenBody": "Obsługa oznaczyła jako wydane: {{reward}}. Daj znać, jeśli tak nie było. Mingla to sprawdzi.",

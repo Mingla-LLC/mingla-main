@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: penganjur belum menjawab",
   "askAdded": "{{date}}: cop ditambah",
   "askNotFound": "{{date}}: penganjur tidak menemui lawatan itu",
+  "askEnded": "{{date}}: program tamat sebelum penganjur menjawab",
   "notGiven": "Saya tidak menerimanya",
   "notGivenTitle": "Anda tidak menerimanya?",
   "notGivenBody": "Kakitangan menandakan ini telah diberi: {{reward}}. Beritahu kami jika anda tidak menerimanya. Mingla akan menyemak.",

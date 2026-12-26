@@ -946,24 +946,81 @@ describe("what the phone check found", () => {
     expect(sameForm(form, { ...form, rewardDays: 90 })).toBe(false);
   });
 
-  // FAILS ON REVERT: blame a missing account for everyone who can't get a stamp.
-  it("who came: never says a guest has no account when that isn't known", async () => {
+  // FAILS ON REVERT: one note for the whole list, or a reason of its own for a word this version doesn't know.
+  it("who came: each guest's own reason, and one general line for everything else", async () => {
+    const general = "This visit doesn’t count on your card";
+    const reasons: [unknown, string][] = [
+      ["no_account", "No Mingla account on this one"],
+      ["own", "This one is yours, so you can’t tick it"],
+      ["not_yet", "Their date hasn’t started yet"],
+      ["team", "Team members don’t collect"],
+      ["before_start", "This was before your program started"],
+      ["does_not_count", general],
+      ["something_new", general],
+      ["constructor", general],
+      [null, general],
+      [undefined, general],
+    ];
     answers.loyalty_attendance = () => {
       const answer = example("loyalty_attendance");
       const [ada] = answer.attendance.guests;
       answer.attendance.guests = [
-        { ...ada, canStamp: false },
-        { ...ada, ref: "rsvp:2", name: "Tunde Bello", canStamp: false, checkedIn: true },
+        ...reasons.map(([whyNot], index) => ({ ...ada, ref: `rsvp:${index}`, name: `Guest ${index}`, canStamp: false, whyNot })),
+        { ...ada, ref: "rsvp:in", name: "Tunde Bello", canStamp: false, checkedIn: true, whyNot: "no_account" },
+        { ...ada, ref: "rsvp:done", name: "Jo Park", canStamp: false, stamped: true, whyNot: null },
       ];
       return answer;
     };
     await open("Came", { eventId: ids.event });
-    const rows = screen!.root.findAll((node) => typeof node.type === "string" || node.props.detail !== undefined)
-      .map((node) => node.props.detail).filter(Boolean).join(" | ");
-    expect(`${words()} ${rows}`).not.toContain("No Mingla account on this one");
-    expect(words()).toContain("Checked in, but no stamp for this one");
-    expect(byId("loyalty-came-why").length + screen!.root.findAll((node) => node.props.testID === "loyalty-came-why").length).toBeGreaterThan(0);
-    expect(words()).toContain("on or after the day the program started");
+    const detail = (name: string): string =>
+      screen!.root.findAll((node) => node.props.title === name && typeof node.props.detail === "string")[0].props.detail;
+    expect(reasons.map((_, index) => detail(`Guest ${index}`))).toEqual(reasons.map(([, says]) => says));
+    expect(detail("Tunde Bello")).toBe("Checked in. No Mingla account on this one");
+    expect(detail("Jo Park")).toBe("Ticked, and it counted");
+    expect(words()).not.toContain("A stamp needs a Mingla account");
+    expect(general).not.toMatch(/block|account|refund|privacy/i);
+  });
+
+  // FAILS ON REVERT: say the usual words for the code instead of the ones that came with it.
+  it.each([
+    "The last day to earn was Dec 24, so a later visit can’t be added.",
+    "The last day to earn was Dec 24. A visit up to then can be added for 30 days after the visit.",
+  ])("a visit added too late says exactly what the server says: %s", async (message) => {
+    answers.loyalty_entry_by_hand = refusal("too_late", { message });
+    await open("Person", { holderId: ids.holder });
+    await press("loyalty-visit-add");
+    await act(async () => byId("loyalty-visit-day")[0].props.onChangeValue("2026-12-14"));
+    await type("loyalty-visit-reason", "Scanner was down");
+    await press("loyalty-visit-save");
+    expect(words()).toContain(message);
+    expect(words()).not.toContain((examples as any).refusals.too_late);
+    // Another day can still work.
+    expect(byId("loyalty-visit-save")[0].props.disabled).toBe(false);
+    await act(async () => screen!.unmount());
+
+    answers.loyalty_request = (args: any) => (args.p_action === "answer" ? refusal("too_late", { message }) : example("loyalty_request"));
+    await open("Requests");
+    await press("loyalty-request-add");
+    expect(words()).toContain(message);
+    expect(words()).not.toContain((examples as any).refusals.too_late);
+    expect(byId("loyalty-request-add")).toHaveLength(0);
+    expect(byId("loyalty-request-not-found")).toHaveLength(1);
+  });
+
+  // FAILS ON REVERT: "Not found" for a question nobody answered.
+  it("a question the program's end closed isn't called not found", async () => {
+    answers.loyalty_request = () => {
+      const answer = example("loyalty_request");
+      const [ask] = answer.requests;
+      answer.requests = [
+        { ...ask, requestId: "a", answer: "not_found", endedByClosing: true },
+        { ...ask, requestId: "b", answer: "not_found" },
+      ];
+      return answer;
+    };
+    await open("Requests");
+    expect(words().split("Program ended")).toHaveLength(2);
+    expect(words().split("Not found")).toHaveLength(2);
   });
 
   describe("large text and a small phone", () => {
@@ -1045,6 +1102,28 @@ describe("what the phone check found", () => {
       }
       expect([...seen]).toEqual(expect.arrayContaining(["Rewards last"]));
       expect([...seen].some((says) => says.includes("Montgomery") || says.includes("Okafor"))).toBe(true);
+    });
+
+    // FAILS ON REVERT: hold a reason to one line, or let its words grow past the row.
+    it.each([[375, 667], [402, 874]])("a guest's reason is never cut at the largest text: %s wide", async (width, height) => {
+      const { wordWidth } = require("../wordFit");
+      on(width, height, 3.571);
+      answers.loyalty_attendance = () => {
+        const answer = example("loyalty_attendance");
+        const [ada] = answer.attendance.guests;
+        answer.attendance.guests = ["no_account", "own", "not_yet", "team", "before_start", "does_not_count"].map((whyNot, index) =>
+          ({ ...ada, ref: `rsvp:${index}`, canStamp: false, checkedIn: true, whyNot }));
+        return answer;
+      };
+      await open("Came", { eventId: ids.event });
+      const spell = (node: any): string => (typeof node === "string" ? node : node.children.map(spell).join(""));
+      const lines = screen!.root.findAll((node) => node.type === "Text" && spell(node).startsWith("Checked"));
+      expect(lines).toHaveLength(6);
+      for (const line of lines) {
+        expect(line.props.numberOfLines).toBeUndefined();
+        const drawn = Object.assign({}, ...[line.props.style].flat(5)).fontSize * Math.min(3.571, line.props.maxFontSizeMultiplier);
+        for (const word of spell(line).split(/\s/)) expect(wordWidth(word) * drawn).toBeLessThanOrEqual(width - 64);
+      }
     });
 
     it("the percent goes under its label, and a day with its year can wrap", async () => {

@@ -241,6 +241,29 @@ describe("words from numbers", () => {
   });
 });
 
+// FAILS ON REVERT: call it ready from the full balance, or count what's set aside a second time.
+describe("points set aside for a reward being handed over", () => {
+  const mine = { cardId: "c", line: "SERVER WORDS", kind: "points" as const, need: 200 };
+  const inList = { ...row, state: "collecting", kind: "points", need: 200 };
+  it.each([
+    ["nothing set aside, enough", 210, 0, { key: "ready" }],
+    ["an older server", 210, undefined, { key: "ready" }],
+    ["nothing set aside, not enough", 160, 0, { key: "pointsToGo", params: { n: 40 } }],
+    ["what's left isn't enough for another", 210, 200, { key: "inUse" }],
+    ["one short of another", 399, 200, { key: "inUse" }],
+    ["exactly enough for another", 400, 200, { key: "ready" }],
+  ])("%s", (_what, have, held, says) => {
+    expect(progressWords({ ...mine, have, held })).toEqual(says);
+  });
+  it("the list says the same, from the full balance as it comes", () => {
+    for (const state of ["collecting", "closing"]) {
+      expect(cardRowWords({ ...inList, state, have: 210, held: 200 })).toEqual({ key: "inUse" });
+      expect(cardRowWords({ ...inList, state, have: 160, held: 0 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
+    }
+    expect(cardRowWords({ ...inList, state: "held", have: 210, held: 200 })).toEqual({ key: "inUse" });
+  });
+});
+
 describe("refusals", () => {
   it("has the reader's words for every code the server can send", () => {
     for (const code of Object.keys((examples as any).refusals)) {
@@ -265,7 +288,7 @@ describe("refusals", () => {
     expect(names.length).toBeGreaterThanOrEqual(29);
     for (const name of names) {
       const words = read(name);
-      for (const key of ["refused_already_answered", "refused_not_available", "errorBody", "useUnsure"]) {
+      for (const key of ["refused_already_answered", "refused_not_available", "errorBody", "useUnsure", "askEnded"]) {
         expect(words[key]?.length).toBeGreaterThan(3);
         expect(words[key]).not.toBe(words.refused_other);
         if (name !== "en") expect(words[key]).not.toBe(copy[key]);

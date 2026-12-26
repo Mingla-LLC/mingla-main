@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: the host hasn't answered yet",
   "askAdded": "{{date}}: stamp added",
   "askNotFound": "{{date}}: the host couldn't find that visit",
+  "askEnded": "{{date}}: the program ended before the host answered",
   "notGiven": "I didn't get it",
   "notGivenTitle": "You didn't get this?",
   "notGivenBody": "Staff marked this as given: {{reward}}. Tell us if they didn't hand it over. Mingla will look into it.",

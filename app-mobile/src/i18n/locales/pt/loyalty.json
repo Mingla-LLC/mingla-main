@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: o anfitrião ainda não respondeu",
   "askAdded": "{{date}}: carimbo adicionado",
   "askNotFound": "{{date}}: o anfitrião não encontrou essa visita",
+  "askEnded": "{{date}}: o programa terminou antes de o anfitrião responder",
   "notGiven": "Não recebi",
   "notGivenTitle": "Você não recebeu isto?",
   "notGivenBody": "A equipe marcou isto como entregue: {{reward}}. Avise se não entregaram. A Mingla vai verificar.",

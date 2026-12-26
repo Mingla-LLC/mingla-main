@@ -198,6 +198,16 @@ function leftWords(kind: string | undefined, left: number): LoyaltyWords | null 
   return kind === "points" ? { key: "pointsToGo", params: { n: left } } : null;
 }
 
+type Counted = { have: number | null; held?: number; need: number | null };
+
+/**
+ * A reward is waiting to be handed over, and what is left isn't enough for
+ * another. `have` already counts what's set aside: it's never added again.
+ */
+export function waitsForHandover({ have, held, need }: Counted): boolean {
+  return have != null && need != null && (held ?? 0) > 0 && have - (held ?? 0) < need;
+}
+
 /** The line under a card's name in the list. */
 export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   switch (row.state) {
@@ -211,6 +221,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       return { key: "hostLeft" };
     case "collecting":
     case "closing": {
+      if (waitsForHandover(row)) return { key: "inUse" };
       // The dots are drawn from have and need, so the words come from them too.
       const counted = row.kind != null && row.have != null && row.need != null;
       const left = counted ? Math.max(0, Number(row.need) - Number(row.have)) : row.toGo;
@@ -233,6 +244,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
 export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
   // An older server sends only its own English line.
   if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
+  if (waitsForHandover(mine)) return { key: "inUse" };
   const left = mine.need - mine.have;
   return left > 0 ? leftWords(mine.kind, left) : { key: "ready" };
 }

@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: penyelenggara belum menjawab",
   "askAdded": "{{date}}: stempel ditambahkan",
   "askNotFound": "{{date}}: penyelenggara tidak menemukan kunjungan itu",
+  "askEnded": "{{date}}: program berakhir sebelum penyelenggara menjawab",
   "notGiven": "Aku tidak menerimanya",
   "notGivenTitle": "Kamu tidak menerimanya?",
   "notGivenBody": "Staf menandai ini sudah diberikan: {{reward}}. Beri tahu kami kalau belum kamu terima. Mingla akan memeriksanya.",

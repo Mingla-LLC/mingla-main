@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: onye nhazi azabeghị",
   "askAdded": "{{date}}: etinyela stampụ",
   "askNotFound": "{{date}}: onye nhazi ahụghị ọbịbịa ahụ",
+  "askEnded": "{{date}}: emechiri nke a tupu onye nhazi azaa",
   "notGiven": "Enwetaghị m ya",
   "notGivenTitle": "Ị nwetaghị nke a?",
   "notGivenBody": "Ndị ọrụ kara na e nyela ya: {{reward}}. Gwa anyị ma ọ bụrụ na ha enyeghị gị. Mingla ga-enyocha ya.",

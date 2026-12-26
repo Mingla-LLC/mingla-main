@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: de host heeft nog niet geantwoord",
   "askAdded": "{{date}}: stempel toegevoegd",
   "askNotFound": "{{date}}: de host kon dat bezoek niet vinden",
+  "askEnded": "{{date}}: het programma stopte voordat de host antwoordde",
   "notGiven": "Ik heb het niet gekregen",
   "notGivenTitle": "Niet gekregen?",
   "notGivenBody": "Volgens het personeel is dit gegeven: {{reward}}. Laat het ons weten als dat niet klopt. Mingla zoekt het uit.",

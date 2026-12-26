@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: olùṣètò kò tíì dáhùn",
   "askAdded": "{{date}}: a ti fi òǹtẹ̀ kún un",
   "askNotFound": "{{date}}: olùṣètò kò rí ìbẹ̀wò yẹn",
+  "askEnded": "{{date}}: èyí parí kí olùṣètò tó dáhùn",
   "notGiven": "Mi ò gbà á",
   "notGivenTitle": "Ṣé o kò gba èyí?",
   "notGivenBody": "Àwọn òṣìṣẹ́ sàmì pé wọ́n ti fún ọ: {{reward}}. Sọ fún wa bí wọn kò bá fún ọ. Mingla yóò wádìí rẹ̀.",

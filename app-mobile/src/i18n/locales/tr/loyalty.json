@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: düzenleyici henüz yanıtlamadı",
   "askAdded": "{{date}}: damga eklendi",
   "askNotFound": "{{date}}: düzenleyici o ziyareti bulamadı",
+  "askEnded": "{{date}}: düzenleyici yanıtlamadan program sona erdi",
   "notGiven": "Ödülü almadım",
   "notGivenTitle": "Bunu almadın mı?",
   "notGivenBody": "Personel verildi olarak işaretledi: {{reward}}. Vermedilerse bize söyle. Mingla inceleyecek.",

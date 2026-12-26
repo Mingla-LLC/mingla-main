@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: mai shiryawa bai amsa ba tukuna",
   "askAdded": "{{date}}: an ƙara tambari",
   "askNotFound": "{{date}}: mai shiryawa bai samu wannan zuwan ba",
+  "askEnded": "{{date}}: shirin ya ƙare kafin mai shiryawa ya amsa",
   "notGiven": "Ban samu ba",
   "notGivenTitle": "Ba ka samu wannan ba?",
   "notGivenBody": "Ma'aikata sun nuna cewa an bayar: {{reward}}. Faɗa mana idan ba su ba ka ba. Mingla za ta bincika.",

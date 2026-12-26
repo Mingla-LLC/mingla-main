@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: organizatorul nu a răspuns încă",
   "askAdded": "{{date}}: ștampilă adăugată",
   "askNotFound": "{{date}}: organizatorul nu a găsit vizita",
+  "askEnded": "{{date}}: programul s-a încheiat înainte ca organizatorul să răspundă",
   "notGiven": "Nu am primit-o",
   "notGivenTitle": "Nu ai primit asta?",
   "notGivenBody": "Personalul a marcat ca dată: {{reward}}. Spune-ne dacă nu ai primit-o. Mingla va verifica.",

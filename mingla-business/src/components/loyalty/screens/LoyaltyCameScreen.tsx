@@ -16,13 +16,20 @@ import { count, localToday, loyaltyDay, people } from "../loyaltyWords";
 type Guest = LoyaltyAttendance["guests"][number];
 const canTick = (guest: Guest): boolean => guest.canStamp && !guest.stamped;
 
-/** Which of these it is for each guest isn't in the answer. */
-const WHY_NO_STAMP =
-  "A stamp needs a Mingla account and an event your program counts, on or after the day the program started. Your team can’t collect one here.";
+/** Stands for several reasons, and any this version doesn't know. It never hints at which. */
+const DOES_NOT_COUNT = "This visit doesn’t count on your card";
+const WHY_NOT = new Map<string, string>([
+  ["no_account", "No Mingla account on this one"],
+  ["own", "This one is yours, so you can’t tick it"],
+  ["not_yet", "Their date hasn’t started yet"],
+  ["team", "Team members don’t collect"],
+  ["before_start", "This was before your program started"],
+]);
 
 function whyNot(guest: Guest): string {
   if (guest.stamped) return guest.checkedIn ? "Checked in, and it counted" : "Ticked, and it counted";
-  return guest.checkedIn ? "Checked in, but no stamp for this one" : "No stamp for this one";
+  const why = WHY_NOT.get(guest.whyNot ?? "") ?? DOES_NOT_COUNT;
+  return guest.checkedIn ? `Checked in. ${why}` : why;
 }
 
 export default function LoyaltyCameScreen(): React.ReactElement {
@@ -125,7 +132,6 @@ export default function LoyaltyCameScreen(): React.ReactElement {
                   <Row key={guest.ref} title={guest.name} detail={whyNot(guest)} />
                 ))}
               </ListGroup>
-              {rest.some((guest) => !guest.stamped) ? <Note testID="loyalty-came-why">{WHY_NO_STAMP}</Note> : null}
             </>
           ) : null}
         </>

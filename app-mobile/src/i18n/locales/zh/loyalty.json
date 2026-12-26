@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}：主办方尚未回复",
   "askAdded": "{{date}}：已补印章",
   "askNotFound": "{{date}}：主办方没有找到这次到访",
+  "askEnded": "{{date}}：主办方回复前，该计划已结束",
   "notGiven": "我没有收到",
   "notGivenTitle": "没有收到吗？",
   "notGivenBody": "工作人员已标记交付：{{reward}}。如果没有给你，请告诉我们。Mingla 会查明。",

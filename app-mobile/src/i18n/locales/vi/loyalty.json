@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: chủ sự kiện chưa trả lời",
   "askAdded": "{{date}}: đã thêm dấu",
   "askNotFound": "{{date}}: chủ sự kiện không tìm thấy lần ghé đó",
+  "askEnded": "{{date}}: chương trình đã đóng trước khi chủ sự kiện trả lời",
   "notGiven": "Tôi chưa nhận được",
   "notGivenTitle": "Bạn chưa nhận được?",
   "notGivenBody": "Nhân viên đã đánh dấu đã trao: {{reward}}. Hãy cho chúng tôi biết nếu bạn chưa nhận. Mingla sẽ kiểm tra.",

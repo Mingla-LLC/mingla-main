@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: המארח עוד לא ענה",
   "askAdded": "{{date}}: נוספה חותמת",
   "askNotFound": "{{date}}: המארח לא מצא את הביקור",
+  "askEnded": "{{date}}: התוכנית הסתיימה לפני שהמארח ענה",
   "notGiven": "לא קיבלתי",
   "notGivenTitle": "לא קיבלת את זה?",
   "notGivenBody": "הצוות סימן שניתן: {{reward}}. ספרו לנו אם זה לא נמסר. Mingla תבדוק.",

@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}：主催者の返事待ちです",
   "askAdded": "{{date}}：スタンプが追加されました",
   "askNotFound": "{{date}}：来場が見つかりませんでした",
+  "askEnded": "{{date}}：主催者が返事をする前にプログラムが終了しました",
   "notGiven": "受け取っていません",
   "notGivenTitle": "受け取っていませんか？",
   "notGivenBody": "スタッフが渡したと記録しました：{{reward}}。受け取っていない場合は教えてください。Minglaが調べます。",

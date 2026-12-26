@@ -364,7 +364,9 @@ function CardBody({
                   ? "askWaiting"
                   : ask.answer === "added"
                     ? "askAdded"
-                    : "askNotFound",
+                    : ask.endedByClosing
+                      ? "askEnded"
+                      : "askNotFound",
                 { date: day(ask.visitOn) },
               )}
             />

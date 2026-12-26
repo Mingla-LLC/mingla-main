@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: arrangören har inte svarat än",
   "askAdded": "{{date}}: stämpel tillagd",
   "askNotFound": "{{date}}: arrangören hittade inte besöket",
+  "askEnded": "{{date}}: programmet avslutades innan arrangören svarade",
   "notGiven": "Jag fick den inte",
   "notGivenTitle": "Fick du inte den här?",
   "notGivenBody": "Personalen har markerat det här som givet: {{reward}}. Säg till om du inte fick det. Mingla tar reda på det.",

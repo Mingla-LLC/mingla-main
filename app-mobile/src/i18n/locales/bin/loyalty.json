@@ -98,6 +98,7 @@
   "askWaiting": "{{date}}: ọnii ọ ru iruẹmwi na ma he wanniẹn",
   "askAdded": "{{date}}: a viọ istampu ba ẹre nẹ",
   "askNotFound": "{{date}}: ọnii ọ ru iruẹmwi na ma bẹghe iyo nii",
+  "askEnded": "{{date}}: ọna fo nẹ, ọnii ọ ru iruẹmwi na ma he wanniẹn",
   "notGiven": "I ma miẹn ẹre",
   "notGivenTitle": "U ma miẹn ọna ra?",
   "notGivenBody": "Iyobọ mama ẹre wẹẹ iran rhie ẹre nẹ: {{reward}}. Tama mwa deghẹ iran ma rhie ẹre ne ruẹ. Mingla gha ghee ẹre.",

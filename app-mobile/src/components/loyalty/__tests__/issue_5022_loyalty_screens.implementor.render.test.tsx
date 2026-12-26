@@ -229,6 +229,26 @@ describe("off means invisible", () => {
     client.clear();
     expect(text(await showLine())).toContain("$10 off · Ready to use");
   });
+  // FAILS ON REVERT: "Ready to use" while the points are set aside for the one staff are handing over.
+  it("the page line says one is waiting to be handed over, in the card's own words", async () => {
+    const { mine } = (answers.loyalty_offer as any).offer;
+    Object.assign(mine, { kind: "points", have: 210, held: 200, need: 200, rewardTitle: "$10 off" });
+    const screen = await showLine();
+    const waits = "It costs 200 points. They only leave your card when staff hand it over.";
+    expect(text(screen)).toContain(`You're using a reward | ${waits}`);
+    expect(text(screen)).not.toMatch(/Ready to use|to go|\$10 off/);
+    expect(find(screen, "loyalty-line")[0].props.accessibilityLabel.replace(/\u00a0/g, " ")).toContain(waits);
+
+    const card = (answers.loyalty_card as any).card;
+    card.rewards = [{ ...READY, ...HELD, programId: card.programs[1].programId, checkId: false, swapTitle: null, pointsPrice: 200 }];
+    expect(text(await show(<LoyaltyCardScreen />))).toContain(waits);
+
+    mine.have = 400;
+    client.clear();
+    const both = text(await showLine());
+    expect(both).toContain("$10 off · Ready to use");
+    expect(both).not.toContain("You're using a reward");
+  });
   it("the page line still finds the progress when the server doesn't send the numbers", async () => {
     const { mine } = (answers.loyalty_offer as any).offer;
     for (const key of ["kind", "have", "need"]) delete mine[key];
@@ -636,6 +656,17 @@ describe("the card", () => {
     expect(words).toContain("It costs 200 points. They only leave your card when staff hand it over.");
     // How many more it takes isn't known until the hold is settled.
     expect(words).not.toMatch(/\b12\b|188/);
+  });
+
+  // FAILS ON REVERT: say the host couldn't find a visit nobody looked for.
+  it("a question the program's end closed says so, and an answered one still says not found", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const ask = { requestId: "a", words: null, answer: "not_found", askedAt: "2026-12-10T09:00:00Z", name: null };
+    card.requests = [{ ...ask, visitOn: "2026-12-02", endedByClosing: true }, { ...ask, requestId: "b", visitOn: "2026-12-03" }];
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("Dec 2: the program ended before the host answered");
+    expect(words).not.toContain("Dec 2: the host couldn't find that visit");
+    expect(words).toContain("Dec 3: the host couldn't find that visit");
   });
 
   it("a program that has ended gives the last day of a reward that came back later", async () => {

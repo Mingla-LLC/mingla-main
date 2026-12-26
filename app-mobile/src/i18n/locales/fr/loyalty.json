@@ -98,6 +98,7 @@
   "askWaiting": "{{date}} : l'organisateur n'a pas encore répondu",
   "askAdded": "{{date}} : tampon ajouté",
   "askNotFound": "{{date}} : l'organisateur n'a pas trouvé cette visite",
+  "askEnded": "{{date}} : le programme s'est terminé avant la réponse de l'organisateur",
   "notGiven": "Je ne l'ai pas reçue",
   "notGivenTitle": "Vous ne l'avez pas reçue ?",
   "notGivenBody": "Le personnel a marqué ceci comme remis : {{reward}}. Dites-nous si vous ne l'avez pas reçu. Mingla va vérifier.",
