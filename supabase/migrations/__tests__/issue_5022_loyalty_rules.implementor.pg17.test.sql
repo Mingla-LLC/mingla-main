@@ -191,7 +191,7 @@ BEGIN
   PERFORM pg_temp.person('tom'); PERFORM pg_temp.stamps('t', 'tom', 1); PERFORM pg_temp.stage('t', 'visits', 'close');
   -- People can still finish what they are collecting, so it still counts.
   PERFORM pg_temp.eq('T-CLOSING still counts', pg_temp.stage('t', 'points', 'start')->>'code', 'over_thirty');
-  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 minute' WHERE id = pg_temp.prog('t', 'visits');
+  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 day' WHERE id = pg_temp.prog('t', 'visits');
   PERFORM pg_temp.eq('T-FITS once nobody can earn on the first', pg_temp.stage('t', 'points', 'start')->>'ok', 'true');
   UPDATE public.loyalty_programs SET last_earn_at = now() + interval '90 days' WHERE id = pg_temp.prog('t', 'visits');
   -- 37% now, and a closing program is part of it: calling the closing off gives no more, so it goes through.
@@ -245,7 +245,7 @@ BEGIN
   PERFORM pg_temp.brand('gc'); PERFORM pg_temp.live('gc', pg_temp.vd(3, 2380)); PERFORM pg_temp.stamps('gc', 'gil', 1); PERFORM pg_temp.stage('gc', 'visits', 'close');
   PERFORM pg_temp.eq('G-CLOSING', pg_temp.save('gc', pg_temp.draft('points', NULL, 50, '{"usualSpendMinor":2800}'))->>'code', 'over_thirty');
   PERFORM pg_temp.eq('G-CLOSING-SHOWN', split_part(pg_temp.shown('gc'), '=', 1), '2833');
-  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 minute' WHERE id = pg_temp.prog('gc', 'visits');
+  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 day' WHERE id = pg_temp.prog('gc', 'visits');
   PERFORM pg_temp.eq('G-EARNED-OUT', pg_temp.save('gc', pg_temp.draft('points', NULL, 50, '{"usualSpendMinor":2800}'))->>'ok', 'true');
 
   -- Typed at $600. Twenty-five people paid $10.
@@ -392,8 +392,8 @@ BEGIN
   UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; UPDATE public.loyalty_off_times SET off_at = now() - interval '10 days' WHERE on_at IS NULL;
   INSERT INTO public.loyalty_pauses(card_id, from_at, to_at) VALUES (pg_temp.card('wc'), now() - interval '12 days', now() - interval '7 days');
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
-  PERFORM pg_temp.eq('W-PAUSED seven days, not ten', (SELECT (expires_at - v_ends)::text FROM public.loyalty_rewards WHERE id = v) || (SELECT quiet_extra_days - v_quiet FROM public.loyalty_holders WHERE id = pg_temp.holder('wc', 'wes'))
-    || (SELECT ' ' || (last_earn_at = now() + interval '97 days') || (last_use_at = now() + interval '187 days') FROM public.loyalty_programs WHERE id = pg_temp.prog('wc', 'visits')), '7 days7 truetrue');
+  PERFORM pg_temp.eq('W-PAUSED seven days, not ten', (SELECT ((expires_at AT TIME ZONE 'UTC')::date - (v_ends AT TIME ZONE 'UTC')::date) || ' days' FROM public.loyalty_rewards WHERE id = v) || (SELECT quiet_extra_days - v_quiet FROM public.loyalty_holders WHERE id = pg_temp.holder('wc', 'wes'))
+    || (SELECT ' ' || ((last_earn_at AT TIME ZONE 'UTC')::date = (now() AT TIME ZONE 'UTC')::date + 97) || ((last_use_at AT TIME ZONE 'UTC')::date = (now() AT TIME ZONE 'UTC')::date + 187) FROM public.loyalty_programs WHERE id = pg_temp.prog('wc', 'visits')), '7 days7 truetrue');
   PERFORM pg_temp.eq('W-STOPPED-TOO six before its own clock stopped', (SELECT quiet_extra_days::text FROM public.loyalty_holders WHERE id = pg_temp.holder('wi', 'wes')), '6');
   PERFORM pg_temp.ok('W-LOOKED every card is compared again', NOT EXISTS (SELECT 1 FROM public.loyalty_card_rounds WHERE checked_on IS NOT NULL));
   v_ends := (SELECT expires_at FROM public.loyalty_rewards WHERE id = v); UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
@@ -408,7 +408,7 @@ BEGIN
   UPDATE public.loyalty_off_times SET off_at = off_at - interval '2 days' WHERE on_at IS NULL; UPDATE public.loyalty_pauses SET from_at = from_at - interval '2 days', to_at = to_at - interval '2 days' WHERE card_id = pg_temp.card('wj');
   UPDATE public.loyalty_rewards SET expires_at = expires_at - interval '2 days' WHERE id = v;
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
-  PERFORM pg_temp.eq('W-STOP-INSIDE', (SELECT (expires_at - now())::text FROM public.loyalty_rewards WHERE id = v), '10 days');
+  PERFORM pg_temp.eq('W-STOP-INSIDE', (SELECT ((expires_at AT TIME ZONE 'UTC')::date - (now() AT TIME ZONE 'UTC')::date) || ' days' FROM public.loyalty_rewards WHERE id = v), '10 days');
   -- A call that began a moment before the one it follows.
   UPDATE public.loyalty_cards SET clock_stopped_since = now() + interval '1 second' WHERE id = pg_temp.card('wj'); PERFORM public.loyalty_start_clock(pg_temp.card('wj'));
   PERFORM pg_temp.eq('W-SAME-MOMENT started', (SELECT count(*)::text FROM public.loyalty_pauses WHERE card_id = pg_temp.card('wj') AND from_at = to_at AND from_at > now()), '1');
@@ -417,7 +417,7 @@ BEGIN
   UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; UPDATE public.loyalty_off_times SET off_at = now() + interval '1 second' WHERE on_at IS NULL;
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
   PERFORM pg_temp.eq('W-SAME-MOMENT switched', (SELECT count(*) FILTER (WHERE on_at IS NULL) || ' ' || count(*) FILTER (WHERE on_at = off_at AND on_at > now()) FROM public.loyalty_off_times), '0 1');
-  PERFORM pg_temp.eq('W-SAME-MOMENT nothing moved', (SELECT (expires_at - now())::text FROM public.loyalty_rewards WHERE id = v), '10 days');
+  PERFORM pg_temp.eq('W-SAME-MOMENT nothing moved', (SELECT ((expires_at AT TIME ZONE 'UTC')::date - (now() AT TIME ZONE 'UTC')::date) || ' days' FROM public.loyalty_rewards WHERE id = v), '10 days');
 
   -- Checked in while the host was paused: the same answer live, at the door and on the sweep.
   PERFORM pg_temp.brand('wd'); PERFORM pg_temp.live('wd', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wde', 'wd');
@@ -481,7 +481,7 @@ BEGIN
   PERFORM pg_temp.eq('Y-OWED-HELD', (SELECT (j->>'rewardsOwed') || '/' || (j->>'owedWorthMinor') FROM public.loyalty_host_program(pg_temp.prog('yd', 'points')) j), '1/1400');
   UPDATE public.loyalty_rewards SET held_until = now() - interval '1 second' WHERE holder_id = pg_temp.holder('yd', 'yan'); PERFORM pg_temp.stage('yd', 'points', 'close');
   PERFORM pg_temp.eq('Y-OWED-CLOSING', public.loyalty_host_program(pg_temp.prog('yd', 'points'))->>'rewardsOwed', '1');
-  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '91 days', last_use_at = now() - interval '1 second', halfway_checked_at = now() WHERE id = pg_temp.prog('yd', 'points');
+  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '91 days', last_use_at = now() - interval '1 day', halfway_checked_at = now() WHERE id = pg_temp.prog('yd', 'points');
   PERFORM pg_temp.eq('Y-OWED-OVER', public.loyalty_host_program(pg_temp.prog('yd', 'points'))->>'rewardsOwed', '0');
 
   -- The host had stopped one, was closing another, and ran a third. Mingla
@@ -573,9 +573,9 @@ BEGIN
   -- Can't give, twenty times: 30 days more, once.
   SELECT first_ends_at INTO v_first FROM public.loyalty_rewards WHERE id = v;
   UPDATE public.loyalty_rewards SET expires_at = first_ends_at WHERE id = v;
-  FOR i IN 1..20 LOOP PERFORM pg_temp.give('o_owner', 'oe', v, 'cant', 'No'); END LOOP;
+  FOR i IN 1..20 LOOP PERFORM pg_temp.as_a('oma', format('public.loyalty_reward_use(%L)', v)); PERFORM pg_temp.give('o_owner', 'oe', v, 'cant', 'No'); END LOOP;
   PERFORM pg_temp.ok('O-CANT-CAP', (SELECT expires_at = v_first + interval '30 days' FROM public.loyalty_rewards WHERE id = v));
-  UPDATE public.loyalty_rewards SET first_ends_at = now() - interval '40 days', expires_at = now() + interval '1 day' WHERE id = v; PERFORM pg_temp.give('o_owner', 'oe', v, 'cant', 'No');
+  UPDATE public.loyalty_rewards SET first_ends_at = now() - interval '40 days', expires_at = now() + interval '1 day' WHERE id = v; PERFORM pg_temp.as_a('oma', format('public.loyalty_reward_use(%L)', v)); PERFORM pg_temp.give('o_owner', 'oe', v, 'cant', 'No');
   PERFORM pg_temp.ok('O-CANT-LATE thirty days from now', (SELECT expires_at = now() + interval '30 days' FROM public.loyalty_rewards WHERE id = v));
   UPDATE public.loyalty_programs SET stage = 'live', stopped_by = NULL, new_people_until = NULL WHERE id = pg_temp.prog('o', 'visits');
 

@@ -110,7 +110,7 @@ BEGIN
   PERFORM pg_temp.person('away'); PERFORM pg_temp.stamps('b', 'away', 6);
   PERFORM pg_temp.eq('H-AWAY', pg_temp.as_a('bar', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('e'), pg_temp.reward('b', 'away')))->>'code', 'not_here');
   -- Ended, and on a day it can't be used.
-  UPDATE public.loyalty_rewards SET expires_at = now() - interval '1 minute' WHERE id = pg_temp.reward('b', 'away');
+  UPDATE public.loyalty_rewards SET expires_at = now() - interval '1 day' WHERE id = pg_temp.reward('b', 'away');
   PERFORM pg_temp.eq('H-ENDED', pg_temp.as_a('away', format('public.loyalty_reward_use(%L)', pg_temp.reward('b', 'away')))->>'code', 'expired');
   PERFORM pg_temp.person('blk'); PERFORM pg_temp.stamps('b', 'blk', 6);
   UPDATE public.loyalty_rewards SET promise = promise || jsonb_build_object('blackoutDays', jsonb_build_array(current_date)) WHERE id = pg_temp.reward('b', 'blk');
@@ -143,16 +143,17 @@ BEGIN
 
   -- Raise the price to 320, then lower it to 250 while that waits.
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 320));
-  PERFORM pg_temp.ok('W-RAISE waits 90 days ' || (r->'worse')::text, (r->>'worseStartsOn')::date = current_date + 90 AND r->'program'->'deal'->'rewards'->0->>'price' = '280' AND r->'program'->'change'->'deal'->'rewards'->0->>'price' = '320');
+  -- 90 whole days, so the new price starts the morning after.
+  PERFORM pg_temp.ok('W-RAISE waits 90 days ' || (r->'worse')::text, (r->>'worseStartsOn')::date = current_date + 91 AND r->'program'->'deal'->'rewards'->0->>'price' = '280' AND r->'program'->'change'->'deal'->'rewards'->0->>'price' = '320');
   PERFORM pg_temp.ok('W-WORDS ' || pg_temp.told('pat', 'deal_worse'), pg_temp.told('pat', 'deal_worse') ~ '^From [A-Z][a-z]{2} \d+, a free cocktail will cost 320 points\. Until then, 280\.$');
   PERFORM pg_temp.later('b2', interval '30 days');
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 250));
   PERFORM pg_temp.ok('W-LOWER starts now and nothing worse waits', r->'program'->'deal'->'rewards'->0->>'price' = '250' AND r->'program'->'change' = 'null' AND r->'worse' = '[]');
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 300));
-  PERFORM pg_temp.eq('W-FRESH a new rise gets a fresh 90 days', r->>'worseStartsOn', (current_date + 90)::text);
+  PERFORM pg_temp.eq('W-FRESH a new rise gets a fresh 90 days', r->>'worseStartsOn', (current_date + 91)::text);
   PERFORM pg_temp.later('b2', interval '40 days');
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 310));
-  PERFORM pg_temp.ok('W-REPLACED one waiting change, 90 days again', r->>'worseStartsOn' = (current_date + 90)::text AND (SELECT count(*) = 1 FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b2', 'points') AND status = 'waiting'));
+  PERFORM pg_temp.ok('W-REPLACED one waiting change, 90 days again', r->>'worseStartsOn' = (current_date + 91)::text AND (SELECT count(*) = 1 FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b2', 'points') AND status = 'waiting'));
   PERFORM pg_temp.later('b2', interval '84 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.ok('W-SOON told again 7 days before', pg_temp.told('pat', 'deal_worse_soon') IS NOT NULL);
   PERFORM pg_temp.eq('W-STILL', public.loyalty_deal(public.loyalty_version_now(pg_temp.prog('b2', 'points')))->'rewards'->0->>'price', '250');
@@ -332,11 +333,12 @@ BEGIN
   PERFORM pg_temp.eq('Z-HOST a host is not Mingla', pg_temp.as_a('r_owner', format('public.loyalty_admin(''resume'', ''please'', %L)', pg_temp.u('r')))->>'code', 'not_allowed');
   PERFORM pg_temp.eq('Z-REASON', pg_temp.admin(format('public.loyalty_admin(''look_up'', '''', %L)', pg_temp.u('r')))->>'code', 'no_reason');
   r := pg_temp.admin(format('public.loyalty_admin(''look_up'', ''Checking'', %L)', pg_temp.u('r')));
-  PERFORM pg_temp.ok('Z-LOOK ' || (r->'refused')::text, r->>'phase' = 'pilot' AND jsonb_array_length(r->'refused') = 4 AND jsonb_array_length(r->'alerts') >= 1);
+  PERFORM pg_temp.ok('Z-LOOK ' || (r->'refused')::text, r->>'phase' = 'pilot' AND jsonb_array_length(r->'refused') = 3 AND jsonb_array_length(r->'alerts') >= 1);
   r := pg_temp.admin(format('public.loyalty_admin(''uphold_missing'', ''Host agrees'', %L, %L)', pg_temp.u('r'), jsonb_build_object('rewardId', pg_temp.reward('r', 'r3'))));
   PERFORM pg_temp.ok('Z-UPHOLD', r->>'ok' = 'true' AND (SELECT state = 'ready' FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r3')));
   r := pg_temp.admin(format('public.loyalty_admin(''resume'', ''Spoke to the host'', %L)', pg_temp.u('r')));
   PERFORM pg_temp.eq('Z-RESUME', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('r', 'visits')), 'live');
+  PERFORM pg_temp.as_a('r1', format('public.loyalty_reward_use(%L)', pg_temp.reward('r', 'r1')));
   PERFORM pg_temp.as_a('r_owner', format('public.loyalty_reward_give(%L, %L, ''cant'')', pg_temp.u('re'), pg_temp.reward('r', 'r1')));
   PERFORM pg_temp.eq('Z-CLEAN the old three no longer count', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('r', 'visits')), 'live');
   PERFORM pg_temp.admin(format('public.loyalty_admin(''add_visit'', ''Proof by email'', %L, %L)', pg_temp.u('r'), jsonb_build_object('holderId', pg_temp.holder('r', 'r1'), 'on', current_date - 20)));
@@ -353,7 +355,7 @@ BEGIN
   PERFORM pg_temp.eq('X-SHOWN her card still shows it ready', pg_temp.as_a('r1', 'public.my_loyalty_cards()')->'cards'->0->>'rewardsReady', '1');
   PERFORM pg_temp.ok('X-SAFE nothing ran out', (SELECT state = 'ready' FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r1')));
   PERFORM pg_temp.admin(format('public.loyalty_admin(''start_clock'', ''Back'', %L)', pg_temp.u('r')));
-  PERFORM pg_temp.ok('X-MOVED', (SELECT expires_at = v_ends FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r1')) AND (SELECT quiet_extra_days = 200 FROM public.loyalty_holders WHERE id = pg_temp.holder('r', 'r1')));
+  PERFORM pg_temp.ok('X-MOVED', (SELECT (expires_at AT TIME ZONE 'UTC')::date = (v_ends AT TIME ZONE 'UTC')::date FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r1')) AND (SELECT quiet_extra_days = 200 FROM public.loyalty_holders WHERE id = pg_temp.holder('r', 'r1')));
 
   -- Switched off: it closes the usual way, and guests can still use what they earned.
   r := pg_temp.admin(format('public.loyalty_admin(''switch'', ''Pilot over'', %L, ''{"phase":"dark"}'')', pg_temp.u('r')));
