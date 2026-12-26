@@ -123,7 +123,8 @@ export function widestWordEm(text: string): number {
       if (NO_SPACES.test(word)) {
         return Math.max(1, ...(word.match(KATAKANA) ?? []).map((run) => run.length));
       }
-      const letters = [...word].length * (/[\uac00-\ud7a3]/.test(word) ? 0.95 : 0.62);
+      const caps = (word.match(/[A-Z$]/g) ?? []).length;
+      const letters = [...word].length * (/[\uac00-\ud7a3]/.test(word) ? 0.95 : 0.62) + caps * 0.12;
       // Thai has no spaces either; the phone knows its words, and none is this long.
       return THAI.test(word) ? Math.min(8, letters) : letters;
     }),
@@ -201,19 +202,14 @@ function leftWords(kind: string | undefined, left: number): LoyaltyWords | null 
 
 type Counted = { have: number | null; held?: number; need: number | null };
 
-/**
- * A reward is waiting to be handed over, and what is left isn't enough for
- * another. `have` already counts what's set aside: it's never added again.
- */
-export function waitsForHandover({ have, held, need }: Counted): boolean {
-  return have != null && need != null && (held ?? 0) > 0 && have - (held ?? 0) < need;
-}
+/** While a reward is waiting to be handed over, no other can be started, so nothing is ready. */
+const isHeld = (row: Counted): boolean => (row.held ?? 0) > 0;
 
 /** The line under a card's name in the list. */
 export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   switch (row.state) {
     case "ready":
-      return { key: "ready" };
+      return { key: isHeld(row) ? "inUse" : "ready" };
     case "held":
       return { key: "inUse" };
     case "closed":
@@ -222,7 +218,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       return { key: "hostLeft" };
     case "collecting":
     case "closing": {
-      if (waitsForHandover(row)) return { key: "inUse" };
+      if (isHeld(row)) return { key: "inUse" };
       // The dots are drawn from have and need, so the words come from them too.
       const counted = row.kind != null && row.have != null && row.need != null;
       const left = counted ? Math.max(0, Number(row.need) - Number(row.have)) : row.toGo;
@@ -245,7 +241,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
 export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
   // An older server sends only its own English line.
   if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
-  if (waitsForHandover(mine)) return { key: "inUse" };
+  if (isHeld(mine)) return { key: "inUse" };
   const left = mine.need - mine.have;
   return left > 0 ? leftWords(mine.kind, left) : { key: "ready" };
 }
@@ -403,6 +399,7 @@ export function heroShade(color: string | null): number {
 /**
  * The last day to use what's on a program that is ending, or null. A reward that
  * was put back can be good for longer than the program was: then it is that day.
+ * A program closes after its last day, so with nothing left there is no day to say.
  */
 export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram): string | null {
   if ((program.stage !== "closing" && program.stage !== "closed") || program.lastUseOn === null) return null;
@@ -410,5 +407,6 @@ export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram)
     .filter((reward) => reward.programId === program.programId && (reward.state === "ready" || reward.state === "held"))
     .map((reward) => reward.endsOn)
     .sort();
+  if (program.stage === "closed") return ends[0] ?? null;
   return ends.length > 0 && ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
 }

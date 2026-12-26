@@ -232,6 +232,8 @@ describe("words from numbers", () => {
     expect(widestWordEm("ポイントカード")).toBe(7);
     expect(widestWordEm("คุณกำลังใช้รางวัลอยู่ทำรายการนั้นให้เสร็จก่อน")).toBe(8);
     expect(widestWordEm("")).toBe(0);
+    // Capitals draw wider.
+    expect(widestWordEm("COCKTAIL")).toBeGreaterThan(widestWordEm("cocktail"));
   });
   it("has no doubled full stop after a date that ends in one", () => {
     expect(oneFullStop("до 14 дек. 2027 г.. Любой визит")).toBe("до 14 дек. 2027 г. Любой визит");
@@ -260,7 +262,7 @@ describe("points set aside for a reward being handed over", () => {
     ["one short of another", 399, 200, { key: "inUse" }],
     ["a refund took it below what's set aside", 150, 200, { key: "inUse" }],
     ["a refund took it all", 0, 200, { key: "inUse" }],
-    ["exactly enough for another", 400, 200, { key: "ready" }],
+    ["enough for another, but none can start yet", 400, 200, { key: "inUse" }],
   ])("%s", (_what, have, held, says) => {
     expect(progressWords({ ...mine, have, held })).toEqual(says);
   });
@@ -270,6 +272,9 @@ describe("points set aside for a reward being handed over", () => {
       expect(cardRowWords({ ...inList, state, have: 160, held: 0 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
     }
     expect(cardRowWords({ ...inList, state: "held", have: 210, held: 200 })).toEqual({ key: "inUse" });
+    // Another one full or affordable can't be started until this one is settled.
+    expect(cardRowWords({ ...inList, state: "ready", have: 400, held: 200 })).toEqual({ key: "inUse" });
+    expect(cardRowWords({ ...inList, state: "ready", have: 200, held: 0 })).toEqual({ key: "ready" });
   });
 });
 

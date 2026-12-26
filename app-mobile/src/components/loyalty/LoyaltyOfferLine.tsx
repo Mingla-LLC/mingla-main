@@ -12,7 +12,7 @@ import type { ThemePalette } from "@mingla/offering-rendering";
 
 import { useLoyaltyCards, useLoyaltyOffer } from "../../hooks/useLoyalty";
 import { useAppStore } from "../../store/appStore";
-import { dealWords, insideSentence, progressWords, visitsWords } from "../../utils/loyaltyModel";
+import { cardRowWords, dealWords, insideSentence, progressWords, visitsWords } from "../../utils/loyaltyModel";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
 import { useLoyaltyWords } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -103,15 +103,15 @@ export function LoyaltyOfferBox({
       : undefined;
   const progress =
     counted ??
-    (row?.state === "ready"
-      ? { key: "ready" }
+    (row?.state === "ready" || row?.state === "held"
+      ? cardRowWords(row)
       : row?.toGo != null && row.toGoUnit === "visits"
         ? visitsWords(row.toGo)
         : row?.toGo != null && row.toGoUnit === "points"
           ? { key: "pointsToGo", params: { n: row.toGo } }
           : null);
   const toward = counted !== null ? mine?.rewardTitle || null : null;
-  const waiting = counted?.key === "inUse";
+  const waiting = progress?.key === "inUse";
   let second: string | null = null;
   // The one being handed over isn't always the nearest reward, so it isn't named.
   if (waiting) {
@@ -124,7 +124,7 @@ export function LoyaltyOfferBox({
     second = say(deal);
   }
   // The same words as on the card while staff hand it over.
-  const third = waiting ? t("confirmPoints", { n: mine?.held ?? 0 }) : null;
+  const third = waiting && mine?.held ? t("confirmPoints", { n: mine.held }) : null;
   const words = (
     <>
       <Text style={[styles.title, { color: colors.text }]}>{t("countsLine")}</Text>

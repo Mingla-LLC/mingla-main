@@ -306,7 +306,9 @@ describe("#5022 the buyer's name at large text sizes", () => {
     mockOrder = planOrder();
     const tree = await mount();
     const [column] = styleWith(tree, "flexBasis", 160 * fontScale);
-    expect(column).toMatchObject({ flexGrow: 1, flexShrink: 1 });
+    // Not allowed to shrink: a phone would squeeze it instead of wrapping the row.
+    expect(column).toMatchObject({ flexGrow: 1, maxWidth: "100%" });
+    expect(column.flexShrink).toBeUndefined();
     expect(styleWith(tree, "flexWrap", "wrap").length).toBeGreaterThan(0);
     await act(async () => tree.unmount());
     spy.mockRestore();

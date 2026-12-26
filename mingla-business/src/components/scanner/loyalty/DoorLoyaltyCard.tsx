@@ -56,7 +56,7 @@ const MOST_OF_SCREEN = 0.45;
 
 /** How wide a word draws, as a share of its size: a little too much, so it is never a hair too wide. */
 const wordWidth = (word: string): number =>
-  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW₦%]/.test(letter) ? 0.9 : 0.62), 0);
+  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW₦%]/.test(letter) ? 0.9 : /[A-Z$]/.test(letter) ? 0.74 : 0.62), 0);
 
 /**
  * The most a line may grow before its longest word is wider than the room it has.
@@ -127,6 +127,8 @@ export interface DoorLoyaltyCardProps {
   bottomInset?: number;
   /** Inside a sheet that already scrolls: the sheet moves, the card is drawn whole. */
   inSheet?: boolean;
+  /** That sheet's own scroller. */
+  scroller?: React.RefObject<ScrollView | null>;
 }
 
 export default function DoorLoyaltyCard({
@@ -138,6 +140,7 @@ export default function DoorLoyaltyCard({
   onAnswer,
   bottomInset = 0,
   inSheet = false,
+  scroller,
 }: DoorLoyaltyCardProps): React.ReactElement | null {
   const { height } = useWindowDimensions();
   const [top, setTop] = useState(0);
@@ -146,6 +149,9 @@ export default function DoorLoyaltyCard({
   const [said, setSaid] = useState<Record<string, Said>>({});
   /** Saying why a reward can’t be given takes the whole list, so every choice is in reach. */
   const [asking, setAsking] = useState<string | null>(null);
+  /** Where "Why not?" starts in the open reward. At the largest text its name alone can fill a small phone. */
+  const [whyAt, setWhyAt] = useState<number | null>(null);
+  const why = useRef<View>(null);
   const [sizes, setSizes] = useState<Record<string, DoorRowSize>>({});
   /** Why there's no card, for staff who asked to see it. */
   const [none, setNone] = useState<string | null>(null);
@@ -241,6 +247,20 @@ export default function DoorLoyaltyCard({
     if (over) void look();
   };
 
+  const choosing = asking !== null && whyAt !== null;
+  useEffect(() => {
+    if (!choosing || !inSheet || why.current === null) return;
+    if (Platform.OS === "web") {
+      // react-native-web: a View ref is its DOM node.
+      (why.current as unknown as { scrollIntoView?: (to: { block: string }) => void }).scrollIntoView?.({ block: "start" });
+      return;
+    }
+    // React Native has getInnerViewRef; its types only know the older name.
+    const sheet = scroller?.current as (ScrollView & { getInnerViewRef?: () => unknown }) | null | undefined;
+    const inside = sheet?.getInnerViewRef?.();
+    if (inside) why.current.measureLayout(inside as never, (_x, y) => sheet?.scrollTo({ y, animated: false }));
+  }, [choosing, inSheet, scroller]);
+
   const looked = useRef(false);
   const working = card?.state === "working";
   useEffect(() => {
@@ -279,7 +299,7 @@ export default function DoorLoyaltyCard({
       bottomInset={bottomInset}
       inSheet={inSheet}
       tall={rewards.length > 0 ? top + list : undefined}
-      to={asked.length > 0 ? top : null}
+      to={asked.length > 0 && whyAt !== null ? top + whyAt : null}
     >
       <View style={styles.head}>
         <Icon name="award" size={20} color={color.accent} />
@@ -327,7 +347,12 @@ export default function DoorLoyaltyCard({
               reward={reward}
               said={said[reward.rewardId] ?? null}
               cant={asking === reward.rewardId}
-              onCant={(on) => setAsking(on ? reward.rewardId : null)}
+              onCant={(on) => {
+                setWhyAt(null);
+                setAsking(on ? reward.rewardId : null);
+              }}
+              whyRef={why}
+              onWhy={setWhyAt}
               onSize={(size) => setSizes((now) => ({ ...now, [reward.rewardId]: size }))}
               busy={busy?.rewardId === reward.rewardId ? busy.action : null}
               waiting={busy !== null || held}
@@ -443,6 +468,8 @@ function DoorReward({
   said,
   cant,
   onCant,
+  whyRef,
+  onWhy,
   onSize,
   busy,
   waiting,
@@ -452,6 +479,9 @@ function DoorReward({
   said: Said | null;
   cant: boolean;
   onCant: (on: boolean) => void;
+  whyRef: React.RefObject<View | null>;
+  /** Where the choices start, once they're drawn. */
+  onWhy: (y: number) => void;
   onSize: (size: DoorRowSize) => void;
   /** What's on its way for this reward. */
   busy: DoorAction | null;
@@ -517,7 +547,8 @@ function DoorReward({
           {said?.done ? null : (
             <Button
               wrapLabel
-              label="Can’t give it now"
+              // Where it needs two lines, the second is never one lonely word.
+              label={"Can’t give\u00a0it\u00a0now"}
               variant="secondary"
               size="lg"
               disabled={waiting}
@@ -529,7 +560,10 @@ function DoorReward({
       ) : null}
       {canGive && cant ? (
         <>
-          <Say style={styles.line}>Why not? They keep the reward either way.</Say>
+          <View ref={whyRef} onLayout={({ nativeEvent: { layout } }) => onWhy(layout.y)} testID="door-loyalty-why">
+            {/* No larger than the choices below it, so a small phone at the largest text shows both. */}
+            <Text style={styles.line} maxFontSizeMultiplier={2.2}>{wholeEnding("Why not? They keep the reward either way.")}</Text>
+          </View>
           <View style={styles.buttons}>
             {CANT_REASONS.map((reason) => (
               <Button

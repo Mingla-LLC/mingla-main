@@ -246,8 +246,9 @@ describe("off means invisible", () => {
     mine.have = 400;
     client.clear();
     const both = text(await showLine());
-    expect(both).toContain("$10 off · Ready to use");
-    expect(both).not.toContain("You're using a reward");
+    // Enough points for another, but none can start until this one is settled.
+    expect(both).toContain(`You're using a reward | ${waits}`);
+    expect(both).not.toContain("Ready to use");
   });
   it("the page line still finds the progress when the server doesn't send the numbers", async () => {
     const { mine } = (answers.loyalty_offer as any).offer;
@@ -706,6 +707,31 @@ describe("the card", () => {
     const words = text(await show(<LoyaltyCardScreen />));
     expect(words).toContain("Jan 2");
     expect(words).not.toContain("Dec 20");
+  });
+
+  // FAILS ON REVERT: tell someone to use their rewards by a day that has gone.
+  it("a program that has ended with nothing left says so, and gives no day", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const [visits] = card.programs;
+    Object.assign(visits, { stage: "closed", lastEarnOn: "2026-12-01", lastUseOn: "2026-12-20" });
+    card.programs = [visits];
+    withReward({ state: "used", usedOn: "2026-12-19", endsOn: "2026-12-20" });
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("This has closed. Nothing more can be earned on it.");
+    expect(words).not.toMatch(/Use your rewards by|Dec 20/);
+  });
+
+  // FAILS ON REVERT: let the words shrink. A phone then squeezes them beside the button, a letter a line.
+  it("a reward's name is never squeezed by the button beside it", async () => {
+    withReward({ title: "Complimentary refreshments" });
+    const screen = await show(<LoyaltyCardScreen />);
+    const look = (props: any): any => Object.assign({}, ...[typeof props?.style === "function" ? props.style({}) : props?.style].flat(5).filter(Boolean));
+    const rows = screen.root.findAll((node: any) => look(node.props).flexDirection === "row" && look(node.props).flexWrap === "wrap");
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const flexible = [row.props.children].flat(5).map((child: any) => look(child?.props)).filter((style: any) => style.flexGrow > 0 || style.flexShrink > 0);
+      expect(flexible.length === 1 && flexible[0].flexGrow > 0 && flexible[0].flexShrink > 0).toBe(false);
+    }
   });
 
   it("a note with several dates is several lines, so they aren't read as one", async () => {

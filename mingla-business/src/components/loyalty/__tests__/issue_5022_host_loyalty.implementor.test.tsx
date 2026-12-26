@@ -18,6 +18,7 @@ interface Found {
   type: unknown;
   props: Record<string, any>;
   children: (Found | string)[];
+  parent?: Found | null;
 }
 interface Renderer {
   root: { findAll: (match: (node: Found) => boolean) => Found[] };
@@ -60,7 +61,6 @@ jest.mock("../../ui/SheetScrollLayout", () => ({
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       require("react").createElement("SheetFooter", null, props.footer)),
 }));
-jest.mock("../../ui/SimpleConfirmDialog", () => ({ SimpleConfirmDialog: mockShown("Confirm") }));
 jest.mock("../../ui/toastStore", () => ({
   nextToastEntryId: () => 1,
   useToastStore: { getState: () => ({ upsert: mockToast, remove: jest.fn() }) },
@@ -114,6 +114,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  nodeOf = () => null;
   await act(async () => screen?.unmount());
   screen = undefined;
 });
@@ -130,16 +131,19 @@ const sums = async (): Promise<void> => {
   await wait(430);
   await settle();
 };
+/** What a ref holds, for the tests that ask it to scroll. */
+let nodeOf: (element: any) => unknown = () => null;
 async function open(name: string, params: Record<string, string> = {}): Promise<void> {
   mockParams = { id: ids.brand, ...params };
   const Screen = screenOf(name);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
   lastClient = client;
   await act(async () => {
-    screen = TestRenderer.create(
+    screen = (TestRenderer as any).create(
       <QueryClientProvider client={client}>
         <Screen />
       </QueryClientProvider>,
+      { createNodeMock: (element: any) => nodeOf(element) },
     );
   });
   await settle();
@@ -171,6 +175,39 @@ const withCard = (change: (card: any) => void): void => {
     return answer;
   };
 };
+
+/**
+ * A phone reads "grows and shrinks" on the only such child of a row as "starts
+ * from nothing": its flexBasis is ignored, and the words are squeezed to a
+ * letter a line instead of the row wrapping. A browser wraps, so drawings there
+ * can't show it. FAILS ON REVERT: let the words of a wrapping row shrink.
+ */
+const squeezed = (): string[] =>
+  screen!.root
+    .findAll((node) => typeof node.type === "string")
+    .filter((node) => look(node).flexDirection === "row" && look(node).flexWrap === "wrap")
+    .flatMap((node) => {
+      const flexible = node.children.filter((child): child is Found => typeof child !== "string" && (look(child).flexGrow > 0 || look(child).flexShrink > 0));
+      return flexible.length === 1 && look(flexible[0]).flexGrow > 0 && look(flexible[0]).flexShrink > 0 ? [String(node.props.testID ?? node.type)] : [];
+    });
+const look = (node: Found): Record<string, any> => Object.assign({}, ...[typeof node.props.style === "function" ? node.props.style({}) : node.props.style].flat(5).filter(Boolean));
+
+describe("rows on a phone", () => {
+  it.each<[string, Record<string, string>]>([
+    ["Edit", { program: ids.visits }],
+    ["Program", { programId: ids.visits }],
+    ["Card", {}],
+    ["Person", { holderId: ids.holder }],
+    ["Regulars", {}],
+    ["Came", { eventId: ids.event }],
+  ])("%s: a name is never squeezed to make room for what stands beside it", async (name, params) => {
+    await open(name, params);
+    if (name === "Edit") await sums();
+    const wraps = screen!.root.findAll((node) => typeof node.type === "string" && look(node).flexWrap === "wrap");
+    expect(wraps.length).toBeGreaterThan(0);
+    expect(squeezed()).toEqual([]);
+  });
+});
 
 describe("the card", () => {
   it("keeps what's owed on screen and lists what needs doing", async () => {
@@ -449,6 +486,8 @@ describe("setting one up", () => {
     expect(words()).toContain("Someone else saved first.");
     expect(byId("loyalty-save")[0].props.disabled).toBe(true);
     expect(sent("loyalty_program_save")[0].p_expected).toBe(3);
+    expect(words()).toContain("What you changed here will be lost.");
+    expect(byId("loyalty-see-latest")[0].props.label).toBe("Load the latest version");
     await press("loyalty-see-latest");
     await press("loyalty-reward-days-365");
     await sums();
@@ -478,7 +517,9 @@ describe("setting one up", () => {
       // At the largest text the problem scrolls by itself: it never covers the page and its way back.
       const [pinned] = screen!.root.findAll((node) => node.type === "ScrollView" && node.props.testID === "loyalty-pinned-note");
       expect((pinned as any).findAll((node: Found) => node.props.testID === "loyalty-save-problem").length).toBeGreaterThan(0);
-      expect(Object.assign({}, ...[pinned.props.style].flat(5)).maxHeight).toBeLessThanOrEqual(require("react-native").useWindowDimensions().height * 0.4 + 1);
+      let holds = pinned as Found;
+      while (look(holds).maxHeight === undefined) holds = holds.parent!;
+      expect(look(holds).maxHeight).toBeLessThanOrEqual(require("react-native").useWindowDimensions().height * 0.4 + 1);
       expect(byId("loyalty-save")[0].props.disabled).toBe(false);
       down = false;
       await press("loyalty-save");
@@ -494,8 +535,61 @@ describe("setting one up", () => {
     await press("loyalty-save");
     await press("loyalty-change-save");
     expect(byId("loyalty-change-save")).toHaveLength(0);
+    // The change that can't be saved any more goes, so the way on is all there is to read.
+    expect(words()).toContain("Someone else saved first | Load the latest version to see their change. What you changed here will be lost.");
+    expect(words()).not.toContain("Better, so it starts today");
     await press("loyalty-change-latest");
     expect(byId("loyalty-change-latest")).toHaveLength(0);
+  });
+
+  // FAILS ON REVERT: leave it to an iPhone's own bar, which hides, or leave a new problem above what's on screen.
+  it("the change shows there is more below, and a problem with it is read from the top", async () => {
+    const scrollTo = jest.fn();
+    nodeOf = (element) => (element.props.testID === "loyalty-change-sheet-scroll" ? { scrollTo } : null);
+    answers.loyalty_program_save = (args: any) => (args.p_preview ? example("loyalty_program_save") : refusal("busy"));
+    await editDays();
+    await press("loyalty-save");
+    const measure = async (view: number, all: number): Promise<void> => {
+      await act(async () => {
+        const [scroller] = byId("loyalty-change-sheet-scroll");
+        scroller.props.onLayout({ nativeEvent: { layout: { height: view } } });
+        scroller.props.onContentSizeChange(300, all);
+      });
+    };
+    const bar = (): number => screen!.root.findAll((node) => node.props.testID === "loyalty-change-sheet-scroll-more").length;
+    await measure(200, 900);
+    expect(bar()).toBeGreaterThan(0);
+    await measure(900, 900);
+    expect(bar()).toBe(0);
+    scrollTo.mockClear();
+    await press("loyalty-change-save");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+  });
+
+  // FAILS ON REVERT: start again from the card this page already had, which can be the one from before their save.
+  it("their version is read again before it is loaded, and a failed read says so and can be tried again", async () => {
+    let version = 3;
+    let late: "old" | "down" | "new" = "old";
+    answers.loyalty_host_card = () => {
+      if (late === "down") return new Error("down");
+      const answer = example("loyalty_host_card");
+      answer.card.programs[0].lockVersion = late === "new" ? version : 3;
+      return answer;
+    };
+    answers.loyalty_program_save = () => { version = 9; return refusal("changed_elsewhere"); };
+    await editDays();
+    await press("loyalty-save");
+    late = "down";
+    await press("loyalty-see-latest");
+    await wait(1100);
+    await settle();
+    expect(words()).toContain("Check your connection and try again.");
+    late = "new";
+    await press("loyalty-see-latest");
+    await press("loyalty-reward-days-365");
+    await sums();
+    await press("loyalty-save");
+    expect(sent("loyalty_program_save").at(-1).p_expected).toBe(9);
   });
 
   it("a program that started closing meanwhile can't be saved again", async () => {
@@ -898,7 +992,21 @@ describe("what the phone check found", () => {
     const page = screen!.root.findAll((node) => node.type === "Screen")[0];
     await act(async () => page.props.onBack());
     expect(mockBack).not.toHaveBeenCalled();
-    expect(screen!.root.findAll((node) => node.type === "Confirm")).toHaveLength(1);
+    // Its words scroll and its buttons don't, each on its own line: a small phone at the largest text reaches both.
+    const [asks] = byId("loyalty-leave") as any[];
+    const scrolls = asks.findAll((node: Found) => node.type === "ScrollView");
+    expect(scrolls.length).toBeGreaterThan(0);
+    const inside = (id: string): number => scrolls.flatMap((one: any) => one.findAll((node: Found) => node.props.testID === id)).length;
+    for (const id of ["loyalty-leave-confirm", "loyalty-leave-stay"]) {
+      expect(byId(id)[0].props).toMatchObject({ wrapLabel: true, fullWidth: true });
+      expect(inside(id)).toBe(0);
+    }
+    await press("loyalty-leave-stay");
+    expect(byId("loyalty-leave")).toHaveLength(0);
+    expect(mockBack).not.toHaveBeenCalled();
+    await act(async () => page.props.onBack());
+    await press("loyalty-leave-confirm");
+    expect(mockBack).toHaveBeenCalledTimes(1);
     await act(async () => screen!.unmount());
     screen = undefined;
     expect(unsavedWork.screens).toBe(0);
@@ -948,7 +1056,7 @@ describe("what the phone check found", () => {
 
   // FAILS ON REVERT: one note for the whole list, or a reason of its own for a word this version doesn't know.
   it("who came: each guest's own reason, and one general line for everything else", async () => {
-    const general = "This visit doesn’t count on your card";
+    const general = "This visit doesn’t count on their card";
     const reasons: [unknown, string][] = [
       ["no_account", "No Mingla account on this one"],
       ["own", "This one is yours, so you can’t tick it"],

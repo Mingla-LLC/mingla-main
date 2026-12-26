@@ -269,7 +269,6 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flexGrow: 1,
-    flexShrink: 1,
     maxWidth: "100%",
     gap: 2,
   },

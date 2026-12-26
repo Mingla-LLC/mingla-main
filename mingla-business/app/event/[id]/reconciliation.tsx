@@ -1108,8 +1108,8 @@ const styles = StyleSheet.create({
   // With large text the amount drops under its name instead of squeezing it.
   rowLabelCol: {
     flexGrow: 1,
-    flexShrink: 1,
     flexBasis: 110,
+    maxWidth: "100%",
   },
   rowValueCol: {
     alignItems: "flex-end",

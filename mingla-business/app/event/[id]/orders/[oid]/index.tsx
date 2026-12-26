@@ -1212,7 +1212,7 @@ const styles = StyleSheet.create({
   },
   heroCol: {
     flexGrow: 1,
-    flexShrink: 1,
+    maxWidth: "100%",
   },
   heroName: {
     fontSize: 18,

@@ -17,6 +17,7 @@ import {
   loyaltyDay,
   quietWords,
   lastUseDay,
+  widestWordEm,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -492,7 +493,7 @@ function RewardRow({
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
   // Bigger words need more room; the button goes under them when there isn't enough.
-  const flexBasis = REWARD_WORDS * Math.max(1, useWindowDimensions().fontScale);
+  const flexBasis = Math.max(REWARD_WORDS, styles.title.fontSize * widestWordEm(title)) * Math.max(1, useWindowDimensions().fontScale);
   return (
     <View style={styles.reward}>
       <View accessible={action === undefined} style={[styles.rewardWords, { flexBasis }]}>
@@ -565,7 +566,8 @@ const styles = StyleSheet.create({
     rowGap: 10,
   },
   // Wide enough to read: a long button in another language drops underneath.
-  rewardWords: { flexGrow: 1, flexShrink: 1 },
+  // Not allowed to shrink: a phone would then squeeze the words before it wraps the row.
+  rewardWords: { flexGrow: 1, maxWidth: "100%" },
   rowNote: { marginBottom: -12, width: "100%" },
   title: { flexShrink: 1, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   body: { flexShrink: 1, fontSize: 15, lineHeight: 21 },
