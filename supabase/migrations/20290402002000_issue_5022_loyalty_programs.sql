@@ -190,11 +190,12 @@ LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
   ON CONFLICT (account_id, kind, about) DO NOTHING
 $fn$;
 
--- Tells everyone holding a program.
+-- Tells everyone holding a program. "Carrying on after all" is only for those who heard it was ending.
 CREATE FUNCTION public.loyalty_tell_holders(p_program_id uuid, p_kind text, p_about text, p_title text, p_body text, p_private text) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT public.loyalty_say(h.account_id, h.card_id, p_kind, p_about, p_title, p_body, p_private, ARRAY['push','email'], jsonb_build_object('programId', p_program_id))
     FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = p_program_id
+     AND (p_kind <> 'closing_cancelled' OR EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.account_id = h.account_id AND m.kind IN ('closing','closing_30_days','closing_7_days') AND m.about = p_about))
 $fn$;
 
 CREATE FUNCTION public.loyalty_alert(p_kind text, p_about text, p_brand_id uuid, p_detail jsonb DEFAULT '{}') RETURNS void
@@ -475,22 +476,40 @@ BEGIN
   IF p_tell THEN PERFORM public.loyalty_tell_closing(g.id, 'closing'); END IF;
 END $fn$;
 
--- "Lantern Room's visits program ends Mar 24. You need 2 more visits."
+-- "Lantern Room's visits program ends Mar 24. You need 2 more visits." Someone
+-- whose visits can't add to it, the same rule as their card, is told only about
+-- a reward they already have, with its last day, and otherwise nothing.
 CREATE FUNCTION public.loyalty_tell_closing(p_program_id uuid, p_kind text) RETURNS void
-LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT public.loyalty_say(h.account_id, c.id, p_kind, g.id::text || ':' || g.closing_at::date,
-    CASE g.kind WHEN 'visits' THEN 'Your visits program is ending' ELSE 'Your points are ending' END,
-    format('%s’s %s program ends %s. ', c.brand_name, g.kind, public.loyalty_day_words(public.loyalty_last_on(c.brand_id, g.last_earn_at)))
-      || CASE WHEN n.short <= 0 THEN 'You have enough for a reward.'
-              WHEN g.kind = 'visits' THEN format('You need %s.', public.loyalty_count(n.short, 'more visit', 'more visits'))
-              ELSE format('You need %s.', public.loyalty_count(n.short, 'more point', 'more points')) END,
-    'A program on one of your loyalty cards is ending.', ARRAY['push','email'], jsonb_build_object('programId', g.id))
-    FROM public.loyalty_programs g JOIN public.loyalty_cards c ON c.id = g.card_id JOIN public.loyalty_balances b ON b.program_id = g.id
-    JOIN public.loyalty_holders h ON h.id = b.holder_id
-    JOIN public.loyalty_program_versions v ON v.id = g.live_version_id
-    CROSS JOIN LATERAL (SELECT CASE g.kind WHEN 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END - GREATEST(b.amount, 0) AS short) n
-   WHERE g.id = p_program_id AND g.stage = 'closing'
-$fn$;
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE g public.loyalty_programs%ROWTYPE; c public.loyalty_cards%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; x record; v_may uuid[]; v_starts text; v_more text; v_short bigint; v_use date;
+BEGIN
+  SELECT * INTO g FROM public.loyalty_programs WHERE id = p_program_id AND stage = 'closing';
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = g.card_id;
+  SELECT * INTO v FROM public.loyalty_program_versions WHERE id = g.live_version_id;
+  v_starts := format('%s’s %s program ends %s. ', c.brand_name, g.kind, public.loyalty_day_words(public.loyalty_last_on(c.brand_id, g.last_earn_at)));
+  v_may := ARRAY(SELECT public.loyalty_who_may_earn(c.brand_id, NULL, ARRAY(SELECT h.account_id FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = g.id)));
+  FOR x IN SELECT h.id, h.account_id, b.amount, b.promise FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = g.id ORDER BY h.id LOOP
+    IF x.account_id = ANY (v_may) AND public.loyalty_event_earns(g, c.brand_id, x.id, NULL) THEN
+      v_short := CASE g.kind WHEN 'visits' THEN (x.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END - GREATEST(x.amount, 0);
+      v_more := CASE WHEN v_short <= 0 THEN 'You have enough for a reward.'
+        WHEN g.kind = 'visits' THEN format('You need %s.', public.loyalty_count(v_short, 'more visit', 'more visits'))
+        ELSE format('You need %s.', public.loyalty_count(v_short, 'more point', 'more points')) END;
+    ELSE
+      IF g.kind = 'visits' THEN
+        SELECT min(public.loyalty_reward_ends_on(r.id)) INTO v_use FROM public.loyalty_rewards r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u WHERE r.holder_id = x.id AND r.program_id = g.id AND r.state IN ('ready','held') AND u.state IN ('ready','held');
+      ELSE
+        v_use := CASE WHEN x.amount >= (SELECT public.loyalty_low_price(n.rewards) FROM public.loyalty_program_versions n WHERE n.id = public.loyalty_version_for(g.id, NULL, x.account_id))
+          AND public.loyalty_still_open(g.last_use_at, c.brand_id, NULL, x.account_id) THEN public.loyalty_last_on(c.brand_id, g.last_use_at) END;
+      END IF;
+      CONTINUE WHEN v_use IS NULL;
+      v_more := format(CASE g.kind WHEN 'visits' THEN 'You have a reward. Use it by %s.' ELSE 'You have enough for a reward. Use it by %s.' END, public.loyalty_day_words(v_use));
+    END IF;
+    PERFORM public.loyalty_say(x.account_id, c.id, p_kind, g.id::text || ':' || g.closing_at::date,
+      CASE g.kind WHEN 'visits' THEN 'Your visits program is ending' ELSE 'Your points are ending' END, v_starts || v_more,
+      'A program on one of your loyalty cards is ending.', ARRAY['push','email'], jsonb_build_object('programId', g.id));
+  END LOOP;
+END $fn$;
 
 -- What a program could still cost, for the closing screen.
 CREATE FUNCTION public.loyalty_stage_preview(p_program_id uuid) RETURNS jsonb
