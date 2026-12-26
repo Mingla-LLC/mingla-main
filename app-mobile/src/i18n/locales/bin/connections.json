@@ -12,6 +12,7 @@
   "remove_friend_title": "Rhan Ọre Kua",
   "remove_friend_body": "U re tẹ ne u hẹnmwẹ ne u gha rhan {{name}} kua vbe ọre ẹre?",
   "remove_friend_body_alt": "U re tẹ ne u hẹnmwẹ ne u gha rhan {{name}} kua khin ọre?",
+  "remove_friend_body_paired": "Are you sure you want to remove {{name}} as a friend? You'll be unpaired too, and the dates you saved for each other will be deleted.",
   "muted_title": "A Ya Mu Ọre Do",
   "muted_body": "U i ghi gha mwẹ ẹmwẹ ne ọ rre {{name}}.",
   "unmuted_title": "A Ya Rhie Ọre Kua",

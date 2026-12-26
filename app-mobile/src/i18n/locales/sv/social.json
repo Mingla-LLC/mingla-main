@@ -90,6 +90,7 @@
   "blockTitle": "Blockera {{name}}?",
   "blockDescription": "When you block someone:",
   "blockBulletFriendsList": "They'll be removed from your friends list",
+  "blockBulletPairing": "Om ni är ett par avslutas det, och datumen ni sparat åt varandra raderas",
   "blockBulletMessage": "They won't be able to message you",
   "blockBulletSearch": "They won't be able to find you in search",
   "blockBulletCollaboration": "Existing collaboration sessions remain unaffected",

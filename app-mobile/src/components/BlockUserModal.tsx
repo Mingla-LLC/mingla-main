@@ -108,6 +108,12 @@ export const BlockUserModal: React.FC<BlockUserModalProps> = ({
                     </Text>
                   </View>
                   <View style={styles.bulletItem}>
+                    <Icon name="user-minus" size={16} color={chatTokens.textSoft} />
+                    <Text style={styles.bulletText}>
+                      {t('social:blockBulletPairing')}
+                    </Text>
+                  </View>
+                  <View style={styles.bulletItem}>
                     <Icon name="chatbubble-ellipses" size={16} color={chatTokens.textSoft} />
                     <Text style={styles.bulletText}>
                       {t('social:blockBulletMessage')}

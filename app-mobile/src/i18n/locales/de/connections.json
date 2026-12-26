@@ -12,6 +12,7 @@
   "remove_friend_title": "Freund entfernen",
   "remove_friend_body": "Bist du sicher, dass du {{name}} aus deinen Freunden entfernen möchtest?",
   "remove_friend_body_alt": "Bist du sicher, dass du {{name}} als Freund entfernen möchtest?",
+  "remove_friend_body_paired": "Bist du sicher, dass du {{name}} als Freund entfernen möchtest? Euer Pairing wird auch aufgehoben, und die füreinander gespeicherten Termine werden gelöscht.",
   "muted_title": "Freund stummgeschaltet",
   "muted_body": "Du erhältst keine Benachrichtigungen mehr von {{name}}.",
   "unmuted_title": "Freund nicht mehr stummgeschaltet",

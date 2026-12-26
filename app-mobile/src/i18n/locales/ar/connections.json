@@ -12,6 +12,7 @@
   "remove_friend_title": "إزالة صديق",
   "remove_friend_body": "هل أنت متأكد من إزالة {{name}} من أصدقائك؟",
   "remove_friend_body_alt": "هل أنت متأكد من إزالة {{name}} كصديق؟",
+  "remove_friend_body_paired": "هل أنت متأكد من إزالة {{name}} كصديق؟ سيُلغى اقترانكما أيضًا، وستُحذف التواريخ التي حفظها كل منكما للآخر.",
   "muted_title": "تم كتم الصديق",
   "muted_body": "لن تتلقى إشعارات من {{name}} بعد الآن.",
   "unmuted_title": "تم إلغاء كتم الصديق",

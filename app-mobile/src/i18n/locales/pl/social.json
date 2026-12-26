@@ -90,6 +90,7 @@
   "blockTitle": "Zablokuj {{name}}?",
   "blockDescription": "When you block someone:",
   "blockBulletFriendsList": "They'll be removed from your friends list",
+  "blockBulletPairing": "Jeśli jesteście sparowani, sparowanie się zakończy, a daty zapisane dla siebie nawzajem zostaną usunięte",
   "blockBulletMessage": "They won't be able to message you",
   "blockBulletSearch": "They won't be able to find you in search",
   "blockBulletCollaboration": "Existing collaboration sessions remain unaffected",

@@ -12,6 +12,7 @@
   "remove_friend_title": "Wepụ Enyi",
   "remove_friend_body": "Ị ji n'aka na ị chọrọ iwepụ {{name}} na ndị enyi gị?",
   "remove_friend_body_alt": "Ị ji n'aka na ị chọrọ iwepụ {{name}} dị ka enyi?",
+  "remove_friend_body_paired": "Ị ji n'aka na ị chọrọ iwepụ {{name}} dị ka enyi? Njikọ unu abụọ ga-akwụsịkwa, a ga-ehichapụkwa ụbọchị ndị unu chekwaara ibe unu.",
   "muted_title": "Emechiri Enyi",
   "muted_body": "Ị gaghị anata ọkwa ọzọ sitere na {{name}}.",
   "unmuted_title": "Emepere Enyi",

@@ -90,6 +90,7 @@
   "blockTitle": "حظر {{name}}؟",
   "blockDescription": "عند حظر شخص:",
   "blockBulletFriendsList": "سيتم إزالته من قائمة أصدقائك",
+  "blockBulletPairing": "إذا كنتما مقترنين، فسيُلغى الاقتران وتُحذف التواريخ التي حفظها كل منكما للآخر",
   "blockBulletMessage": "لن يتمكن من مراسلتك",
   "blockBulletSearch": "لن يتمكن من العثور عليك في البحث",
   "blockBulletCollaboration": "جلسات التعاون الحالية تبقى بدون تأثير",

@@ -12,6 +12,7 @@
   "remove_friend_title": "친구 삭제",
   "remove_friend_body": "{{name}}님을 친구에서 삭제하시겠습니까?",
   "remove_friend_body_alt": "{{name}}님을 친구에서 삭제하시겠습니까?",
+  "remove_friend_body_paired": "{{name}}님을 친구에서 삭제하시겠습니까? 페어링도 해제되고 서로를 위해 저장한 날짜가 삭제됩니다.",
   "muted_title": "친구 음소거됨",
   "muted_body": "{{name}}님의 알림을 더 이상 받지 않습니다.",
   "unmuted_title": "음소거 해제됨",

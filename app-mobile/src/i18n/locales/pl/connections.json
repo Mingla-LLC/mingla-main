@@ -12,6 +12,7 @@
   "remove_friend_title": "Usuń Znajomy",
   "remove_friend_body": "Are you sure you want to remove {{name}} from your friends?",
   "remove_friend_body_alt": "Are you sure you want to remove {{name}} as a friend?",
+  "remove_friend_body_paired": "Czy na pewno chcesz usunąć {{name}} ze znajomych? Wasze sparowanie też się zakończy, a daty zapisane dla siebie nawzajem zostaną usunięte.",
   "muted_title": "Znajomy Muted",
   "muted_body": "You will no longer receive notifications from {{name}}.",
   "unmuted_title": "Znajomy Unmuted",

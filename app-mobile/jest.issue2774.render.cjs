@@ -33,6 +33,7 @@ module.exports = {
     // friend/pair requests refresh from their notification.
     "**/__tests__/issue_4943_b11_visit_timer.implementor.render.test.tsx",
     "**/__tests__/issue_4943_b11_request_refresh.implementor.render.test.tsx",
+    "**/__tests__/issue_5040_end_friendship.implementor.render.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.happy.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.adversarial.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2788.singleReactOwner.test.cjs",

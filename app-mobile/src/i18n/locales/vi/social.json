@@ -90,6 +90,7 @@
   "blockTitle": "Chặn {{name}}?",
   "blockDescription": "Khi bạn chặn ai đó:",
   "blockBulletFriendsList": "Họ sẽ bị xóa khỏi danh sách bạn bè",
+  "blockBulletPairing": "Nếu đang ghép đôi, hai bạn sẽ bị hủy ghép đôi và những ngày đã lưu cho nhau sẽ bị xóa",
   "blockBulletMessage": "Họ sẽ không thể nhắn tin cho bạn",
   "blockBulletSearch": "Họ sẽ không thể tìm thấy bạn",
   "blockBulletCollaboration": "Các phiên cộng tác hiện tại không bị ảnh hưởng",
