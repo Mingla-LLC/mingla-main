@@ -8,17 +8,22 @@ import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
+import { useFieldGrowth } from "../LoyaltyFields";
 import { Note, Problem, Row, usePull } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import { count, localToday, loyaltyDay } from "../loyaltyWords";
 
 const SEARCH_AFTER_MS = 300;
+const HINT = "Search by name";
+/** The search icon and its space. */
+const ICON = 26;
 
 export default function LoyaltyRegularsScreen(): React.ReactElement {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const brandId = oneParam(params.id);
   const router = useRouter();
   const [text, setText] = useState("");
+  const growth = useFieldGrowth(HINT, ICON);
   const [search, setSearch] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setSearch(text.trim().slice(0, 60)), SEARCH_AFTER_MS);
@@ -41,7 +46,8 @@ export default function LoyaltyRegularsScreen(): React.ReactElement {
         value={text}
         onChangeText={setText}
         variant="search"
-        placeholder="Search by name"
+        maxFontSizeMultiplier={growth}
+        placeholder={HINT}
         accessibilityLabel="Search regulars by name"
         clearable
         testID="loyalty-people-search"

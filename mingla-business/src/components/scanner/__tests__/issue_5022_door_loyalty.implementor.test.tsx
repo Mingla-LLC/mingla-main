@@ -130,11 +130,11 @@ const shows = async (part: string): Promise<void> => {
   for (let i = 0; i < 400 && !words().includes(part); i += 1) await wait(10);
   expect(words()).toContain(part);
 };
-const rawWords = (): string => {
+const words = (): string => {
   const read = (node: Found | string): string => (typeof node === "string" ? node : node.children.map(read).join(""));
-  return screen!.root.findAll((node) => node.type === "Text").map(read).join(" | ");
+  return screen!.root.findAll((node) => node.type === "Text").map(read).join(" | ").replace(/\u00a0/g, " ");
 };
-const words = (): string => rawWords().replace(/\u00a0/g, " ");
+const flat = (node: Found): Record<string, unknown> => Object.assign({}, ...[node.props.style].flat(5).filter(Boolean));
 const byId = (id: string): Found[] =>
   screen!.root.findAll((node) => node.props.testID === id && typeof node.type === "string");
 const press = async (id: string): Promise<void> => {
@@ -210,9 +210,8 @@ describe("the camera", () => {
     await dismiss();
     await shows("Stamp 6 of 6");
     expect(words()).toContain("Check ID first");
-    expect(words()).toContain("Under age? Give this instead: \nA free soft drink and snack");
-    // On a narrow phone with large text these wrap: the last words go down together.
-    expect(rawWords()).toContain("Give\u00a0this\u00a0instead: \nA free soft drink\u00a0and\u00a0snack");
+    // Two lines of their own, so neither can push the other off its edge.
+    expect(words()).toContain("Under age? Give this instead: | A free soft drink and snack");
     await press("door-loyalty-close");
     expect(words()).not.toContain("Stamp 6 of 6");
   });
@@ -417,6 +416,17 @@ describe("Find by name", () => {
     await shows("Stamp 6 of 6");
   });
 
+  // FAILS ON REVERT: a second scroller inside the sheet's own keeps its last button out of reach.
+  it("is drawn whole inside the sheet, which does the scrolling", async () => {
+    mockRpc.mockImplementation(() => answers(good()));
+    mockAdmit.mockResolvedValueOnce(result());
+    await openSearch();
+    await tap(/^Admit Ada O\., GA/);
+    await shows("Stamp 6 of 6");
+    expect(byId("door-loyalty-given")).toHaveLength(1);
+    expect(byId("door-loyalty-scroll")).toHaveLength(0);
+  });
+
   it("the next admit clears the last card at once and tells the camera to, even when it then fails", async () => {
     mockRpc.mockImplementation(() => answers(good()));
     mockAdmit.mockResolvedValueOnce(result()).mockRejectedValueOnce(new Error("offline"));
@@ -544,6 +554,7 @@ describe("handing it over", () => {
     ["expired", { ok: true, door: { ...good().door, rewards: [] } }],
     ["not_on_now", good()],
     ["blackout", null],
+    ["not_waiting", { ok: true, door: { ...good().door, rewards: [] } }],
   ])("a settled refusal never leaves Given there: %s", async (code, now) => {
     await openWith();
     refuseGiving(code, now);
@@ -551,6 +562,19 @@ describe("handing it over", () => {
     await shows((examples as any).refusals[code]);
     expect(byId("door-loyalty-given")).toHaveLength(0);
     expect(byId("door-loyalty-cant")).toHaveLength(0);
+  });
+
+  // FAILS ON REVERT: keep the card as it was after a refusal.
+  it.each(["given", "cant"])("points taken back while it waited: says so and looks again (%s)", async (tap) => {
+    await openWith((door) => Object.assign(door.rewards[0], { state: "held", heldUntil: "2026-12-24T20:10:00Z" }));
+    const looks = (): number => mockRpc.mock.calls.filter(([name]) => name === "loyalty_door_card").length;
+    const before = looks();
+    refuseGiving("not_waiting", { ok: true, door: { ...good().door, rewards: [] } });
+    await press(`door-loyalty-${tap}`);
+    if (tap === "cant") await press("door-loyalty-reason");
+    await shows("This reward isn’t waiting any more. Some points were taken back.");
+    expect(looks()).toBe(before + 1);
+    for (const id of ["given", "cant", "reason", "row"]) expect(byId(`door-loyalty-${id}`)).toHaveLength(0);
   });
 
   it("a passing problem keeps Given live, and the next tap works", async () => {
@@ -580,11 +604,61 @@ describe("handing it over", () => {
           row.props.onLayout({ nativeEvent: { layout: { y: 0, height } } });
         });
       }
-      return byId("door-loyalty-rewards")[0].props.style.maxHeight;
+      await act(async () => byId("door-loyalty-rewards")[0].props.onLayout({ nativeEvent: { layout: { y: 80, height } } }));
+      return flat(byId("door-loyalty-scroll")[0]).maxHeight as number;
     };
-    expect(await size(100)).toBe(100 + 16 + 100);
-    expect(await size(400)).toBe(400 + 16 + 40 + 4);
+    // The words above the rewards are in the same scroller, so their height and the edge under it are added.
+    expect(await size(100)).toBe(80 + 100 + 16 + 100 + 16);
+    expect(await size(400)).toBe(80 + 400 + 16 + 40 + 4 + 16);
     expect(doorRewardsHeight([{ height: 700, title: 40 }], 16, 600)).toBe(700);
+  });
+
+  // FAILS ON REVERT: only the rewards scroll, and at a large text size the words
+  // above them and the buttons under them push each other off the screen.
+  it("everything on the card is in one scroller that gives way to the screen", async () => {
+    await openWith();
+    const [scroller] = byId("door-loyalty-scroll");
+    const inside = (id: string): number =>
+      (scroller as any).findAll((node: Found) => node.props.testID === id && typeof node.type === "string").length;
+    for (const id of ["door-loyalty-close", "door-loyalty-given", "door-loyalty-cant", "door-loyalty-age"]) expect(inside(id)).toBe(1);
+    expect((scroller as any).findAll((node: Found) => node !== scroller && node.type === "ScrollView")).toHaveLength(0);
+    expect(flat(scroller).flexShrink).toBe(1);
+    expect(flat(byId("door-loyalty-party").concat(byId(`door-loyalty-${good().door.state}`))[0])).toMatchObject({ flexShrink: 1, minHeight: 0 });
+  });
+
+  it("shows a bar while there is more to read, and never when it all fits", async () => {
+    await openWith();
+    const measure = async (view: number, all: number): Promise<void> => {
+      await act(async () => {
+        const [scroller] = byId("door-loyalty-scroll");
+        scroller.props.onLayout({ nativeEvent: { layout: { height: view } } });
+        scroller.props.onContentSizeChange(300, all);
+      });
+    };
+    await measure(200, 900);
+    expect(screen!.root.findAll((node) => node.props.testID === "door-loyalty-more").length).toBeGreaterThan(0);
+    await measure(900, 900);
+    expect(screen!.root.findAll((node) => node.props.testID === "door-loyalty-more")).toHaveLength(0);
+  });
+
+  it("every button's words may wrap, and no line grows past its longest word", async () => {
+    await openWith((door) => {
+      door.rewards[0].title = "Complimentary refreshments";
+    });
+    for (const id of ["door-loyalty-given", "door-loyalty-cant"]) expect(byId(id)[0].props.wrapLabel).toBe(true);
+    const said = (text: string): any =>
+      screen!.root.findAll((node) => node.type === "Text" && node.children.join("").replace(/\u00a0/g, " ") === text)[0];
+    const { growthThatFits, wordWidth } = require("../../loyalty/wordFit");
+    const width = require("react-native").useWindowDimensions().width - 34;
+    const title = said("Complimentary refreshments");
+    const size = flat(title).fontSize as number;
+    expect(title.props.maxFontSizeMultiplier).toBe(growthThatFits("Complimentary refreshments", size, width));
+    // The door and the loyalty pages each carry this sum: they always agree.
+    const { doorGrowth } = require("../loyalty/DoorLoyaltyCard");
+    for (const text of ["Can’t give it now", "Adebayo-Montgomery", "₦10,500.50 off", "", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"]) {
+      expect(doorGrowth(text, 16, 300)).toBeCloseTo(growthThatFits(text, 16, 300), 6);
+    }
+    expect(wordWidth("Complimentary") * size * title.props.maxFontSizeMultiplier).toBeLessThanOrEqual(width + 0.01);
   });
 
   it("saying why a reward can't be given takes the whole list, and going back brings the rest", async () => {

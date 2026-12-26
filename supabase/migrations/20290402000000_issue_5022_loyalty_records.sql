@@ -272,7 +272,7 @@ CREATE TABLE public.loyalty_reward_events (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   reward_id uuid NOT NULL REFERENCES public.loyalty_rewards(id) ON DELETE CASCADE,
   card_id uuid NOT NULL REFERENCES public.loyalty_cards(id) ON DELETE RESTRICT,
-  kind text NOT NULL CHECK (kind IN ('ready','held','given','refused','lapsed','missing','undone','expired','taken_back','upheld')),
+  kind text NOT NULL CHECK (kind IN ('ready','held','given','refused','lapsed','missing','undone','expired','taken_back','upheld','points_taken_back')),
   by_user uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
   event_id uuid NULL,
   note text NULL,
@@ -290,8 +290,11 @@ CREATE TABLE public.loyalty_requests (
   answer text NULL CHECK (answer IN ('added','not_found')),
   answered_by uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
   answered_at timestamptz NULL,
+  -- Nobody answered: the program closed, or the host left, before anyone did.
+  ended_by_closing boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK ((answer IS NULL) = (answered_at IS NULL))
+  CHECK ((answer IS NULL) = (answered_at IS NULL)),
+  CHECK (NOT ended_by_closing OR answer IS NOT DISTINCT FROM 'not_found' AND answered_by IS NULL)
 );
 CREATE UNIQUE INDEX loyalty_requests_one_open ON public.loyalty_requests(account_id, card_id, visit_on)
   WHERE answer IS NULL;

@@ -2,6 +2,7 @@
  * #5022 — numbers and dates from the server, put into words. Nothing here works
  * out a loyalty number: every one arrives from the database.
  */
+import { PixelRatio } from "react-native";
 import type {
   LoyaltyDeal,
   LoyaltyHostCard,
@@ -31,7 +32,9 @@ const FULL_MONTHS = [
 export function loyaltyDay(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
   const words = `${MONTHS[m - 1]}\u00a0${d}`;
-  return y === Number(today.slice(0, 4)) ? words : `${words},\u00a0${y}`;
+  // At the largest text a day with its year is wider than a phone, so there the year may drop to the next line.
+  const gap = PixelRatio.getFontScale() > 2 ? " " : "\u00a0";
+  return y === Number(today.slice(0, 4)) ? words : `${words},${gap}${y}`;
 }
 
 export function loyaltyMonth(ymd: string, today: string): string {

@@ -44,6 +44,7 @@ export const LOYALTY_REFUSALS = {
   not_enough_points: 'You don’t have enough points yet.',
   already_held: 'You’re already using a reward. Finish that one first.',
   already_used: 'Already used.',
+  not_waiting: 'This reward isn’t waiting any more. Some points were taken back.',
   nothing_to_undo: 'There’s nothing to undo.',
   clock_stopped: 'This host is paused, so nothing can be used right now. Your card is safe.',
   busy: 'Something else was saving. Try again.',
@@ -119,12 +120,20 @@ export interface LoyaltyCardRow {
   /** The program `line` is about, and where they are on it. All null once nothing is running. */
   kind: LoyaltyProgramKind | null
   have: number | null
+  /** What is set aside for a reward waiting to be handed over: 0 when none, never more than `have`. */
+  held?: number
   need: number | null
 }
 
 /** How a hold ended. Null while one is running, or once a given reward came back. */
 export interface LoyaltyHoldEnd {
+  /** ran_out: it stopped waiting, and nobody gave it or refused it. */
   ended: 'given' | 'refused' | 'ran_out'
+  /**
+   * Why it stopped waiting before its time was up; null or missing otherwise.
+   * points_taken_back: a refund or a change to a visit left too few points for it. They keep the rest.
+   */
+  reason?: 'points_taken_back' | null
   at: string
   rewardId: string
   title: string
@@ -135,10 +144,13 @@ export interface LoyaltyGuestProgram {
   programId: string
   kind: LoyaltyProgramKind
   stage: 'live' | 'stopped' | 'closing' | 'closed'
-  /** Stamps in this round, or points. Never below 0. */
+  /** Stamps in this round, or every point they have, held ones too. Never below 0. The same number as on the list of cards and the event page. */
   have: number
+  /** What is set aside for a reward waiting to be handed over: 0 when none, never more than `have`. */
+  held?: number
   /** Visits needed, or the nearest reward's price. */
   need: number
+  /** What is still missing before one more can be used. Points that are held don't count. */
   toGo: number
   round: number
   stampDays: string[]
@@ -221,8 +233,12 @@ export interface LoyaltyOffer {
   programs: LoyaltyDeal[]
   /** Does the event you asked about count? True when no event was sent. */
   counts: boolean
-  /** rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`. */
-  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; need: number; rewardTitle?: string | null } | null
+  /**
+   * `have` is everything they have, and `held` what is set aside for a reward waiting to be handed
+   * over: 0 when none, never more than `have`. One more is ready to use only when have - held >= need.
+   * rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`.
+   */
+  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; held?: number; need: number; rewardTitle?: string | null } | null
 }
 
 // ── Host ───────────────────────────────────────────────────────────────────
@@ -377,6 +393,7 @@ export interface LoyaltyPerson {
   firstVisitOn: string | null
   lastVisitOn: string | null
   rewardsReady: number
+  /** `have` is everything they have, held points too: the number the guest sees. */
   programs: { programId: string; kind: LoyaltyProgramKind; round: number; have: number; need: number }[]
 }
 export interface LoyaltyPersonDetail extends LoyaltyPerson {
@@ -389,6 +406,21 @@ export interface LoyaltyPeople {
   next: string | null
   person: LoyaltyPersonDetail | null
 }
+
+/** Why a tick would add nothing. A server can add more: show anything new as 'does_not_count'. */
+export type LoyaltyWhyNot =
+  /** No Mingla account: nothing can land yet. */
+  | 'no_account'
+  /** The person asking: nobody ticks their own ticket. */
+  | 'own'
+  /** The event hasn't started and they are not in. */
+  | 'not_yet'
+  /** On the host's team, or Mingla's. */
+  | 'team'
+  /** The visit is from before the program started. */
+  | 'before_start'
+  /** Anything else. */
+  | 'does_not_count'
 
 export interface LoyaltyAttendance {
   eventId: string
@@ -405,6 +437,8 @@ export interface LoyaltyAttendance {
     stamped: boolean
     /** False for someone with no Mingla account: nothing can land yet. */
     canStamp: boolean
+    /** Null when `canStamp` or `stamped` is true. An older server leaves it out. */
+    whyNot?: LoyaltyWhyNot | null
   }[]
   /** Stamps added by this call. */
   added: number
@@ -415,6 +449,8 @@ export interface LoyaltyRequest {
   visitOn: string
   words: string | null
   answer: 'added' | 'not_found' | null
+  /** Only with 'not_found', and only when nobody refused it: the program ended before anyone answered. */
+  endedByClosing?: boolean
   askedAt: string
   /** Hosts only. */
   name: string | null
@@ -431,6 +467,7 @@ export interface LoyaltyDoorCard {
   name: string | null
   /** "Stamp 4 of 6", "+25 points, 210 in all" */
   lines: string[]
+  /** `have` is everything they have, held points too. */
   programs: { programId: string; kind: LoyaltyProgramKind; added: number; have: number; need: number }[]
   rewards: {
     rewardId: string

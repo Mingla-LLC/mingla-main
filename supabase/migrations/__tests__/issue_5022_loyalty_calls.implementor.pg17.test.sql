@@ -82,7 +82,18 @@ BEGIN
   PERFORM pg_temp.stage('b', 'visits', 'close');
   PERFORM pg_temp.as_a('ada', format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', pg_temp.prog('b', 'points'), (SELECT rewards->0->>'key' FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b', 'points') LIMIT 1)));
   PERFORM pg_temp.fits('loyalty_card', pg_temp.as_a('ada', format('public.loyalty_card(%L)', pg_temp.card('b'))));
+  PERFORM pg_temp.fits('my_loyalty_cards', pg_temp.as_a('ada', 'public.my_loyalty_cards()'));
+  PERFORM pg_temp.fits('loyalty_offer', pg_temp.as_a('ada', format('public.loyalty_offer(%L)', pg_temp.u('b'))));
+  UPDATE public.loyalty_requests SET answered_by = NULL, ended_by_closing = true WHERE card_id = pg_temp.card('b') AND answer = 'not_found';
+  PERFORM pg_temp.eq('ENDED a request the program ended has the second shape', pg_temp.shape((SELECT all_of->'answers'->'loyalty_card'->'card'->'requests'->1 FROM ex), pg_temp.as_a('ada', format('public.loyalty_card(%L)', pg_temp.card('b')))->'card'->'requests'->0, 'request'), '');
   PERFORM pg_temp.fits('loyalty_host_card', pg_temp.as_a('b_owner', format('public.loyalty_host_card(%L)', pg_temp.u('b'))));
+
+  -- Points taken back while a reward waits: why it stopped.
+  INSERT INTO public.loyalty_entries(balance_id, amount, kind, round) SELECT id, x.price - amount, 'points', round FROM public.loyalty_balances, LATERAL (SELECT (rewards->0->>'price')::bigint AS price FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b', 'points') LIMIT 1) x WHERE program_id = pg_temp.prog('b', 'points') AND holder_id = pg_temp.holder('b', 'ada');
+  PERFORM pg_temp.eq('ENDED she is using one', pg_temp.as_a('ada', format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', pg_temp.prog('b', 'points'), (SELECT rewards->0->>'key' FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b', 'points') LIMIT 1)))->'reward'->>'state', 'held');
+  PERFORM public.loyalty_remove_day(pg_temp.holder('b', 'ada'), y.host_day, pg_temp.u('b_owner'), 'Test') FROM (SELECT DISTINCT v2.host_day FROM public.loyalty_visits v2 JOIN public.loyalty_sources s ON s.visit_id = v2.id AND s.stands WHERE v2.holder_id = pg_temp.holder('b', 'ada')) y;
+  r := pg_temp.as_a('ada', format('public.loyalty_card(%L)', pg_temp.card('b')))->'card'->'lastHold';
+  PERFORM pg_temp.eq('ENDED a hold that points taken back ended', concat_ws(' ', r->>'ended', r->>'reason', pg_temp.shape((SELECT all_of->'holdEnds'->1 FROM ex), r, 'lastHold')), 'ran_out points_taken_back ');
 
   -- Mingla.
   PERFORM pg_temp.person('boss');

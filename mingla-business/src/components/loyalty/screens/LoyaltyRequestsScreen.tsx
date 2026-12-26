@@ -112,7 +112,7 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
                     tag={
                       request.answer === "added"
                         ? { label: "Added", tone: "done" }
-                        : { label: "Not found", tone: "ended" }
+                        : { label: request.endedByClosing ? "Program ended" : "Not found", tone: "ended" }
                     }
                   />
                 ))}

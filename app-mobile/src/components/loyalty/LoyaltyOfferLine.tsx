@@ -111,24 +111,33 @@ export function LoyaltyOfferBox({
           ? { key: "pointsToGo", params: { n: row.toGo } }
           : null);
   const toward = counted !== null ? mine?.rewardTitle || null : null;
+  const waiting = counted?.key === "inUse";
   let second: string | null = null;
-  if (progress && toward !== null && progress.key !== "ready") {
+  // The one being handed over isn't always the nearest reward, so it isn't named.
+  if (waiting) {
+    second = t("inUse");
+  } else if (progress && toward !== null && progress.key !== "ready") {
     second = t("toGoFor", { left: say(progress), reward: insideSentence(toward, language) });
   } else if (progress) {
     second = [toward ?? nearest ?? row?.rewardTitle, say(progress)].filter(Boolean).join(" · ");
   } else if (deal) {
     second = say(deal);
   }
+  // The same words as on the card while staff hand it over.
+  const third = waiting ? t("confirmPoints", { n: mine?.held ?? 0 }) : null;
   const words = (
     <>
       <Text style={[styles.title, { color: colors.text }]}>{t("countsLine")}</Text>
       {second !== null ? (
         <Text style={[styles.body, { color: colors.textSoft }]}>{second}</Text>
       ) : null}
+      {third !== null ? (
+        <Text style={[styles.body, { color: colors.textSoft }]}>{third}</Text>
+      ) : null}
     </>
   );
   const box = [styles.box, { backgroundColor: colors.card, borderColor: colors.border }];
-  const spoken = [t("countsLine"), second].filter(Boolean).join(". ");
+  const spoken = [t("countsLine"), second, third].filter(Boolean).join(". ");
   if (mine === null) {
     return (
       <View accessible accessibilityLabel={spoken} style={box} testID="loyalty-line">

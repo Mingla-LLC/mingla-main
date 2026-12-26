@@ -6,6 +6,7 @@ import React from "react";
 import {
   ActivityIndicator,
   Keyboard,
+  PixelRatio,
   Platform,
   Pressable,
   RefreshControl,
@@ -672,14 +673,21 @@ export type StatusTagTone = keyof typeof TONE;
 export function StatusTag({
   label,
   tone,
+  wrap = false,
 }: {
   label: string;
   tone: StatusTagTone;
+  /** #5022: words that do not fit go to a second line. */
+  wrap?: boolean;
 }): React.ReactElement {
   const colors = TONE[tone];
   return (
     <View style={[styles.tag, { backgroundColor: colors.bg }]}>
-      <Text style={[styles.tagText, { color: colors.fg }]} numberOfLines={1}>
+      <Text
+        style={[styles.tagText, { color: colors.fg }]}
+        numberOfLines={wrap ? undefined : 1}
+        maxFontSizeMultiplier={wrap ? 2 : undefined}
+      >
         {label}
       </Text>
     </View>
@@ -822,12 +830,13 @@ export function SummaryLine({
   /** #5022: a value too wide for its side goes to a second line, and the label keeps its last words together. */
   wrapValue?: boolean;
 }): React.ReactElement {
+  const tall = wrapValue && PixelRatio.getFontScale() > 1.3;
   return (
-    <View style={styles.summaryLine}>
+    <View style={[styles.summaryLine, tall && styles.summaryLineTall]}>
       <Text style={[styles.summaryLabel, strong && styles.summaryStrong]}>
         {wrapValue ? wholeEnding(label, 13, 12) : label}
       </Text>
-      <Text style={[styles.summaryValue, wrapValue && styles.summaryValueWrap, strong && styles.summaryStrong]}>
+      <Text style={[styles.summaryValue, wrapValue && !tall && styles.summaryValueWrap, strong && styles.summaryStrong]}>
         {value}
       </Text>
     </View>
@@ -992,7 +1001,7 @@ const styles = StyleSheet.create({
     borderColor: colorTokens.lineStrong,
     backgroundColor: colorTokens.fill.tile,
   },
-  buttonWrap: { height: undefined, minHeight: 36, paddingVertical: 7 },
+  buttonWrap: { height: "auto", minHeight: 36, paddingVertical: 7 },
   buttonTextWrap: { flexShrink: 1, textAlign: "center" },
   buttonHitWeb: {
     minHeight: PROGRAM_TAP_TARGET,
@@ -1125,6 +1134,8 @@ const styles = StyleSheet.create({
     gap: space[4],
     paddingVertical: 4,
   },
+  /** Large text: the value sits under its label, so neither breaks inside a word. */
+  summaryLineTall: { flexDirection: "column", gap: 0 },
   summaryLabel: { color: colorTokens.text2, fontSize: 15, flexShrink: 1 },
   summaryValue: { color: colorTokens.text1, fontSize: 15, fontWeight: "600" },
   summaryValueWrap: { maxWidth: "60%", textAlign: "right" },

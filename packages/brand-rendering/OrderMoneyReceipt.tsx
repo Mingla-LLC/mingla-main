@@ -2,12 +2,16 @@
  * Issue #5022: one order's money for a guest, on the themed surfaces and in
  * the guest app. Every amount is the server's; this formats, never adds up.
  * Words come from the caller when it translates them. Nothing is shortened:
- * long names wrap, and the list price sits under what was paid.
+ * long names wrap, and the list price sits under what was paid. When a name
+ * and its amount don't fit side by side, the amount goes on the next line.
  */
-import { StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import {
+  ORDER_MONEY_GAP,
   type OrderMoneyRow,
+  orderMoneyRowFit,
   orderMoneyRowLabel,
   orderMoneyRows,
 } from "@mingla/offering-rendering/orderMoneyRows";
@@ -67,6 +71,9 @@ export function OrderMoneyReceipt({
   testID = "order-money-receipt",
 }: OrderMoneyReceiptProps): BrandRenderingReactElement {
   const rows = orderMoneyRows(money);
+  const { width: screen, fontScale } = useWindowDimensions();
+  const [measured, setMeasured] = useState(0);
+  const width = measured > 0 ? measured : Math.max(0, screen - 64);
   const line = (row: OrderMoneyRow) => {
     const strong = row.kind === "total";
     const label = words.label(row, rows.settled);
@@ -77,6 +84,9 @@ export function OrderMoneyReceipt({
       ? null
       : formatAmount(row.wasMinor, money.currency);
     const next = row.dueAt === null ? "" : words.nextPayment(row.dueAt);
+    const size = strong ? styles.strong.fontSize : styles.text.fontSize;
+    const fit = orderMoneyRowFit({ label, value, size, width, fontScale });
+    const under = orderMoneyRowFit({ label: next, value: was ?? "", size: styles.small.fontSize, width, fontScale });
     return (
       <View
         key={row.key}
@@ -86,11 +96,12 @@ export function OrderMoneyReceipt({
           was === null ? "" : words.fullPrice(was),
           next,
         ].filter(Boolean).join(", ")}
-        style={styles.row}
+        style={[styles.row, fit.apart ? styles.apart : null]}
         testID={`${testID}-${row.kind}`}
       >
-        <View style={styles.label}>
+        <View style={fit.apart ? null : styles.label}>
           <Text
+            maxFontSizeMultiplier={fit.labelGrowth}
             style={[
               strong ? styles.strong : styles.text,
               styles.start,
@@ -100,11 +111,12 @@ export function OrderMoneyReceipt({
             {label}
           </Text>
           {next !== ""
-            ? <Text style={[styles.small, styles.start, { color: colors.muted }]}>{next}</Text>
+            ? <Text maxFontSizeMultiplier={under.labelGrowth} style={[styles.small, styles.start, { color: colors.muted }]}>{next}</Text>
             : null}
         </View>
         <View style={styles.value}>
           <Text
+            maxFontSizeMultiplier={fit.valueGrowth}
             style={[
               strong ? styles.strong : styles.amount,
               styles.end,
@@ -116,6 +128,7 @@ export function OrderMoneyReceipt({
           {was !== null
             ? (
               <Text
+                maxFontSizeMultiplier={under.valueGrowth}
                 style={[styles.small, styles.end, styles.was, {
                   color: colors.muted,
                 }]}
@@ -130,7 +143,7 @@ export function OrderMoneyReceipt({
   };
   const rule = <View style={[styles.rule, { backgroundColor: colors.line }]} />;
   return (
-    <View testID={testID}>
+    <View testID={testID} onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}>
       {rows.items.map(line)}
       {rows.items.length > 0 && rows.sums.length > 0 ? rule : null}
       {rows.sums.map(line)}
@@ -146,13 +159,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    columnGap: 16,
-    // With large text and a long amount, the amount drops under its name.
-    flexWrap: "wrap",
+    columnGap: ORDER_MONEY_GAP,
     paddingVertical: 4,
   },
-  label: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
-  value: { marginLeft: "auto", maxWidth: "100%", alignItems: "flex-end" },
+  apart: { flexDirection: "column", alignItems: "stretch" },
+  label: { flex: 1, minWidth: 0 },
+  value: { alignItems: "flex-end" },
   text: { fontSize: 14, lineHeight: 20 },
   amount: { fontSize: 14, lineHeight: 20, fontWeight: "700" },
   strong: { fontSize: 17, lineHeight: 23, fontWeight: "800" },

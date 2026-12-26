@@ -128,7 +128,8 @@ BEGIN
   r := pg_temp.as_a('pat', format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', pg_temp.prog('b2', 'points'), v_key));
   v := (r->'reward'->>'rewardId')::uuid;
   PERFORM pg_temp.ok('K-HOLD set aside, not spent ' || r::text, r->'reward'->>'state' = 'held' AND pg_temp.has('b2', 'pat', 'points') = 280
-    AND (pg_temp.as_a('pat', format('public.loyalty_card(%L)', pg_temp.card('b2')))->'card'->'programs'->0->>'have')::integer = 0);
+    AND (pg_temp.as_a('pat', format('public.loyalty_card(%L)', pg_temp.card('b2')))->'card'->'programs'->0->>'have')::integer = 280
+    AND (pg_temp.as_a('pat', format('public.loyalty_card(%L)', pg_temp.card('b2')))->'card'->'programs'->0->>'held')::integer = 280);
   UPDATE public.loyalty_rewards SET held_until = now() - interval '1 second' WHERE id = v;
   r := pg_temp.as_a('pat', format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', pg_temp.prog('b2', 'points'), v_key)); v := (r->'reward'->>'rewardId')::uuid;
   PERFORM pg_temp.eq('K-AGAIN', r->'reward'->>'state', 'held');

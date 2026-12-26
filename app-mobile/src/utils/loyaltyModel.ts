@@ -8,6 +8,7 @@ import type {
   LoyaltyCardRow,
   LoyaltyDeal,
   LoyaltyGuestCard,
+  LoyaltyGuestProgram,
   LoyaltyGuestReward,
   LoyaltyOffer,
 } from "@mingla/loyalty-contract";
@@ -29,6 +30,7 @@ export const COUNTED_WORDS: ReadonlySet<string> = new Set([
   "atPoints",
   "goodForDays",
   "confirmPoints",
+  "pointsTakenBack",
 ]);
 
 /** French and Portuguese say none the way they say one: "0 point". */
@@ -97,7 +99,9 @@ export function keepLastWords(text: string, lineChars: number): string {
   return text
     .split("\n")
     .map((line) => {
-      const words = line.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
+      // A day with its year that is wider than the line breaks between its words, not inside them.
+      const loose = line.split(" ").map((word) => (word.length > lineChars ? word.replaceAll(NBSP, " ") : word)).join(" ");
+      const words = loose.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
       let end = words.pop() ?? "";
       while (words.length > 1 && end.length < enough) {
         const longer = `${words[words.length - 1]}${NBSP}${end}`;
@@ -195,6 +199,16 @@ function leftWords(kind: string | undefined, left: number): LoyaltyWords | null 
   return kind === "points" ? { key: "pointsToGo", params: { n: left } } : null;
 }
 
+type Counted = { have: number | null; held?: number; need: number | null };
+
+/**
+ * A reward is waiting to be handed over, and what is left isn't enough for
+ * another. `have` already counts what's set aside: it's never added again.
+ */
+export function waitsForHandover({ have, held, need }: Counted): boolean {
+  return have != null && need != null && (held ?? 0) > 0 && have - (held ?? 0) < need;
+}
+
 /** The line under a card's name in the list. */
 export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   switch (row.state) {
@@ -208,6 +222,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       return { key: "hostLeft" };
     case "collecting":
     case "closing": {
+      if (waitsForHandover(row)) return { key: "inUse" };
       // The dots are drawn from have and need, so the words come from them too.
       const counted = row.kind != null && row.have != null && row.need != null;
       const left = counted ? Math.max(0, Number(row.need) - Number(row.have)) : row.toGo;
@@ -230,6 +245,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
 export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
   // An older server sends only its own English line.
   if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
+  if (waitsForHandover(mine)) return { key: "inUse" };
   const left = mine.need - mine.have;
   return left > 0 ? leftWords(mine.kind, left) : { key: "ready" };
 }
@@ -306,7 +322,7 @@ export function clockText(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export type HoldEnding = "given" | "ran_out" | "refused";
+export type HoldEnding = "given" | "ran_out" | "refused" | "points_taken_back";
 
 /**
  * What became of a reward this phone last saw held. Null while it's still held,
@@ -322,7 +338,7 @@ export function holdEnding(
   const heldUntil = Date.parse(last.heldUntil);
   const now = Date.parse(card.now);
   if (now - heldUntil > 24 * 60 * 60 * 1000) return null;
-  if (card.lastHold?.rewardId === last.rewardId) return card.lastHold.ended;
+  if (card.lastHold?.rewardId === last.rewardId) return card.lastHold.reason ?? card.lastHold.ended;
   if (current?.state === "used") return "given";
   return now >= heldUntil ? "ran_out" : "refused";
 }
@@ -382,4 +398,17 @@ export function heroShade(color: string | null): number {
   const light =
     (0.299 * (value >> 16) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255)) / 255;
   return light > 0.3 ? 0.6 : 0;
+}
+
+/**
+ * The last day to use what's on a program that is ending, or null. A reward that
+ * was put back can be good for longer than the program was: then it is that day.
+ */
+export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram): string | null {
+  if ((program.stage !== "closing" && program.stage !== "closed") || program.lastUseOn === null) return null;
+  const ends = card.rewards
+    .filter((reward) => reward.programId === program.programId && (reward.state === "ready" || reward.state === "held"))
+    .map((reward) => reward.endsOn)
+    .sort();
+  return ends.length > 0 && ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
 }

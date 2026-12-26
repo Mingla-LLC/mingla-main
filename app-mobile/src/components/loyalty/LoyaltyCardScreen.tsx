@@ -16,6 +16,7 @@ import {
   holdEnding,
   loyaltyDay,
   quietWords,
+  lastUseDay,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -157,6 +158,7 @@ function CardBody({
   useEffect(() => {
     if (heldId !== null) toTop();
   }, [heldId, toTop]);
+  const onHold = held?.pointsPrice ?? null;
   const quiet = quietWords(card);
   const thanks = <LoyaltyNote live body={t("notGivenSent")} />;
   const stopped = card.hostLeft || card.paused;
@@ -256,7 +258,12 @@ function CardBody({
             <RewardRow
               key={`${reward.programId}:${reward.rewardKey}`}
               title={reward.title}
-              body={`${t("pointsCount", { n: reward.price })}. ${t("pointsToGo", { n: reward.shortBy })}`}
+              // How many more depends on whether the ones on hold are used.
+              body={
+                onHold === null
+                  ? `${t("pointsCount", { n: reward.price })}. ${t("pointsToGo", { n: reward.shortBy })}`
+                  : t("pointsCount", { n: reward.price })
+              }
             />
           ))}
         </LoyaltySection>
@@ -354,7 +361,9 @@ function CardBody({
                   ? "askWaiting"
                   : ask.answer === "added"
                     ? "askAdded"
-                    : "askNotFound",
+                    : ask.endedByClosing
+                      ? "askEnded"
+                      : "askNotFound",
                 { date: day(ask.visitOn) },
               )}
             />
@@ -409,6 +418,10 @@ function EndingNote({
       </View>
     );
   }
+  if (ended.ending === "points_taken_back") {
+    const program = card.programs.find((one) => one.programId === ended.reward.programId);
+    return <LoyaltyNote live body={t("pointsTakenBack", { have: Math.max(0, program?.have ?? 0) })} />;
+  }
   return (
     <LoyaltyNote
       live
@@ -429,7 +442,7 @@ function Dates({
   const { t } = useLoyaltyWords();
   if (card.hostLeft) return null;
   const several = card.programs.length > 1;
-  const notes: { key: string; title?: string; body: string }[] = [];
+  const notes: { key: string; title?: string; body: string[] }[] = [];
   for (const program of card.programs) {
     const name = several ? t(program.kind) : undefined;
     const lines: string[] = [];
@@ -439,12 +452,11 @@ function Dates({
         t(program.kind === "visits" ? "stampsEnd" : "pointsEnd", { date: day(program.lastEarnOn) }),
       );
     }
-    if ((program.stage === "closing" || program.stage === "closed") && program.lastUseOn !== null) {
-      lines.push(t("useBy", { date: day(program.lastUseOn) }));
-    }
+    const useBy = lastUseDay(card, program);
+    if (useBy !== null) lines.push(t("useBy", { date: day(useBy) }));
     if (program.change !== null) lines.push(t("changeSoon", { date: day(program.change.startsOn) }));
     if (lines.length > 0) {
-      notes.push({ key: program.programId, title: name, body: lines.join("\n") });
+      notes.push({ key: program.programId, title: name, body: lines });
     }
   }
   if (notes.length === 0) return null;

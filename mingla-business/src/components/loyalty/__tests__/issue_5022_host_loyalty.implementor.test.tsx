@@ -56,7 +56,9 @@ jest.mock("../../programs/ProgramSheet", () => ({ ProgramSheet: mockShown("Sheet
 jest.mock("../../ui/SheetScrollLayout", () => ({
   SheetScrollLayout: (props: any) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require("react").createElement("SheetBody", { testID: props.testID }, props.children, props.footer),
+    require("react").createElement("SheetBody", { testID: props.testID }, props.children, props.footer &&
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require("react").createElement("SheetFooter", null, props.footer)),
 }));
 jest.mock("../../ui/SimpleConfirmDialog", () => ({ SimpleConfirmDialog: mockShown("Confirm") }));
 jest.mock("../../ui/toastStore", () => ({
@@ -473,6 +475,10 @@ describe("setting one up", () => {
       down = true;
       await press("loyalty-save");
       expect(byId("loyalty-save-problem").length).toBeGreaterThan(0);
+      // At the largest text the problem scrolls by itself: it never covers the page and its way back.
+      const [pinned] = screen!.root.findAll((node) => node.type === "ScrollView" && node.props.testID === "loyalty-pinned-note");
+      expect((pinned as any).findAll((node: Found) => node.props.testID === "loyalty-save-problem").length).toBeGreaterThan(0);
+      expect(Object.assign({}, ...[pinned.props.style].flat(5)).maxHeight).toBeLessThanOrEqual(require("react-native").useWindowDimensions().height * 0.4 + 1);
       expect(byId("loyalty-save")[0].props.disabled).toBe(false);
       down = false;
       await press("loyalty-save");
@@ -897,6 +903,243 @@ describe("what the phone check found", () => {
     screen = undefined;
     expect(unsavedWork.screens).toBe(0);
     expect(mockOptions).toHaveBeenLastCalledWith({ gestureEnabled: true });
+  });
+
+  // FAILS ON REVERT: compare the form letter by letter, or keep a cleared number cleared.
+  it("a value changed and changed back is nothing to save, and leaving doesn't ask", async () => {
+    const saved = example("loyalty_host_card").card.programs[0];
+    const flip = (id: string, there: unknown, back: unknown, how = "onChange") => async (): Promise<void> => {
+      for (const value of [there, back]) await act(async () => byId(id)[0].props[how](value));
+    };
+    const worth = async (to: string): Promise<void> => {
+      await press("loyalty-reward-0");
+      await type("loyalty-reward-worth", to);
+      await press("loyalty-reward-save");
+    };
+    const ways: [string, () => Promise<void>][] = [
+      ["giveback", flip("loyalty-giveback-exact", 4, saved.givebackBps / 100)],
+      ["free events", flip("loyalty-free-events", true, false, "onValueChange")],
+      ["reward days", async () => { await press("loyalty-reward-days-90"); await press(`loyalty-reward-days-${saved.deal.rewardDays}`); }],
+      ["worth", async () => { await worth("20"); await worth(String(saved.deal.rewards[0].worthMinor / 100)); }],
+    ];
+    for (const [what, thereAndBack] of ways) {
+      withCard((card) => { card.usualSpend = { minor: 0, checkIns: 4, enough: false }; });
+      await open("Edit", { program: ids.visits });
+      await sums();
+      await thereAndBack();
+      expect([what, unsavedWork.screens]).toEqual([what, 0]);
+      const page = screen!.root.findAll((node) => node.type === "Screen")[0];
+      await act(async () => page.props.onBack());
+      expect([what, mockBack.mock.calls.length]).toEqual([what, 1]);
+      mockBack.mockReset();
+      await act(async () => screen!.unmount());
+      screen = undefined;
+    }
+  });
+
+  it("the order things were picked in is not a change, and a new value still is", () => {
+    const { formOf, sameForm } = require("../loyaltyDraft");
+    const form = formOf(example("loyalty_host_card").card.programs[0], example("loyalty_host_card").card, "2026-12-24");
+    const picked = (eventIds: string[]): object => ({ ...form, counts: { all: false, eventIds, ticketTypeIds: [] } });
+    expect(sameForm(picked(["a", "b"]), picked(["b", "a"]))).toBe(true);
+    expect(sameForm(picked(["a", "b"]), picked(["a"]))).toBe(false);
+    expect(sameForm(form, { ...form, rewardDays: 90 })).toBe(false);
+  });
+
+  // FAILS ON REVERT: one note for the whole list, or a reason of its own for a word this version doesn't know.
+  it("who came: each guest's own reason, and one general line for everything else", async () => {
+    const general = "This visit doesn’t count on your card";
+    const reasons: [unknown, string][] = [
+      ["no_account", "No Mingla account on this one"],
+      ["own", "This one is yours, so you can’t tick it"],
+      ["not_yet", "Their date hasn’t started yet"],
+      ["team", "Team members don’t collect"],
+      ["before_start", "This was before your program started"],
+      ["does_not_count", general],
+      ["something_new", general],
+      ["constructor", general],
+      [null, general],
+      [undefined, general],
+    ];
+    answers.loyalty_attendance = () => {
+      const answer = example("loyalty_attendance");
+      const [ada] = answer.attendance.guests;
+      answer.attendance.guests = [
+        ...reasons.map(([whyNot], index) => ({ ...ada, ref: `rsvp:${index}`, name: `Guest ${index}`, canStamp: false, whyNot })),
+        { ...ada, ref: "rsvp:in", name: "Tunde Bello", canStamp: false, checkedIn: true, whyNot: "no_account" },
+        { ...ada, ref: "rsvp:done", name: "Jo Park", canStamp: false, stamped: true, whyNot: null },
+      ];
+      return answer;
+    };
+    await open("Came", { eventId: ids.event });
+    const detail = (name: string): string =>
+      screen!.root.findAll((node) => node.props.title === name && typeof node.props.detail === "string")[0].props.detail;
+    expect(reasons.map((_, index) => detail(`Guest ${index}`))).toEqual(reasons.map(([, says]) => says));
+    expect(detail("Tunde Bello")).toBe("Checked in. No Mingla account on this one");
+    expect(detail("Jo Park")).toBe("Ticked, and it counted");
+    expect(words()).not.toContain("A stamp needs a Mingla account");
+    expect(general).not.toMatch(/block|account|refund|privacy/i);
+  });
+
+  // FAILS ON REVERT: say the usual words for the code instead of the ones that came with it.
+  it.each([
+    "The last day to earn was Dec 24, so a later visit can’t be added.",
+    "The last day to earn was Dec 24. A visit up to then can be added for 30 days after the visit.",
+  ])("a visit added too late says exactly what the server says: %s", async (message) => {
+    answers.loyalty_entry_by_hand = refusal("too_late", { message });
+    await open("Person", { holderId: ids.holder });
+    await press("loyalty-visit-add");
+    await act(async () => byId("loyalty-visit-day")[0].props.onChangeValue("2026-12-14"));
+    await type("loyalty-visit-reason", "Scanner was down");
+    await press("loyalty-visit-save");
+    expect(words()).toContain(message);
+    expect(words()).not.toContain((examples as any).refusals.too_late);
+    // Another day can still work.
+    expect(byId("loyalty-visit-save")[0].props.disabled).toBe(false);
+    await act(async () => screen!.unmount());
+
+    answers.loyalty_request = (args: any) => (args.p_action === "answer" ? refusal("too_late", { message }) : example("loyalty_request"));
+    await open("Requests");
+    await press("loyalty-request-add");
+    expect(words()).toContain(message);
+    expect(words()).not.toContain((examples as any).refusals.too_late);
+    expect(byId("loyalty-request-add")).toHaveLength(0);
+    expect(byId("loyalty-request-not-found")).toHaveLength(1);
+  });
+
+  // FAILS ON REVERT: "Not found" for a question nobody answered.
+  it("a question the program's end closed isn't called not found", async () => {
+    answers.loyalty_request = () => {
+      const answer = example("loyalty_request");
+      const [ask] = answer.requests;
+      answer.requests = [
+        { ...ask, requestId: "a", answer: "not_found", endedByClosing: true },
+        { ...ask, requestId: "b", answer: "not_found" },
+      ];
+      return answer;
+    };
+    await open("Requests");
+    expect(words().split("Program ended")).toHaveLength(2);
+    expect(words().split("Not found")).toHaveLength(2);
+  });
+
+  describe("large text and a small phone", () => {
+    const native = require("react-native");
+    let phone: jest.SpyInstance | undefined;
+    const on = (width: number, height: number, fontScale: number): void => {
+      phone = jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width, height, fontScale, scale: 3 });
+    };
+    afterEach(() => phone?.mockRestore());
+    const inFooter = (id: string): boolean =>
+      screen!.root.findAll((node) => node.type === "SheetFooter").some((node) =>
+        (node as any).findAll((one: Found) => one.props.testID === id).length > 0);
+
+    // FAILS ON REVERT: pin the buttons above the keyboard, where they and the
+    // keyboard leave no room for the box being typed in.
+    it("a sheet with a box to type in keeps room for it: its buttons scroll when the screen is short or the text large", async () => {
+      withCard((card) => { card.programs.pop(); });
+      for (const [width, height, fontScale, pinned] of [
+        [402, 874, 1, true], [402, 874, 1.353, false], [402, 874, 3.571, false], [375, 667, 3.571, false],
+      ] as const) {
+        on(width, height, fontScale);
+        await open("Edit", { program: ids.visits });
+        await press("loyalty-reward-0");
+        expect([fontScale, height, inFooter("loyalty-reward-save")]).toEqual([fontScale, height, pinned]);
+        expect(byId("loyalty-reward-save")).toHaveLength(1);
+        await act(async () => screen!.unmount());
+        screen = undefined;
+      }
+    });
+
+    it("what's typed stays inside its box, and its hint is never cut", async () => {
+      const { wordWidth } = require("../wordFit");
+      for (const [width, height] of [[375, 667], [402, 874]]) {
+        on(width, height, 3.571);
+        await open("Regulars");
+        const { maxFontSizeMultiplier: most, placeholder } = byId("loyalty-people-search")[0].props;
+        // 48 tall, words 15 high at their usual size.
+        expect(most).toBeLessThanOrEqual(2.3);
+        expect(wordWidth(placeholder) * 15 * most).toBeLessThanOrEqual(width - 32 - 30 - 26);
+        await act(async () => screen!.unmount());
+        screen = undefined;
+      }
+    });
+
+    it("the brand's name on the card never breaks inside a word", async () => {
+      const { wordWidth } = require("../wordFit");
+      on(375, 667, 3.571);
+      withCard((card) => { card.brandName = "Harmattan Club"; });
+      await open("Card");
+      const [name] = screen!.root.findAll((node) => node.type === "Text" && node.children.join("") === "Harmattan Club");
+      const size = Object.assign({}, ...[name.props.style].flat(5)).fontSize;
+      expect(name.props.maxFontSizeMultiplier).toBeLessThan(3.571);
+      expect(wordWidth("Harmattan") * size * name.props.maxFontSizeMultiplier).toBeLessThanOrEqual(375 - 32 - 40);
+    });
+
+    // FAILS ON REVERT: let rows grow without a limit, or keep 130 for the words
+    // beside a value: "Montgomery" and "Rewards" broke inside the word.
+    it.each([[375, 667], [402, 874]])("a row never breaks a word, and its value drops under the words: %s wide", async (width, height) => {
+      const { wordWidth } = require("../wordFit");
+      const flat = (style: any): any => Object.assign({}, ...[style].flat(5));
+      on(width, height, 3.571);
+      const seen = new Set<string>();
+      for (const [name, params] of [["Regulars", undefined], ["Program", { programId: ids.visits }]] as const) {
+        await open(name, params as any);
+        for (const text of screen!.root.findAll((node) => node.type === "Text" && [15, 16].includes(flat(node.props.style).fontSize) && node.props.maxFontSizeMultiplier > 0)) {
+          const spell = (node: any): string => (typeof node === "string" ? node : node.children.map(spell).join(""));
+          const says = spell(text);
+          const drawn = flat(text.props.style).fontSize * Math.min(3.571, text.props.maxFontSizeMultiplier);
+          for (const word of says.split(/[\s-]/)) expect(wordWidth(word) * drawn).toBeLessThanOrEqual(width - 64);
+          const words = screen!.root.findAll((node) => node.type === "View" && flat(node.props.style).flexBasis > 0 && (node as any).findAll((one: any) => one === text).length > 0).pop();
+          if (words) {
+            seen.add(says);
+            const widest = Math.max(...says.split(/[\s-]/).map((word) => Number(wordWidth(word)))) * drawn;
+            expect(flat(words.props.style).flexBasis).toBeGreaterThanOrEqual(Math.floor(widest));
+          }
+        }
+        await act(async () => screen!.unmount());
+        screen = undefined;
+      }
+      expect([...seen]).toEqual(expect.arrayContaining(["Rewards last"]));
+      expect([...seen].some((says) => says.includes("Montgomery") || says.includes("Okafor"))).toBe(true);
+    });
+
+    // FAILS ON REVERT: hold a reason to one line, or let its words grow past the row.
+    it.each([[375, 667], [402, 874]])("a guest's reason is never cut at the largest text: %s wide", async (width, height) => {
+      const { wordWidth } = require("../wordFit");
+      on(width, height, 3.571);
+      answers.loyalty_attendance = () => {
+        const answer = example("loyalty_attendance");
+        const [ada] = answer.attendance.guests;
+        answer.attendance.guests = ["no_account", "own", "not_yet", "team", "before_start", "does_not_count"].map((whyNot, index) =>
+          ({ ...ada, ref: `rsvp:${index}`, canStamp: false, checkedIn: true, whyNot }));
+        return answer;
+      };
+      await open("Came", { eventId: ids.event });
+      const spell = (node: any): string => (typeof node === "string" ? node : node.children.map(spell).join(""));
+      const lines = screen!.root.findAll((node) => node.type === "Text" && spell(node).startsWith("Checked"));
+      expect(lines).toHaveLength(6);
+      for (const line of lines) {
+        expect(line.props.numberOfLines).toBeUndefined();
+        const drawn = Object.assign({}, ...[line.props.style].flat(5)).fontSize * Math.min(3.571, line.props.maxFontSizeMultiplier);
+        for (const word of spell(line).split(/\s/)) expect(wordWidth(word) * drawn).toBeLessThanOrEqual(width - 64);
+      }
+    });
+
+    it("the percent goes under its label, and a day with its year can wrap", async () => {
+      const { loyaltyDay } = require("../loyaltyWords");
+      expect(loyaltyDay("2027-03-24", "2026-12-01")).toBe("Mar\u00a024,\u00a02027");
+      const scale = jest.spyOn(native.PixelRatio, "getFontScale").mockReturnValue(3.571);
+      expect(loyaltyDay("2027-03-24", "2026-12-01")).toBe("Mar\u00a024, 2027");
+      scale.mockRestore();
+      for (const [fontScale, stacked] of [[1, undefined], [3.571, true]] as const) {
+        on(402, 874, fontScale);
+        await open("Edit", { program: ids.visits });
+        expect(byId("loyalty-giveback-exact")[0].props.stacked).toBe(stacked);
+        await act(async () => screen!.unmount());
+        screen = undefined;
+      }
+    });
   });
 
   // FAILS ON REVERT: only ask again after a save, and wait for the slow answer.

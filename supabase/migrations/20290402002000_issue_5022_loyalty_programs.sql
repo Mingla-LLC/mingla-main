@@ -429,6 +429,25 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
        LATERAL (SELECT public.loyalty_compare(public.loyalty_deal(v.live_version_id), public.loyalty_deal(v.id), v.currency)->'worse'->>0 AS words) w))
 $fn$;
 
+-- A question about a missing stamp gets an answer when nothing is left that the
+-- visit could count on, so nobody waits for one that can't come.
+CREATE FUNCTION public.loyalty_end_requests(p_card_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE c public.loyalty_cards%ROWTYPE; x record;
+BEGIN
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id;
+  -- Accounts first, in one order, as everywhere.
+  PERFORM 1 FROM auth.users u WHERE u.id IN (SELECT q.account_id FROM public.loyalty_requests q WHERE q.card_id = c.id AND q.answer IS NULL) ORDER BY u.id FOR KEY SHARE;
+  FOR x IN UPDATE public.loyalty_requests q SET answer = 'not_found', answered_at = now(), ended_by_closing = true WHERE q.card_id = c.id AND q.answer IS NULL
+      AND (c.host_left_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.card_id = c.id AND g.stage IN ('live','stopped','closing')
+        AND q.visit_on >= (g.started_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date)) RETURNING q.id, q.account_id, q.visit_on LOOP
+    -- Someone whose host has left hears that, once.
+    CONTINUE WHEN c.host_left_at IS NOT NULL;
+    PERFORM public.loyalty_say(x.account_id, c.id, 'request_answered', x.id::text, 'About your missing stamp',
+      format('%s’s program has ended, so a stamp for %s can’t be added.', c.brand_name, public.loyalty_day_words(x.visit_on)), 'You have an answer about a loyalty card.');
+  END LOOP;
+END $fn$;
+
 -- ── Closing ─────────────────────────────────────────────────────────────────
 -- 90 days to finish, then 90 to use. A program nobody holds closes at once,
 -- unless a check-in made before this has not been worked out yet: then the
@@ -448,7 +467,7 @@ BEGIN
          last_use_at = CASE WHEN v_held THEN now() + interval '180 days' ELSE now() END,
          new_people_until = COALESCE(new_people_until, now()), lock_version = lock_version + 1, updated_at = now()
    WHERE id = g.id;
-  IF NOT v_held THEN RETURN; END IF;
+  IF NOT v_held THEN PERFORM public.loyalty_end_requests(g.card_id); RETURN; END IF;
   PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id JOIN public.loyalty_balances q ON q.holder_id = h.id AND q.program_id = g.id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
   -- Never before the program's last day to use.
   UPDATE public.loyalty_rewards SET expires_at = now() + interval '180 days', first_ends_at = now() + interval '180 days'

@@ -7,8 +7,10 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Text } from "react-native";
+import * as native from "react-native";
+import { StyleSheet, Text } from "react-native";
 import examples from "@mingla/offering-rendering/orderMoneyLines.examples.json";
+import { orderMoneyRowFit } from "@mingla/offering-rendering/orderMoneyRows";
 import { readOrderMoneyLines, type OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 
 const mockRpc = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -18,6 +20,7 @@ jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady
 import { fetchOrderMoney } from "../../../services/orderMoneyService";
 import { useOrderMoney } from "../../../hooks/useOrderMoney";
 import { HostOrderMoney, OrderMoneyLinesView } from "../OrderMoneyLinesView";
+import { OrderMoneyReceipt } from "../../../../../packages/brand-rendering/OrderMoneyReceipt";
 
 interface Node { props: Record<string, unknown> }
 interface Tree { root: { findAll: (f: (n: Node) => boolean) => Node[] }; unmount: () => void }
@@ -96,6 +99,60 @@ describe("#5022 order money lines", () => {
   test("nothing is shortened: no line limits on any text", async () => {
     await show(<OrderMoneyLinesView buyer colors={colors} money={read(examples.ticket)} />);
     expect(tree!.root.findAll((n) => n.props.numberOfLines !== undefined)).toHaveLength(0);
+  });
+});
+
+// FAILS ON REVERT: let a name and its amount share a line at a large text size,
+// or let either grow until it breaks inside: "Ful / l", "$24.0 / 0".
+describe("#5022 large text", () => {
+  const at = (width: number, fontScale: number): void => {
+    jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width, height: 667, fontScale, scale: 3 });
+  };
+  const long = read({
+    ...examples.doorSale, currency: "NGN",
+    items: [{ ...examples.doorSale.items[0], name: "Complimentary refreshments", listMinor: 123456700, reductionMinor: 0, amountMinor: 123456700 }],
+    reductions: [], reductionMinor: 0, listMinor: 123456700, itemsMinor: 123456700, totalMinor: 123456700, paidMinor: 123456700,
+  });
+  const screens: [string, (money: OrderMoneyLines) => React.ReactElement, string][] = [
+    ["Host and buyer web", (money: OrderMoneyLines) => <OrderMoneyLinesView money={money} buyer={false} colors={colors} />, "order-money-lines"],
+    ["Explorer and stays", (money: OrderMoneyLines) => (
+      <OrderMoneyReceipt money={money} colors={colors} formatAmount={(minor, currency) => `${currency === "NGN" ? "₦" : "$"}${(minor / 100).toFixed(2)}`} />
+    ), "order-money-receipt"],
+  ];
+
+  test.each(screens)("%s: the amount goes on its own line, and neither ever breaks inside", async (_who, node, id) => {
+    for (const money of [read(examples.ticket), read(examples.paymentPlan), long]) {
+      for (const width of [375, 402]) {
+        for (const fontScale of [1, 1.118, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571]) {
+          at(width, fontScale);
+          await show(node(money));
+          const rows = tree!.root.findAll((n) => typeof (n as any).type === "string" && String(n.props.testID ?? "").startsWith(`${id}-`));
+          expect(rows.length).toBeGreaterThan(0);
+          for (const row of rows) {
+            const apart = (StyleSheet.flatten(row.props.style as never) as { flexDirection?: string }).flexDirection === "column";
+            if (fontScale >= 1.5) expect(apart).toBe(true);
+            for (const words of (row as any).findAll((n: any) => n.type === "Text")) {
+              const size = (StyleSheet.flatten(words.props.style) as { fontSize: number }).fontSize;
+              const drawn = size * Math.min(fontScale, words.props.maxFontSizeMultiplier);
+              // Narrower than the real letters, so this can't pass by being generous.
+              for (const word of words.children.join("").split(/[\s-]/)) {
+                expect(word.length * 0.5 * drawn).toBeLessThanOrEqual(width - 64);
+              }
+            }
+          }
+          await TestRenderer.act(() => tree?.unmount());
+          tree = null;
+        }
+      }
+    }
+  });
+
+  test("they share a line while both fit whole, and part when the longest word would not", () => {
+    const fit = (label: string, width: number, fontScale = 1) => orderMoneyRowFit({ label, value: "$24.00", size: 14, width, fontScale });
+    expect(fit("Full price", 311).apart).toBe(false);
+    expect(fit("Full price", 311, 1.353).apart).toBe(false);
+    expect(fit("Full price", 311, 1.786).apart).toBe(true);
+    expect(fit("Complimentary", 160).apart).toBe(true);
   });
 });
 

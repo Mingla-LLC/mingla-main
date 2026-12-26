@@ -50,7 +50,7 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: 47, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("../../../hooks/useReturnToStartOnSignOut", () => ({
   ...jest.requireActual("../../../hooks/useReturnToStartOnSignOut"),
@@ -61,10 +61,16 @@ jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 jest.mock("../../ui/GlassCard", () => ({
   GlassCard: ({ children }: { children: React.ReactNode }) => children,
 }));
+const mockSheet: { props: any; field: any } = { props: null, field: null };
 jest.mock("../../ui/BaseBottomSheet", () => ({
-  BaseBottomSheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) =>
-    visible ? children : null,
-  BottomSheetTextInput: () => null,
+  BaseBottomSheet: ({ visible, children, ...props }: { visible: boolean; children: React.ReactNode }) => {
+    mockSheet.props = props;
+    return visible ? children : null;
+  },
+  BottomSheetTextInput: (props: Record<string, unknown>) => {
+    mockSheet.field = props;
+    return null;
+  },
 }));
 jest.mock("@mingla/offering-rendering", () => ({}));
 
@@ -222,6 +228,26 @@ describe("off means invisible", () => {
     mine.have = 210;
     client.clear();
     expect(text(await showLine())).toContain("$10 off · Ready to use");
+  });
+  // FAILS ON REVERT: "Ready to use" while the points are set aside for the one staff are handing over.
+  it("the page line says one is waiting to be handed over, in the card's own words", async () => {
+    const { mine } = (answers.loyalty_offer as any).offer;
+    Object.assign(mine, { kind: "points", have: 210, held: 200, need: 200, rewardTitle: "$10 off" });
+    const screen = await showLine();
+    const waits = "It costs 200 points. They only leave your card when staff hand it over.";
+    expect(text(screen)).toContain(`You're using a reward | ${waits}`);
+    expect(text(screen)).not.toMatch(/Ready to use|to go|\$10 off/);
+    expect(find(screen, "loyalty-line")[0].props.accessibilityLabel.replace(/\u00a0/g, " ")).toContain(waits);
+
+    const card = (answers.loyalty_card as any).card;
+    card.rewards = [{ ...READY, ...HELD, programId: card.programs[1].programId, checkId: false, swapTitle: null, pointsPrice: 200 }];
+    expect(text(await show(<LoyaltyCardScreen />))).toContain(waits);
+
+    mine.have = 400;
+    client.clear();
+    const both = text(await showLine());
+    expect(both).toContain("$10 off · Ready to use");
+    expect(both).not.toContain("You're using a reward");
   });
   it("the page line still finds the progress when the server doesn't send the numbers", async () => {
     const { mine } = (answers.loyalty_offer as any).offer;
@@ -494,6 +520,29 @@ describe("the card", () => {
     expect(text(screen)).not.toContain("Time ran out");
   });
 
+  // FAILS ON REVERT: say "Time ran out" whatever ended the wait.
+  it.each([
+    [0, "You still have 0 points."],
+    [1, "You still have 1 point."],
+    [80, "You still have 80 points."],
+  ])("says when points were taken back, and that %i are left", async (have, left) => {
+    withReward(HELD);
+    const screen = await show(<LoyaltyCardScreen />);
+    const card = (answers.loyalty_card as any).card;
+    card.rewards = [];
+    card.programs[0].have = have;
+    card.now = "2026-12-24T20:04:00Z";
+    card.lastHold = { rewardId: "r-1", title: "$10 off", ended: "ran_out", reason: "points_taken_back", at: card.now };
+    await press(find(screen, "loyalty-check-now")[0]);
+    const said = text(screen).replace(/[\u00a0\u2060]/g, " ");
+    expect(said).toContain(
+      `Some points were taken back after a refund or a change to a visit, so your reward isn't waiting any more. ${left}`,
+    );
+    expect(said).not.toContain("Time ran out");
+    expect(said).not.toContain("back on your card");
+    expect(find(screen, "loyalty-check-now")).toHaveLength(0);
+  });
+
   it("asks again by itself when the time is up, and says it ran out", async () => {
     withReward(HELD);
     const screen = await show(<LoyaltyCardScreen />);
@@ -575,6 +624,99 @@ describe("the card", () => {
     expect(text(screen)).toContain("You've already asked about that day.");
   });
 
+  // FAILS ON REVERT: leave the sheet's scroll where it was. On a small phone, or
+  // with large text, the keyboard comes up over the box being typed in.
+  it("keeps the box being typed in just above the keyboard, and follows it as it grows", async () => {
+    const shown: (() => void)[] = [];
+    const listen = jest.spyOn(require("react-native").Keyboard, "addListener").mockImplementation(((name: string, run: () => void) => {
+      if (name === "keyboardDidShow") shown.push(run);
+      return { remove: () => undefined };
+    }) as never);
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "Missing a stamp?")[0]);
+    const { scrollProps, topInset } = mockSheet.props;
+    // The sheet rises for the keyboard, but never behind the clock.
+    expect(topInset).toBeGreaterThanOrEqual(47);
+    let at = 0;
+    scrollProps.ref.current = { scrollTo: ({ y }: { y: number }) => { at = y; } };
+    const fieldEnds = (y: number, height: number): void =>
+      screen.root
+        .findAll((node: Node) => node.props.testID === "loyalty-sheet-field" && typeof node.props.onLayout === "function")[0]
+        .props.onLayout({ nativeEvent: { layout: { y, height } } });
+    const view = (height: number): void => scrollProps.onLayout({ nativeEvent: { layout: { height } } });
+    // The Done bar and a little air, above the keyboard.
+    const bar = 54;
+    const hidden = (end: number, height: number): number => 6 + end + bar - (at + height);
+
+    act(() => { view(600); scrollProps.onContentSizeChange(375, 900); fieldEnds(420, 76); });
+    expect(at).toBe(0);
+    act(() => mockSheet.field.onFocus());
+    act(() => view(260));
+    expect(hidden(496, 260)).toBe(0);
+    // Three more lines of words.
+    act(() => { scrollProps.onContentSizeChange(375, 960); fieldEnds(420, 136); });
+    expect(hidden(556, 260)).toBe(0);
+    // The sheet puts its words back to the top while it moves. Once still, it's right again.
+    at = 0;
+    act(() => shown.forEach((run) => run()));
+    await settle(200);
+    expect(hidden(556, 260)).toBe(0);
+    // The sheet scrolls, not the box, so every line typed is on screen.
+    expect(mockSheet.field.scrollEnabled).toBe(false);
+    listen.mockRestore();
+  });
+
+  // FAILS ON REVERT: add the held reward's price to a number that already has it, or draw below nothing.
+  it.each([
+    ["as sent, never with the held price added", 212, "212 points"],
+    ["after a refund took it below what's set aside", 150, "150 points"],
+    ["with nothing left", 0, "0 points"],
+    ["below nothing", -5, "0 points"],
+  ])("points while one is held: %s", async (_what, have, says) => {
+    const card = (answers.loyalty_card as any).card;
+    const points = card.programs[1];
+    Object.assign(points, { have, held: 200, toGo: 188 });
+    card.programs = [points];
+    card.rewards = [{ ...READY, ...HELD, programId: points.programId, title: "$10 off", checkId: false, swapTitle: null, pointsPrice: 200 }];
+    card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, shortBy: 188 }];
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words.split(" | ")).toContain(says);
+    expect(words).toContain("It costs 200 points. They only leave your card when staff hand it over.");
+    // How many more it takes isn't known until the hold is settled.
+    expect(words).not.toMatch(/188|412|350|-\d|Ready|You can use now/);
+  });
+
+  // FAILS ON REVERT: say the host couldn't find a visit nobody looked for.
+  it("a question the program's end closed says so, and an answered one still says not found", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const ask = { requestId: "a", words: null, answer: "not_found", askedAt: "2026-12-10T09:00:00Z", name: null };
+    card.requests = [{ ...ask, visitOn: "2026-12-02", endedByClosing: true }, { ...ask, requestId: "b", visitOn: "2026-12-03" }];
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("Dec 2: the program ended before the host answered");
+    expect(words).not.toContain("Dec 2: the host couldn't find that visit");
+    expect(words).toContain("Dec 3: the host couldn't find that visit");
+  });
+
+  it("a program that has ended gives the last day of a reward that came back later", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const [visits] = card.programs;
+    Object.assign(visits, { stage: "closed", lastEarnOn: "2026-12-01", lastUseOn: "2026-12-20" });
+    card.programs = [visits];
+    withReward({ endsOn: "2027-01-02" });
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("Jan 2");
+    expect(words).not.toContain("Dec 20");
+  });
+
+  it("a note with several dates is several lines, so they aren't read as one", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const [visits] = card.programs;
+    Object.assign(visits, { stage: "closing", lastEarnOn: "2027-01-10", lastUseOn: "2027-03-11" });
+    card.programs = [visits];
+    const words = text(await show(<LoyaltyCardScreen />)).split(" | ");
+    expect(words.filter((one) => /Jan 10|Mar 11/.test(one))).toHaveLength(2);
+  });
+
   it("is plain about a card that isn't there", async () => {
     answers.loyalty_card = missingCall();
     expect(text(await show(<LoyaltyCardScreen />))).toContain("This card isn't available");
@@ -598,6 +740,32 @@ it("money reads the short way, like the rewards beside it", async () => {
 });
 
 describe("every word on these screens", () => {
+  // FAILS ON REVERT: hold a heading at its usual size while the words under it grow past it.
+  it("a heading is never smaller than the words under it, at any text size", async () => {
+    const { Dimensions } = require("react-native");
+    const { LoyaltyText } = require("../loyaltyText");
+    const usual = Dimensions.get("window");
+    for (const width of [375, 402]) {
+      for (const fontScale of [0.882, 1, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571]) {
+        act(() => Dimensions.set({ window: { ...usual, width, fontScale } }));
+        const drawn = async (size: number, words: string): Promise<number> => {
+          const screen = await show(<LoyaltyText style={{ fontSize: size }}>{words}</LoyaltyText>);
+          const [node] = screen.root.findAll((one: Node) => one.props.maxFontSizeMultiplier !== undefined && one.props.lineBreakStrategyIOS);
+          return size * Math.min(fontScale, node.props.maxFontSizeMultiplier);
+        };
+        expect(await drawn(32, "Your cards")).toBeGreaterThanOrEqual(await drawn(15, "Your cards"));
+        expect(await drawn(24, "Your cards")).toBeGreaterThanOrEqual(await drawn(17, "Your cards"));
+      }
+    }
+    act(() => Dimensions.set({ window: usual }));
+  });
+  it("nothing scrolls behind the clock: the page itself stops under it", async () => {
+    const screen = await show(<LoyaltyCardScreen />);
+    const [scroller] = screen.root.findAll((node: Node) => node.props.contentInsetAdjustmentBehavior === "never");
+    const flat = (style: unknown): any => Object.assign({}, ...[style].flat(5).filter(Boolean) as object[]);
+    expect(parseFloat(flat(scroller.parent?.props.style).paddingTop)).toBe(47);
+    expect(parseFloat(flat(scroller.props.contentContainerStyle).paddingTop)).toBeLessThan(47);
+  });
   it("gives a reward's words more room as text grows, so its button can go below", async () => {
     const { Dimensions } = require("react-native");
     const usual = Dimensions.get("window");

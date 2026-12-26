@@ -20,6 +20,7 @@
      "toGoUnit": null,
      "kind": "points",
      "have": 210,
+     "held": 0,
      "need": 200
     },
     {
@@ -38,7 +39,27 @@
      "toGoUnit": "visits",
      "kind": "visits",
      "have": 3,
+     "held": 0,
      "need": 6
+    },
+    {
+     "cardId": "50220000-0000-4000-8000-000000000012",
+     "brandId": "50220000-0000-4000-8000-000000000013",
+     "brandName": "Harmattan Club",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "held",
+     "line": "Show this at the door",
+     "rewardTitle": "$10 off a ticket",
+     "rewardsReady": 1,
+     "toGo": null,
+     "toGoUnit": null,
+     "kind": "points",
+     "have": 210,
+     "held": 200,
+     "need": 200
     }
    ]
   },
@@ -62,6 +83,7 @@
       "kind": "visits",
       "stage": "live",
       "have": 3,
+      "held": 0,
       "need": 6,
       "toGo": 3,
       "round": 2,
@@ -105,6 +127,7 @@
       "kind": "points",
       "stage": "live",
       "have": 210,
+      "held": 0,
       "need": 200,
       "toGo": 0,
       "round": 1,
@@ -184,6 +207,7 @@
        "rewardId": "50220000-0000-4000-8000-000000000005",
        "title": "$10 off",
        "ended": "given",
+       "reason": null,
        "at": "2026-12-14T21:10:00Z"
       }
      }
@@ -216,6 +240,15 @@
       "answer": null,
       "askedAt": "2026-12-10T09:00:00Z",
       "name": null
+     },
+     {
+      "requestId": "50220000-0000-4000-8000-000000000014",
+      "visitOn": "2026-12-02",
+      "words": null,
+      "answer": "not_found",
+      "askedAt": "2026-12-10T09:00:00Z",
+      "name": null,
+      "endedByClosing": true
      }
     ],
     "quietEndsOn": "2027-12-14",
@@ -223,6 +256,7 @@
      "rewardId": "50220000-0000-4000-8000-000000000005",
      "title": "$10 off",
      "ended": "given",
+     "reason": null,
      "at": "2026-12-14T21:10:00Z"
     },
     "now": "2026-12-24T21:00:00Z"
@@ -292,6 +326,7 @@
      "line": "3 of 6 visits",
      "kind": "visits",
      "have": 3,
+     "held": 0,
      "need": 6,
      "rewardTitle": "A free cocktail"
     }
@@ -808,7 +843,8 @@
       "name": "Ada Okafor",
       "checkedIn": false,
       "stamped": false,
-      "canStamp": true
+      "canStamp": true,
+      "whyNot": null
      }
     ]
    }
@@ -938,6 +974,7 @@
      "rewardId": "50220000-0000-4000-8000-000000000005",
      "title": "$10 off",
      "ended": "given",
+     "reason": null,
      "at": "2026-12-22T21:10:00Z"
     }
    },
@@ -1166,6 +1203,7 @@
   "not_enough_points": "You don’t have enough points yet.",
   "already_held": "You’re already using a reward. Finish that one first.",
   "already_used": "Already used.",
+  "not_waiting": "This reward isn’t waiting any more. Some points were taken back.",
   "nothing_to_undo": "There’s nothing to undo.",
   "clock_stopped": "This host is paused, so nothing can be used right now. Your card is safe.",
   "busy": "Something else was saving. Try again.",
@@ -1187,5 +1225,21 @@
   "refund_not_taken_back",
   "care_failed",
   "nightly_failed"
+ ],
+ "holdEnds": [
+  {
+   "rewardId": "50220000-0000-4000-8000-000000000005",
+   "title": "$10 off",
+   "ended": "given",
+   "reason": null,
+   "at": "2026-12-14T21:10:00Z"
+  },
+  {
+   "rewardId": "50220000-0000-4000-8000-000000000015",
+   "title": "$10 off",
+   "ended": "ran_out",
+   "reason": "points_taken_back",
+   "at": "2026-12-24T21:04:00Z"
+  }
  ]
 }

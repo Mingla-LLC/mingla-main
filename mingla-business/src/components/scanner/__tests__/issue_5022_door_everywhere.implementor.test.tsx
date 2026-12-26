@@ -421,7 +421,7 @@ describe.each(doors)("%s", (_name, element) => {
     await open(element());
     await press(byId("door-loyalty-open")[0]);
     await shows("Stamp for");
-    expect(StyleSheet.flatten(byId("door-loyalty-reward")[0].props.style).paddingBottom).toBe(16 + bar);
+    expect(StyleSheet.flatten(byId("door-loyalty-scroll")[0].props.contentContainerStyle).paddingBottom).toBe(16 + bar);
   });
 
   /** Boxes that hold nothing and still push the row taller. */
@@ -472,7 +472,7 @@ it("under the camera the card leaves the bottom bar to the scan log below it", a
   await open(<RsvpScanner />);
   await act(async () => screen!.root.findAll((node) => node.type === "Camera")[0].props.onBarcodeScanned({ data: "bar" }));
   await shows("Stamp for rsvp:r1");
-  expect(StyleSheet.flatten(byId("door-loyalty-reward")[0].props.style).paddingBottom).toBe(16);
+  expect(StyleSheet.flatten(byId("door-loyalty-scroll")[0].props.contentContainerStyle).paddingBottom).toBe(16);
 });
 
 describe("the button, later on", () => {
