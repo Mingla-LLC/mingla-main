@@ -32,9 +32,26 @@ Deno.test("#5022 loyalty keys and placeholders match en in all 29 locales, trans
       if (typeof value !== "string" || value.trim().length === 0) throw new Error(`${language}: ${key} is empty`);
       if (placeholders(value) !== placeholders(english[key])) throw new Error(`${language}: ${key} changed its placeholders`);
       if (/[\u2013\u2014]/.test(value)) throw new Error(`${language}: ${key} has a long dash`);
-      if (value === english[key]) same.push(key);
+      // "{{n}} points" is French too, and then so is its form for one: count the pair once.
+      const pair = key.endsWith("One") ? key.slice(0, -3) : null;
+      if (value === english[key] && !(pair !== null && copy[pair] === english[pair])) same.push(key);
     }
     if (language !== "en" && same.length > 5) throw new Error(`${language} is an English fallback: ${same.join(", ")}`);
+  }
+});
+
+Deno.test("#5022 every counted word has a form for one in every language", async () => {
+  const model = await Deno.readTextFile(new URL("../../utils/loyaltyModel.ts", import.meta.url));
+  const listed = /COUNTED_WORDS[^[]*\[([^\]]*)\]/.exec(model)?.[1] ?? "";
+  const counted = [...listed.matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  if (counted.length < 10) throw new Error("COUNTED_WORDS not found");
+  for (const language of await locales()) {
+    const copy = await read(language);
+    for (const key of counted) if (!(`${key}One` in copy)) throw new Error(`${language}: ${key}One is missing`);
+    // Languages whose noun changes for one must not reuse the many form.
+    if (["de", "el", "en", "es", "fr", "it", "nl", "pt"].includes(language) && copy.pointsCountOne === copy.pointsCount) {
+      throw new Error(`${language}: one point reads like many`);
+    }
   }
 });
 

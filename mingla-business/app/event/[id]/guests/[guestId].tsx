@@ -49,6 +49,7 @@ import {
 } from "../../../../src/utils/paymentMethodLabels";
 
 import { LazyDoorRefundSheet } from "../../../../src/components/door/LazyDoorRefundSheet";
+import { LazyHostOrderMoney } from "../../../../src/components/money/LazyOrderMoney";
 import { Button } from "../../../../src/components/ui/Button";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { GlassCard } from "../../../../src/components/ui/GlassCard";
@@ -898,6 +899,13 @@ export default function GuestDetailRoute(): React.ReactElement {
           <>
             <Text style={styles.sectionLabel}>ORDER ACTIVITY</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
+              {/* #5022 — tickets, discounts and what was paid, as the server has them.
+                  The row inside shows only when those lines can't be read. */}
+              <LazyHostOrderMoney
+                kind="ticket"
+                id={order.id}
+                version={`${order.status}:${order.refundedAmountCents ?? 0}`}
+              >
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Paid</Text>
                 <Text style={styles.summaryValue}>
@@ -908,6 +916,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       : formatCurrency(order.totalGbpAtPurchase, order.currency)}
                 </Text>
               </View>
+              </LazyHostOrderMoney>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Payment method</Text>
                 <Text style={styles.summaryValue}>
@@ -963,6 +972,11 @@ export default function GuestDetailRoute(): React.ReactElement {
                   {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
                 </Text>
               </View>
+              <LazyHostOrderMoney
+                kind="ticket"
+                id={sale.id}
+                version={`${sale.status}:${sale.refundedAmountGbp}`}
+              >
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Total</Text>
                 <Text style={styles.summaryValue}>
@@ -977,6 +991,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                   </Text>
                 </View>
               ) : null}
+              </LazyHostOrderMoney>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Recorded</Text>
                 <Text style={styles.summaryValue}>

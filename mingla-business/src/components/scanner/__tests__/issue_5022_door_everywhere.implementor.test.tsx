@@ -113,6 +113,7 @@ jest.mock("../../../hooks/useEventFreeTickets", () => ({
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: false }) }));
 jest.mock("../../guests/AccountInviteSummaryCard", () => ({ AccountInviteSummaryCard: () => null }));
 jest.mock("../../guests/AddCompGuestSheet", () => ({ AddCompGuestSheet: () => null }));
+jest.mock("../../money/LazyOrderMoney", () => ({ LazyHostOrderMoney: mockProbe("Money") }));
 jest.mock("../../door/DoorRefundSheet", () => ({ DoorRefundSheet: () => null }));
 jest.mock("../../refunds/SourceRefundStatusChip", () => ({ SourceRefundStatusChip: () => null }));
 jest.mock("../../../hooks/useEventOrders", () => ({
@@ -350,6 +351,18 @@ describe("the guest roster", () => {
 });
 
 describe("the guest page", () => {
+  // FAILS ON REVERT: show the ticket's list price and what was paid with no discount between them.
+  it("shows the order's own money lines, with what was paid when they can't be read", async () => {
+    mockOrder = { ...order(), source: "online", paymentMethod: "card", totalGbpAtPurchase: 36 };
+    await open(<GuestPage />);
+    const [money, ...more] = screen!.root.findAll((node) => node.type === "Money");
+    expect(more).toHaveLength(0);
+    expect(money.props).toMatchObject({ kind: "ticket", id: (mockOrder as any).id });
+    expect(money.props.version).toContain((mockOrder as any).status);
+    const inside = (node: Found | string): string => (typeof node === "string" ? node : node.children.map(inside).join(" "));
+    expect(inside(money)).toContain("Paid");
+  });
+
   it("opens the card of the ticket that's in, and a failed admit leaves nobody's card up", async () => {
     await open(<GuestPage />);
     expect(refs()).toEqual([NOBODY]);

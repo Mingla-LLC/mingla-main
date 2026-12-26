@@ -3,7 +3,7 @@
  * and any reward to hand over. It sits beside the scanner, never over it.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { LoyaltyDoorCard as DoorCard, LoyaltyRefusalCode } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../../constants/designSystem";
@@ -21,7 +21,12 @@ interface Said {
   over: DoorAction | null;
   /** No answer came: how the reward was before the tap, to tell if it changed. */
   lost: Reward | null;
+  /** Good news: it did happen. */
+  done?: boolean;
 }
+
+/** After "Can’t give it now", so staff know the tap counted. */
+export const NOT_GIVEN = "Not given. They\u00a0keep\u00a0the\u00a0reward.";
 
 /** Did a tap nobody answered go through? Told from how the reward is now. */
 export function wentThrough(action: DoorAction, before: Reward, now: Reward | undefined): boolean {
@@ -181,8 +186,14 @@ export default function DoorLoyaltyCard({
     setBusy(null);
     if (answer.problem === null) {
       setAsking(null);
+      if (action === "cant") {
+        setSaid((now) => ({ ...now, [reward.rewardId]: { words: NOT_GIVEN, over: null, lost: null, done: true } }));
+        // iPhones have no live regions; Android and the web read the note itself.
+        if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(NOT_GIVEN);
+      }
       if (answer.door) setCard(answer.door);
-      else onClose();
+      else if (action !== "cant") onClose();
+      else setCard((now) => now && { ...now, rewards: now.rewards.filter((row) => row.rewardId !== reward.rewardId) });
       return;
     }
     const lost = answer.why === "lost" ? reward : null;
@@ -238,8 +249,8 @@ export default function DoorLoyaltyCard({
               {line}
             </Text>
           ))}
-          {gone.map(([id, { words }]) => (
-            <Text key={id} style={styles.problem} testID="door-loyalty-problem">
+          {gone.map(([id, { words, done }]) => (
+            <Text key={id} style={done ? styles.done : styles.problem} testID={done ? "door-loyalty-not-given" : "door-loyalty-problem"}>
               {words}
             </Text>
           ))}
@@ -347,12 +358,16 @@ function DoorReward({
         <View style={styles.age} testID="door-loyalty-age">
           <Text style={styles.ageTitle}>Check ID first</Text>
           {reward.swapTitle ? (
-            <Text style={styles.ageWords}>{`Under age? Give\u00a0this\u00a0instead:\n${hostWords(reward.swapTitle)}`}</Text>
+            <Text style={styles.ageWords}>{`Under age? Give\u00a0this\u00a0instead: \n${hostWords(reward.swapTitle)}`}</Text>
           ) : null}
         </View>
       ) : null}
       {said ? (
-        <Text style={styles.problem} accessibilityLiveRegion="assertive" testID="door-loyalty-problem">
+        <Text
+          style={said.done ? styles.done : styles.problem}
+          accessibilityLiveRegion="assertive"
+          testID={said.done ? "door-loyalty-not-given" : "door-loyalty-problem"}
+        >
           {said.words}
         </Text>
       ) : null}
@@ -367,14 +382,17 @@ function DoorReward({
             accessibilityLabel={`Given: ${reward.title}`}
             testID="door-loyalty-given"
           />
-          <Button
-            label="Can’t give it now"
-            variant="secondary"
-            size="lg"
-            disabled={waiting}
-            onPress={() => onCant(true)}
-            testID="door-loyalty-cant"
-          />
+          {/* Said once is enough. It can still be given if that changes. */}
+          {said?.done ? null : (
+            <Button
+              label="Can’t give it now"
+              variant="secondary"
+              size="lg"
+              disabled={waiting}
+              onPress={() => onCant(true)}
+              testID="door-loyalty-cant"
+            />
+          )}
         </View>
       ) : null}
       {canGive && cant ? (
@@ -437,5 +455,6 @@ const styles = StyleSheet.create({
   ageTitle: { ...type.row, color: color.warningText },
   ageWords: { ...type.small, color: color.text1 },
   problem: { ...type.small, color: color.errorText },
+  done: { ...type.small, color: color.successText },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
 });

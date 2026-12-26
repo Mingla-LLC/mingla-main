@@ -24,9 +24,12 @@ const FULL_MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-/** Days arrive as YYYY-MM-DD on the host's calendar and are never shifted by a zone. */
-export function loyaltyDay(ymd: string, today: string): string {
-  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
+/**
+ * Days arrive as YYYY-MM-DD on the host's calendar and are never shifted by a
+ * zone. A moment (with a time) is said on this device's day, as the guest's is.
+ */
+export function loyaltyDay(day: string, today: string): string {
+  const [y, m, d] = (day.includes("T") ? localToday(new Date(day)) : day).split("-").map(Number);
   const words = `${MONTHS[m - 1]}\u00a0${d}`;
   return y === Number(today.slice(0, 4)) ? words : `${words},\u00a0${y}`;
 }
@@ -138,12 +141,12 @@ export const kindName = (kind: LoyaltyProgramKind): string => (kind === "visits"
 export function dealLine(deal: LoyaltyDeal): string {
   if (deal.kind === "visits") {
     const reward = deal.rewards[0];
-    return reward && deal.visitsNeeded !== null ? `${reward.title} at ${deal.visitsNeeded} visits` : "";
+    return reward && deal.visitsNeeded !== null ? `${reward.title} at ${count(deal.visitsNeeded, "visit", "visits")}` : "";
   }
   const cheapest = [...deal.rewards].sort((a, b) => Number(a.price) - Number(b.price))[0];
   if (!cheapest) return "";
   const more = deal.rewards.length - 1;
-  return `${cheapest.title} at ${Number(cheapest.price).toLocaleString("en-US")} points${more > 0 ? ` and ${more} more` : ""}`;
+  return `${cheapest.title} at ${count(Number(cheapest.price), "point", "points")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 export const REWARD_KINDS: { kind: LoyaltyRewardKind; label: string; example: string; worth: string }[] = [

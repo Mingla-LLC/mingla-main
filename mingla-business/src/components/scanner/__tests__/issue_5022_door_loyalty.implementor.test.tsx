@@ -210,9 +210,9 @@ describe("the camera", () => {
     await dismiss();
     await shows("Stamp 6 of 6");
     expect(words()).toContain("Check ID first");
-    expect(words()).toContain("Under age? Give this instead:\nA free soft drink and snack");
+    expect(words()).toContain("Under age? Give this instead: \nA free soft drink and snack");
     // On a narrow phone with large text these wrap: the last words go down together.
-    expect(rawWords()).toContain("Give\u00a0this\u00a0instead:\nA free soft drink\u00a0and\u00a0snack");
+    expect(rawWords()).toContain("Give\u00a0this\u00a0instead: \nA free soft drink\u00a0and\u00a0snack");
     await press("door-loyalty-close");
     expect(words()).not.toContain("Stamp 6 of 6");
   });
@@ -505,6 +505,13 @@ describe("handing it over", () => {
     });
     expect(gives()).toHaveLength(1);
     expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_action: "cant", p_reason: "We’ve run out" });
+    // FAILS ON REVERT: go back to the same card with nothing said.
+    await settle();
+    expect(byId("door-loyalty-not-given")).toHaveLength(1);
+    expect(words()).toContain("Not given. They keep the reward.");
+    expect(byId("door-loyalty-problem")).toHaveLength(0);
+    expect(byId("door-loyalty-cant")).toHaveLength(0);
+    expect(byId("door-loyalty-given")).toHaveLength(1);
   });
 
   it.each(["already_used", "not_on_now", "blackout", "expired", "busy", "clock_stopped", "own_card"])(

@@ -19,6 +19,7 @@ import {
 import type {
   LoyaltyAttendance,
   LoyaltyHostCard,
+  LoyaltyHostProgram,
   LoyaltyPeople,
   LoyaltyPersonDetail,
   LoyaltyProgramDraft,
@@ -140,16 +141,38 @@ function useRefreshBrand(brandId: string): () => Promise<void> {
   return () => client.invalidateQueries({ queryKey: loyaltyHostKeys.brand(brandId) });
 }
 
+/**
+ * What a save answered, on the card straight away. The read that follows can be
+ * slow, and until it lands the old state would still be on screen.
+ */
+function usePutOnCard(brandId: string): (change: (card: LoyaltyHostCard) => Partial<LoyaltyHostCard>) => void {
+  const client = useQueryClient();
+  return (change) =>
+    client.setQueryData<LoyaltyHostCard>(loyaltyHostKeys.card(brandId), (card) =>
+      card === undefined ? card : { ...card, ...change(card) },
+    );
+}
+
+const withProgram = (card: LoyaltyHostCard, programId: string, now: LoyaltyHostProgram | null): LoyaltyHostProgram[] => {
+  if (now === null) return card.programs.filter((row) => row.programId !== programId);
+  return card.programs.some((row) => row.programId === programId)
+    ? card.programs.map((row) => (row.programId === programId ? now : row))
+    : [now, ...card.programs];
+};
+
 export function useSaveLoyaltyProgram(brandId: string): UseMutationResult<
   LoyaltySaved,
   Error,
   { draft: LoyaltyProgramDraft; expected: number | null; preview: boolean }
 > {
   const refresh = useRefreshBrand(brandId);
+  const put = usePutOnCard(brandId);
   return useWrite({
     mutationFn: (input) => saveLoyaltyProgram({ brandId, ...input }),
     onSuccess: (answer) => {
-      if (answer.saved) void refresh();
+      if (!answer.saved) return;
+      put((card) => ({ programs: withProgram(card, answer.program.programId, answer.program) }));
+      void refresh();
     },
     // The sheet or the form shows why, in the server's words. A refusal means
     // things moved on, so the card is read again.
@@ -188,8 +211,16 @@ export function useStageLoyaltyProgram(brandId: string): UseMutationResult<
   { programId: string; action: LoyaltyStageAction; expected: number }
 > {
   const refresh = useRefreshBrand(brandId);
+  const put = usePutOnCard(brandId);
   return useWrite({
     mutationFn: (input) => stageLoyaltyProgram({ ...input, preview: false }),
+    onSuccess: ({ program, preview }, { programId, action }) =>
+      put((card) => ({
+        programs: withProgram(card, programId, program),
+        ...(action === "head_start"
+          ? { headStartPeople: 0, headStart: { people: preview.headStartPeople, given: 0, done: false, askedAt: new Date().toISOString() } }
+          : null),
+      })),
     onSettled: () => void refresh(),
   });
 }
@@ -260,10 +291,12 @@ export function useAnswerLoyaltyRequest(
 ): UseMutationResult<LoyaltyRequest[], Error, { requestId: string; answer: "added" | "not_found" }> {
   const client = useQueryClient();
   const refresh = useRefreshBrand(brandId);
+  const put = usePutOnCard(brandId);
   return useWrite({
     mutationFn: ({ requestId, answer }: { requestId: string; answer: "added" | "not_found" }) => answerLoyaltyRequest(requestId, answer),
     onSuccess: (requests) => {
       client.setQueryData(loyaltyHostKeys.requests(brandId), requests);
+      put(() => ({ openRequests: requests.filter((row) => row.answer === null).length }));
       void refresh();
     },
     onError: () => void refresh(),
@@ -289,10 +322,15 @@ export function useTickLoyaltyAttendance(
 ): UseMutationResult<LoyaltyAttendance, Error, string[]> {
   const client = useQueryClient();
   const refresh = useRefreshBrand(brandId);
+  const put = usePutOnCard(brandId);
   return useWrite({
     mutationFn: (refs) => tickLoyaltyAttendance(eventId, refs),
     onSuccess: (attendance) => {
       client.setQueryData(loyaltyHostKeys.attendance(brandId, eventId), attendance);
+      const waiting = attendance.guests.filter((guest) => guest.canStamp && !guest.stamped).length;
+      put((card) => ({
+        whoCame: card.whoCame.map((row) => (row.eventId === eventId ? { ...row, waiting } : row)).filter((row) => row.waiting > 0),
+      }));
       void refresh();
     },
     onError: () => void refresh(),

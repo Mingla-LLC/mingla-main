@@ -84,6 +84,7 @@ type Answer = unknown | ((args: any) => unknown);
 let answers: Record<string, Answer>;
 let client: QueryClient;
 const mounted: Renderer[] = [];
+const copyOf = require("../../../i18n/locales/en/loyalty.json");
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 beforeEach(() => {
@@ -117,11 +118,12 @@ const settle = async (ms = 50): Promise<void> => {
     await jest.advanceTimersByTimeAsync(ms);
   });
 };
-async function show(element: React.ReactElement): Promise<Renderer> {
+async function show(element: React.ReactElement, options?: object): Promise<Renderer> {
   let renderer: Renderer | undefined;
   await act(async () => {
     renderer = TestRenderer.create(
       <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+      options as never,
     );
   });
   mounted.push(renderer as Renderer);
@@ -488,6 +490,53 @@ describe("the card", () => {
     await settle(); // The read it asked for lands.
     expect(text(screen)).toContain("Time ran out");
     expect(text(screen)).toContain("This is back on your card: A free cocktail.");
+  });
+
+  // FAILS ON REVERT: leave the page where it was, with the countdown above what's on screen.
+  it("goes to the top when a countdown starts, and only then", async () => {
+    withReward({});
+    answers.loyalty_reward_use = () => {
+      withReward(HELD);
+      return { ok: true, reward: (answers.loyalty_card as any).card.rewards[0], now: new Date().toISOString() };
+    };
+    const scroll = jest.fn();
+    const screen = await show(<LoyaltyCardScreen />, {
+      createNodeMock: () => ({ scroll, addEventListener: jest.fn(), removeEventListener: jest.fn(), setAttribute: jest.fn() }),
+    });
+    await press(byLabel(screen, "Use: A free cocktail")[0]);
+    expect(scroll).not.toHaveBeenCalled();
+    await press(find(screen, "loyalty-start-use")[0]);
+    expect(text(screen)).toContain("Show this to the staff");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.calls[0][0]).toMatchObject({ top: 0 });
+  });
+
+  // FAILS ON REVERT: thank them at the top of the page, far from the row they tapped.
+  it("thanks someone right where they said they didn't get it", async () => {
+    const card = (answers.loyalty_card as any).card;
+    card.rewards.push({ ...card.rewards[0], rewardId: "older", title: "A free dessert" });
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "I didn't get it. A free dessert")[0]);
+    await press(find(screen, "loyalty-tell-mingla")[0]);
+    const words = text(screen);
+    const thanks = (copyOf as Record<string, string>).notGivenSent;
+    expect(words.split(thanks)).toHaveLength(2);
+    expect(words.indexOf(thanks)).toBeGreaterThan(words.indexOf("A free dessert"));
+    expect(byLabel(screen, "I didn't get it. A free dessert")).toHaveLength(0);
+    expect(byLabel(screen, "I didn't get it. $10 off").length).toBeGreaterThan(0);
+  });
+
+  it("says one of something as one, and only the ending that's right", async () => {
+    const card = (answers.loyalty_card as any).card;
+    const [visits, points] = card.programs;
+    Object.assign(visits, { stage: "closing", lastEarnOn: "2027-03-24", lastUseOn: "2027-06-22" });
+    points.have = 1;
+    card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, price: 2, shortBy: 1 }];
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("2 points. 1 point to go");
+    expect(words).not.toMatch(/\b1 points\b/);
+    expect(words).toContain("Your points last until");
+    expect(words).not.toContain("Your stamps");
   });
 
   it("offers nothing to use once the host has left", async () => {

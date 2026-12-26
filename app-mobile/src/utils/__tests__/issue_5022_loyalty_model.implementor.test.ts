@@ -11,6 +11,8 @@ import examples from "../../../../packages/loyalty-contract/src/examples.json";
 import {
   cardRowWords,
   clockText,
+  countedKey,
+  COUNTED_WORDS,
   daysToAskAbout,
   dealWords,
   holdEnding,
@@ -22,6 +24,7 @@ import {
   nthVisit,
   oneFullStop,
   progressWords,
+  quietWords,
   refusalKey,
   rewardsReadyWords,
   widestWordEm,
@@ -31,6 +34,47 @@ const copy = require("../../i18n/locales/en/loyalty.json") as Record<string, str
 const card = (examples as any).answers.loyalty_card.card;
 const row = (examples as any).answers.my_loyalty_cards.cards[1];
 const at = (iso: string): number => Date.parse(iso);
+
+// FAILS ON REVERT: use the many form for one ("1 points to go").
+describe("one of something", () => {
+  it("has its own words, and no other number takes them", () => {
+    for (const key of COUNTED_WORDS) {
+      expect(copy[`${key}One`]).toBeTruthy();
+      expect(countedKey(key, { n: 1 }, "en")).toBe(`${key}One`);
+      for (const n of [0, 2, 11, 21]) expect(countedKey(key, { n }, "en")).toBe(key);
+    }
+    expect(countedKey("pointsSpoken", { have: 1, need: 200 }, "en")).toBe("pointsSpokenOne");
+    expect(countedKey("notCounted", { n: 1 }, "en")).toBe("notCounted");
+    expect(copy.pointsToGoOne).toBe("{{n}} point to go");
+  });
+  it("French and Portuguese say none like one", () => {
+    expect(countedKey("pointsCount", { n: 0 }, "fr")).toBe("pointsCountOne");
+    expect(countedKey("pointsCount", { n: 0 }, "pt")).toBe("pointsCountOne");
+    expect(countedKey("pointsCount", { n: 0 }, "de")).toBe("pointsCount");
+    expect(countedKey("visitsToGo", { n: 0 }, "fr")).toBe("visitsToGo");
+  });
+});
+
+// FAILS ON REVERT: say stamps last until the quiet day when the program ends sooner.
+describe("how long stamps and points last", () => {
+  const program = (kind: string, more: object = {}): any => ({ kind, stage: "live", have: 3, lastEarnOn: null, lastUseOn: null, ...more });
+  const closing = { stage: "closing", lastEarnOn: "2027-03-24", lastUseOn: "2027-06-22" };
+  const says = (programs: any[], quietEndsOn: string | null = "2027-12-24") => quietWords({ quietEndsOn, programs })?.key ?? null;
+  it("names only what lasts that long", () => {
+    expect(says([program("visits"), program("points")])).toBe("quietEnd");
+    expect(says([program("visits", closing), program("points")])).toBe("quietEndPoints");
+    expect(says([program("visits"), program("points", closing)])).toBe("quietEndStamps");
+    expect(says([program("visits", closing)])).toBeNull();
+    expect(says([program("visits"), program("points", { have: 0 })])).toBe("quietEndStamps");
+    expect(says([program("visits", { stage: "closed" })])).toBeNull();
+    expect(says([program("visits")], null)).toBeNull();
+  });
+  it("still says it when staying away ends them before the program does", () => {
+    expect(says([program("visits", closing)], "2027-02-01")).toBe("quietEndStamps");
+    expect(says([program("points", closing)], "2027-05-01")).toBe("quietEndPoints");
+    expect(says([program("visits", closing)], "2027-05-01")).toBeNull();
+  });
+});
 
 describe("a held reward's time", () => {
   const until = "2026-12-24T20:10:00Z";
@@ -106,14 +150,14 @@ describe("words from numbers", () => {
         expect(typeof copy[words.key]).toBe("string");
       }
     }
-    expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).key).toBe("visitsToGoOne");
+    expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).params).toEqual({ n: 1 });
     // A state from a newer server still gets words this app has.
     expect(cardRowWords({ ...row, state: "brand_new" as never })).toEqual({ key: "cardTitle" });
     // So does a kind of card it hasn't met: its numbers aren't called points.
     expect(cardRowWords({ ...row, state: "collecting", kind: "nights" as never, have: 1, need: 6 })).toEqual({ key: "cardTitle" });
     expect(typeof copy.cardTitle).toBe("string");
     expect(rewardsReadyWords(0)).toBeNull();
-    expect(rewardsReadyWords(1)?.key).toBe("rewardReadyOne");
+    expect(rewardsReadyWords(1)).toEqual({ key: "rewardsReady", params: { n: 1 } });
   });
   it("puts a host's title inside an English sentence without touching names", () => {
     expect(insideSentence("A free cocktail", "en")).toBe("a free cocktail");
@@ -130,7 +174,7 @@ describe("words from numbers", () => {
     }
     expect(cardRowWords({ ...at3of6, state: "collecting", kind: "points", have: 160, need: 200, toGo: 9 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
     // A server that sends no numbers still gets its own count.
-    expect(cardRowWords({ ...at3of6, state: "collecting", have: null, need: null, toGo: 1 }).key).toBe("visitsToGoOne");
+    expect(cardRowWords({ ...at3of6, state: "collecting", have: null, need: null, toGo: 1 }).params).toEqual({ n: 1 });
   });
   it("keeps a day on the host's calendar and on one line", () => {
     expect(loyaltyDay("2026-12-31", "en-US", 2026)).toBe("Dec\u00a031");
@@ -184,7 +228,7 @@ describe("words from numbers", () => {
   });
   it("says where someone is from the offer's numbers, and nothing without them", () => {
     const mine = { cardId: "c", line: "SERVER WORDS", kind: "visits" as const, have: 5, need: 6 };
-    expect(progressWords(mine)).toEqual({ key: "visitsToGoOne" });
+    expect(progressWords(mine)).toEqual({ key: "visitsToGo", params: { n: 1 } });
     expect(progressWords({ ...mine, kind: "points", have: 160, need: 200 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
     expect(progressWords({ ...mine, kind: "points", have: 210, need: 200 })).toEqual({ key: "ready" });
     expect(progressWords({ ...mine, kind: "nights" as never })).toBeNull();

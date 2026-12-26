@@ -2,7 +2,7 @@
  * #5022 — the pieces every loyalty screen shares: the page with its header and
  * pull to refresh, notes, buttons, rows, and the bottom sheet.
  */
-import React from "react";
+import React, { createContext, useCallback, useContext, useRef } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -19,7 +19,7 @@ import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
 import i18n from "../../i18n";
 import { getUserLocale } from "../../utils/localeUtils";
-import { lastSeenText, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
+import { countedKey, lastSeenText, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
 import { setPendingFormRoute } from "../forms/formsStartup";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
@@ -34,10 +34,14 @@ export function useLoyaltyWords(): {
 } {
   const { t: translate } = useTranslation("loyalty");
   const t = (key: string, params: Record<string, string | number> = {}): string =>
-    oneFullStop(translate(key, params));
+    oneFullStop(translate(countedKey(key, params, i18n.language), params));
   const say = (words: LoyaltyWords): string => t(words.key, words.params);
   return { t, say, locale: getUserLocale(), language: i18n.language };
 }
+
+const ToTop = createContext<() => void>(() => undefined);
+/** Back to the top of the page, where what matters right now is. */
+export const useLoyaltyTop = (): (() => void) => useContext(ToTop);
 
 export function LoyaltyPage({
   title,
@@ -58,9 +62,12 @@ export function LoyaltyPage({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const pull = usePullToRefresh(onRefresh ?? (async () => undefined));
+  const scroll = useRef<ScrollView>(null);
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   return (
     <View style={[styles.host, { backgroundColor: c.screen }]}>
       <ScrollView
+        ref={scroll}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         contentContainerStyle={[
@@ -102,7 +109,7 @@ export function LoyaltyPage({
             {title}
           </Text>
         ) : null}
-        {children}
+        <ToTop.Provider value={toTop}>{children}</ToTop.Provider>
       </ScrollView>
     </View>
   );

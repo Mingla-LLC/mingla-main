@@ -46,8 +46,10 @@ const mockShown = (name: string) => (props: Record<string, unknown>) =>
 const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: true, user: { id: "host" } };
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
+const mockOptions = jest.fn();
+const mockNavigation = { setOptions: mockOptions };
 const mockRouter = { push: mockPush, replace: mockReplace, back: mockBack, canGoBack: () => true };
-jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => mockRouter, useFocusEffect: () => undefined }));
+jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => mockRouter, useNavigation: () => mockNavigation, useFocusEffect: () => undefined }));
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: false }) }));
 jest.mock("../../programs/useScreenLifecycle", () => ({ useRefreshOnFocus: () => undefined }));
 jest.mock("../../programs/ProgramSheet", () => ({ ProgramSheet: mockShown("Sheet") }));
@@ -98,13 +100,14 @@ const refusal = (code: string, more: object = {}): any => ({ ok: false, code, me
 
 let answers: Record<string, any>;
 let screen: Renderer | undefined;
+let lastClient: QueryClient | undefined;
 beforeEach(() => {
-  [mockPush, mockReplace, mockBack, mockToast].forEach((fn) => fn.mockReset());
+  [mockPush, mockReplace, mockBack, mockToast, mockOptions].forEach((fn) => fn.mockReset());
   mockParams = { id: ids.brand };
   answers = {};
   mockRpc.mockReset().mockImplementation(async (name: string, args: any) => {
     const answer = answers[name] ?? example(name);
-    const data = typeof answer === "function" ? answer(args) : answer;
+    const data = typeof answer === "function" ? await answer(args) : answer;
     return data instanceof Error ? { data: null, error: data } : { data, error: null };
   });
 });
@@ -129,6 +132,7 @@ async function open(name: string, params: Record<string, string> = {}): Promise<
   mockParams = { id: ids.brand, ...params };
   const Screen = screenOf(name);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
+  lastClient = client;
   await act(async () => {
     screen = TestRenderer.create(
       <QueryClientProvider client={client}>
@@ -845,6 +849,102 @@ describe("people", () => {
   });
 });
 
+describe("what the phone check found", () => {
+  const { unsavedWork } = require("../../../hooks/useUnsavedChangesGuard");
+  const never = () => new Promise(() => undefined);
+  // FAILS ON REVERT: drop the guard, or leave the edge swipe on while there's something to lose.
+  it("leaving the form asks first, however they leave, and only while there's something to lose", async () => {
+    await open("Edit", { program: ids.visits });
+    await sums();
+    expect(unsavedWork.screens).toBe(0);
+    expect(mockOptions).not.toHaveBeenCalled();
+    await act(async () => byId("loyalty-giveback-exact")[0].props.onChange(4));
+    // A reload and a brand switch are held by the shared guard, the swipe by the screen itself.
+    expect(unsavedWork.screens).toBe(1);
+    expect(mockOptions).toHaveBeenLastCalledWith({ gestureEnabled: false });
+    const page = screen!.root.findAll((node) => node.type === "Screen")[0];
+    await act(async () => page.props.onBack());
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(screen!.root.findAll((node) => node.type === "Confirm")).toHaveLength(1);
+    await act(async () => screen!.unmount());
+    screen = undefined;
+    expect(unsavedWork.screens).toBe(0);
+    expect(mockOptions).toHaveBeenLastCalledWith({ gestureEnabled: true });
+  });
+
+  // FAILS ON REVERT: only ask again after a save, and wait for the slow answer.
+  it.each<[string, string, (card: any) => void, string]>([
+    ["start", "loyalty-start", (card) => { card.programs[0].stage = "draft"; }, "live"],
+    ["close", "loyalty-close", () => undefined, "closing"],
+  ])("the new state shows at once on a slow server: %s", async (_what, button, change, stage) => {
+    withCard(change);
+    await open("Program", { programId: ids.visits });
+    answers.loyalty_program_stage = () => {
+      const answer = example("loyalty_program_stage");
+      answer.program.stage = stage;
+      return answer;
+    };
+    answers.loyalty_host_card = never;
+    expect(byId(button)).toHaveLength(1);
+    await press(button);
+    if (byId("loyalty-stage-confirm").length > 0) await press("loyalty-stage-confirm");
+    expect(sent("loyalty_program_stage").some((args) => args.p_preview === false)).toBe(true);
+    expect(byId(button)).toHaveLength(0);
+  });
+
+  it("a saved change is on the card at once, and the form doesn't blink away under it", async () => {
+    answers.loyalty_program_save = (args: any) => ({ ...example("loyalty_program_save"), saved: !args.p_preview });
+    // A program set up for the first time: once it's on the card, this form's own link says "already there".
+    withCard((card) => { card.programs = card.programs.slice(1); });
+    await open("Edit", { kind: "visits" });
+    await press("loyalty-reward-add");
+    await type("loyalty-reward-title", "A free cocktail");
+    await type("loyalty-reward-worth", "14");
+    await press("loyalty-reward-save");
+    await sums();
+    answers.loyalty_host_card = never;
+    await press("loyalty-save");
+    if (byId("loyalty-change-save").length > 0) await press("loyalty-change-save");
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(byId("loyalty-edit-closed")).toHaveLength(0);
+    // The page it goes to finds it already there.
+    expect(lastClient!.getQueryData<any>(["loyalty-host", ids.brand, "card"])).toMatchObject({
+      programs: expect.arrayContaining([expect.objectContaining({ programId: ids.visits })]),
+    });
+  });
+
+  // FAILS ON REVERT: show the spinner for every read, which pushes the page down.
+  it.each<[string, Record<string, string>, string]>([
+    ["Program", { programId: ids.visits }, "loyalty_host_card"],
+    ["Person", { holderId: ids.holder }, "loyalty_people"],
+    ["Regulars", {}, "loyalty_people"],
+    ["Requests", {}, "loyalty_request"],
+    ["Came", { eventId: ids.event }, "loyalty_attendance"],
+  ])("only a pull shows the spinner: %s", async (name, params, call) => {
+    await open(name, params);
+    const page = (): Record<string, any> => screen!.root.findAll((node) => node.type === "Screen")[0].props;
+    expect(sent(call).length).toBeGreaterThan(0);
+    expect(page().refreshing).toBe(false);
+    answers[call] = never;
+    await act(async () => {
+      void lastClient!.invalidateQueries();
+    });
+    await settle();
+    expect(lastClient!.isFetching()).toBeGreaterThan(0);
+    expect(page().refreshing).toBe(false);
+    await act(async () => page().onRefresh());
+    expect(page().refreshing).toBe(true);
+  });
+
+  it("one of something is said as one", async () => {
+    withCard((card) => Object.assign(card, { people: 1, rewardsGiven: 1, rewardsOwed: 1 }));
+    await open("Card");
+    const text = words();
+    for (const part of ["person collecting", "reward given", "reward you owe", "what it’s worth"]) expect(text).toContain(part);
+    for (const part of ["people collecting |", "rewards given", "rewards you owe", "what they’re worth"]) expect(text).not.toContain(part);
+  });
+});
+
 describe("one tap, one call", () => {
   // React hears about a tap only when it next draws, so both taps meet the same screen.
   const twice = async (id: string): Promise<void> => {
@@ -916,13 +1016,30 @@ describe("words", () => {
   });
   it("days never shift, years show only when they differ", () => {
     expect(loyaltyDay("2026-12-14", "2026-12-24")).toBe("Dec\u00a014");
-    expect(loyaltyDay("2027-03-01T23:59:00Z", "2026-12-24")).toBe("Mar\u00a01,\u00a02027");
+    expect(loyaltyDay("2027-03-01", "2026-12-24")).toBe("Mar\u00a01,\u00a02027");
+  });
+  // FAILS ON REVERT: cut the day out of the moment's text, which is the day in London.
+  it("a moment is said on this device's day, as the guest's app does", () => {
+    const west = (at: Date): Date => new Date(at.getTime() - 5 * 3600_000);
+    const spies = [
+      jest.spyOn(Date.prototype, "getFullYear").mockImplementation(function (this: Date) { return west(this).getUTCFullYear(); }),
+      jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (this: Date) { return west(this).getUTCMonth(); }),
+      jest.spyOn(Date.prototype, "getDate").mockImplementation(function (this: Date) { return west(this).getUTCDate(); }),
+    ];
+    try {
+      expect(loyaltyDay("2026-12-15T03:00:00Z", "2026-12-24")).toBe("Dec\u00a014");
+      expect(loyaltyDay("2026-12-15", "2026-12-24")).toBe("Dec\u00a015");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
   });
   it("a deal names its cheapest reward", () => {
     const [visits, points] = example("loyalty_host_card").card.programs;
     expect(dealLine(visits.deal)).toBe("A free cocktail at 6 visits");
     points.deal.rewards.push({ ...points.deal.rewards[0], title: "A T-shirt", price: 1500 });
     expect(dealLine(points.deal)).toBe("$10 off at 200 points and 1 more");
+    points.deal.rewards = [{ ...points.deal.rewards[0], price: 1 }];
+    expect(dealLine(points.deal)).toBe("$10 off at 1 point");
     expect([486, 1000].map(percent)).toEqual(["4.9%", "10%"]);
   });
 });

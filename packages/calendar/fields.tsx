@@ -6,7 +6,7 @@
  * that already owns the single lazy boundary). This module imports no surface.
  */
 import React, { Suspense, createContext, useCallback, useContext, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 
 import { useCalendarConfig } from "./config";
 import { parseCalendarDate } from "./core/calendarDate";
@@ -58,6 +58,8 @@ function Shell(props: ShellProps): React.ReactElement {
   const [open, setOpen] = useState(props.defaultOpen === true);
   const close = useCallback((): void => setOpen(false), []);
   const { Sheet, renderIcon } = config.primitives;
+  // One line, except at large text sizes, where the words would be cut short.
+  const { fontScale } = useWindowDimensions();
   const placeholder =
     props.placeholder ??
     (mode === "range" ? labels.choose_dates : mode === "datetime" ? labels.choose_date_time : labels.choose_date);
@@ -88,7 +90,7 @@ function Shell(props: ShellProps): React.ReactElement {
         testID={testID}
         style={[styles.row, (invalid || (error !== null && error !== "")) && styles.rowError, disabled && styles.rowDisabled]}
       >
-        <Text style={filled ? styles.rowValue : styles.rowPlaceholder} numberOfLines={1}>
+        <Text style={filled ? styles.rowValue : styles.rowPlaceholder} numberOfLines={fontScale > 1.3 ? undefined : 1}>
           {filled ? displayText : placeholder}
         </Text>
         {renderIcon !== undefined ? renderIcon("calendar", config.tokens.textMuted, 18) : null}

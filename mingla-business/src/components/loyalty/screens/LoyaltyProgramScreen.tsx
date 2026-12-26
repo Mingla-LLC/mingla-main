@@ -18,7 +18,7 @@ import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
 import { wholeEnding } from "../../ui/Words";
 import { OverThirtyNote, OverThirtySheet } from "../LoyaltyGiveBack";
-import { loyaltyText, Note, Problem, Row, StatGrid } from "../LoyaltyPieces";
+import { loyaltyText, Note, Problem, Row, StatGrid, usePull } from "../LoyaltyPieces";
 import { LoyaltyStageSheet } from "../LoyaltyStageSheet";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import {
@@ -42,6 +42,7 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
   const [sheet, setSheet] = useState<{ action: LoyaltyStageAction; open: boolean }>({ action: "stop", open: false });
   const [why, setWhy] = useState(false);
   useRefreshOnFocus(query.refetch);
+  const pull = usePull(query.refetch);
   const card = latestOf(query);
   const program = card?.programs.find((row) => row.programId === programId) ?? null;
   const back = brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing";
@@ -55,8 +56,7 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
       title={program ? kindName(program.kind) : "Loyalty"}
       fallback={back}
       desktopWidth="detail"
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      {...pull}
       testID="loyalty-program-screen"
       footer={
         card?.can.edit && program?.stage === "draft" && card.on ? (
@@ -128,10 +128,10 @@ function ProgramBody({
       <>
         <StatGrid
           items={[
-            { value: program.people.toLocaleString("en-US"), label: "people collecting" },
+            { value: program.people.toLocaleString("en-US"), label: program.people === 1 ? "person collecting" : "people collecting" },
             { value: program.cameBackThisMonth.toLocaleString("en-US"), label: "came back this month" },
-            { value: program.rewardsOwed.toLocaleString("en-US"), label: "rewards you owe" },
-            { value: programMoney(program.owedWorthMinor, card.currency), label: "what they’re worth" },
+            { value: program.rewardsOwed.toLocaleString("en-US"), label: program.rewardsOwed === 1 ? "reward you owe" : "rewards you owe" },
+            { value: programMoney(program.owedWorthMinor, card.currency), label: program.rewardsOwed === 1 ? "what it’s worth" : "what they’re worth" },
           ]}
         />
         {program.oneVisitAway > 0 && stage !== "closed" ? (

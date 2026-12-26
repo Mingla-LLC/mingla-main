@@ -17,6 +17,35 @@ export interface LoyaltyWords {
   params?: Record<string, string | number>;
 }
 
+/** The words that have a form for one ("1 point"), named with "One" on the end. */
+export const COUNTED_WORDS: ReadonlySet<string> = new Set([
+  "visitsToGo",
+  "rewardsReady",
+  "pointsToGo",
+  "pointsCount",
+  "pointsAdded",
+  "pointsSpoken",
+  "stampsSpoken",
+  "atPoints",
+  "goodForDays",
+  "confirmPoints",
+]);
+
+/** French and Portuguese say none the way they say one: "0 point". */
+const NONE_IS_ONE = /^(fr|pt)\b/;
+
+/** Picks the form for one, so no screen can forget to. */
+export function countedKey(
+  key: string,
+  params: Record<string, string | number>,
+  language: string,
+): string {
+  if (!COUNTED_WORDS.has(key)) return key;
+  const n = Number(params.n ?? params.have);
+  const one = n === 1 || (n === 0 && NONE_IS_ONE.test(language) && /^(points|stamps)/.test(key));
+  return one ? `${key}One` : key;
+}
+
 /** A date that ends in its own full stop ("2027 г.") doesn't get a second one. */
 export function oneFullStop(text: string): string {
   return text.replace(/([^.])\.\.(?=\s|$)/g, "$1.");
@@ -171,7 +200,7 @@ export function dealWords(deal: LoyaltyDeal, language: string): LoyaltyWords | n
 }
 
 export function visitsWords(n: number): LoyaltyWords {
-  return n === 1 ? { key: "visitsToGoOne" } : { key: "visitsToGo", params: { n } };
+  return { key: "visitsToGo", params: { n } };
 }
 
 /** Null for a kind of card this version hasn't met: its numbers aren't points. */
@@ -226,8 +255,31 @@ export function insideSentence(title: string, language: string): string {
 }
 
 export function rewardsReadyWords(n: number): LoyaltyWords | null {
-  if (n <= 0) return null;
-  return n === 1 ? { key: "rewardReadyOne" } : { key: "rewardsReady", params: { n } };
+  return n <= 0 ? null : { key: "rewardsReady", params: { n } };
+}
+
+/**
+ * What a guest loses if they stay away, and when. A program that ends sooner
+ * says its own day in its own note, so it's left out here. Null when that's all.
+ */
+export function quietWords(
+  card: Pick<LoyaltyGuestCard, "quietEndsOn" | "programs">,
+): { key: "quietEnd" | "quietEndStamps" | "quietEndPoints"; on: string } | null {
+  const on = card.quietEndsOn;
+  if (on === null) return null;
+  const kinds = new Set(
+    card.programs
+      .filter((program) => {
+        if (program.stage === "closed" || Number(program.have) <= 0) return false;
+        // Stamps are no use after the last day to earn; points are, until the last day to spend.
+        const last = program.kind === "visits" ? program.lastEarnOn : program.lastUseOn;
+        return program.stage !== "closing" || last === null || on < last;
+      })
+      .map((program) => program.kind),
+  );
+  if (kinds.size === 0) return null;
+  if (kinds.size > 1) return { key: "quietEnd", on };
+  return { key: kinds.has("visits") ? "quietEndStamps" : "quietEndPoints", on };
 }
 
 /** The event a ticket can still earn for: paid or going, and not over yet. */

@@ -8,7 +8,7 @@ import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
-import { Note, Problem, Row } from "../LoyaltyPieces";
+import { Note, Problem, Row, usePull } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import { count, localToday, loyaltyDay } from "../loyaltyWords";
 
@@ -26,6 +26,7 @@ export default function LoyaltyRegularsScreen(): React.ReactElement {
   }, [text]);
   const query = useLoyaltyPeople(brandId, search);
   useRefreshOnFocus(query.refetch);
+  const pull = usePull(query.refetch);
   const today = localToday();
   const rows = query.data?.pages.flatMap((page) => page.people) ?? [];
 
@@ -33,8 +34,7 @@ export default function LoyaltyRegularsScreen(): React.ReactElement {
     <ProgramScreen
       title="Regulars"
       fallback={brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing"}
-      refreshing={query.isRefetching && !query.isFetchingNextPage}
-      onRefresh={() => void query.refetch()}
+      {...pull}
       testID="loyalty-regulars-screen"
     >
       <Input

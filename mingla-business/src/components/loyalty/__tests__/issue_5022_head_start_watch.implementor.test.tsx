@@ -34,6 +34,7 @@ const mockProbe = (name: string) => (props: Record<string, unknown>) =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require("react").createElement(name, props, props.children as React.ReactNode);
 
+const mockWindow = { width: 375, height: 700, scale: 2, fontScale: 1 };
 const mockApp = { currentState: "active", listeners: new Set<(next: string) => void>() };
 jest.mock("react-native", () => {
   const actual = jest.requireActual("react-native");
@@ -46,7 +47,7 @@ jest.mock("react-native", () => {
       return { remove: () => mockApp.listeners.delete(heard) };
     },
   };
-  return new Proxy(actual, { get: (target, key) => (key === "AppState" ? AppState : target[key as string]) });
+  return new Proxy(actual, { get: (target, key) => (key === "AppState" ? AppState : key === "useWindowDimensions" ? () => ({ ...mockWindow }) : target[key as string]) });
 });
 
 const mockScreenEffects = new Set<{ run: () => (() => void) | void; undo: (() => void) | void }>();
@@ -343,32 +344,41 @@ describe("#5022 watching a head start", () => {
     expect(byId("loyalty-head-start-failed")).toHaveLength(1);
   });
 
-  // FAILS ON REVERT: keep two tiles to a line whatever they need, or let a sum wrap.
-  it("tiles take a whole line when a word or sum needs it, and money shrinks before it splits", async () => {
+  // FAILS ON REVERT: ignore the reader's text size, keep two tiles to a line whatever they need, or let a sum split.
+  it("tiles take a whole line when a word or sum needs it at this text size, and money shrinks before it splits", async () => {
     const { StyleSheet } = jest.requireActual("react-native");
     const style = (node: Found): Record<string, any> => StyleSheet.flatten(node.props.style);
-    const tiles = (): Record<string, any>[] =>
-      byId("loyalty-stats")[0].children.filter((node): node is Found => typeof node !== "string").flatMap((node) => node.type === "View" ? [] : node.children as Found[]).map(style).filter((tile) => tile.flexBasis !== undefined);
-    const lay = async (node: Found, width: number): Promise<void> => {
-      await act(async () => node.props.onLayout({ nativeEvent: { layout: { width } } }));
+    const before = { ...mockWindow };
+    const lay = (width: number): Promise<void> =>
+      act(async () => byId("loyalty-stats")[0].props.onLayout({ nativeEvent: { layout: { width } } }));
+    const at = async (width: number, fontScale: number): Promise<void> => {
+      Object.assign(mockWindow, { width, fontScale });
+      await lay(1);
+      await lay(width - 32);
     };
-    const measured = (): Found[] => screen.root.findAll((node) => node.type === "Text" && node.props.onLayout !== undefined);
-    await lay(byId("loyalty-stats")[0], 288);
-    for (const node of measured()) await lay(node, 80);
-    const usual = tiles();
-    expect(usual).toHaveLength(4);
-    for (const tile of usual) expect(tile.flexBasis).toBe("46%");
-    // Each word is measured on its own line, whatever the language.
-    expect(measured()[1].children[0]).toBe("people\ncollecting");
-
-    await lay(measured()[1], 150);
-    for (const tile of tiles()) expect(tile.flexBasis).toBe("100%");
-
-    const sum = measured()[6];
-    const shown = (): Found => screen.root.findAll((node) => node.type === "Text" && node.props.onLayout === undefined && node.children[0] === sum.children[0])[0];
-    const size = style(shown()).fontSize;
-    await lay(sum, 508);
-    expect(style(shown()).fontSize).toBeCloseTo((size * 254) / 508);
+    const tiles = (): Found[] => (byId("loyalty-stats")[0].children as Found[]).flatMap((node) => node.type === "View" ? [node] : (node.children as Found[]));
+    const basis = (): unknown[] => tiles().map((tile) => style(tile).flexBasis);
+    const money = (): number =>
+      style(screen.root.findAll((node) => node.type === "Text" && node.children[0] === "$126")[0]).fontSize;
+    try {
+      await at(375, 1);
+      expect(basis()).toEqual(["46%", "46%", "46%", "46%"]);
+      const usual = money();
+      // The sums still fit side by side here, but "collecting" doesn't.
+      await at(320, 1);
+      expect(basis()).toEqual(["46%", "46%", "46%", "46%"]);
+      await at(320, 1.35);
+      expect(basis()).toEqual(["100%", "100%", "100%", "100%"]);
+      // The largest text on a phone: one tile to a line, and no word is wider than its tile.
+      await at(375, 3.1);
+      expect(basis()).toEqual(["100%", "100%", "100%", "100%"]);
+      expect(money()).toBe(usual);
+      // A narrower one: the sum itself gets smaller.
+      await at(240, 3.1);
+      expect(money()).toBeLessThan(usual);
+    } finally {
+      Object.assign(mockWindow, before);
+    }
   });
 
   it("a look of its own that hangs fails the same way", async () => {

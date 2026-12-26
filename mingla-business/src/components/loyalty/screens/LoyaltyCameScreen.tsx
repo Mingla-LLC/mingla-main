@@ -9,7 +9,7 @@ import { loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { ListGroup, ProgramButton, ProgramLoading, ProgramScreen, SectionLabel } from "../../programs/ProgramKit";
 import { Button } from "../../ui/Button";
 import { wholeEnding } from "../../ui/Words";
-import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
+import { loyaltyText, Note, Problem, Row, sayDone, usePull } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import { count, localToday, loyaltyDay, people } from "../loyaltyWords";
 
@@ -29,6 +29,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
   const tick = useTickLoyaltyAttendance(brandId ?? "none", eventId ?? "none");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const today = localToday();
+  const pull = usePull(query.refetch);
   const list = latestOf(query);
   const open = list?.guests.filter(canTick) ?? [];
   const rest = list?.guests.filter((guest) => !canTick(guest)) ?? [];
@@ -46,8 +47,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
     <ProgramScreen
       title="Who came?"
       fallback={brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing"}
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      {...pull}
       testID="loyalty-came-screen"
       footer={
         open.length > 0 ? (

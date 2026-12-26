@@ -2,14 +2,15 @@
  * #5022 — set up or change one program. Every number on this page comes from the
  * server's sums; this page only asks the questions.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind, LoyaltyQuote, LoyaltySaved } from "@mingla/loyalty-contract";
 
 import { space } from "../../../constants/designSystem";
 import { latestOf, useLoyaltyHostCard, useLoyaltyQuote, useSaveLoyaltyProgram } from "../../../hooks/useLoyaltyHost";
 import { useResponsiveLayout } from "../../../hooks/useResponsiveLayout";
+import { useUnsavedChangesGuard } from "../../../hooks/useUnsavedChangesGuard";
 import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { programMoney } from "../../../utils/creatorProgramFormat";
 import {
@@ -77,7 +78,10 @@ export default function LoyaltyEditScreen(): React.ReactElement {
 
   const ended = program?.stage === "closing" || program?.stage === "closed";
 
-  if (card && brandId && card.can.edit && card.on && !already && !ended && (program || !programId)) {
+  // What was just saved is on the card before this page has gone: keep the form up till then.
+  const saving = useRef(false);
+
+  if (card && brandId && (saving.current || (card.can.edit && card.on && !already && !ended && (program || !programId)))) {
     return (
       <EditForm
         key={program?.programId ?? kind}
@@ -85,6 +89,7 @@ export default function LoyaltyEditScreen(): React.ReactElement {
         programId={programId}
         kind={program?.kind ?? kind}
         readCard={() => void query.refetch()}
+        saving={saving}
       />
     );
   }
@@ -118,12 +123,15 @@ function EditForm({
   programId,
   kind,
   readCard,
+  saving,
 }: {
   card: LoyaltyHostCard;
   programId: string | null;
   kind: LoyaltyProgramKind;
   /** What people spend may have changed since the card was read. */
   readCard: () => void;
+  /** Set while a save is on its way. */
+  saving: React.MutableRefObject<boolean>;
 }): React.ReactElement {
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
@@ -158,6 +166,16 @@ function EditForm({
   const askAgain = gap === null && !settling && quote.error !== null && canTryAgain(quote.error);
   const back = programId ? loyaltyHref.program(card.brandId, programId) : loyaltyHref.card(card.brandId);
   const leave = (): void => (router.canGoBack() ? router.back() : router.replace(back as never));
+  const askToLeave = (): void => (dirty ? setLeaving(true) : leave());
+  // Android back, a browser reload and a switch of brand ask too. An iPhone's
+  // edge swipe can't be asked, so it waits until there's nothing to lose.
+  useUnsavedChangesGuard({ dirty, onRequestLeave: askToLeave });
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (!dirty) return undefined;
+    navigation.setOptions({ gestureEnabled: false });
+    return () => navigation.setOptions({ gestureEnabled: true });
+  }, [navigation, dirty]);
 
   const put = (next: Partial<ProgramForm>): void => {
     if (save.error) save.reset();
@@ -176,6 +194,7 @@ function EditForm({
     else router.replace(loyaltyHref.program(card.brandId, answer.program.programId) as never);
   };
   const send = (preview: boolean): void => {
+    saving.current = !preview;
     save.mutate(
       { draft: draftOf(form), expected: start.version, preview },
       {
@@ -183,6 +202,9 @@ function EditForm({
           if (answer.saved) finish(answer);
           else if (answer.better.length + answer.worse.length === 0) send(false);
           else setChange(answer);
+        },
+        onError: () => {
+          saving.current = false;
         },
       },
     );
@@ -384,7 +406,7 @@ function EditForm({
       title={programId ? `Edit ${kindName(form.kind)}` : `Add ${kindName(form.kind)}`}
       fallback={back}
       desktopWidth="detail"
-      onBack={() => (dirty ? setLeaving(true) : leave())}
+      onBack={askToLeave}
       testID="loyalty-edit-screen"
       footer={
         <>

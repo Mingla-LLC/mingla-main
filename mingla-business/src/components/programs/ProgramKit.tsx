@@ -168,7 +168,7 @@ function KeyboardDone(): React.ReactElement {
       hitSlop={8}
       style={styles.done}
     >
-      <Text style={styles.doneText}>Done</Text>
+      <Text style={styles.doneText} maxFontSizeMultiplier={1.6}>Done</Text>
     </Pressable>
   );
 }

@@ -225,10 +225,10 @@ function CardBody({
         <>
           <StatGrid
             items={[
-              { value: card.people.toLocaleString("en-US"), label: "people collecting" },
-              { value: card.rewardsGiven.toLocaleString("en-US"), label: "rewards given" },
-              { value: card.rewardsOwed.toLocaleString("en-US"), label: "rewards you owe" },
-              { value: programMoney(card.owedWorthMinor, card.currency), label: "what they’re worth" },
+              { value: card.people.toLocaleString("en-US"), label: card.people === 1 ? "person collecting" : "people collecting" },
+              { value: card.rewardsGiven.toLocaleString("en-US"), label: card.rewardsGiven === 1 ? "reward given" : "rewards given" },
+              { value: card.rewardsOwed.toLocaleString("en-US"), label: card.rewardsOwed === 1 ? "reward you owe" : "rewards you owe" },
+              { value: programMoney(card.owedWorthMinor, card.currency), label: card.rewardsOwed === 1 ? "what it’s worth" : "what they’re worth" },
             ]}
           />
           <OverThirtyNote card={card} onOpen={onWhy} />

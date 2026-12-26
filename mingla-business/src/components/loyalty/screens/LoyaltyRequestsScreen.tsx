@@ -11,7 +11,7 @@ import { Card, ListGroup, ProgramLoading, ProgramScreen, SectionLabel } from "..
 import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
 import { wholeEnding } from "../../ui/Words";
-import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
+import { loyaltyText, Note, Problem, Row, sayDone, usePull } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import { localToday, loyaltyDay } from "../loyaltyWords";
 
@@ -21,6 +21,7 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
   const query = useLoyaltyRequests(brandId);
   const answer = useAnswerLoyaltyRequest(brandId ?? "none");
   useRefreshOnFocus(query.refetch);
+  const pull = usePull(query.refetch);
   const today = localToday();
   const list = latestOf(query);
   const open = list?.filter((row) => row.answer === null) ?? [];
@@ -43,8 +44,7 @@ export default function LoyaltyRequestsScreen(): React.ReactElement {
     <ProgramScreen
       title="Missing stamps"
       fallback={brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing"}
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      {...pull}
       testID="loyalty-requests-screen"
     >
       {!list ? (

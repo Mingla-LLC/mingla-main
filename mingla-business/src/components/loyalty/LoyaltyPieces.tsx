@@ -3,12 +3,13 @@
  * reward's name, a guest's name or a sum is never cut short.
  */
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { LoyaltyHostCard, LoyaltyHostProgram } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { LoyaltyRefusedError, loyaltyProblemWords } from "../../services/loyaltyHostService";
 import { ProgramButton, ProgramEmpty, StatusTag, type StatusTagTone } from "../programs/ProgramKit";
+import { PROGRAM_GUTTER } from "../programs/programLayout";
 import { ProgramSheet } from "../programs/ProgramSheet";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
@@ -97,55 +98,70 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
   );
 }
 
-/** Each word on its own line, so the block is as wide as the longest. */
-const longestWord = (text: string): string => text.split(/\s+/).join("\n");
+/** Letters and numbers as shares of their size: rounded up, so nothing is ever a hair too wide. */
+const wide = (text: string, size: number): number =>
+  [...text].reduce((sum, letter) => sum + (/[.,:’' ]/.test(letter) ? 0.32 : /[mwMW₦%]/.test(letter) ? 0.9 : 0.62), 0) * size;
+
+const TILE_EDGES = 2 * space[4] + 2;
 
 /**
- * Two tiles to a line, or one when a sum or a word is too wide for half a line.
+ * Two tiles to a line, or one when a word or a sum wouldn't fit in half of it at
+ * the reader's text size. Worked out from the words, so the first draw is right.
  * A sum wider than a whole line gets smaller: money never splits.
  */
 export function StatGrid({ items }: { items: { value: string; label: string }[] }): React.ReactElement {
+  const { width: screen, fontScale } = useWindowDimensions();
   const [width, setWidth] = useState(0);
-  const [needs, setNeeds] = useState<Record<string, number>>({});
-  const need = (key: string) => (event: LayoutChangeEvent) => {
-    const wide = Math.ceil(event.nativeEvent.layout.width);
-    setNeeds((now) => (now[key] === wide ? now : { ...now, [key]: wide }));
-  };
-  const inside = (tile: number): number => tile - 2 * space[4] - 2;
-  const half = inside((width - space[2]) / 2);
-  const single = width > 0 && items.some((item) => Math.max(needs[item.value] ?? 0, needs[item.label] ?? 0) > half && item.value.length <= 8);
+  const line = width > 0 ? width : Math.max(0, screen - 2 * PROGRAM_GUTTER);
+  const long = (value: string): boolean => value.length > 8;
+  const most = Math.max(
+    ...items.map(({ value, label }) =>
+      Math.max(
+        long(value) ? 0 : wide(value, type.stat.fontSize * fontScale),
+        ...label.split(" ").map((word) => wide(word, type.small.fontSize * fontScale)),
+      ),
+    ),
+  );
+  const single = most > (line - space[2]) / 2 - TILE_EDGES;
   const shrink = (value: string): object | null => {
-    const wide = needs[value] ?? 0;
-    if (width === 0 || wide <= inside(width)) return null;
-    const by = inside(width) / wide;
-    return { fontSize: type.stat.fontSize * by, lineHeight: type.stat.lineHeight * by };
+    const by = (line - TILE_EDGES) / wide(value, type.stat.fontSize * fontScale);
+    return by >= 1 ? null : { fontSize: type.stat.fontSize * by, lineHeight: type.stat.lineHeight * by };
   };
   return (
     <View style={styles.grid} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} testID="loyalty-stats">
-      {items.map((item) => (
-        <GlassCard
-          key={item.label}
-          variant="base"
-          radius="lg"
-          padding={space[4]}
-          style={[styles.gridCell, single || item.value.length > 8 ? styles.gridWide : null]}
-        >
-          <View accessible accessibilityLabel={`${item.label}: ${item.value}`}>
-            <Text style={[styles.gridValue, shrink(item.value)]}>{item.value}</Text>
-            <Text style={styles.gridLabel}>{item.label}</Text>
-          </View>
-        </GlassCard>
-      ))}
-      <View style={styles.gridNeeds} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-        {items.map((item) => (
-          <View key={item.label} style={styles.gridNeed}>
-            <Text style={styles.gridValue} onLayout={need(item.value)}>{item.value}</Text>
-            <Text style={styles.gridLabel} onLayout={need(item.label)}>{longestWord(item.label)}</Text>
-          </View>
-        ))}
-      </View>
+      {items.map((item) => {
+        const alone = single || long(item.value);
+        return (
+          <GlassCard
+            key={item.label}
+            variant="base"
+            radius="lg"
+            padding={space[4]}
+            // Side by side, both are as tall as the taller one.
+            fillHeight={!alone}
+            style={alone ? styles.gridWide : styles.gridCell}
+          >
+            <View accessible accessibilityLabel={`${item.label}: ${item.value}`}>
+              <Text style={[styles.gridValue, shrink(item.value)]}>{item.value}</Text>
+              <Text style={styles.gridLabel}>{item.label}</Text>
+            </View>
+          </GlassCard>
+        );
+      })}
     </View>
   );
+}
+
+/** The spinner belongs to a pull. Every other look is quiet, so the page never jumps. */
+export function usePull(refetch: () => Promise<unknown>): { refreshing: boolean; onRefresh: () => void } {
+  const [refreshing, setRefreshing] = useState(false);
+  return {
+    refreshing,
+    onRefresh: () => {
+      setRefreshing(true);
+      void refetch().finally(() => setRefreshing(false));
+    },
+  };
 }
 
 export function Row({
@@ -334,14 +350,12 @@ const styles = StyleSheet.create({
   faceDeal: { ...type.small, color: color.textOnPhoto2, flexShrink: 1 },
   dots: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   dot: { width: 18, height: 18, borderRadius: radius.full, borderWidth: 1.5, borderColor: color.textOnPhoto2 },
-  bar: { height: 8, borderRadius: radius.full, backgroundColor: color.fill.pager },
+  /** Empty, like the dots: a filled one would say the card is full. */
+  bar: { height: 10, borderRadius: radius.full, borderWidth: 1.5, borderColor: color.textOnPhoto2 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  gridCell: { flexGrow: 1, flexBasis: "46%", minWidth: 128 },
+  gridCell: { flexGrow: 1, flexShrink: 1, flexBasis: "46%", minWidth: 128 },
   /** A long sum gets a line to itself, so its digits never break apart. */
-  gridWide: { flexBasis: "100%" },
-  /** Never seen: how wide each sum and word wants to be. */
-  gridNeeds: { position: "absolute", top: 0, left: 0, width: 4000, height: 0, opacity: 0, overflow: "hidden" },
-  gridNeed: { alignItems: "flex-start" },
+  gridWide: { flexGrow: 1, flexBasis: "100%" },
   gridValue: { ...type.stat, color: color.text1, fontVariant: ["tabular-nums"] },
   gridLabel: { ...type.small, color: color.text2 },
   row: { flexDirection: "row", alignItems: "center", gap: space[3], paddingVertical: space[3], minHeight: 56 },

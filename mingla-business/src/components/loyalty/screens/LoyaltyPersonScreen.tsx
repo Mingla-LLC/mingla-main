@@ -21,7 +21,7 @@ import { Button } from "../../ui/Button";
 import { DateField } from "../../ui/DateField";
 import { wholeEnding } from "../../ui/Words";
 import { WordsField } from "../LoyaltyFields";
-import { LoyaltySheet, loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
+import { LoyaltySheet, loyaltyText, Note, Problem, Row, sayDone, usePull } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import {
   count,
@@ -50,6 +50,7 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
   const card = latestOf(useLoyaltyHostCard(brandId));
   const [fixing, setFixing] = useState<{ action: "add" | "remove"; on: string } | null>(null);
   useRefreshOnFocus(query.refetch);
+  const pull = usePull(query.refetch);
   const person = latestOf(query);
   const canFix = card?.can.fix === true;
 
@@ -57,8 +58,7 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
     <ProgramScreen
       title="Regular"
       fallback={brandId ? loyaltyHref.regulars(brandId) : "/(tabs)/marketing"}
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      {...pull}
       testID="loyalty-person-screen"
       footer={
         person && canFix ? (
@@ -110,7 +110,7 @@ function PersonBody({
         <Text style={styles.name} accessibilityRole="header">
           {person.name}
         </Text>
-        <Text style={loyaltyText.soft}>
+        <Text style={[loyaltyText.soft, styles.middle]}>
           {`${count(person.visits, "visit", "visits")}${person.firstVisitOn ? ` · first came in ${loyaltyMonth(person.firstVisitOn, today)}` : ""}`}
         </Text>
       </View>
@@ -284,6 +284,7 @@ function VisitSheet({
 const styles = StyleSheet.create({
   head: { alignItems: "center", gap: space[1], paddingVertical: space[3] },
   name: { ...type.h1, color: color.text1, textAlign: "center", paddingTop: space[2] },
+  middle: { textAlign: "center" },
   field: { gap: space[1] },
   stamps: { flexDirection: "row", flexWrap: "wrap", gap: space[2], paddingTop: space[1] },
   stamp: {

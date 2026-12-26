@@ -16,6 +16,7 @@ import {
   holdEnding,
   loyaltyDay,
   loyaltyMoment,
+  quietWords,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -30,6 +31,7 @@ import {
   LoyaltyPage,
   LoyaltySection,
   LoyaltySignIn,
+  useLoyaltyTop,
   useLoyaltyWords,
 } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -139,7 +141,9 @@ function CardBody({
   const router = useRouter();
   const [choice, setChoice] = useState<UseChoice | null>(null);
   const [notGiven, setNotGiven] = useState<LoyaltyGuestReward | null>(null);
-  const [told, setTold] = useState(false);
+  /** Where "I didn't get it" was tapped, so the thanks shows right there. */
+  const tappedAt = useRef<string | null>(null);
+  const [told, setTold] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [allVisits, setAllVisits] = useState(false);
   const ended = useHoldEnding(card);
@@ -149,6 +153,14 @@ function CardBody({
   const moment = (iso: string): string => loyaltyMoment(iso, locale, year);
 
   const held = card.rewards.find(isHeld) ?? null;
+  // They may have tapped "Use" far down the page: the countdown opens in full view.
+  const heldId = held?.rewardId ?? null;
+  const toTop = useLoyaltyTop();
+  useEffect(() => {
+    if (heldId !== null) toTop();
+  }, [heldId, toTop]);
+  const quiet = quietWords(card);
+  const thanks = <LoyaltyNote live body={t("notGivenSent")} />;
   const stopped = card.hostLeft || card.paused;
   const ready = card.rewards.filter((reward) => reward.state === "ready");
   const past = card.rewards.filter(
@@ -176,17 +188,20 @@ function CardBody({
           serverNow={card.now}
         />
       ) : ended !== null ? (
-        <EndingNote
-          card={card}
-          ended={ended}
-          onNotGiven={() =>
-            setNotGiven(
-              card.rewards.find((reward) => reward.rewardId === ended.reward.rewardId) ?? null,
-            )
-          }
-        />
+        <>
+          <EndingNote
+            card={card}
+            ended={ended}
+            onNotGiven={() => {
+              tappedAt.current = "top";
+              setNotGiven(
+                card.rewards.find((reward) => reward.rewardId === ended.reward.rewardId) ?? null,
+              );
+            }}
+          />
+          {told === "top" ? thanks : null}
+        </>
       ) : null}
-      {told ? <LoyaltyNote live body={t("notGivenSent")} /> : null}
 
       {card.hostLeft ? (
         <LoyaltyNote title={t("hostLeft")} body={t("hostLeftBody")} />
@@ -273,9 +288,9 @@ function CardBody({
         ) : null}
       </LoyaltySection>
 
-      {card.quietEndsOn !== null && !stopped ? (
+      {quiet !== null && !stopped ? (
         <Text style={[styles.quiet, { color: c.textSoft }]}>
-          {t("quietEnd", { date: day(card.quietEndsOn) })}
+          {t(quiet.key, { date: day(quiet.on) })}
         </Text>
       ) : null}
 
@@ -291,10 +306,17 @@ function CardBody({
                   : t("endedOn", { date: moment(reward.expiresAt) })
               }
               action={
-                reward.canSayMissing && online
-                  ? { label: t("notGiven"), onPress: () => setNotGiven(reward) }
+                reward.canSayMissing && online && told !== reward.rewardId
+                  ? {
+                      label: t("notGiven"),
+                      onPress: () => {
+                        tappedAt.current = reward.rewardId;
+                        setNotGiven(reward);
+                      },
+                    }
                   : undefined
               }
+              note={told === reward.rewardId ? thanks : undefined}
             />
           ))}
         </LoyaltySection>
@@ -352,7 +374,7 @@ function CardBody({
         cardId={card.cardId}
         onClose={(sent) => {
           setNotGiven(null);
-          if (sent) setTold(true);
+          if (sent) setTold(tappedAt.current);
         }}
         reward={notGiven}
         userId={userId}
@@ -446,6 +468,7 @@ function RewardRow({
   disabled = false,
   onUse,
   action,
+  note,
 }: {
   title: string;
   body?: string;
@@ -453,6 +476,8 @@ function RewardRow({
   disabled?: boolean;
   onUse?: () => void;
   action?: { label: string; onPress: () => void };
+  /** Under the row, across its whole width. */
+  note?: React.ReactNode;
 }): React.ReactElement {
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
@@ -485,6 +510,7 @@ function RewardRow({
           spoken={t("useSpoken", { reward: title })}
         />
       ) : null}
+      {note ? <View style={styles.rowNote}>{note}</View> : null}
     </View>
   );
 }
@@ -530,6 +556,7 @@ const styles = StyleSheet.create({
   },
   // Wide enough to read: a long button in another language drops underneath.
   rewardWords: { flexGrow: 1, flexShrink: 1 },
+  rowNote: { marginBottom: -12, width: "100%" },
   title: { flexShrink: 1, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   body: { flexShrink: 1, fontSize: 15, lineHeight: 21 },
   link: { alignSelf: "flex-start", justifyContent: "center", minHeight: 36 },
