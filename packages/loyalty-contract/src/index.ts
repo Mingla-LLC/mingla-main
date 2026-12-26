@@ -119,7 +119,7 @@ export interface LoyaltyCardRow {
   /** The program `line` is about, and where they are on it. All null once nothing is running. */
   kind: LoyaltyProgramKind | null
   have: number | null
-  /** The part of `have` set aside for a reward waiting to be handed over: 0 when none. Something can be used only when have - held >= need. */
+  /** What is set aside for a reward waiting to be handed over: 0 when none, and more than `have` when a refund came after. */
   held?: number
   need: number | null
 }
@@ -137,10 +137,13 @@ export interface LoyaltyGuestProgram {
   programId: string
   kind: LoyaltyProgramKind
   stage: 'live' | 'stopped' | 'closing' | 'closed'
-  /** Stamps in this round, or points. Never below 0. */
+  /** Stamps in this round, or every point they have, held ones too. Never below 0. The same number as on the list of cards and the event page. */
   have: number
+  /** What is set aside for a reward waiting to be handed over: 0 when none, and more than `have` when a refund came after. */
+  held?: number
   /** Visits needed, or the nearest reward's price. */
   need: number
+  /** What is still missing before one more can be used. Points that are held don't count. */
   toGo: number
   round: number
   stampDays: string[]
@@ -224,8 +227,9 @@ export interface LoyaltyOffer {
   /** Does the event you asked about count? True when no event was sent. */
   counts: boolean
   /**
-   * `have` is everything they have, and `held` the part of it set aside for a reward waiting to be
-   * handed over (0 when none): it is ready to use only when have - held >= need.
+   * `have` is everything they have, and `held` what is set aside for a reward waiting to be handed
+   * over: 0 when none, and more than `have` when a refund came after. One more is ready to use only
+   * when have - held >= need.
    * rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`.
    */
   mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; held?: number; need: number; rewardTitle?: string | null } | null
@@ -383,6 +387,7 @@ export interface LoyaltyPerson {
   firstVisitOn: string | null
   lastVisitOn: string | null
   rewardsReady: number
+  /** `have` is everything they have, held points too: the number the guest sees. */
   programs: { programId: string; kind: LoyaltyProgramKind; round: number; have: number; need: number }[]
 }
 export interface LoyaltyPersonDetail extends LoyaltyPerson {
@@ -456,6 +461,7 @@ export interface LoyaltyDoorCard {
   name: string | null
   /** "Stamp 4 of 6", "+25 points, 210 in all" */
   lines: string[]
+  /** `have` is everything they have, held points too. */
   programs: { programId: string; kind: LoyaltyProgramKind; added: number; have: number; need: number }[]
   rewards: {
     rewardId: string

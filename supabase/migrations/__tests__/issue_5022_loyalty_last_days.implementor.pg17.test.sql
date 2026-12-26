@@ -28,9 +28,10 @@
 -- round and L-CLOSED fails; share one answer in loyalty_night_guests between
 -- guests checked in on different sides of a date and G-RANDOM fails; say
 -- anything of its own about a block and Y-WHY fails; take what is on hold off
--- the event page's points and P-HELD fails; leave held out of the event page
--- or the list of cards and P-THREE fails; tell who ended a request by
--- answered_by and L-ENDED fails.
+-- the event page's points and P-HELD fails; leave held out of the event page,
+-- the list of cards or the card, or send only what is still there as held, and
+-- P-THREE and P-REFUND fail; count held points in the card's toGo or its choices
+-- and P-REFUND fails; tell who ended a request by answered_by and L-ENDED fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-WHOLE-LAST-DAY | issue #5022 | a last day to earn, use or keep something is never over before that day ends in the host's time zone, an event that began on or before it still counts past midnight, and every screen is sent the same plain date (this whole suite)
 
@@ -527,13 +528,13 @@ BEGIN
 END $t$;
 
 -- ── Points while a reward is held ───────────────────────────────────────────
--- One guest on the event page, the list of cards and the card: everything they have, what is set aside, whether enough is left for one more; the
--- card sends what can be spent, so what is on hold is added back; then whether any reward can be used, and what the first two say.
+-- One guest on the event page, the list of cards and the card: everything they have, what is set aside, whether enough is left for one more;
+-- then whether any reward can be used, and what the first two say.
 CREATE FUNCTION pg_temp.three(p_who text, p_brand text, p_kind text DEFAULT 'points') RETURNS text LANGUAGE sql AS $f$
   SELECT concat_ws(' | ', concat_ws(' ', m->>'have', m->>'held', (m->>'have')::bigint - (m->>'held')::bigint >= (m->>'need')::bigint), concat_ws(' ', w->>'have', w->>'held', (w->>'have')::bigint - (w->>'held')::bigint >= (w->>'need')::bigint),
-      concat_ws(' ', (x->>'have')::bigint + h.held, h.held, (x->>'have')::bigint >= (x->>'need')::bigint), (SELECT bool_or((y->>'canUse')::boolean) FROM jsonb_array_elements(c->'pointsChoices') y), m->>'line', w->>'line')
+      concat_ws(' ', x->>'have', x->>'held', (x->>'have')::bigint - (x->>'held')::bigint >= (x->>'need')::bigint), (SELECT bool_or((y->>'canUse')::boolean) FROM jsonb_array_elements(c->'pointsChoices') y), m->>'line', w->>'line')
     FROM (SELECT pg_temp.as_a(p_who, format('public.loyalty_offer(%L)', pg_temp.u(p_brand)))->'offer'->'mine' AS m, pg_temp.as_a(p_who, 'public.my_loyalty_cards()')->'cards'->0 AS w, pg_temp.as_a(p_who, format('public.loyalty_card(%L)', pg_temp.card(p_brand)))->'card' AS c) q
-    CROSS JOIN LATERAL jsonb_array_elements(c->'programs') x CROSS JOIN LATERAL (SELECT COALESCE(sum((y->>'pointsPrice')::bigint), 0) AS held FROM jsonb_array_elements(c->'rewards') y WHERE y->>'state' = 'held') h WHERE x->>'kind' = p_kind $f$;
+    CROSS JOIN LATERAL jsonb_array_elements(c->'programs') x WHERE x->>'kind' = p_kind $f$;
 DO $t$
 DECLARE g uuid; v_use text; r jsonb; c jsonb; m jsonb;
 BEGIN
@@ -548,8 +549,8 @@ BEGIN
   r := pg_temp.as_a('pat', split_part(v_use, '|', 1))->'reward';
   m := pg_temp.as_a('pat', format('public.loyalty_offer(%L, %L)', pg_temp.u('pt'), pg_temp.u('pte')))->'offer'->'mine';
   c := pg_temp.as_a('pat', format('public.loyalty_card(%L)', pg_temp.card('pt')))->'card';
-  PERFORM pg_temp.eq('P-HELD event page, card with what is on hold, and host agree', concat_ws(' / ', r->>'state', m->>'have', m->>'line',
-      (c->'programs'->0->>'have')::bigint + (SELECT sum((x->>'pointsPrice')::bigint) FROM jsonb_array_elements(c->'rewards') x WHERE x->>'state' = 'held'),
+  PERFORM pg_temp.eq('P-HELD event page, card and host agree', concat_ws(' / ', r->>'state', m->>'have', m->>'line',
+      c->'programs'->0->>'have',
       pg_temp.as_a('pt_owner', format('public.loyalty_people(%L, p_holder_id => %L)', pg_temp.u('pt'), pg_temp.holder('pt', 'pat')))->'person'->'programs'->0->>'have'), 'held / 950 / 950 points / 950 / 950');
   PERFORM pg_temp.eq('P-HELD a second one still can''t be used', (SELECT bool_or((x->>'canUse')::boolean) FROM jsonb_array_elements(c->'pointsChoices') x) || ' ' || pg_temp.code(pg_temp.as_a('pat', split_part(v_use, '|', 2))) || ' ' || (SELECT count(*) FROM public.loyalty_rewards WHERE program_id = g AND state = 'held') || ' ' || public.loyalty_can_spend((SELECT id FROM public.loyalty_balances WHERE program_id = g)), 'false already_held 1 50');
   -- Nor when the guest isn't stopped by the hold itself, only by the points on it.
@@ -563,6 +564,47 @@ BEGIN
   PERFORM pg_temp.brand('ps'); PERFORM pg_temp.live('ps', pg_temp.draft('visits', 3)); PERFORM pg_temp.person('sid'); PERFORM pg_temp.stamps('ps', 'sid', 4);
   PERFORM pg_temp.use('sid', pg_temp.reward('ps', 'sid'));
   PERFORM pg_temp.eq('P-THREE stamps', (SELECT state FROM public.loyalty_rewards WHERE id = pg_temp.reward('ps', 'sid')) || ' ' || pg_temp.three('sid', 'ps', 'visits'), 'held 1 0 f | 1 0 f | 1 0 f | 1 of 3 visits | Show this at the door');
+  -- Once nothing is running there is no balance to send, and still nothing held.
+  UPDATE public.loyalty_rewards SET state = 'expired', held_until = NULL WHERE program_id = pg_temp.prog('ps', 'visits'); UPDATE public.loyalty_programs SET stage = 'closed', closing_at = now(), last_earn_at = now(), last_use_at = now() WHERE id = pg_temp.prog('ps', 'visits');
+  r := pg_temp.as_a('sid', 'public.my_loyalty_cards()')->'cards'->0;
+  PERFORM pg_temp.eq('P-THREE all over', concat_ws(' ', r->>'state', COALESCE(r->>'have', 'none'), r->>'held'), 'closed none 0');
+END $t$;
+
+-- A refund while a reward is held leaves fewer points than it costs. Everyone is
+-- sent what is really there, nothing else can be used, and the reward can't be
+-- handed over; let go or run out, what is left can be used again.
+DO $t$
+DECLARE g uuid; v_use text[]; v_held uuid; v_host text; w text;
+BEGIN
+  PERFORM pg_temp.brand('pr'); PERFORM pg_temp.live('pr', pg_temp.draft('points', NULL, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free bottle","worthMinor":2000,"price":150},{"key":null,"kind":"item","title":"A free soda","worthMinor":300,"price":40}]}'));
+  PERFORM pg_temp.event('pre', 'pr', interval '1 hour', 10000); g := pg_temp.prog('pr', 'points');
+  SELECT array_agg(format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', g, x.value->>'key') ORDER BY (x.value->>'price')::bigint DESC) INTO v_use FROM public.loyalty_program_versions v, jsonb_array_elements(v.rewards) x WHERE v.program_id = g AND v.status = 'live';
+  FOREACH w IN ARRAY ARRAY['rae','rio','ria'] LOOP
+    PERFORM pg_temp.person(w); PERFORM pg_temp.buy(w || 'o', 'pre', w, 2, 10000); PERFORM pg_temp.come(w || 'o1'); PERFORM pg_temp.come(w || 'o2'); PERFORM pg_temp.work();
+    v_held := (pg_temp.as_a(w, v_use[1])->'reward'->>'rewardId')::uuid;
+    PERFORM pg_temp.eq('P-REFUND before ' || w, pg_temp.three(w, 'pr'), '150 150 f | 150 150 f | 150 150 f | f | 150 points | Show this at the door');
+    PERFORM pg_temp.refund(w || 'o', 10000, true, 1); PERFORM pg_temp.work();
+    PERFORM pg_temp.eq('P-REFUND the same balance everywhere ' || w, pg_temp.three(w, 'pr'), '100 150 f | 100 150 f | 100 150 f | f | 100 points | Show this at the door');
+    v_host := concat_ws(' ', pg_temp.as_a('pr_owner', format('public.loyalty_people(%L, p_holder_id => %L)', pg_temp.u('pr'), pg_temp.holder('pr', w)))->'person'->'programs'->0->>'have', pg_temp.door('pr_owner', 'pre', w || 'o1')->'programs'->0->>'have');
+    PERFORM pg_temp.eq('P-REFUND the host and the door too ' || w, v_host, '100 100');
+    PERFORM pg_temp.eq('P-REFUND no second one ' || w, pg_temp.code(pg_temp.as_a(w, v_use[2])) || ' ' || (pg_temp.mine(w, 'pr')->'programs'->0->>'toGo'), 'already_held 40');
+    PERFORM pg_temp.eq('P-REFUND can''t be handed over ' || w, pg_temp.give('pr_owner', 'pre', v_held), 'not_enough_points');
+    PERFORM pg_temp.eq('P-REFUND still held ' || w, (SELECT state FROM public.loyalty_rewards WHERE id = v_held) || ' ' || pg_temp.has('pr', w, 'points'), 'held 100');
+    IF w = 'rae' THEN
+      PERFORM pg_temp.eq('P-REFUND let go', pg_temp.give('pr_owner', 'pre', v_held, 'cant'), 'true');
+      PERFORM pg_temp.eq('P-REFUND let go, nothing lost', (SELECT state FROM public.loyalty_rewards WHERE id = v_held) || ' ' || pg_temp.has('pr', w, 'points'), 'released 100');
+    ELSIF w = 'rio' THEN UPDATE public.loyalty_rewards SET held_until = now() - interval '1 second' WHERE id = v_held;
+    ELSE
+      -- Points earned since bring it back within reach: it can be handed over after all.
+      PERFORM pg_temp.buy('riaq', 'pre', 'ria', 1, 5000); PERFORM pg_temp.come('riaq1'); PERFORM pg_temp.work();
+      PERFORM pg_temp.eq('P-REFUND earned again', pg_temp.has('pr', 'ria', 'points') || ' ' || pg_temp.give('pr_owner', 'pre', v_held), '150 true');
+      PERFORM pg_temp.eq('P-REFUND handed over', pg_temp.three('ria', 'pr'), '0 0 f | 0 0 f | 0 0 f | f | 0 points | 40 points to go');
+      CONTINUE;
+    END IF;
+    PERFORM pg_temp.eq('P-REFUND after ' || w, pg_temp.three(w, 'pr'), '100 0 t | 100 0 t | 100 0 t | t | 100 points | Ready to use');
+    PERFORM pg_temp.eq('P-REFUND what is left can be used ' || w, pg_temp.code(pg_temp.as_a(w, v_use[2])), 'true');
+    PERFORM pg_temp.eq('P-REFUND a smaller one held ' || w, pg_temp.three(w, 'pr'), '100 40 t | 100 40 t | 100 40 t | t | 100 points | Show this at the door');
+  END LOOP;
 END $t$;
 
 -- ── Open questions when a program ends at once, or the host leaves ──────────

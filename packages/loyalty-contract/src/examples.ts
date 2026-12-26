@@ -89,9 +89,9 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
     card: {
       cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', look, currency: 'USD', state: 'collecting', hostLeft: false, paused: false,
       programs: [
-        { programId: VISITS, kind: 'visits', stage: 'live', have: 3, need: 6, toGo: 3, round: 2, stampDays: ['2026-12-04', '2026-12-09', '2026-12-14'],
+        { programId: VISITS, kind: 'visits', stage: 'live', have: 3, held: 0, need: 6, toGo: 3, round: 2, stampDays: ['2026-12-04', '2026-12-09', '2026-12-14'],
           deal: visitsDeal, change: null, lastEarnOn: null, lastUseOn: null },
-        { programId: POINTS, kind: 'points', stage: 'live', have: 210, need: 200, toGo: 0, round: 1, stampDays: [],
+        { programId: POINTS, kind: 'points', stage: 'live', have: 210, held: 0, need: 200, toGo: 0, round: 1, stampDays: [],
           deal: pointsDeal, change: { startsOn: '2027-03-25', deal: pointsLater }, lastEarnOn: null, lastUseOn: null },
       ],
       rewards: [{ ...reward, state: 'used', heldUntil: null, usedOn: '2026-12-14', usedAt: '2026-12-14T21:10:00Z', canSayMissing: true, lastHold: given }],

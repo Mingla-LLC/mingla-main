@@ -40,11 +40,11 @@ BEGIN
   SELECT * INTO h FROM public.loyalty_holders WHERE id = p_holder_id;
   SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
   v_zone := public.loyalty_timezone(c.brand_id);
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', x.id, 'kind', x.kind, 'stage', x.stage, 'have', x.have, 'need', x.need, 'toGo', GREATEST(0, x.need - x.have),
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', x.id, 'kind', x.kind, 'stage', x.stage, 'have', GREATEST(x.amount, 0), 'held', public.loyalty_on_hold(x.balance_id), 'need', x.need, 'toGo', GREATEST(0, x.need - x.free),
       'round', x.round, 'stampDays', x.days, 'deal', x.deal, 'change', x.change,
       'lastEarnOn', public.loyalty_last_on(c.brand_id, x.last_earn_at), 'lastUseOn', public.loyalty_last_on(c.brand_id, x.last_use_at)) ORDER BY x.stage = 'closed', x.kind DESC, x.started_at), '[]')
     INTO v_programs FROM (
-      SELECT g.*, COALESCE(b.round, 1) AS round, CASE WHEN g.kind = 'visits' THEN GREATEST(COALESCE(b.amount, 0), 0) ELSE COALESCE(public.loyalty_can_spend(b.id), 0) END AS have,
+      SELECT g.*, COALESCE(b.round, 1) AS round, b.id AS balance_id, COALESCE(b.amount, 0) AS amount, COALESCE(public.loyalty_can_spend(b.id), 0) AS free,
              CASE WHEN g.kind = 'visits' THEN (d.deal->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(d.deal->'rewards') END AS need, d.deal,
              CASE WHEN g.kind = 'visits' AND b.amount > 0 THEN (SELECT COALESCE(jsonb_agg(y.host_day ORDER BY y.host_day), '[]') FROM (
                SELECT v.host_day FROM public.loyalty_visits v WHERE v.holder_id = h.id AND v.program_id = g.id AND v.stamp_on ORDER BY v.host_day DESC LIMIT b.amount) y) ELSE '[]'::jsonb END AS days,
@@ -106,13 +106,11 @@ BEGIN
       'rewardsReady', r.n, 'toGo', CASE WHEN f.j->>'state' IN ('collecting','closing') THEN (n.p->>'toGo')::bigint END,
       'toGoUnit', CASE WHEN f.j->>'state' IN ('collecting','closing') THEN n.p->>'kind' END,
       'kind', a.p->'kind',
-      -- Everything on the program, as on the event page. The card itself sends what can be spent.
-      'have', (a.p->>'have')::bigint + o.held, 'held', o.held, 'need', a.p->'need')
+      'have', a.p->'have', 'held', COALESCE(a.p->'held', '0'), 'need', a.p->'need')
       ORDER BY f.j->>'state' = 'held' DESC, f.j->>'state' = 'ready' DESC, f.j->>'state' IN ('collecting','closing') DESC,
         (n.p->>'toGo')::numeric / GREATEST((n.p->>'need')::numeric, 1), f.j->>'brandName'), '[]') INTO v_cards
     FROM full_card f LEFT JOIN near n ON n.id = f.id JOIN ready r ON r.id = f.id
-    CROSS JOIN LATERAL (SELECT COALESCE((SELECT x.value FROM jsonb_array_elements(f.j->'programs') x WHERE x.value->>'programId' = r.program), n.p) AS p) a
-    CROSS JOIN LATERAL (SELECT COALESCE((SELECT public.loyalty_on_hold(b.id) FROM public.loyalty_balances b WHERE b.holder_id = f.id AND b.program_id = (a.p->>'programId')::uuid), 0) AS held) o;
+    CROSS JOIN LATERAL (SELECT COALESCE((SELECT x.value FROM jsonb_array_elements(f.j->'programs') x WHERE x.value->>'programId' = r.program), n.p) AS p) a;
   RETURN jsonb_build_object('ok', true, 'cards', v_cards, 'rewardsReady', (SELECT COALESCE(sum((x.value->>'rewardsReady')::bigint), 0) FROM jsonb_array_elements(v_cards) x));
 END $fn$;
 
