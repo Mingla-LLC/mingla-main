@@ -3705,6 +3705,7 @@
         "mingla-business/src/wrappers/SmartScrollView.native.tsx",
         "supabase/migrations/20280724004420_issue_4420_event_location_follows_address_rule.sql",
         "supabase/migrations/20290321104995_issue_4995_published_event_drops_draft_copy.sql",
+        "supabase/migrations/20290323104995_issue_4995_signed_in_event_address_rule.sql",
         "mingla-business/src/constants/eventTaxonomy.ts",
         "supabase/functions/_shared/eventTaxonomy.ts",
         "packages/offering-rendering/taxonomyLabels.ts",
@@ -4487,6 +4488,7 @@
       "capability_key": "rsvp-create",
       "paths": [
         "supabase/migrations/20290321104995_issue_4995_published_event_drops_draft_copy.sql",
+        "supabase/migrations/20290323104995_issue_4995_signed_in_event_address_rule.sql",
         "mingla-business/src/components/event/FoundationRsvpPreview.tsx",
         "mingla-business/src/components/rsvp/RsvpStep7Preview.tsx",
         "packages/offering-rendering/RsvpChipInPanel.tsx",
@@ -6492,6 +6494,7 @@
         "mingla-business/src/hooks/useVenueOrganicInsights.ts",
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
         "supabase/migrations/20290322005023_issue_5023_city_report_repeats.sql",
+        "supabase/migrations/20290324005023_issue_5023_city_report_page_reading.sql",
         "supabase/functions/city-report-worker/index.ts",
         "supabase/functions/_shared/cityReportPages.ts",
         "supabase/functions/_shared/cityReportScan.ts",
