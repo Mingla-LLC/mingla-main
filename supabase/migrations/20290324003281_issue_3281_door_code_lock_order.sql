@@ -1,0 +1,138 @@
+-- issue #3281 bundle 7f-2: a door pay code saved while its trip is edited
+-- never deadlocks, and a date marked cancelled by one column is cancelled by
+-- both.
+--
+-- Found while testing bundle 7f (20290323003281). Saving a door pay code takes
+-- its event first, then the event's dates. Cancelling an event or a date takes
+-- them the same way.
+--
+-- 1. biz_update_live_trip read the event without a lock, moved the master
+--    date, and only then wrote the event. A code saved for the trip in between
+--    held the event and waited for the date; the edit held the date and waited
+--    for the event. PostgreSQL ended one of them with 40P01. A date cancel
+--    could meet the edit the same way.
+--    The edit now takes the event row when it first reads it (FOR NO KEY
+--    UPDATE: it waits for a code being saved and for a cancel, and does not
+--    hold up a checkout's foreign key). An edit that waited for a cancel now
+--    reads the cancelled event and is refused.
+-- 2. A date could carry cancelled_at while its status still said 'active', or
+--    the reverse. No function writes that, but a brand's event manager may
+--    update event_dates through the API. The door (issue_3281_door_sale_closed)
+--    reads either column as cancelled; checkout reads status only, so the two
+--    disagreed. A write that newly sets one now sets the other, so every reader
+--    sees a cancelled date. A row that already disagrees is left as it is, and
+--    so is a date set back to 'active' by hand.
+--    The venue space trigger (issue_4490_event_date_space_claims) fires on a
+--    write that names status. A trigger does not count as naming it, so that
+--    trigger now also fires on a write that names cancelled_at, and the
+--    cancelled date gives its space back.
+--
+-- Not here: biz_delete_host_account takes its brands before their events, so
+-- it can still meet a code being saved (one of the two ends with 40P01). Taking
+-- the events first would instead meet the payout release sweep, which takes a
+-- brand before its events and keeps it across orders. That needs its own change.
+--
+-- Technique: an md5 drift guard, then one fragment found exactly once is
+-- replaced in the live definition (as in 20290321003281). Signature, SECURITY
+-- DEFINER, search_path and grants do not move. Safe before or after the merge:
+-- no app or function calls anything new.
+-- Undo: restore biz_update_live_trip by the md5 below, then
+--   DROP TRIGGER issue_3281_event_date_cancel_in_step ON public.event_dates;
+--   DROP FUNCTION public.issue_3281_event_date_cancel_in_step();
+--   and re-create issue_4490_event_date_space_claims without cancelled_at.
+-- Gate: __tests__/issue_3281_door_code_lock_order.implementor.pg17.test.sql.
+
+BEGIN;
+SET LOCAL lock_timeout = '10s';
+
+DO $drift$
+DECLARE r record; v_actual text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.biz_update_live_trip(uuid,jsonb,text)', 'dff0b62c552ced4c23d6f4005be95f6a')
+  ) v(sig, expected_md5) LOOP
+    SELECT md5(pg_get_functiondef(r.sig::regprocedure)) INTO v_actual;
+    IF v_actual IS DISTINCT FROM r.expected_md5 THEN
+      RAISE EXCEPTION 'issue #3281 door code lock order drift: % expected %, got %', r.sig, r.expected_md5, v_actual;
+    END IF;
+  END LOOP;
+END;
+$drift$;
+
+-- Replace one fragment of a function's live definition. The fragment must be
+-- there exactly once.
+CREATE FUNCTION pg_temp.issue_3281_lock_order_patch(p_signature text, p_old text, p_new text) RETURNS void
+LANGUAGE plpgsql
+AS $patch$
+DECLARE
+  v_def text;
+  v_found integer;
+BEGIN
+  v_def := pg_get_functiondef(p_signature::regprocedure);
+  v_found := (length(v_def) - length(replace(v_def, p_old, ''))) / length(p_old);
+  IF v_found <> 1 THEN
+    RAISE EXCEPTION 'issue #3281 door code lock order shape mismatch: % expected 1 match, found % for [%]', p_signature, v_found, left(p_old, 60);
+  END IF;
+  EXECUTE replace(v_def, p_old, p_new);
+END;
+$patch$;
+
+-- 1. The trip edit takes its event first.
+SELECT pg_temp.issue_3281_lock_order_patch(
+  'public.biz_update_live_trip(uuid,jsonb,text)',
+  $old$  FROM public.events
+  WHERE id = p_event_id
+    AND deleted_at IS NULL;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'trip_not_found');$old$,
+  $new$  FROM public.events
+  WHERE id = p_event_id
+    AND deleted_at IS NULL
+  -- issue #3281: the event before its dates, as a door pay code and a cancel
+  -- take them. Without this the edit held a date and waited for the event.
+  FOR NO KEY UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'trip_not_found');$new$);
+
+-- 2. A date marked cancelled by one column is cancelled by both.
+CREATE OR REPLACE FUNCTION public.issue_3281_event_date_cancel_in_step()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.cancelled_at IS NOT NULL AND NEW.status = 'active'
+     AND (TG_OP = 'INSERT' OR OLD.cancelled_at IS NULL) THEN
+    NEW.status := 'cancelled';
+  ELSIF NEW.status = 'cancelled' AND NEW.cancelled_at IS NULL
+     AND (TG_OP = 'INSERT' OR OLD.status IS DISTINCT FROM 'cancelled') THEN
+    NEW.cancelled_at := pg_catalog.now();
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+COMMENT ON FUNCTION public.issue_3281_event_date_cancel_in_step() IS
+  'issue #3281: a write that newly sets cancelled_at or status = cancelled on an event date sets the other too. Rows that already disagree, and a date set back to active, are left alone.';
+
+REVOKE ALL ON FUNCTION public.issue_3281_event_date_cancel_in_step() FROM PUBLIC, anon, authenticated, service_role;
+
+-- Named to run before issue_3827_capture_edit_notice_dates, so every later
+-- trigger reads the finished row.
+DROP TRIGGER IF EXISTS issue_3281_event_date_cancel_in_step ON public.event_dates;
+CREATE TRIGGER issue_3281_event_date_cancel_in_step
+  BEFORE INSERT OR UPDATE OF status, cancelled_at ON public.event_dates
+  FOR EACH ROW
+  EXECUTE FUNCTION public.issue_3281_event_date_cancel_in_step();
+
+-- The space a date holds follows its status. Same trigger as 20281203244490,
+-- which now also fires when a write names cancelled_at.
+DROP TRIGGER IF EXISTS issue_4490_event_date_space_claims ON public.event_dates;
+CREATE TRIGGER issue_4490_event_date_space_claims
+  AFTER INSERT OR DELETE OR UPDATE OF start_at, end_at, status, cancelled_at ON public.event_dates
+  FOR EACH ROW
+  EXECUTE FUNCTION public.issue_4490_on_event_space_change();
+
+COMMIT;
