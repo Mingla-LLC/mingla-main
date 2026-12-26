@@ -28,6 +28,8 @@ interface EventDetailHeroStatusPillProps {
   betweenDates?: boolean;
   /** issue #3281 — every date is cancelled: never "UPCOMING". */
   noLiveDates?: boolean;
+  /** issue #3281 (bundle 7e) — the event has one date: "Date cancelled". */
+  singleDate?: boolean;
 }
 
 /** #3645 — the badge text for each state. */
@@ -36,18 +38,20 @@ export const eventDetailStatusLabel = (
   cancelled: boolean,
   betweenDates = false,
   noLiveDates = false,
+  singleDate = false,
 ):
   | "Cancelled"
   | "Live"
   | "Upcoming"
   | "Upcoming · next date"
   | "Dates cancelled"
+  | "Date cancelled"
   | "Ended" => {
   // #4931 D4: status pills are sentence case (I-4931-PILL-SENTENCE-CASE).
   if (cancelled) return "Cancelled";
   if (status === "live") return "Live";
   // Before the status: the event buckets as past while every date is cancelled.
-  if (noLiveDates) return "Dates cancelled";
+  if (noLiveDates) return singleDate ? "Date cancelled" : "Dates cancelled";
   if (status === "upcoming") {
     return betweenDates ? "Upcoming · next date" : "Upcoming";
   }
@@ -56,7 +60,7 @@ export const eventDetailStatusLabel = (
 
 export const EventDetailHeroStatusPill: React.FC<
   EventDetailHeroStatusPillProps
-> = ({ status, cancelled = false, betweenDates = false, noLiveDates = false }) => {
+> = ({ status, cancelled = false, betweenDates = false, noLiveDates = false, singleDate = false }) => {
   if (cancelled) {
     return (
       <View style={styles.pastPill} testID="event-detail-status-cancelled">
@@ -84,7 +88,7 @@ export const EventDetailHeroStatusPill: React.FC<
   return (
     <View style={styles.pastPill}>
       <Text style={styles.pastText}>
-        {eventDetailStatusLabel(status, false, false, noLiveDates)}
+        {eventDetailStatusLabel(status, false, false, noLiveDates, singleDate)}
       </Text>
     </View>
   );

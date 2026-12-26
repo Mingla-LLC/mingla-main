@@ -383,6 +383,13 @@ export interface LiveEvent {
    * responses). Never saved: the store persists no events.
    */
   multiDatesUnverified?: true;
+  /**
+   * issue #3281 (bundle 7e) — the cancelled days (YYYY-MM-DD in `timezone`) of
+   * a single-date or recurring event, from event_dates. Absent when none, or
+   * when not read (publish responses). A multi-date event carries `cancelled`
+   * on its `multiDates` instead. Display only: never editable, never saved.
+   */
+  cancelledDays?: string[];
   passwordProtected: boolean;
   /** Cycle 10: hide attendee count from buyer-side surfaces. I-26 — operator-only flag; buyer surfaces honor this when added (NOT in Cycle 10). */
   privateGuestList: boolean;

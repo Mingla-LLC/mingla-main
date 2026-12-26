@@ -3579,7 +3579,12 @@ function ConnectionsPageRefactored({
   const handleRemoveFriend = (friend: Friend, onSettled?: (removed: boolean) => void) => {
     Alert.alert(
       t('connections:remove_friend_title'),
-      t('connections:remove_friend_body_alt', { name: friend.name }),
+      t(
+        pairedUserIds.has(friend.id)
+          ? 'connections:remove_friend_body_paired'
+          : 'connections:remove_friend_body_alt',
+        { name: friend.name },
+      ),
       [
         { text: t('common:cancel'), style: "cancel", onPress: () => onSettled?.(false) },
         {

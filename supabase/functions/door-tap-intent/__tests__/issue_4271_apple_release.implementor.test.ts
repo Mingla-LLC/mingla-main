@@ -73,6 +73,8 @@ function makeDb(
       if (name === "issue_4830_door_tap_hold") {
         return { data: { lines: [], held: false }, error: null };
       }
+      // #3281: the sale is still open (nothing was cancelled).
+      if (name === "issue_3281_door_sale_closed") return { data: null, error: null };
       return { data: null, error: { message: `unexpected rpc ${name}` } };
     },
   );
@@ -290,6 +292,9 @@ function sweepHarness(options: {
     (name) =>
       name === "biz_door_tap_record"
         ? { data: { orderId: "o1", ticketIds: [] }, error: null }
+        // #3281: no sale was cancelled.
+        : name === "issue_3281_door_taps_to_stop"
+        ? { data: [], error: null }
         : { data: null, error: { message: `unexpected rpc ${name}` } },
   );
   const stripe = fakeStripe({
@@ -322,7 +327,11 @@ Deno.test("#4271 B13 an unseen stale intent is cancelled at Stripe, then the hos
   const res = await h.run();
   assertEquals((await res.json()).swept, { recorded: 0, notified: 1, skipped: 0, failed: 0 });
   const cancel = h.stripe.calls.find((c) => c.method === "paymentIntents.cancel")!;
-  assertEquals((cancel.options as { idempotencyKey: string }).idempotencyKey, `door_tap_sweep_cancel:${INTENT}`);
+  // [TEST-MOD #3281] The key carries the minute, so a retry is a new attempt at Stripe.
+  assertEquals(
+    new RegExp(`^door_tap_sweep_cancel:${INTENT}:\\d+$`).test((cancel.options as { idempotencyKey: string }).idempotencyKey),
+    true,
+  );
   assertEquals(h.rowState.status, "cancelled");
   assertEquals(h.pushes.length, 1);
   assertEquals(h.pushes[0].userId, ACTOR);

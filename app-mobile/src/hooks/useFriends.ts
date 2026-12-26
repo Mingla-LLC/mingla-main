@@ -5,6 +5,7 @@ import { getSessionUser } from "../services/sessionUser";
 import { blockService } from "../services/blockService";
 import { useAppStore } from "../store/appStore";
 import { circleKeys } from "./queryKeys";
+import { customHolidayKeys } from "./useCustomHolidays";
 import { getDisplayName } from "../utils/getDisplayName";
 import { logAppsFlyerEvent } from "../services/appsFlyerService";
 import { mixpanelService } from "../services/mixpanelService";
@@ -343,6 +344,12 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
     [queryClient, userId]
   );
 
+  // #5040: the server ends the pairing (and its saved dates) with the friendship.
+  const refreshEndedPairing = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["pairings"] });
+    await queryClient.invalidateQueries({ queryKey: customHolidayKeys.all });
+  }, [queryClient]);
+
   const removeFriend = useCallback(
     async (friendUserId: string) => {
       try {
@@ -359,12 +366,13 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
 
         await queryClient.invalidateQueries({ queryKey: friendsKeys.all });
         await queryClient.invalidateQueries({ queryKey: circleKeys.all });
+        await refreshEndedPairing();
       } catch (error) {
         console.error("Error removing friend:", error);
         throw error;
       }
     },
-    [queryClient]
+    [queryClient, refreshEndedPairing]
   );
 
   const blockFriend = useCallback(
@@ -379,12 +387,13 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
         // Invalidate all friends caches (friends list + blocked list)
         await queryClient.invalidateQueries({ queryKey: friendsKeys.all });
         await queryClient.invalidateQueries({ queryKey: circleKeys.all });
+        await refreshEndedPairing();
       } catch (error) {
         console.error("Error blocking user:", error);
         throw error;
       }
     },
-    [queryClient]
+    [queryClient, refreshEndedPairing]
   );
 
   const unblockFriend = useCallback(

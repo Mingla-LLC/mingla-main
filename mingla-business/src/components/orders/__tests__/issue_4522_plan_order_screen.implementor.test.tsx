@@ -293,6 +293,21 @@ describe("#4522 G-7 the Host order screen for a plan order", () => {
   });
 });
 
+describe("#3281 the Host order screen names the order as the buyer sees it", () => {
+  test("the receipt's 8 characters, once; an id that is not one stays whole", async () => {
+    mockEventType = "event";
+    mockOrder = planOrder({ id: "7f3a91c2-1111-4111-8111-111111111111" });
+    let tree = await mount();
+    expect(screenText(tree)).toContain("Order | 7F3A91C2 |");
+    expect(screenText(tree)).not.toContain("7f3a91c2-1111");
+    await act(async () => tree.unmount());
+    mockOrder = planOrder({ id: "not-an-order" });
+    tree = await mount();
+    expect(screenText(tree)).toContain("Order | not-an-order |");
+    await act(async () => tree.unmount());
+  });
+});
+
 // #5022 — with large text the buyer's name takes the full width under the
 // avatar, so a word is never split. FAILS ON REVERT: drop the wrap or the basis.
 describe("#5022 the buyer's name at large text sizes", () => {

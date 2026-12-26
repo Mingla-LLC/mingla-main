@@ -126,6 +126,81 @@ export function doorTapBuyerName(
   return { ok: true, value: trimmed };
 }
 
+// deno-lint-ignore no-explicit-any
+type Client = any;
+
+/**
+ * #3281 — whether this sale's date or event was cancelled after the tap was
+ * priced. "unknown" when the database can't say: the caller then neither charges
+ * nor cancels anything.
+ */
+async function doorSaleClosed(
+  supabase: Client,
+  eventId: string,
+  eventDateId: string | null,
+): Promise<"open" | "date" | "event" | "unknown"> {
+  const { data, error } = await supabase.rpc("issue_3281_door_sale_closed", {
+    p_event_id: eventId,
+    p_event_date_id: eventDateId,
+  });
+  if (error) {
+    console.error("[door-tap-intent] sale closed check failed", error.message);
+    return "unknown";
+  }
+  return data === null || data === undefined ? "open" : data === "date" ? "date" : "event";
+}
+
+/**
+ * A new key each minute. Stripe answers a repeated key with the first saved
+ * result, a failure included, for at least 24 hours: with one fixed key a single
+ * bad answer would leave the payment chargeable however often we retried.
+ * Cancelling twice moves no money, and callers read the payment first.
+ */
+const stopKey = (intentId: string): string =>
+  `door_tap_sweep_cancel:${intentId}:${Math.floor(Date.now() / 60_000)}`;
+
+/**
+ * Stops a tap whose sale is closed and answers why, never with the client
+ * secret. Null when Stripe already has the money or is moving it: the caller
+ * goes on, so the payment is recorded. A cancel Stripe refuses leaves the row
+ * `created`, and the sweep tries again.
+ */
+async function refuseClosedSale(
+  supabase: Client,
+  // deno-lint-ignore no-explicit-any
+  stripe: any,
+  closed: "date" | "event",
+  // deno-lint-ignore no-explicit-any
+  pi: any,
+  intent: { id: string; stripeAccountId: string },
+): Promise<Response | null> {
+  if (pi?.status === "succeeded" || pi?.status === "processing") return null;
+  try {
+    if (pi?.status !== "canceled") {
+      // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
+      await stripe.paymentIntents.cancel(pi.id, {}, {
+        stripeAccount: intent.stripeAccountId,
+        idempotencyKey: stopKey(intent.id),
+      });
+    }
+    const { error } = await supabase.from("door_tap_intents")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("id", intent.id)
+      .is("order_id", null);
+    if (error) throw new Error(error.message);
+  } catch (stopError) {
+    console.error(
+      "[door-tap-intent] closed sale not stopped yet; the sweep retries",
+      intent.id,
+      stopError instanceof Error ? stopError.message : "unknown",
+    );
+  }
+  return jsonResponse(
+    { error: closed === "date" ? "ticket_not_valid_on_chosen_days" : "door_event_unavailable" },
+    400,
+  );
+}
+
 async function handleCreate(
   body: Body,
   actorId: string,
@@ -166,7 +241,7 @@ async function handleCreate(
   const { data: existing } = await supabase
     .from("door_tap_intents")
     .select(
-      "id, stripe_payment_intent_id, stripe_account_id, stripe_location_id, total_cents, currency, fee_cents, subtotal_cents",
+      "id, event_date_id, stripe_payment_intent_id, stripe_account_id, stripe_location_id, total_cents, currency, fee_cents, subtotal_cents",
     )
     .eq("event_id", eventId)
     .eq("client_request_id", clientRequestId)
@@ -179,6 +254,16 @@ async function handleCreate(
       {},
       { stripeAccount: existing.stripe_account_id },
     );
+    // #3281: the date or event may have been cancelled since the first call.
+    const closed = await doorSaleClosed(supabase, eventId, existing.event_date_id ?? null);
+    if (closed === "unknown") return jsonResponse({ error: "server_error" }, 500);
+    if (closed !== "open") {
+      const refused = await refuseClosedSale(supabase, stripe, closed, pi, {
+        id: existing.id,
+        stripeAccountId: existing.stripe_account_id,
+      });
+      if (refused !== null) return refused;
+    }
     return jsonResponse({
       paymentIntentId: pi.id,
       clientSecret: pi.client_secret,
@@ -295,6 +380,17 @@ async function handleCreate(
   if (piStoreError) {
     console.error("[door-tap-intent] payment intent store failed", piStoreError.message);
     return jsonResponse({ error: "server_error" }, 500);
+  }
+  // #3281: a cancel that landed between the quote and the line above found no
+  // payment to stop, so look once more before the phone can charge a card.
+  const closed = await doorSaleClosed(supabase, eventId, eventDateId as string | null);
+  if (closed === "unknown") return jsonResponse({ error: "server_error" }, 500);
+  if (closed !== "open") {
+    const refused = await refuseClosedSale(supabase, stripe, closed, pi, {
+      id: intent.id,
+      stripeAccountId: quote.stripeAccountId,
+    });
+    if (refused !== null) return refused;
   }
   return jsonResponse({
     paymentIntentId: pi.id,
@@ -468,7 +564,8 @@ async function handleSeen(
 // from the intent's creation (TAP_READY_LIMIT_MS in mingla-business
 // tapToPayFlow.ts): it shows the host the sale was cancelled, and a retry makes a
 // fresh intent. Sweeping only after 15 minutes means a screen
-// that is still waiting for a tap is never cancelled or pushed about.
+// that is still waiting for a tap is never cancelled or pushed about, unless its
+// date or event was cancelled (#3281).
 export const UNFINISHED_AFTER_MS = 15 * 60 * 1000;
 const UNFINISHED_WITHIN_MS = 24 * 60 * 60 * 1000;
 
@@ -477,6 +574,9 @@ const UNFINISHED_WITHIN_MS = 24 * 60 * 60 * 1000;
  * tap intents nobody saw an outcome for: money that landed is recorded (no push);
  * anything else is cancelled at Stripe first, and only then is the host told no
  * money was taken. A step that can't be confirmed leaves the row for the next run.
+ *
+ * #3281: a cancelled date or event wakes this at once, and its unfinished taps are
+ * stopped whatever their age, seen or not, because the sale they pay for is gone.
  */
 async function handleSweepUnfinished(
   req: Request,
@@ -507,8 +607,22 @@ async function handleSweepUnfinished(
     console.error("[door-tap-intent] sweep read failed", error.message);
     return jsonResponse({ error: "server_error" }, 500);
   }
+  // A failure here must not stop the other taps' sweep; it is reported at the end.
+  const { data: closedRows, error: closedError } = await supabase.rpc(
+    "issue_3281_door_taps_to_stop",
+    { p_limit: 100 },
+  );
+  if (closedError) {
+    console.error("[door-tap-intent] sweep closed sales read failed", closedError.message);
+  }
+  const closedSales = ((closedError ? null : closedRows) ?? []) as Array<Record<string, unknown>>;
+  const closedIds = new Set(closedSales.map((row) => row.id));
+  const unfinished = [
+    ...closedSales.map((row) => ({ ...row, events: { title: row.event_title } })),
+    ...((rows ?? []) as Array<Record<string, unknown>>).filter((row) => !closedIds.has(row.id)),
+  ] as Array<Record<string, unknown>>;
   const tally = { recorded: 0, notified: 0, skipped: 0, failed: 0 };
-  for (const row of (rows ?? []) as Array<Record<string, unknown>>) {
+  for (const row of unfinished) {
     const paymentIntentId = row.stripe_payment_intent_id as string;
     const stripeAccount = row.stripe_account_id as string;
     try {
@@ -545,19 +659,34 @@ async function handleSweepUnfinished(
         // @ts-ignore -- Stripe SDK namespace is runtime-provided in Deno.
         await stripe.paymentIntents.cancel(paymentIntentId, {}, {
           stripeAccount,
-          idempotencyKey: `door_tap_sweep_cancel:${row.id}`,
+          idempotencyKey: stopKey(row.id as string),
         });
       }
       const nowIso = new Date().toISOString();
-      const { error: updateError } = await supabase.from("door_tap_intents")
+      // One write ends the tap and claims the push: a run that overlaps this one,
+      // or a host who has already seen how the tap ended, leaves nothing to claim.
+      const { data: claimed, error: updateError } = await supabase.from("door_tap_intents")
         .update({ status: "cancelled", unfinished_notified_at: nowIso, updated_at: nowIso })
         .eq("id", row.id)
-        .is("unfinished_notified_at", null);
+        .is("order_id", null)
+        .is("outcome_seen_at", null)
+        .is("unfinished_notified_at", null)
+        .select("id");
       if (updateError) throw new Error(updateError.message);
+      if (Array.isArray(claimed) && claimed.length === 0) {
+        // Nobody to tell, but the row must still end or every run reads it again.
+        const { error: stopError } = await supabase.from("door_tap_intents")
+          .update({ status: "cancelled", updated_at: nowIso })
+          .eq("id", row.id)
+          .is("order_id", null);
+        if (stopError) throw new Error(stopError.message);
+        continue;
+      }
       const rel = row.events as { title?: string } | Array<{ title?: string }> | null;
       const eventTitle = (Array.isArray(rel) ? rel[0]?.title : rel?.title) ?? "your event";
-      const message =
-        `A Tap to Pay sale for ${eventTitle} wasn't approved. No money was taken. Open door sales to take it again.`;
+      const message = closedIds.has(row.id)
+        ? doorTapSaleClosedBody(eventTitle)
+        : `A Tap to Pay sale for ${eventTitle} wasn't approved. No money was taken. Open door sales to take it again.`;
       await notify({
         userId: row.created_by as string,
         brandId: row.brand_id as string,
@@ -615,6 +744,7 @@ async function handleSweepUnfinished(
   tally.notified += till.notified;
   tally.skipped += till.skipped;
   tally.failed += till.failed;
+  if (closedError) return jsonResponse({ swept: tally, error: "server_error" }, 500);
   return jsonResponse({ swept: tally });
 }
 
@@ -658,6 +788,10 @@ async function tellHostPaidUnseen(
 /** The paid-unseen push body; the same words as the app's template. */
 export const doorTapPaidUnseenBody = (eventTitle: string): string =>
   `A Tap to Pay payment for ${eventTitle} went through. It's recorded in door sales. Don't take this payment again.`;
+
+/** #3281: the push for a tap stopped because its date or event was cancelled. */
+export const doorTapSaleClosedBody = (eventTitle: string): string =>
+  `A Tap to Pay sale for ${eventTitle} was stopped because it's no longer on sale. No money was taken.`;
 
 /** The card brand and last four of a succeeded card_present charge. */
 export function cardPresentDetails(
