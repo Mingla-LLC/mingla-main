@@ -3,12 +3,13 @@
  * and any reward to hand over. It sits beside the scanner, never over it.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type TextProps, type TextStyle } from "react-native";
 import type { LoyaltyDoorCard as DoorCard, LoyaltyRefusalCode } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../../constants/designSystem";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
+import { wholeEnding } from "../../ui/Words";
 import { doorRewardsHeight, type DoorRowSize } from "./doorRewardsHeight";
 import { fetchDoorCard, lookUpDoorCard, sendDoorAction, stillSending, type DoorAction, type OnAnswer } from "./doorLoyaltyService";
 
@@ -26,7 +27,7 @@ interface Said {
 }
 
 /** After "Can’t give it now", so staff know the tap counted. */
-export const NOT_GIVEN = "Not given. They\u00a0keep\u00a0the\u00a0reward.";
+export const NOT_GIVEN = "Not given. They keep the reward.";
 
 /** Did a tap nobody answered go through? Told from how the reward is now. */
 export function wentThrough(action: DoorAction, before: Reward, now: Reward | undefined): boolean {
@@ -41,20 +42,54 @@ const PROBLEM_AFTER_LOOK = {
   cantTell: "We didn’t hear back. You can try again.",
 } as const;
 
+/** The icon, the close button and the gaps around the words at the top. */
+const HEAD_SIDES = 20 + 34 + 2 * space[3];
+
+/** The bar stops short of the card's round corners. */
+const THUMB_ENDS = 12;
+
 /** A stamp that is still landing gets one more look by itself. */
 const LOOK_AGAIN_MS = 3000;
 
 /** The rewards never take more of the screen than this, so the camera stays usable. */
 const MOST_OF_SCREEN = 0.45;
 
-/** The last words stay together, so no line ends in one lonely word. */
-const together = (words: string): string => words.replace(/ (\S+) (\S+)$/, "\u00a0$1\u00a0$2");
-/** The same for a host's own words, unless they are too long to fit on one line. */
-const hostWords = (words: string): string =>
-  (/\S+ \S+ \S+$/.exec(words)?.[0].length ?? 99) <= 20 ? together(words) : words;
+/** How wide a word draws, as a share of its size: a little too much, so it is never a hair too wide. */
+const wordWidth = (word: string): number =>
+  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW₦%]/.test(letter) ? 0.9 : 0.62), 0);
+
+/**
+ * The most a line may grow before its longest word is wider than the room it has.
+ * The loyalty pages have the same sum in wordFit.ts: the door is its own download,
+ * and one file for both would be added to what every web page loads first.
+ */
+export const doorGrowth = (text: string, size: number, room: number): number =>
+  Math.max(1, room / (size * Math.max(0.01, ...text.split(/[\s-]/).map(wordWidth))));
+
+/**
+ * Words here never end on a lonely one, and never break inside one either: at
+ * the largest text a line grows only as far as its longest word fits.
+ */
+function Say({ children, style, inside = 0, ...rest }: Omit<TextProps, "children"> & {
+  children: string;
+  style: TextStyle;
+  /** What stands beside the words and around them. */
+  inside?: number;
+}): React.ReactElement {
+  const { width } = useWindowDimensions();
+  return (
+    <Text
+      {...rest}
+      style={style}
+      maxFontSizeMultiplier={doorGrowth(children, style.fontSize ?? type.small.fontSize, width - 2 * space[4] - 2 - inside)}
+    >
+      {wholeEnding(children)}
+    </Text>
+  );
+}
 
 const noAccountWords = (ref: string): string =>
-  `No Mingla account on this ${/^(rsvp|guest):/.test(ref) ? "RSVP" : "ticket"}, so no\u00a0stamp\u00a0yet.`;
+  `No Mingla account on this ${/^(rsvp|guest):/.test(ref) ? "RSVP" : "ticket"}, so no stamp yet.`;
 
 const CANT_REASONS = ["We’ve run out", "Not on tonight", "Something else"] as const;
 
@@ -65,7 +100,7 @@ export function whyNotWords(code: LoyaltyRefusalCode | null): string | null {
     case "already_used":
       return "Given";
     case "own_card":
-      return "This is your own card. Ask someone else on the\u00a0team\u00a0to\u00a0give\u00a0it.";
+      return "This is your own card. Ask someone else on the team to give it.";
     case "blackout":
       return "It can’t be used today. It’s one of the days off.";
     case "clock_stopped":
@@ -90,6 +125,8 @@ export interface DoorLoyaltyCardProps {
   onAnswer?: OnAnswer;
   /** The phone's own bar, where this is the last thing on the screen. */
   bottomInset?: number;
+  /** Inside a sheet that already scrolls: the sheet moves, the card is drawn whole. */
+  inSheet?: boolean;
 }
 
 export default function DoorLoyaltyCard({
@@ -100,9 +137,10 @@ export default function DoorLoyaltyCard({
   onClose,
   onAnswer,
   bottomInset = 0,
+  inSheet = false,
 }: DoorLoyaltyCardProps): React.ReactElement | null {
   const { height } = useWindowDimensions();
-  const box = [styles.card, { paddingBottom: space[4] + bottomInset }];
+  const [top, setTop] = useState(0);
   const [card, setCard] = useState<DoorCard | null>(null);
   const [looking, setLooking] = useState(false);
   const [said, setSaid] = useState<Record<string, Said>>({});
@@ -133,7 +171,7 @@ export default function DoorLoyaltyCard({
         Object.entries(now).map(([id, one]) => {
           if (one.lost === null || one.over === null) return [id, one];
           const done = wentThrough(one.over, one.lost, next.rewards.find((row) => row.rewardId === id));
-          const words = together(PROBLEM_AFTER_LOOK[done ? "done" : one.over === "cant" ? "cantTell" : "notDone"]);
+          const words = PROBLEM_AFTER_LOOK[done ? "done" : one.over === "cant" ? "cantTell" : "notDone"];
           return [id, { words, over: null, lost: null }];
         }),
       ),
@@ -199,7 +237,7 @@ export default function DoorLoyaltyCard({
     const lost = answer.why === "lost" ? reward : null;
     const over = answer.why === "again" ? null : action;
     if (lost) setAsking(null);
-    setSaid((now) => ({ ...now, [reward.rewardId]: { words: together(answer.problem), over, lost } }));
+    setSaid((now) => ({ ...now, [reward.rewardId]: { words: answer.problem, over, lost } }));
     if (over) void look();
   };
 
@@ -215,16 +253,16 @@ export default function DoorLoyaltyCard({
   if (card === null) {
     if (!opened) return null;
     return (
-      <View style={box} testID="door-loyalty-none">
+      <Box testID="door-loyalty-none" bottomInset={bottomInset} inSheet={inSheet}>
         <View style={styles.head}>
           <Icon name="award" size={20} color={color.accent} />
           <View style={styles.headWords} accessibilityLiveRegion="polite">
-            <Text style={styles.name}>Loyalty card</Text>
-            <Text style={styles.line}>{none === null || looking ? "Opening their card…" : together(none)}</Text>
+            <Say style={styles.name} inside={HEAD_SIDES}>Loyalty card</Say>
+            <Say style={styles.line} inside={HEAD_SIDES}>{none === null || looking ? "Opening their card…" : none}</Say>
           </View>
           <CloseButton onClose={onClose} />
         </View>
-      </View>
+      </Box>
     );
   }
   const { state, name, lines, rewards } = card;
@@ -234,33 +272,40 @@ export default function DoorLoyaltyCard({
   const shown = asked.length > 0 ? asked : rewards;
   const measured = shown.map((reward) => sizes[reward.rewardId]).filter((size) => size !== undefined);
   const most = Math.round(height * MOST_OF_SCREEN);
-  const tall = measured.length === shown.length ? doorRewardsHeight(measured, space[4], most) : most;
+  const list = measured.length === shown.length ? doorRewardsHeight(measured, space[4], most) : most;
   return (
-    <View style={box} testID={`door-loyalty-${state}`}>
+    <Box
+      testID={`door-loyalty-${state}`}
+      bottomInset={bottomInset}
+      inSheet={inSheet}
+      tall={rewards.length > 0 ? top + list : undefined}
+      to={asked.length > 0 ? top : null}
+    >
       <View style={styles.head}>
         <Icon name="award" size={20} color={color.accent} />
         <View style={styles.headWords} accessibilityLiveRegion="polite">
-          <Text style={styles.name}>{name ?? "Loyalty card"}</Text>
+          <Say style={styles.name} inside={HEAD_SIDES}>{name ?? "Loyalty card"}</Say>
           {state === "no_account" ? (
-            <Text style={styles.line}>{noAccountWords(checkInRef)}</Text>
+            <Say style={styles.line} inside={HEAD_SIDES}>{noAccountWords(checkInRef)}</Say>
           ) : null}
           {lines.map((line) => (
-            <Text key={line} style={styles.line}>
+            <Say key={line} style={styles.line} inside={HEAD_SIDES}>
               {line}
-            </Text>
+            </Say>
           ))}
           {gone.map(([id, { words, done }]) => (
-            <Text key={id} style={done ? styles.done : styles.problem} testID={done ? "door-loyalty-not-given" : "door-loyalty-problem"}>
+            <Say key={id} style={done ? styles.done : styles.problem} inside={HEAD_SIDES} testID={done ? "door-loyalty-not-given" : "door-loyalty-problem"}>
               {words}
-            </Text>
+            </Say>
           ))}
-          {working ? <Text style={styles.line}>Their card is still catching up.</Text> : null}
-          {state === "own" && rewards.length === 0 ? <Text style={styles.line}>This is your own card.</Text> : null}
+          {working ? <Say style={styles.line} inside={HEAD_SIDES}>Their card is still catching up.</Say> : null}
+          {state === "own" && rewards.length === 0 ? <Say style={styles.line} inside={HEAD_SIDES}>This is your own card.</Say> : null}
         </View>
         <CloseButton onClose={onClose} />
       </View>
       {working || unsure ? (
         <Button
+          wrapLabel
           label="Look again"
           variant="secondary"
           size="md"
@@ -271,11 +316,9 @@ export default function DoorLoyaltyCard({
         />
       ) : null}
       {rewards.length > 0 ? (
-        <ScrollView
-          style={{ maxHeight: tall }}
-          contentContainerStyle={styles.rewards}
-          persistentScrollbar
-          nestedScrollEnabled
+        <View
+          style={styles.rewards}
+          onLayout={({ nativeEvent: { layout } }) => setTop(layout.y)}
           testID="door-loyalty-rewards"
         >
           {shown.map((reward) => (
@@ -291,7 +334,91 @@ export default function DoorLoyaltyCard({
               onSend={(action, reason) => send(reward, action, reason)}
             />
           ))}
-        </ScrollView>
+        </View>
+      ) : null}
+    </Box>
+  );
+}
+
+/**
+ * The card's one scroller. It is never taller than the room the screen has left,
+ * and everything in it moves together, so whatever the text size its last button
+ * can be brought into view. The bar on the right stays while there is more.
+ */
+function Box({
+  children,
+  testID,
+  bottomInset,
+  inSheet,
+  tall,
+  to = null,
+}: {
+  children: React.ReactNode;
+  testID: string;
+  bottomInset: number;
+  inSheet: boolean;
+  /** At most this much of it shows, even with room for more. */
+  tall?: number;
+  /** Where to start reading when this changes. */
+  to?: number | null;
+}): React.ReactElement {
+  const padding = { paddingBottom: space[4] + bottomInset };
+  const scroller = useRef<ScrollView>(null);
+  const [size, setSize] = useState({ view: 0, all: 0 });
+  const at = useRef(new Animated.Value(0)).current;
+  const now = useRef(0);
+  const jump = useRef<number | null>(null);
+  const over = Math.max(0, size.all - size.view);
+  const reading = to !== null;
+  useEffect(() => {
+    if (reading) jump.current = to;
+  }, [reading]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What's left after something went is never scrolled past its end.
+  useEffect(() => {
+    const y = Math.min(jump.current ?? now.current, over);
+    jump.current = null;
+    if (y !== now.current) scroller.current?.scrollTo({ y, animated: false });
+  }, [over, reading]);
+  if (inSheet) {
+    return (
+      <View style={[styles.card, styles.inside, padding]} testID={testID}>
+        {children}
+      </View>
+    );
+  }
+  const thumb = size.all > 0 ? Math.max(24, (size.view * size.view) / size.all - 2 * THUMB_ENDS) : 0;
+  return (
+    <View style={styles.card} testID={testID}>
+      <ScrollView
+        ref={scroller}
+        style={[styles.scroll, { maxHeight: tall === undefined ? undefined : tall + padding.paddingBottom }]}
+        contentContainerStyle={[styles.inside, padding]}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={({ nativeEvent: { contentOffset } }) => {
+          now.current = contentOffset.y;
+          at.setValue(contentOffset.y);
+        }}
+        onLayout={({ nativeEvent: { layout } }) => setSize((was) => ({ ...was, view: layout.height }))}
+        onContentSizeChange={(_, all) => setSize((was) => ({ ...was, all }))}
+        testID="door-loyalty-scroll"
+      >
+        {children}
+      </ScrollView>
+      {over > 1 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.thumb,
+            {
+              height: thumb,
+              transform: [
+                { translateY: at.interpolate({ inputRange: [0, over], outputRange: [THUMB_ENDS, size.view - thumb - THUMB_ENDS], extrapolate: "clamp" }) },
+              ],
+            },
+          ]}
+          testID="door-loyalty-more"
+        />
       ) : null}
     </View>
   );
@@ -349,31 +476,35 @@ function DoorReward({
       testID="door-loyalty-row"
       onLayout={({ nativeEvent: { layout } }) => measure({ height: layout.height })}
     >
-      <Text
+      <Say
         style={styles.title}
         onLayout={({ nativeEvent: { layout } }) => measure({ title: layout.y + layout.height })}
-      >{hostWords(reward.title)}</Text>
-      {reward.state === "held" ? <Text style={styles.line}>{"They’ve tapped Use on\u00a0their\u00a0phone."}</Text> : null}
+      >{reward.title}</Say>
+      {reward.state === "held" ? <Say style={styles.line}>They’ve tapped Use on their phone.</Say> : null}
       {reward.checkId && canGive ? (
         <View style={styles.age} testID="door-loyalty-age">
-          <Text style={styles.ageTitle}>Check ID first</Text>
+          <Say style={styles.ageTitle} inside={2 * space[3]}>Check ID first</Say>
           {reward.swapTitle ? (
-            <Text style={styles.ageWords}>{`Under age? Give\u00a0this\u00a0instead: \n${hostWords(reward.swapTitle)}`}</Text>
+            <>
+              <Say style={styles.ageWords} inside={2 * space[3]}>Under age? Give this instead:</Say>
+              <Say style={styles.ageWords} inside={2 * space[3]}>{reward.swapTitle}</Say>
+            </>
           ) : null}
         </View>
       ) : null}
       {said ? (
-        <Text
+        <Say
           style={said.done ? styles.done : styles.problem}
           accessibilityLiveRegion="assertive"
           testID={said.done ? "door-loyalty-not-given" : "door-loyalty-problem"}
         >
           {said.words}
-        </Text>
+        </Say>
       ) : null}
       {canGive && !cant ? (
         <View style={styles.buttons}>
           <Button
+            wrapLabel
             label="Given"
             size="lg"
             loading={busy === "given"}
@@ -385,6 +516,7 @@ function DoorReward({
           {/* Said once is enough. It can still be given if that changes. */}
           {said?.done ? null : (
             <Button
+              wrapLabel
               label="Can’t give it now"
               variant="secondary"
               size="lg"
@@ -397,10 +529,11 @@ function DoorReward({
       ) : null}
       {canGive && cant ? (
         <>
-          <Text style={styles.line}>{"Why not? They keep the\u00a0reward\u00a0either\u00a0way."}</Text>
+          <Say style={styles.line}>Why not? They keep the reward either way.</Say>
           <View style={styles.buttons}>
             {CANT_REASONS.map((reason) => (
               <Button
+                wrapLabel
                 key={reason}
                 label={reason}
                 variant="secondary"
@@ -410,14 +543,15 @@ function DoorReward({
                 testID="door-loyalty-reason"
               />
             ))}
-            <Button label="Go back" variant="ghost" size="md" disabled={waiting} onPress={() => onCant(false)} />
+            <Button wrapLabel label="Go back" variant="ghost" size="md" disabled={waiting} onPress={() => onCant(false)} />
           </View>
         </>
       ) : null}
-      {!reward.canGive && why ? <Text style={styles.line}>{why}</Text> : null}
+      {!reward.canGive && why ? <Say style={styles.line}>{why}</Say> : null}
       {reward.canUndo && over !== "undo" && !said?.lost ? (
         <View style={styles.buttons}>
           <Button
+            wrapLabel
             label="Undo"
             variant="secondary"
             size="md"
@@ -436,13 +570,19 @@ function DoorReward({
 const styles = StyleSheet.create({
   card: {
     alignSelf: "stretch",
-    padding: space[4],
-    gap: space[3],
+    overflow: "hidden",
+    // As tall as it needs to be, but it gives way before it leaves the screen.
+    flexShrink: 1,
+    minHeight: 0,
     backgroundColor: color.card3,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: color.line,
   },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  // The edges scroll with the words, so the close button is never cut into.
+  inside: { gap: space[3], padding: space[4] },
+  thumb: { position: "absolute", top: 0, right: 6, width: 4, borderRadius: 2, backgroundColor: color.lineStrong },
   head: { flexDirection: "row", gap: space[3], alignItems: "flex-start" },
   headWords: { flex: 1, minWidth: 0, gap: 2 },
   name: { ...type.row, color: color.text1 },

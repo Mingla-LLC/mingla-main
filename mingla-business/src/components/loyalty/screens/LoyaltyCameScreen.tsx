@@ -16,9 +16,13 @@ import { count, localToday, loyaltyDay, people } from "../loyaltyWords";
 type Guest = LoyaltyAttendance["guests"][number];
 const canTick = (guest: Guest): boolean => guest.canStamp && !guest.stamped;
 
+/** Which of these it is for each guest isn't in the answer. */
+const WHY_NO_STAMP =
+  "A stamp needs a Mingla account and an event your program counts, on or after the day the program started. Your team can’t collect one here.";
+
 function whyNot(guest: Guest): string {
   if (guest.stamped) return guest.checkedIn ? "Checked in, and it counted" : "Ticked, and it counted";
-  return "No Mingla account on this one, so nothing can land yet";
+  return guest.checkedIn ? "Checked in, but no stamp for this one" : "No stamp for this one";
 }
 
 export default function LoyaltyCameScreen(): React.ReactElement {
@@ -121,6 +125,7 @@ export default function LoyaltyCameScreen(): React.ReactElement {
                   <Row key={guest.ref} title={guest.name} detail={whyNot(guest)} />
                 ))}
               </ListGroup>
+              {rest.some((guest) => !guest.stamped) ? <Note testID="loyalty-came-why">{WHY_NO_STAMP}</Note> : null}
             </>
           ) : null}
         </>

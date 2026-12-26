@@ -184,8 +184,13 @@ describe("#5022 words are never cut", () => {
     for (const use of uses) expect(use).toMatch(/<(?:(?:Program)?Button\s+wrapLabel|SummaryLine\s+wrapValue)$/);
     const kit = readFileSync(resolve(__dirname, "../../programs/ProgramKit.tsx"), "utf8");
     expect(kit).toContain("numberOfLines={wrapLabel ? undefined : 1}");
-    expect(kit).toMatch(/buttonWrap: \{ height: undefined, minHeight: 36/);
+    expect(kit).toMatch(/buttonWrap: \{ height: "auto", minHeight: 36/);
     expect(kit).toMatch(/summaryValueWrap: \{ maxWidth: "60%"/);
+    // Large text: the value goes under its label, and a tag takes a second line.
+    expect(kit).toContain("const tall = wrapValue && PixelRatio.getFontScale() > 1.3;");
+    expect(kit).toContain("tall && styles.summaryLineTall");
+    expect(kit).toContain("!tall && styles.summaryValueWrap");
+    expect(kit).toContain("numberOfLines={wrap ? undefined : 1}");
   });
 
   it.each(["venue/orderPad/VenueOrderPadSheet.tsx", "venue/VenueOrderDetailSheet.tsx"])(

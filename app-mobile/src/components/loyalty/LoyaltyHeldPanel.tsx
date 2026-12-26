@@ -77,6 +77,9 @@ export function LoyaltyHeldPanel({
           ) : null}
           <Text style={[styles.body, styles.gap, { color: c.textSoft }]}>{t("showStaffBody")}</Text>
           <Text style={[styles.body, { color: c.textSoft }]}>{t("canLeave")}</Text>
+          {reward.pointsPrice !== null ? (
+            <Text style={[styles.body, { color: c.textSoft }]}>{t("confirmPoints", { n: reward.pointsPrice })}</Text>
+          ) : null}
         </>
       )}
       <LoyaltyButton

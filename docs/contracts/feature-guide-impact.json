@@ -497,6 +497,7 @@
         "mingla-business/src/components/loyalty/screens/LoyaltyRegularsScreen.tsx",
         "mingla-business/src/components/loyalty/screens/LoyaltyRequestsScreen.tsx",
         "mingla-business/src/components/loyalty/useHeadStartWatch.ts",
+        "mingla-business/src/components/loyalty/wordFit.ts",
         "mingla-business/src/components/scanner/loyalty/DoorLoyalty.tsx",
         "mingla-business/src/components/scanner/loyalty/DoorLoyaltyCard.tsx",
         "mingla-business/src/components/scanner/loyalty/DoorLoyaltySlot.tsx",

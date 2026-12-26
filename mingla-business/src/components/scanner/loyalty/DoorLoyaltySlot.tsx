@@ -24,6 +24,8 @@ export interface DoorLoyaltySlotProps {
   onClose: () => void;
   /** The phone's own bar, where this is the last thing on the screen. */
   bottomInset?: number;
+  /** Inside a sheet that already scrolls. */
+  inSheet?: boolean;
 }
 interface State {
   Card: React.ComponentType<DoorLoyaltyCardProps> | null;
@@ -68,7 +70,7 @@ export class DoorLoyaltySlot extends React.Component<DoorLoyaltySlotProps, State
   }
 
   render(): React.ReactNode {
-    const { checkIn, eventId, onClose, bottomInset = 0 } = this.props;
+    const { checkIn, eventId, onClose, bottomInset = 0, inSheet = false } = this.props;
     const { Card, failed } = this.state;
     if (checkIn === null) return null;
     if (Card === null) {
@@ -88,6 +90,7 @@ export class DoorLoyaltySlot extends React.Component<DoorLoyaltySlotProps, State
         onClose={onClose}
         onAnswer={this.answered}
         bottomInset={bottomInset}
+        inSheet={inSheet}
       />
     );
   }

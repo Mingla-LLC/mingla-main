@@ -11,7 +11,7 @@ import { useAskAboutStamp, useHoldReward, useLoyaltyCard, useRewardMissing } fro
 import { LoyaltyRefusedError, LoyaltyUnsureError, type LoyaltyUseTarget } from "../../services/loyaltyService";
 import { daysToAskAbout, loyaltyDay, refusalKey } from "../../utils/loyaltyModel";
 import { BottomSheetTextInput } from "../ui/BaseBottomSheet";
-import { LoyaltyButton, LoyaltySheet, useLoyaltyWords } from "./loyaltyParts";
+import { LoyaltyButton, LoyaltySheet, LoyaltySheetField, useLoyaltyWords } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
 import { useLoyaltyColors } from "./loyaltyTheme";
 
@@ -234,16 +234,23 @@ export function MissingStampSheet({
           />
         ) : null}
         <Text style={[styles.label, { color: c.text }]}>{t("words")}</Text>
-        <BottomSheetTextInput
-          accessibilityLabel={t("words")}
-          maxLength={200}
-          multiline
-          onChangeText={setWords}
-          placeholder={t("wordsHint")}
-          placeholderTextColor={c.textSoft}
-          style={[styles.input, { backgroundColor: c.fill, borderColor: c.border, color: c.text }]}
-          value={words}
-        />
+        <LoyaltySheetField>
+          {(watch) => (
+            <BottomSheetTextInput
+              {...watch}
+              accessibilityLabel={t("words")}
+              maxLength={200}
+              multiline
+              onChangeText={setWords}
+              placeholder={t("wordsHint")}
+              placeholderTextColor={c.textSoft}
+              // It grows with what's typed; the sheet does the scrolling.
+              scrollEnabled={false}
+              style={[styles.input, { backgroundColor: c.fill, borderColor: c.border, color: c.text }]}
+              value={words}
+            />
+          )}
+        </LoyaltySheetField>
         {problem !== null ? <SheetProblem words={problem} /> : null}
         <LoyaltyButton
           busy={ask.isPending}

@@ -793,6 +793,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               eventId={eventId}
               checkIn={loyaltyFor?.ref === `guest:${plusGuest.id}` ? loyaltyFor : null}
               onClose={() => setLoyaltyFor(null)}
+              inSheet
             />
           </>
         )}

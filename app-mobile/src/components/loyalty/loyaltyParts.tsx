@@ -2,14 +2,16 @@
  * #5022 — the pieces every loyalty screen shares: the page with its header and
  * pull to refresh, notes, buttons, rows, and the bottom sheet.
  */
-import React, { createContext, useCallback, useContext, useRef } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -18,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
 import i18n from "../../i18n";
+import { KEYBOARD_SCROLL_BOTTOM_OFFSET } from "../../wrappers/keyboardConstants";
 import { getUserLocale } from "../../utils/localeUtils";
 import { countedKey, lastSeenText, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
 import { setPendingFormRoute } from "../forms/formsStartup";
@@ -64,15 +67,16 @@ export function LoyaltyPage({
   const pull = usePullToRefresh(onRefresh ?? (async () => undefined));
   const scroll = useRef<ScrollView>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  // The page ends under the clock, so words never scroll behind it.
   return (
-    <View style={[styles.host, { backgroundColor: c.screen }]}>
+    <View style={[styles.host, { backgroundColor: c.screen, paddingTop: insets.top }]}>
       <ScrollView
         ref={scroll}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 36 },
+          { paddingTop: 18, paddingBottom: insets.bottom + 36 },
         ]}
         refreshControl={
           onRefresh ? (
@@ -158,7 +162,8 @@ export function LoyaltyNote({
   live = false,
 }: {
   title?: string;
-  body?: string;
+  /** Several lines are read one after the other, not as one. */
+  body?: string | string[];
   live?: boolean;
 }): React.ReactElement {
   const c = useLoyaltyColors();
@@ -168,7 +173,11 @@ export function LoyaltyNote({
       style={[styles.box, styles.note, { backgroundColor: c.accentTint, borderColor: c.border }]}
     >
       {title ? <Text style={[styles.noteTitle, { color: c.text }]}>{title}</Text> : null}
-      {body ? <Text style={[styles.body, { color: c.text }]}>{body}</Text> : null}
+      {[body ?? []].flat().map((line) => (
+        <Text key={line} style={[styles.body, { color: c.text }]}>
+          {line}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -325,6 +334,98 @@ export function LoyaltyLoading({ label }: { label: string }): React.ReactElement
   );
 }
 
+interface TypedField {
+  /** Where the field ends, from the top of the sheet's words. Changes as it grows. */
+  ends: (y: number) => void;
+  focus: () => void;
+  blur: () => void;
+}
+const SheetField = createContext<TypedField | null>(null);
+
+/**
+ * Around a field in a LoyaltySheet, as one of its direct children. The sheet
+ * makes itself shorter for the keyboard but leaves its scroll where it was, so
+ * this keeps the end of the field just above the keyboard: when it is tapped,
+ * while the keyboard comes up, and as the words in it grow.
+ */
+export function LoyaltySheetField({
+  children,
+}: {
+  children: (watch: { onFocus: () => void; onBlur: () => void }) => React.ReactNode;
+}): React.ReactElement {
+  const sheet = useContext(SheetField);
+  const watch = useMemo(
+    () => ({ onFocus: () => sheet?.focus(), onBlur: () => sheet?.blur() }),
+    [sheet],
+  );
+  return (
+    <View
+      onLayout={({ nativeEvent: { layout } }) => sheet?.ends(layout.y + layout.height)}
+      testID="loyalty-sheet-field"
+    >
+      {children(watch)}
+    </View>
+  );
+}
+
+function useFieldAboveKeyboard(visible: boolean): {
+  field: TypedField;
+  scroll: {
+    ref: React.RefObject<never>;
+    onLayout: (event: LayoutChangeEvent) => void;
+    onContentSizeChange: (width: number, height: number) => void;
+  };
+} {
+  const scroller = useRef<ScrollView | null>(null);
+  const now = useRef({ view: 0, all: 0, end: 0, typing: false, moved: false });
+  const parts = useMemo(() => {
+    const follow = (): void => {
+      const { view, all, end, typing, moved } = now.current;
+      if (view === 0 || (!typing && !moved)) return;
+      const most = Math.max(0, all - view);
+      const y = Math.min(most, SHEET_TOP + end + KEYBOARD_SCROLL_BOTTOM_OFFSET - view);
+      // Once the keyboard has gone, only what would leave a gap under the sheet's end moves.
+      if (typing ? y <= 0 : y < most) return;
+      now.current.moved = typing;
+      scroller.current?.scrollTo({ y: typing ? y : most, animated: false });
+    };
+    const put = (next: Partial<typeof now.current>): void => {
+      now.current = { ...now.current, ...next };
+      follow();
+    };
+    return {
+      field: {
+        ends: (end: number) => put({ end }),
+        focus: () => put({ typing: true }),
+        blur: () => {
+          now.current.typing = false;
+        },
+      },
+      scroll: {
+        ref: scroller as React.RefObject<never>,
+        onLayout: (event: LayoutChangeEvent) => put({ view: event.nativeEvent.layout.height }),
+        onContentSizeChange: (_: number, all: number) => put({ all }),
+      },
+      follow,
+    };
+  }, []);
+  useEffect(() => {
+    if (!visible) return undefined;
+    now.current = { ...now.current, end: 0, typing: false, moved: false };
+    // The sheet puts its words back to the top while it's still moving, so look again once it's still.
+    let still: ReturnType<typeof setTimeout> | undefined;
+    const shown = Keyboard.addListener("keyboardDidShow", () => {
+      clearTimeout(still);
+      still = setTimeout(parts.follow, SETTLED_MS);
+    });
+    return () => {
+      clearTimeout(still);
+      shown.remove();
+    };
+  }, [parts, visible]);
+  return parts;
+}
+
 export function LoyaltySheet({
   visible,
   label,
@@ -338,6 +439,7 @@ export function LoyaltySheet({
 }): React.ReactElement {
   const c = useLoyaltyColors();
   const insets = useSafeAreaInsets();
+  const { field, scroll } = useFieldAboveKeyboard(visible);
   return (
     <BaseBottomSheet
       accessibilityLabel={label}
@@ -348,19 +450,24 @@ export function LoyaltySheet({
       onClose={onClose}
       scrollMode="scroll"
       scrollProps={{
+        ...scroll,
         contentContainerStyle: [styles.sheetBody, { paddingBottom: insets.bottom + 24 }],
         keyboardShouldPersistTaps: "handled",
       }}
       snapPoints={["90%"]}
       theme="dark"
+      // The keyboard lifts the sheet: its title stops under the clock, not behind it.
+      topInset={insets.top + 8}
       visible={visible}
       wrapInRNModal
     >
-      {children}
+      <SheetField.Provider value={field}>{children}</SheetField.Provider>
     </BaseBottomSheet>
   );
 }
 
+const SHEET_TOP = 6;
+const SETTLED_MS = 100;
 const sheetEdge = { borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1 };
 const sheetHandle = { borderRadius: 3, height: 5, width: 40 };
 
@@ -411,5 +518,5 @@ const styles = StyleSheet.create({
   },
   rowTitle: { flexShrink: 1, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   shape: { borderRadius: 18, marginBottom: 12 },
-  sheetBody: { paddingHorizontal: 18, paddingTop: 6 },
+  sheetBody: { paddingHorizontal: 18, paddingTop: SHEET_TOP },
 });

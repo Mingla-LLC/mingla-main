@@ -197,6 +197,10 @@ describe("words from numbers", () => {
   it("keeps a number with the word it counts, and a Japanese date whole", () => {
     expect(keepLastWords("A free cocktail · 3 visits to go", 20)).toContain("3\u00a0visits");
     expect(keepLastWords("Good for 60 days once it is full and more", 40)).toContain("60\u00a0days");
+    // Wider than the line at the largest text: it breaks between its words, never inside "2027".
+    const long = "Points deal changes on Mar\u00a025,\u00a02027";
+    expect(keepLastWords(long, 20)).toContain("Mar\u00a025,\u00a02027");
+    expect(keepLastWords(long, 11)).toContain("25, 2027");
     expect(loyaltyDay("2027-03-24", "ko-KR", 2026)).toBe("2027년 3월 24일");
     expect(loyaltyDay("2027-03-24", "ja-JP", 2026)).toBe([..."2027年3月24日"].join("\u2060"));
   });

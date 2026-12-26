@@ -8,6 +8,7 @@ import type {
   LoyaltyCardRow,
   LoyaltyDeal,
   LoyaltyGuestCard,
+  LoyaltyGuestProgram,
   LoyaltyGuestReward,
   LoyaltyOffer,
 } from "@mingla/loyalty-contract";
@@ -97,7 +98,9 @@ export function keepLastWords(text: string, lineChars: number): string {
   return text
     .split("\n")
     .map((line) => {
-      const words = line.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
+      // A day with its year that is wider than the line breaks between its words, not inside them.
+      const loose = line.split(" ").map((word) => (word.length > lineChars ? word.replaceAll(NBSP, " ") : word)).join(" ");
+      const words = loose.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
       let end = words.pop() ?? "";
       while (words.length > 1 && end.length < enough) {
         const longer = `${words[words.length - 1]}${NBSP}${end}`;
@@ -382,4 +385,34 @@ export function heroShade(color: string | null): number {
   const light =
     (0.299 * (value >> 16) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255)) / 255;
   return light > 0.3 ? 0.6 : 0;
+}
+
+/**
+ * The card with points on hold counted in. The server's number is what can be
+ * spent now; until staff hand the reward over, the points are set aside, not gone.
+ */
+export function withPointsOnHold(card: LoyaltyGuestCard): LoyaltyGuestCard {
+  const held = card.rewards.find((reward) => reward.state === "held" && reward.pointsPrice !== null);
+  if (held === undefined) return card;
+  return {
+    ...card,
+    programs: card.programs.map((program) => {
+      if (program.programId !== held.programId || program.kind !== "points") return program;
+      const have = program.have + (held.pointsPrice ?? 0);
+      return { ...program, have, toGo: Math.max(0, program.need - have) };
+    }),
+  };
+}
+
+/**
+ * The last day to use what's on a program that is ending, or null. A reward that
+ * was put back can be good for longer than the program was: then it is that day.
+ */
+export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram): string | null {
+  if ((program.stage !== "closing" && program.stage !== "closed") || program.lastUseOn === null) return null;
+  const ends = card.rewards
+    .filter((reward) => reward.programId === program.programId && (reward.state === "ready" || reward.state === "held"))
+    .map((reward) => reward.endsOn)
+    .sort();
+  return ends.length > 0 && ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
 }

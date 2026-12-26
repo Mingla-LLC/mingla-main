@@ -97,6 +97,45 @@ export function resetToSums(form: ProgramForm): ProgramForm {
   };
 }
 
+/**
+ * The same for a form that began as `start`: once what the sums start from is
+ * back to how it was, so is what they gave.
+ */
+export function askAgainFrom(start: ProgramForm, form: ProgramForm): ProgramForm {
+  const next = resetToSums(form);
+  if (
+    next.givebackBps !== start.givebackBps ||
+    next.usualSpendMinor !== start.usualSpendMinor ||
+    next.freeEvents !== start.freeEvents ||
+    next.rewards.length !== start.rewards.length ||
+    next.rewards.some(({ key, worthMinor }, index) => key !== start.rewards[index].key || worthMinor !== start.rewards[index].worthMinor)
+  ) {
+    return next;
+  }
+  return {
+    ...next,
+    visitsNeeded: start.visitsNeeded,
+    rewards: next.rewards.map((reward, index) => ({ ...reward, price: start.rewards[index].price })),
+  };
+}
+
+const asSaved = (form: ProgramForm): string =>
+  JSON.stringify({
+    ...form,
+    counts: form.counts.all
+      ? "all"
+      : { eventIds: [...form.counts.eventIds].sort(), ticketTypeIds: [...form.counts.ticketTypeIds].sort() },
+    rewards: form.rewards.map((reward) => ({
+      ...reward,
+      title: reward.title.trim(),
+      swapTitle: reward.checkId ? reward.swapTitle.trim() : "",
+    })),
+    blackoutDays: [...form.blackoutDays].sort(),
+  });
+
+/** Nothing to save: a change that was changed back is no change. */
+export const sameForm = (one: ProgramForm, other: ProgramForm): boolean => asSaved(one) === asSaved(other);
+
 export function setFreeEvents(form: ProgramForm, freeEvents: boolean): ProgramForm {
   return resetToSums({ ...form, freeEvents, usualSpendMinor: freeEvents ? null : form.usualSpendMinor, visitsNeeded: null });
 }

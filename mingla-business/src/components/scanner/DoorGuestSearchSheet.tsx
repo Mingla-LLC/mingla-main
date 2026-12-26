@@ -375,7 +375,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
           ) : null}
         </View>
       ) : null}
-      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} inSheet />
       {admitError !== null ? (
         <View style={[styles.banner, styles.bannerError]} accessibilityLiveRegion="polite">
           <Text style={styles.bannerText}>{admitError}</Text>

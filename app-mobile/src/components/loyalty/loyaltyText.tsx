@@ -22,9 +22,11 @@ import { keepLastWords, widestWordEm } from "../../utils/loyaltyModel";
 
 /** The page's margins plus a box's own padding, on both sides. */
 const INSETS = 76;
-/** Headings are big already; they grow a little, the words under them grow freely. */
+/** Headings are big already, so they grow a little: more only to stay larger than the words under them. */
 const HEADING_SIZE = 24;
 const HEADING_GROWTH = 1.2;
+/** A little over the largest words a heading stands on (17). */
+const OVER_BODY = 18;
 
 export function LoyaltyText({ children, style, ...props }: TextProps): React.ReactElement {
   const { width, fontScale } = useWindowDimensions();
@@ -36,7 +38,7 @@ export function LoyaltyText({ children, style, ...props }: TextProps): React.Rea
     : null;
   const room = Math.max(120, width - INSETS);
   const fits = room / (size * Math.max(1, widestWordEm(words ?? "")));
-  const most = Math.max(1, size >= HEADING_SIZE ? Math.min(HEADING_GROWTH, fits) : fits);
+  const most = Math.max(1, size >= HEADING_SIZE ? Math.min(Math.max(HEADING_GROWTH, (OVER_BODY * fontScale) / size), fits) : fits);
   const lineChars = room / (size * Math.min(fontScale, most) * 0.5);
   const shown = words === null ? null : keepLastWords(words, lineChars);
   return (

@@ -3,7 +3,7 @@
  * server's sums; this page only asks the questions.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind, LoyaltyQuote, LoyaltySaved } from "@mingla/loyalty-contract";
 
@@ -30,16 +30,17 @@ import { Switch } from "../../ui/Switch";
 import { wholeEnding } from "../../ui/Words";
 import { ChangeSheet, CountsSheet, DaysOffSheet, rewardNeeds, RewardSheet } from "../LoyaltyEditSheets";
 import { AmountField, Choices } from "../LoyaltyFields";
-import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
+import { loyaltyText, Note, PinnedNote, Problem, Row, sayDone } from "../LoyaltyPieces";
 import {
+  askAgainFrom,
   draftOf,
   formGap,
   formOf,
   GIVE_BACK_CHOICES,
   MAX_REWARDS,
   newForm,
-  resetToSums,
   REWARD_DAY_CHOICES,
+  sameForm,
   setFreeEvents,
   spendIsZero,
   VISITS_MAX,
@@ -133,6 +134,7 @@ function EditForm({
   /** Set while a save is on its way. */
   saving: React.MutableRefObject<boolean>;
 }): React.ReactElement {
+  const { fontScale } = useWindowDimensions();
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
   const program = programId ? (card.programs.find((row) => row.programId === programId) ?? null) : null;
@@ -158,7 +160,7 @@ function EditForm({
   const settling = gap === null && (asked !== form || quote.isFetching);
   const mine = sums?.programs.find((row) => row.kind === form.kind);
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(start.form);
+  const dirty = !sameForm(form, start.form);
   const running = program !== null && program.stage !== "draft";
   const stale = save.error instanceof LoyaltyRefusedError && save.error.code === "changed_elsewhere";
   const ready = gap === null && !settling && !quote.error && quote.data !== undefined && (dirty || !program) && !stale;
@@ -184,7 +186,7 @@ function EditForm({
   /** A change to what the sums start from lets them work everything out again. */
   const putAndAsk = (next: Partial<ProgramForm>): void => {
     if (save.error) save.reset();
-    setForm((now) => resetToSums({ ...now, ...next }));
+    setForm((now) => askAgainFrom(start.form, { ...now, ...next }));
   };
 
   const finish = (answer: LoyaltySaved): void => {
@@ -285,7 +287,8 @@ function EditForm({
                 value={form.freeEvents}
                 onValueChange={(free) => {
                   if (save.error) save.reset();
-                  setForm((now) => setFreeEvents(now, free));
+                  const spent = free === start.form.freeEvents ? start.form.usualSpendMinor : null;
+                  setForm((now) => askAgainFrom(start.form, { ...setFreeEvents(now, free), usualSpendMinor: spent }));
                 }}
                 accessibilityLabel="My events are free"
                 testID="loyalty-free-events"
@@ -321,6 +324,7 @@ function EditForm({
         testID="loyalty-giveback"
       />
       <NumberStepper
+        stacked={fontScale > 1.3 || undefined}
         label="Percent of sales"
         value={Math.round(form.givebackBps / 100)}
         min={1}
@@ -410,7 +414,7 @@ function EditForm({
       testID="loyalty-edit-screen"
       footer={
         <>
-          {problem}
+          {problem ? <PinnedNote>{problem}</PinnedNote> : null}
           <Button
             wrapLabel
             label={askAgain ? "Try again" : running ? "See what changes" : "Save"}
@@ -433,7 +437,10 @@ function EditForm({
             onClose={() => setRewardAt(null)}
             onSave={(next) => {
               const rows = [...form.rewards];
-              rows[rewardAt ?? rows.length] = next;
+              const was = start.form.rewards.find((row) => row.key !== null && row.key === next.key);
+              const worthAsBefore = next.worthMinor !== reward?.worthMinor && next.worthMinor === was?.worthMinor;
+              rows[rewardAt ?? rows.length] =
+                was && worthAsBefore && next.price === null ? { ...next, price: was.price } : next;
               // A new worth on a visits program changes how many visits it takes.
               if (form.kind === "visits" && next.worthMinor !== reward?.worthMinor) putAndAsk({ rewards: rows });
               else put({ rewards: rows });

@@ -1,6 +1,6 @@
 /** #5022 — form fields for loyalty: money, a whole number, a choice, words. */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { majorFromMinor } from "../../utils/currency";
@@ -10,7 +10,19 @@ import { Input } from "../ui/Input";
 import { currencySymbol } from "../ui/fieldModels";
 import type { InputVariant } from "../ui/Input.variants";
 import { wholeEnding } from "../ui/Words";
+import { wordWidth } from "./wordFit";
+import { PROGRAM_GUTTER } from "../programs/programLayout";
 import { loyaltyText } from "./LoyaltyPieces";
+
+/** A field is one line in a box of one height (48): its words grow until they fill it, or until its hint wouldn't fit. */
+const TALLEST = 2.3;
+const FIELD_SIDES = 2 * 14 + 2;
+
+export function useFieldGrowth(hint = "", beside = 0): number {
+  const { width } = useWindowDimensions();
+  const room = width - 2 * PROGRAM_GUTTER - FIELD_SIDES - beside;
+  return Math.max(1, Math.min(TALLEST, room / Math.max(1, wordWidth(hint) * type.body.fontSize)));
+}
 
 export function WordsField({
   label,
@@ -31,6 +43,7 @@ export function WordsField({
   variant?: InputVariant;
   testID?: string;
 }): React.ReactElement {
+  const growth = useFieldGrowth(placeholder);
   return (
     <View style={styles.field}>
       <Text style={loyaltyText.label}>{wholeEnding(label)}</Text>
@@ -39,6 +52,7 @@ export function WordsField({
         onChangeText={onChange}
         placeholder={placeholder}
         variant={variant}
+        maxFontSizeMultiplier={growth}
         accessibilityLabel={label}
         testID={testID}
       />

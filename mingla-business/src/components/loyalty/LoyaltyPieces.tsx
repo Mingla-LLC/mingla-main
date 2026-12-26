@@ -3,13 +3,13 @@
  * reward's name, a guest's name or a sum is never cut short.
  */
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { LoyaltyHostCard, LoyaltyHostProgram } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { LoyaltyRefusedError, loyaltyProblemWords } from "../../services/loyaltyHostService";
 import { ProgramButton, ProgramEmpty, StatusTag, type StatusTagTone } from "../programs/ProgramKit";
-import { PROGRAM_GUTTER } from "../programs/programLayout";
+import { PROGRAM_CARD_PADDING, PROGRAM_GUTTER } from "../programs/programLayout";
 import { ProgramSheet } from "../programs/ProgramSheet";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
@@ -17,11 +17,13 @@ import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
 import { keepLastWords, wholeEnding } from "../ui/Words";
 import { dealLine, kindName } from "./loyaltyWords";
+import { growthThatFits, wordWidth } from "./wordFit";
 
 export function sayDone(message: string): void {
   const id = nextToastEntryId();
   const { upsert, remove } = useToastStore.getState();
-  upsert({ id, kind: "success", message, onDismiss: () => remove(id) });
+  const scale = Math.max(1, PixelRatio.getFontScale());
+  upsert({ id, kind: "success", message: keepLastWords(message, 20 / scale, 24 / scale), onDismiss: () => remove(id) });
 }
 
 export const PROGRAM_ICON: Record<LoyaltyHostProgram["kind"], IconName> = { visits: "award", points: "star" };
@@ -39,6 +41,7 @@ function shadeFor(hex: string | null): number {
 export function CardFace({ card }: { card: LoyaltyHostCard }): React.ReactElement {
   const shown = card.programs.filter((program) => program.stage !== "closed");
   const photo = card.look.photoUrl;
+  const { width } = useWindowDimensions();
   return (
     <View
       style={[styles.face, card.look.color ? { backgroundColor: card.look.color } : null]}
@@ -53,7 +56,11 @@ export function CardFace({ card }: { card: LoyaltyHostCard }): React.ReactElemen
           { backgroundColor: color.canvas, opacity: photo ? 0.66 : shadeFor(card.look.color) },
         ]}
       />
-      <Text style={styles.faceName} accessibilityRole="header">
+      <Text
+        style={styles.faceName}
+        accessibilityRole="header"
+        maxFontSizeMultiplier={growthThatFits(card.brandName, type.h1.fontSize, width - 2 * PROGRAM_GUTTER - 2 * space[5] - 2)}
+      >
         {card.brandName}
       </Text>
       {shown.length === 0 ? (
@@ -98,9 +105,7 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
   );
 }
 
-/** Letters and numbers as shares of their size: rounded up, so nothing is ever a hair too wide. */
-const wide = (text: string, size: number): number =>
-  [...text].reduce((sum, letter) => sum + (/[.,:’' ]/.test(letter) ? 0.32 : /[mwMW₦%]/.test(letter) ? 0.9 : 0.62), 0) * size;
+const wide = (text: string, size: number): number => wordWidth(text) * size;
 
 const TILE_EDGES = 2 * space[4] + 2;
 
@@ -143,7 +148,7 @@ export function StatGrid({ items }: { items: { value: string; label: string }[] 
           >
             <View accessible accessibilityLabel={`${item.label}: ${item.value}`}>
               <Text style={[styles.gridValue, shrink(item.value)]}>{item.value}</Text>
-              <Text style={styles.gridLabel}>{item.label}</Text>
+              <Text style={styles.gridLabel}>{wholeEnding(item.label, 14, 12)}</Text>
             </View>
           </GlassCard>
         );
@@ -163,6 +168,11 @@ export function usePull(refetch: () => Promise<unknown>): { refreshing: boolean;
     },
   };
 }
+
+/** The words of a row keep at least this much, before its value drops under them. */
+const ROW_WORDS = 130;
+/** Title, detail and value. */
+const ROW_TEXTS = [type.row.fontSize, type.small.fontSize, type.row.fontSize];
 
 export function Row({
   icon,
@@ -191,6 +201,12 @@ export function Row({
   testID?: string;
 }): React.ReactElement {
   const tick = selected !== undefined;
+  const { width, fontScale } = useWindowDimensions();
+  // Large text stops growing when its longest word fills the row: a name never splits.
+  const beside = (tick ? 24 : leading || icon ? 40 : -space[3]) + (onPress && !tick ? 16 + space[3] : 0) + space[3];
+  const room = width - 2 * (PROGRAM_GUTTER + PROGRAM_CARD_PADDING) - 2 - beside;
+  const most = Math.min(...ROW_TEXTS.map((size, index) => growthThatFits([title, detail ?? "", value ?? ""][index], size, room)));
+  const longest = Math.max(...`${title} ${detail ?? ""}`.split(/[\s-]/).map(wordWidth)) * type.row.fontSize * Math.min(fontScale, most);
   const body = (
     <View style={styles.row}>
       {tick ? (
@@ -205,16 +221,26 @@ export function Row({
           </View>
         ) : null)}
       <View style={styles.rowWords}>
-        <View style={styles.rowText}>
-          <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{wholeEnding(title)}</Text>
-          {detail ? <Text style={styles.rowDetail}>{wholeEnding(detail)}</Text> : null}
+        <View style={[styles.rowText, { flexBasis: Math.min(room, Math.max(ROW_WORDS, longest)) }]}>
+          <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]} maxFontSizeMultiplier={most}>
+            {wholeEnding(title)}
+          </Text>
+          {detail ? (
+            <Text style={styles.rowDetail} maxFontSizeMultiplier={most}>
+              {wholeEnding(detail)}
+            </Text>
+          ) : null}
           {tag ? (
             <View style={styles.rowTag}>
-              <StatusTag label={tag.label} tone={tag.tone} />
+              <StatusTag wrap label={tag.label} tone={tag.tone} />
             </View>
           ) : null}
         </View>
-        {value ? <Text style={styles.rowValue}>{value}</Text> : null}
+        {value ? (
+          <Text style={styles.rowValue} maxFontSizeMultiplier={most}>
+            {value}
+          </Text>
+        ) : null}
       </View>
       {onPress && !tick ? <Icon name="chevR" size={16} color={color.text3} /> : null}
     </View>
@@ -273,6 +299,32 @@ export function Note({
   );
 }
 
+/** The most of the screen a problem may take above the page's own button. */
+const PINNED_MOST = 0.4;
+
+/**
+ * A problem said above the page's pinned button. At the largest text it scrolls
+ * by itself, so it never covers the page it is about.
+ */
+export function PinnedNote({ children }: { children: React.ReactNode }): React.ReactElement {
+  const { height } = useWindowDimensions();
+  return (
+    <ScrollView
+      ref={showThereIsMore}
+      style={{ flexGrow: 0, maxHeight: Math.round(height * PINNED_MOST) }}
+      alwaysBounceVertical={false}
+      persistentScrollbar
+      testID="loyalty-pinned-note"
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+const showThereIsMore = (scroller: ScrollView | null): void => {
+  scroller?.flashScrollIndicators?.();
+};
+
 /** A screen that couldn't load: the server's words, and Try again when trying can help. */
 export function Problem({ error, retry }: { error: unknown; retry: () => void }): React.ReactElement {
   const refused = error instanceof LoyaltyRefusedError;
@@ -286,6 +338,9 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
     />
   );
 }
+
+const LARGE_TEXT = 1.3;
+const SHORT_PHONE = 750;
 
 /** A program sheet: words and fields scroll, buttons stay put. */
 export function LoyaltySheet({
@@ -310,13 +365,18 @@ export function LoyaltySheet({
   short?: boolean;
   testID?: string;
 }): React.ReactElement {
+  const { height, fontScale } = useWindowDimensions();
+  // With the keyboard up there may be no room for the buttons and the field
+  // above them. The field is what's being used, so the buttons scroll with it.
+  const tight = typing && (fontScale > LARGE_TEXT || (!tall && height < SHORT_PHONE));
   return (
     <ProgramSheet visible={visible} onClose={onClose} snapPoint={tall ? "full" : short ? 0.55 : 0.75}>
-      <SheetScrollLayout footer={footer} keyboardAware={typing} testID={testID}>
+      <SheetScrollLayout footer={tight ? undefined : footer} keyboardAware={typing} testID={testID}>
         <Text style={styles.sheetTitle} accessibilityRole="header">
-          {title}
+          {wholeEnding(title, 14)}
         </Text>
         {children}
+        {tight ? <View style={styles.sheetButtons}>{footer}</View> : null}
       </SheetScrollLayout>
     </ProgramSheet>
   );
@@ -369,7 +429,7 @@ const styles = StyleSheet.create({
   },
   /** The value drops under the words when there isn't room for both. */
   rowWords: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[3], rowGap: 2 },
-  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: 130, gap: 2 },
+  rowText: { flexGrow: 1, flexShrink: 1, gap: 2 },
   rowTitle: { ...type.row, color: color.text1 },
   rowDanger: { color: color.errorText },
   rowDetail: { ...type.small, color: color.text2 },
@@ -390,4 +450,5 @@ const styles = StyleSheet.create({
   noteLine: { flexDirection: "row", gap: space[2], alignItems: "flex-start" },
   noteWords: { ...type.small, flex: 1 },
   sheetTitle: { ...type.h1, color: color.text1 },
+  sheetButtons: { gap: space[2], paddingTop: space[2] },
 });
