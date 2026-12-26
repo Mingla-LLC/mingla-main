@@ -35,21 +35,23 @@ $fn$;
 
 CREATE FUNCTION public.loyalty_guest_card(p_holder_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE h public.loyalty_holders%ROWTYPE; c public.loyalty_cards%ROWTYPE; v_zone text; v_programs jsonb; v_rewards jsonb; v_choices jsonb; v_state text; v_open boolean; v_held boolean; v_today date; v_reason text; v_next date;
+DECLARE h public.loyalty_holders%ROWTYPE; c public.loyalty_cards%ROWTYPE; v_zone text; v_programs jsonb; v_rewards jsonb; v_choices jsonb; v_state text; v_open boolean; v_held boolean; v_today date; v_reason text; v_next date; v_may boolean;
 BEGIN
   SELECT * INTO h FROM public.loyalty_holders WHERE id = p_holder_id;
   SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
   v_zone := public.loyalty_timezone(c.brand_id);
   v_today := (now() AT TIME ZONE v_zone)::date;
   v_held := EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state = 'held' AND r.held_until > now());
+  v_may := c.host_left_at IS NULL AND public.loyalty_may_earn(c.brand_id, NULL, h.account_id);
   SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', x.id, 'kind', x.kind, 'stage', x.stage,
-      -- Can a visit still add to it, going by the last day to earn?
-      'canEarn', c.host_left_at IS NULL AND (x.stage IN ('live','stopped') OR x.stage = 'closing' AND public.loyalty_still_open(x.last_earn_at, c.brand_id, NULL, h.account_id)),
+      -- Can a visit of theirs still add to it? The event page asks the same.
+      'canEarn', x.earns,
       'have', GREATEST(x.amount, 0), 'held', public.loyalty_on_hold(x.balance_id), 'need', x.need, 'toGo', GREATEST(0, x.need - x.free),
       'round', x.round, 'stampDays', x.days, 'deal', x.deal, 'change', x.change,
       'lastEarnOn', public.loyalty_last_on(c.brand_id, x.last_earn_at), 'lastUseOn', public.loyalty_last_on(c.brand_id, x.last_use_at)) ORDER BY x.stage = 'closed', x.kind DESC, x.started_at), '[]')
     INTO v_programs FROM (
       SELECT g.*, COALESCE(b.round, 1) AS round, b.id AS balance_id, COALESCE(b.amount, 0) AS amount, COALESCE(public.loyalty_can_spend(b.id), 0) AS free,
+             v_may AND public.loyalty_event_earns(g, c.brand_id, h.id, NULL) AS earns,
              CASE WHEN g.kind = 'visits' THEN (d.deal->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(d.deal->'rewards') END AS need, d.deal,
              CASE WHEN g.kind = 'visits' AND b.amount > 0 THEN (SELECT COALESCE(jsonb_agg(y.host_day ORDER BY y.host_day), '[]') FROM (
                SELECT v.host_day FROM public.loyalty_visits v WHERE v.holder_id = h.id AND v.program_id = g.id AND v.stamp_on ORDER BY v.host_day DESC LIMIT b.amount) y) ELSE '[]'::jsonb END AS days,
@@ -111,7 +113,8 @@ LANGUAGE sql STABLE SET search_path TO '' AS $fn$
       'line', CASE WHEN f->>'state' = 'host_left' THEN 'This host has left Mingla' WHEN f->>'state' = 'closed' THEN 'Finished' WHEN f->>'state' IN ('held','not_today') AND f->>'reason' = 'clock_stopped' THEN 'This host is paused'
         WHEN f->>'state' = 'held' THEN 'Show this at the door' WHEN f->>'state' = 'ready' THEN 'Ready to use'
         WHEN f->>'state' = 'not_today' THEN COALESCE('You can use it from ' || public.loyalty_day_words((f->>'nextOn')::date), 'Can’t be used today')
-        WHEN n.p IS NULL THEN 'Closing soon'
+        -- Nothing of theirs can add to it: only its name, and never why.
+        WHEN n.p IS NULL THEN CASE f->>'state' WHEN 'closing' THEN 'Closing soon' ELSE 'Loyalty card' END
         ELSE CASE WHEN n.p->>'kind' = 'visits' THEN public.loyalty_count((n.p->>'toGo')::bigint, 'visit', 'visits') ELSE public.loyalty_count((n.p->>'toGo')::bigint, 'point', 'points') END || ' to go' END,
       'rewardTitle', COALESCE(k.v->>'title', (SELECT x.value->>'title' FROM jsonb_array_elements(n.p->'deal'->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1)),
       'rewardsReady', k.n, 'toGo', CASE WHEN f->>'state' IN ('collecting','closing') THEN (n.p->>'toGo')::bigint END, 'toGoUnit', CASE WHEN f->>'state' IN ('collecting','closing') THEN n.p->>'kind' END,
