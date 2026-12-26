@@ -163,7 +163,7 @@ Rules
 - ends_on: only for an event running over several days, else null.
 - start_time: 24-hour HH:MM.
 - price: short, as shown, such as "From ₦10,000" or "Free".
-- Return at most 90 events: every big one first, then the rest in date order.
+- Return at most 45 events: every big one first, then the rest in date order.
 - big: true only for events likely to draw a crowd across the city: major artists, arenas and large venues, festivals, fairs, big sports fixtures.`;
 
 export function cityReportPrompt(job: CityReportJob, hits: SearchHit[]): string {
