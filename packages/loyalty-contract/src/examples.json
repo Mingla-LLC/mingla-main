@@ -13,6 +13,8 @@
       "color": "#12100E"
      },
      "state": "ready",
+     "reason": null,
+     "nextOn": null,
      "line": "Ready to use",
      "rewardTitle": "$10 off a ticket",
      "rewardsReady": 1,
@@ -32,6 +34,8 @@
       "color": "#12100E"
      },
      "state": "collecting",
+     "reason": null,
+     "nextOn": null,
      "line": "3 visits to go",
      "rewardTitle": "A free cocktail",
      "rewardsReady": 0,
@@ -51,15 +55,38 @@
       "color": "#12100E"
      },
      "state": "held",
+     "reason": null,
+     "nextOn": null,
      "line": "Show this at the door",
      "rewardTitle": "$10 off a ticket",
-     "rewardsReady": 1,
+     "rewardsReady": 0,
      "toGo": null,
      "toGoUnit": null,
      "kind": "points",
      "have": 210,
      "held": 200,
      "need": 200
+    },
+    {
+     "cardId": "50220000-0000-4000-8000-000000000016",
+     "brandId": "50220000-0000-4000-8000-000000000017",
+     "brandName": "Lantern Room",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "not_today",
+     "reason": "blackout",
+     "nextOn": "2026-12-25",
+     "line": "You can use it from Dec 25",
+     "rewardTitle": "A free cocktail",
+     "rewardsReady": 0,
+     "toGo": null,
+     "toGoUnit": null,
+     "kind": "visits",
+     "have": 0,
+     "held": 0,
+     "need": 6
     }
    ]
   },
@@ -74,7 +101,9 @@
      "color": "#12100E"
     },
     "currency": "USD",
-    "state": "collecting",
+    "state": "ready",
+    "reason": null,
+    "nextOn": null,
     "hostLeft": false,
     "paused": false,
     "programs": [
@@ -119,6 +148,7 @@
        ]
       },
       "change": null,
+      "canEarn": true,
       "lastEarnOn": null,
       "lastUseOn": null
      },
@@ -183,6 +213,7 @@
         "blackoutDays": []
        }
       },
+      "canEarn": true,
       "lastEarnOn": null,
       "lastUseOn": null
      }
@@ -194,6 +225,9 @@
       "title": "$10 off",
       "worthMinor": 1000,
       "state": "used",
+      "canUse": false,
+      "reason": null,
+      "nextOn": null,
       "checkId": false,
       "swapTitle": null,
       "pointsPrice": 200,
@@ -220,6 +254,8 @@
       "price": 200,
       "checkId": false,
       "canUse": true,
+      "reason": null,
+      "nextOn": null,
       "shortBy": 0
      }
     ],
@@ -323,6 +359,9 @@
     "counts": true,
     "mine": {
      "cardId": "50220000-0000-4000-8000-000000000002",
+     "state": "collecting",
+     "reason": null,
+     "nextOn": null,
      "line": "3 of 6 visits",
      "kind": "visits",
      "have": 3,
@@ -905,6 +944,9 @@
     "title": "$10 off",
     "worthMinor": 1000,
     "state": "held",
+    "canUse": false,
+    "reason": null,
+    "nextOn": null,
     "checkId": false,
     "swapTitle": null,
     "pointsPrice": 200,
@@ -961,6 +1003,9 @@
     "title": "$10 off",
     "worthMinor": 1000,
     "state": "used",
+    "canUse": false,
+    "reason": null,
+    "nextOn": null,
     "checkId": false,
     "swapTitle": null,
     "pointsPrice": 200,

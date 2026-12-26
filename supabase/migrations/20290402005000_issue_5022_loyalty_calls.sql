@@ -35,12 +35,17 @@ $fn$;
 
 CREATE FUNCTION public.loyalty_guest_card(p_holder_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE h public.loyalty_holders%ROWTYPE; c public.loyalty_cards%ROWTYPE; v_zone text; v_programs jsonb; v_rewards jsonb; v_choices jsonb; v_state text; v_open boolean;
+DECLARE h public.loyalty_holders%ROWTYPE; c public.loyalty_cards%ROWTYPE; v_zone text; v_programs jsonb; v_rewards jsonb; v_choices jsonb; v_state text; v_open boolean; v_held boolean; v_today date; v_reason text; v_next date;
 BEGIN
   SELECT * INTO h FROM public.loyalty_holders WHERE id = p_holder_id;
   SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
   v_zone := public.loyalty_timezone(c.brand_id);
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', x.id, 'kind', x.kind, 'stage', x.stage, 'have', GREATEST(x.amount, 0), 'held', public.loyalty_on_hold(x.balance_id), 'need', x.need, 'toGo', GREATEST(0, x.need - x.free),
+  v_today := (now() AT TIME ZONE v_zone)::date;
+  v_held := EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state = 'held' AND r.held_until > now());
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', x.id, 'kind', x.kind, 'stage', x.stage,
+      -- Can a visit still add to it, going by the last day to earn?
+      'canEarn', c.host_left_at IS NULL AND (x.stage IN ('live','stopped') OR x.stage = 'closing' AND public.loyalty_still_open(x.last_earn_at, c.brand_id, NULL, h.account_id)),
+      'have', GREATEST(x.amount, 0), 'held', public.loyalty_on_hold(x.balance_id), 'need', x.need, 'toGo', GREATEST(0, x.need - x.free),
       'round', x.round, 'stampDays', x.days, 'deal', x.deal, 'change', x.change,
       'lastEarnOn', public.loyalty_last_on(c.brand_id, x.last_earn_at), 'lastUseOn', public.loyalty_last_on(c.brand_id, x.last_use_at)) ORDER BY x.stage = 'closed', x.kind DESC, x.started_at), '[]')
     INTO v_programs FROM (
@@ -54,24 +59,30 @@ BEGIN
         CROSS JOIN LATERAL (SELECT CASE WHEN g.kind = 'visits' AND b.id IS NOT NULL THEN b.promise WHEN g.kind = 'points' THEN public.loyalty_deal(public.loyalty_version_for(g.id, NULL, h.account_id))
           ELSE public.loyalty_deal(public.loyalty_version_now(g.id)) END AS deal) d
        WHERE g.card_id = c.id AND (b.id IS NOT NULL OR g.stage = 'live')) x;
-  SELECT COALESCE(jsonb_agg(public.loyalty_guest_reward(r.id) ORDER BY r.state = 'held' DESC, r.state = 'ready' DESC, COALESCE(r.used_at, r.created_at) DESC), '[]')
-    INTO v_rewards FROM (SELECT * FROM public.loyalty_rewards q WHERE q.holder_id = h.id AND q.state IN ('ready','held','used','expired') ORDER BY q.created_at DESC LIMIT 50) r;
+  SELECT COALESCE(jsonb_agg(public.loyalty_guest_reward(r.id) ORDER BY r.now = 'held' DESC, r.now = 'ready' DESC, COALESCE(r.used_at, r.created_at) DESC), '[]')
+    INTO v_rewards FROM (SELECT q.*, n.state AS now FROM public.loyalty_rewards q CROSS JOIN LATERAL (SELECT public.loyalty_reward_now(q) AS state) n WHERE q.holder_id = h.id AND n.state IN ('ready','held','used','expired') ORDER BY n.state IN ('ready','held') DESC, q.created_at DESC LIMIT 50) r;
   SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', g.id, 'rewardKey', w.value->>'key', 'title', w.value->>'title', 'price', w.value->'price', 'checkId', w.value->'checkId',
-      'canUse', s.have >= (w.value->>'price')::bigint AND c.clock_stopped_since IS NULL AND NOT (now() AT TIME ZONE v_zone)::date = ANY (v.blackout_days),
+      'canUse', s.have >= (w.value->>'price')::bigint AND y.reason IS NULL, 'reason', CASE WHEN s.have >= (w.value->>'price')::bigint THEN y.reason END,
+      'nextOn', CASE WHEN s.have >= (w.value->>'price')::bigint AND y.reason = 'blackout' THEN public.loyalty_next_day(v_today, v.blackout_days, public.loyalty_last_on(c.brand_id, g.last_use_at)) END,
       'shortBy', GREATEST(0, (w.value->>'price')::bigint - s.have)) ORDER BY (w.value->>'price')::bigint), '[]')
     INTO v_choices FROM public.loyalty_programs g JOIN public.loyalty_program_versions v ON v.id = public.loyalty_version_for(g.id, NULL, h.account_id)
     LEFT JOIN public.loyalty_balances b ON b.program_id = g.id AND b.holder_id = h.id
     CROSS JOIN LATERAL (SELECT COALESCE(public.loyalty_can_spend(b.id), 0) AS have) s CROSS JOIN LATERAL jsonb_array_elements(v.rewards) w
+    -- In the order loyalty_reward_use_once looks.
+    CROSS JOIN LATERAL (SELECT CASE WHEN c.clock_stopped_since IS NOT NULL THEN 'clock_stopped' WHEN v_held THEN 'already_held' WHEN v_today = ANY (v.blackout_days) THEN 'blackout' END AS reason) y
    WHERE g.card_id = c.id AND g.kind = 'points' AND g.stage IN ('live','stopped','closing') AND public.loyalty_still_open(g.last_use_at, c.brand_id, NULL, h.account_id) AND (b.id IS NOT NULL OR g.stage = 'live')
      AND c.host_left_at IS NULL;
   SELECT bool_or(p.value->>'stage' IN ('live','stopped')) INTO v_open FROM jsonb_array_elements(v_programs) p;
   v_state := CASE WHEN c.host_left_at IS NOT NULL THEN 'host_left'
-    WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state = 'held' AND r.held_until > now()) THEN 'held'
-    WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND public.loyalty_still_open(r.expires_at, c.brand_id, NULL, h.account_id))
-      OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_choices) x WHERE (x.value->>'canUse')::boolean) THEN 'ready'
+    WHEN v_held THEN 'held'
+    -- "Ready" only when a tap on Use would work now.
+    WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_rewards || v_choices) x WHERE (x.value->>'canUse')::boolean) THEN 'ready'
+    WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_rewards || v_choices) x WHERE x.value->>'reason' IS NOT NULL) THEN 'not_today'
     WHEN v_open THEN 'collecting'
     WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_programs) p WHERE p.value->>'stage' = 'closing') THEN 'closing' ELSE 'closed' END;
-  RETURN jsonb_build_object('cardId', c.id, 'brandId', c.brand_id, 'brandName', c.brand_name, 'look', public.loyalty_look(c.id), 'currency', c.currency, 'state', v_state,
+  v_reason := CASE WHEN v_state IN ('host_left','closed') THEN NULL WHEN c.clock_stopped_since IS NOT NULL THEN 'clock_stopped' WHEN v_state = 'not_today' THEN 'blackout' END;
+  IF v_reason = 'blackout' THEN SELECT min((x.value->>'nextOn')::date) INTO v_next FROM jsonb_array_elements(v_rewards || v_choices) x; END IF;
+  RETURN jsonb_build_object('cardId', c.id, 'brandId', c.brand_id, 'brandName', c.brand_name, 'look', public.loyalty_look(c.id), 'currency', c.currency, 'state', v_state, 'reason', v_reason, 'nextOn', v_next,
     'hostLeft', c.host_left_at IS NOT NULL, 'paused', c.clock_stopped_since IS NOT NULL, 'programs', v_programs, 'rewards', v_rewards, 'pointsChoices', v_choices,
     'visits', public.loyalty_history(h.id, false), 'requests', public.loyalty_requests_for(c.id, h.account_id, false),
     'quietEndsOn', CASE WHEN EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id WHERE b.holder_id = h.id AND b.amount > 0 AND g.stage <> 'closed')
@@ -84,33 +95,40 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
     FROM public.loyalty_cards c WHERE c.id = p_card_id
 $fn$;
 
+-- One line of the list of cards, worked out from the whole card so the two can't
+-- differ. The event page says the same about a reward somebody already has.
+-- With something ready or held the line is about that one, the held one first;
+-- on a day off, about the one that can be used soonest.
+CREATE FUNCTION public.loyalty_card_row(f jsonb) RETURNS TABLE(line jsonb, share numeric)
+LANGUAGE sql STABLE SET search_path TO '' AS $fn$
+  -- The program nearest to its reward, as a share of the way there. One nothing can be added to any more is not on the way anywhere.
+  WITH near AS (SELECT p.value AS p FROM jsonb_array_elements(f->'programs') p WHERE (p.value->>'canEarn')::boolean AND f->>'state' <> 'host_left'
+                 ORDER BY (p.value->>'toGo')::numeric / GREATEST((p.value->>'need')::numeric, 1), (p.value->>'toGo')::bigint LIMIT 1),
+  pick AS (SELECT count(*) FILTER (WHERE (r.v->>'canUse')::boolean) AS n, (array_agg(r.v ORDER BY r.v->>'state' = 'held' DESC NULLS LAST, r.v->>'nextOn', r.v->>'title', r.v->>'programId'))[1] AS v
+             FROM (SELECT x.value AS v FROM jsonb_array_elements(f->'rewards') x UNION ALL SELECT x.value FROM jsonb_array_elements(f->'pointsChoices') x) r
+            WHERE CASE f->>'state' WHEN 'held' THEN r.v->>'state' = 'held' WHEN 'ready' THEN (r.v->>'canUse')::boolean WHEN 'not_today' THEN r.v->>'reason' IS NOT NULL ELSE false END)
+  SELECT jsonb_build_object('cardId', f->'cardId', 'brandId', f->'brandId', 'brandName', f->'brandName', 'look', f->'look', 'state', f->'state', 'reason', f->'reason', 'nextOn', f->'nextOn',
+      'line', CASE WHEN f->>'state' = 'host_left' THEN 'This host has left Mingla' WHEN f->>'state' = 'closed' THEN 'Finished' WHEN f->>'state' IN ('held','not_today') AND f->>'reason' = 'clock_stopped' THEN 'This host is paused'
+        WHEN f->>'state' = 'held' THEN 'Show this at the door' WHEN f->>'state' = 'ready' THEN 'Ready to use'
+        WHEN f->>'state' = 'not_today' THEN COALESCE('You can use it from ' || public.loyalty_day_words((f->>'nextOn')::date), 'Can’t be used today')
+        WHEN n.p IS NULL THEN 'Closing soon'
+        ELSE CASE WHEN n.p->>'kind' = 'visits' THEN public.loyalty_count((n.p->>'toGo')::bigint, 'visit', 'visits') ELSE public.loyalty_count((n.p->>'toGo')::bigint, 'point', 'points') END || ' to go' END,
+      'rewardTitle', COALESCE(k.v->>'title', (SELECT x.value->>'title' FROM jsonb_array_elements(n.p->'deal'->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1)),
+      'rewardsReady', k.n, 'toGo', CASE WHEN f->>'state' IN ('collecting','closing') THEN (n.p->>'toGo')::bigint END, 'toGoUnit', CASE WHEN f->>'state' IN ('collecting','closing') THEN n.p->>'kind' END,
+      'kind', a.p->'kind', 'have', a.p->'have', 'held', COALESCE(a.p->'held', '0'), 'need', a.p->'need'),
+      (n.p->>'toGo')::numeric / GREATEST((n.p->>'need')::numeric, 1)
+    FROM pick k LEFT JOIN near n ON true
+    CROSS JOIN LATERAL (SELECT COALESCE((SELECT x.value FROM jsonb_array_elements(f->'programs') x WHERE x.value->>'programId' = k.v->>'programId'), n.p) AS p) a
+$fn$;
+
 CREATE FUNCTION public.my_loyalty_cards() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_user uuid := auth.uid(); v_cards jsonb;
 BEGIN
   IF v_user IS NULL THEN RETURN public.loyalty_refusal('not_signed_in'); END IF;
-  WITH mine AS (SELECT h.id, h.card_id FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id
-                 WHERE h.account_id = v_user AND (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag())),
-  full_card AS (SELECT m.id, public.loyalty_guest_card(m.id) AS j FROM mine m),
-  -- The program nearest to its reward, as a share of the way there.
-  near AS (SELECT DISTINCT ON (f.id) f.id, p.value AS p FROM full_card f, jsonb_array_elements(f.j->'programs') p WHERE p.value->>'stage' <> 'closed'
-            ORDER BY f.id, (p.value->>'toGo')::numeric / GREATEST((p.value->>'need')::numeric, 1), (p.value->>'toGo')::bigint),
-  -- With something ready or held the line is about that one, the held one first.
-  ready AS (SELECT f.id, count(r.*) AS n, (array_agg(r.title ORDER BY r.held DESC, r.title, r.program))[1] AS title, (array_agg(r.program ORDER BY r.held DESC, r.title, r.program))[1] AS program FROM full_card f LEFT JOIN LATERAL (
-              SELECT x.value->>'title' AS title, x.value->>'programId' AS program, x.value->>'state' = 'held' AS held FROM jsonb_array_elements(f.j->'rewards') x WHERE x.value->>'state' IN ('ready','held')
-              UNION ALL SELECT x.value->>'title', x.value->>'programId', false FROM jsonb_array_elements(f.j->'pointsChoices') x WHERE (x.value->>'canUse')::boolean) r ON f.j->>'state' <> 'host_left' GROUP BY f.id)
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('cardId', f.j->'cardId', 'brandId', f.j->'brandId', 'brandName', f.j->'brandName', 'look', f.j->'look', 'state', f.j->'state',
-      'line', CASE f.j->>'state' WHEN 'host_left' THEN 'This host has left Mingla' WHEN 'held' THEN 'Show this at the door' WHEN 'ready' THEN 'Ready to use' WHEN 'closed' THEN 'Finished'
-        ELSE CASE WHEN n.p->>'kind' = 'visits' THEN public.loyalty_count((n.p->>'toGo')::bigint, 'visit', 'visits') ELSE public.loyalty_count((n.p->>'toGo')::bigint, 'point', 'points') END || ' to go' END,
-      'rewardTitle', COALESCE(r.title, (SELECT x.value->>'title' FROM jsonb_array_elements(n.p->'deal'->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1)),
-      'rewardsReady', r.n, 'toGo', CASE WHEN f.j->>'state' IN ('collecting','closing') THEN (n.p->>'toGo')::bigint END,
-      'toGoUnit', CASE WHEN f.j->>'state' IN ('collecting','closing') THEN n.p->>'kind' END,
-      'kind', a.p->'kind',
-      'have', a.p->'have', 'held', COALESCE(a.p->'held', '0'), 'need', a.p->'need')
-      ORDER BY f.j->>'state' = 'held' DESC, f.j->>'state' = 'ready' DESC, f.j->>'state' IN ('collecting','closing') DESC,
-        (n.p->>'toGo')::numeric / GREATEST((n.p->>'need')::numeric, 1), f.j->>'brandName'), '[]') INTO v_cards
-    FROM full_card f LEFT JOIN near n ON n.id = f.id JOIN ready r ON r.id = f.id
-    CROSS JOIN LATERAL (SELECT COALESCE((SELECT x.value FROM jsonb_array_elements(f.j->'programs') x WHERE x.value->>'programId' = r.program), n.p) AS p) a;
+  SELECT COALESCE(jsonb_agg(r.line ORDER BY array_position(ARRAY['held','ready','not_today','collecting','closing'], r.line->>'state') NULLS LAST, r.share, r.line->>'brandName'), '[]') INTO v_cards
+    FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id CROSS JOIN LATERAL public.loyalty_card_row(public.loyalty_guest_card(h.id)) r
+   WHERE h.account_id = v_user AND (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag());
   RETURN jsonb_build_object('ok', true, 'cards', v_cards, 'rewardsReady', (SELECT COALESCE(sum((x.value->>'rewardsReady')::bigint), 0) FROM jsonb_array_elements(v_cards) x));
 END $fn$;
 
@@ -133,36 +151,60 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'card', public.loyalty_guest_card(v_holder));
 END $fn$;
 
--- "A free cocktail on your 6th visit", for event and brand pages. Anyone.
+-- Can this guest still earn on this program at this event? A check-in decides the
+-- same way (loyalty_scan_counts): the last day goes by the event's own day. Only
+-- a date that isn't over counts, so a visit that could be added late doesn't.
+-- With no event, anything of theirs from now on.
+CREATE FUNCTION public.loyalty_event_earns(g public.loyalty_programs, p_brand_id uuid, p_holder_id uuid, p_event_id uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  IF g.stage NOT IN ('live','stopped','closing') THEN RETURN false; END IF;
+  IF (g.stage <> 'live' OR g.new_people_until <= now()) AND NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = p_holder_id AND b.program_id = g.id) THEN RETURN false; END IF;
+  IF p_event_id IS NULL THEN RETURN public.loyalty_still_open(g.last_earn_at, p_brand_id, NULL, (SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = p_holder_id)); END IF;
+  RETURN EXISTS (SELECT 1 FROM public.events e WHERE e.id = p_event_id AND e.brand_id = p_brand_id AND e.event_type <> 'trip' AND e.status <> 'cancelled' AND e.deleted_at IS NULL
+      AND (public.loyalty_counts_for(p_holder_id, g.id, e.id, NULL) OR EXISTS (SELECT 1 FROM public.ticket_types t WHERE t.event_id = e.id AND public.loyalty_counts_for(p_holder_id, g.id, e.id, t.id)))
+      AND EXISTS (SELECT 1 FROM public.event_dates d CROSS JOIN LATERAL (SELECT GREATEST(d.start_at, now()) AS at) x WHERE d.event_id = e.id AND d.status <> 'cancelled' AND d.end_at > now()
+        -- A booking is for the time picked, never sooner than now.
+        AND public.loyalty_earns_on(p_brand_id, g.last_earn_at, public.loyalty_host_day(e.id, d.id, CASE WHEN e.event_type = 'experience' THEN x.at END, d.start_at), x.at, x.at)));
+END $fn$;
+
+-- "A free cocktail on your 6th visit", for event and brand pages. Anyone. Only
+-- what this event can still add for this person, and what they already have.
+-- Nothing at all when neither applies.
 CREATE FUNCTION public.loyalty_offer(p_brand_id uuid, p_event_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE; v_deals jsonb; d jsonb; v_line text; v_mine jsonb; v_counts boolean; v_user uuid := auth.uid(); v_type text;
+DECLARE c public.loyalty_cards%ROWTYPE; v_deals jsonb := '[]'; d jsonb; v_line text; v_mine jsonb; v_row jsonb; v_counts boolean := false; v_user uuid := auth.uid(); v_holder uuid; v_may boolean;
 BEGIN
   SELECT * INTO c FROM public.loyalty_cards WHERE brand_id = p_brand_id;
-  IF FOUND AND public.loyalty_on(p_brand_id) AND c.host_left_at IS NULL AND c.clock_stopped_since IS NULL
-     AND EXISTS (SELECT 1 FROM public.brands b WHERE b.id = p_brand_id AND b.deleted_at IS NULL) THEN
-    SELECT jsonb_agg(public.loyalty_deal(public.loyalty_version_now(g.id)) ORDER BY g.kind DESC) INTO v_deals FROM public.loyalty_programs g WHERE g.card_id = c.id AND g.stage = 'live';
+  IF NOT FOUND OR NOT public.loyalty_on(p_brand_id) OR c.host_left_at IS NOT NULL OR c.clock_stopped_since IS NOT NULL
+     OR NOT EXISTS (SELECT 1 FROM public.brands b WHERE b.id = p_brand_id AND b.deleted_at IS NULL) THEN RETURN jsonb_build_object('ok', true, 'offer', NULL); END IF;
+  -- One of the host's own team, for one, never earns.
+  v_may := v_user IS NULL OR public.loyalty_may_earn(p_brand_id, p_event_id, v_user);
+  IF v_user IS NOT NULL THEN SELECT h.id INTO v_holder FROM public.loyalty_holders h WHERE h.card_id = c.id AND h.account_id = v_user; END IF;
+  IF v_may THEN
+    SELECT COALESCE(jsonb_agg(public.loyalty_deal(public.loyalty_version_now(g.id)) ORDER BY g.kind DESC) FILTER (WHERE g.stage = 'live'), '[]'), count(*) > 0 INTO v_deals, v_counts
+      FROM public.loyalty_programs g WHERE g.card_id = c.id AND public.loyalty_event_earns(g, p_brand_id, v_holder, p_event_id);
   END IF;
-  IF v_deals IS NULL THEN RETURN jsonb_build_object('ok', true, 'offer', NULL); END IF;
+  IF v_holder IS NOT NULL THEN
+    -- What they already have comes first, in the same words as the list of cards.
+    SELECT r.line INTO v_row FROM public.loyalty_card_row(public.loyalty_guest_card(v_holder)) r;
+    IF v_row->>'state' IN ('held','ready','not_today') THEN
+      SELECT jsonb_object_agg(x.key, x.value) INTO v_mine FROM jsonb_each(v_row) x WHERE x.key IN ('cardId','state','reason','nextOn','line','kind','have','held','need','rewardTitle');
+    ELSIF v_counts THEN
+      SELECT jsonb_build_object('cardId', c.id, 'state', 'collecting', 'reason', NULL, 'nextOn', NULL, 'line', CASE WHEN g.kind = 'visits' THEN format('%s of %s visits', GREATEST(b.amount, 0), b.promise->>'visitsNeeded')
+          ELSE public.loyalty_count(GREATEST(b.amount, 0), 'point', 'points') END, 'kind', g.kind, 'have', GREATEST(b.amount, 0), 'held', public.loyalty_on_hold(b.id),
+          'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') END,
+          -- What they are collecting towards: on their own deal for visits, the nearest price for points.
+          'rewardTitle', CASE WHEN g.kind = 'visits' THEN b.promise->'rewards'->0->>'title' ELSE (SELECT x.value->>'title'
+            FROM jsonb_array_elements(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1) END) INTO v_mine
+        FROM public.loyalty_programs g JOIN public.loyalty_balances b ON b.program_id = g.id AND b.holder_id = v_holder
+       WHERE g.card_id = c.id AND public.loyalty_event_earns(g, p_brand_id, v_holder, p_event_id) ORDER BY g.kind DESC LIMIT 1;
+    END IF;
+  END IF;
+  IF NOT v_counts AND v_mine IS NULL THEN RETURN jsonb_build_object('ok', true, 'offer', NULL); END IF;
   d := v_deals->0;
-  v_line := CASE WHEN d->>'kind' = 'visits' THEN format('%s on your %s visit', d->'rewards'->0->>'title', public.loyalty_nth((d->>'visitsNeeded')::bigint))
+  v_line := CASE WHEN d IS NULL THEN v_mine->>'line' WHEN d->>'kind' = 'visits' THEN format('%s on your %s visit', d->'rewards'->0->>'title', public.loyalty_nth((d->>'visitsNeeded')::bigint))
     ELSE (SELECT format('%s at %s points', x.value->>'title', to_char((x.value->>'price')::bigint, 'FM999,999,990')) FROM jsonb_array_elements(d->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1) END;
-  SELECT e.event_type INTO v_type FROM public.events e WHERE e.id = p_event_id AND e.brand_id = p_brand_id;
-  SELECT p_event_id IS NULL OR COALESCE(v_type <> 'trip', false) AND COALESCE(bool_or(public.loyalty_counts(x.value->'counts', p_event_id, NULL)
-      OR EXISTS (SELECT 1 FROM public.ticket_types t WHERE t.event_id = p_event_id AND x.value->'counts'->'ticketTypeIds' ? t.id::text)), false)
-    INTO v_counts FROM jsonb_array_elements(v_deals) x;
-  IF v_user IS NOT NULL THEN
-    SELECT jsonb_build_object('cardId', c.id, 'line', CASE WHEN g.kind = 'visits' THEN format('%s of %s visits', GREATEST(b.amount, 0), b.promise->>'visitsNeeded')
-        ELSE public.loyalty_count(GREATEST(b.amount, 0), 'point', 'points') END, 'kind', g.kind,
-        -- Points on a held reward are still theirs. Something is ready only when have less held is enough.
-        'have', GREATEST(b.amount, 0), 'held', public.loyalty_on_hold(b.id),
-        'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') END,
-        -- What they are collecting towards: on their own deal for visits, the nearest price for points.
-        'rewardTitle', CASE WHEN g.kind = 'visits' THEN b.promise->'rewards'->0->>'title' ELSE (SELECT x.value->>'title'
-          FROM jsonb_array_elements(public.loyalty_deal(public.loyalty_version_for(g.id, NULL, v_user))->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1) END) INTO v_mine
-      FROM public.loyalty_holders h JOIN public.loyalty_balances b ON b.holder_id = h.id JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'
-     WHERE h.card_id = c.id AND h.account_id = v_user ORDER BY g.kind DESC LIMIT 1;
-  END IF;
   RETURN jsonb_build_object('ok', true, 'offer', jsonb_build_object('brandId', c.brand_id, 'brandName', c.brand_name, 'line', v_line, 'programs', v_deals, 'counts', v_counts, 'mine', v_mine));
 END $fn$;
 
@@ -251,7 +293,8 @@ END $fn$;
 -- checked in on the same side of every date that matters. A list of thousands is
 -- a few questions, and only someone with a history of their own is asked about.
 -- why_not is for whoever is neither stamped nor to be ticked. A guest who has
--- blocked the host gets the same word as anyone else it doesn't count for.
+-- blocked the host gets the same word as anyone else it doesn't count for, and
+-- one of the team the same word as the rest of the team.
 CREATE FUNCTION public.loyalty_night_guests(p_card_id uuid, p_event_id uuid, p_day date, p_at timestamptz)
 RETURNS TABLE(ref text, kind text, id uuid, name text, account_id uuid, came boolean, stamped boolean, can boolean, why_not text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
@@ -304,13 +347,14 @@ $fn$;
 
 CREATE FUNCTION public.loyalty_host_view(p_brand_id uuid, p_role text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE; v_currency text := public.loyalty_brand_currency(p_brand_id); v_programs jsonb; v_came jsonb := '[]'; v_total record; v_usual jsonb := public.loyalty_usual_spend(p_brand_id, v_currency); v_live boolean; v_name text; v_zone text := public.loyalty_timezone(p_brand_id); v_first date; e record; v_n integer;
+DECLARE c public.loyalty_cards%ROWTYPE; v_currency text := public.loyalty_brand_currency(p_brand_id); v_programs jsonb; v_came jsonb := '[]'; v_total record; v_usual jsonb := public.loyalty_usual_spend(p_brand_id, v_currency); v_live boolean; v_name text; v_zone text := public.loyalty_timezone(p_brand_id); v_first date; v_since timestamptz; e record; v_n integer;
 BEGIN
   SELECT * INTO c FROM public.loyalty_cards WHERE brand_id = p_brand_id;
   SELECT name INTO v_name FROM public.brands WHERE id = p_brand_id;
   SELECT COALESCE(jsonb_agg(public.loyalty_host_program(g.id, v_usual) ORDER BY g.stage = 'closed', g.kind DESC, g.created_at DESC), '[]'), bool_or(g.stage = 'live'),
-         (min(g.started_at) FILTER (WHERE g.stage IN ('live','stopped','closing')) AT TIME ZONE v_zone)::date
-    INTO v_programs, v_live, v_first FROM public.loyalty_programs g WHERE g.card_id = c.id;
+         min(g.started_at) FILTER (WHERE g.stage IN ('live','stopped','closing'))
+    INTO v_programs, v_live, v_since FROM public.loyalty_programs g WHERE g.card_id = c.id;
+  v_first := (v_since AT TIME ZONE v_zone)::date;
   -- "Who came?", for the newest five nights where the list can still stamp
   -- someone. The number is everyone the list would let the host tick.
   FOR e IN SELECT x.id, x.title, n.start_at, w.day FROM public.events x CROSS JOIN LATERAL public.loyalty_last_night(x.id) n
@@ -318,8 +362,9 @@ BEGIN
             WHERE x.brand_id = p_brand_id AND x.deleted_at IS NULL AND x.event_type <> 'trip' AND x.status <> 'cancelled'
               -- Seven whole days are never more than nine: the rest are not worked out.
               AND x.id IN (SELECT d.event_id FROM public.event_dates d WHERE d.end_at > now() - interval '9 days' AND d.start_at <= now()) AND n.closes_at > now() AND n.end_at < now()
-              -- One from before every program that is running can't add anything, whoever came.
-              AND w.day >= v_first ORDER BY n.start_at DESC, x.id LOOP
+              ORDER BY n.start_at DESC, x.id LOOP
+    -- One from before every program that is running can't add anything, unless someone was checked in since: a check-in goes by its own time.
+    CONTINUE WHEN v_since IS NULL OR e.day < v_first AND NOT EXISTS (SELECT 1 FROM public.loyalty_event_guests(e.id) k WHERE k.came_at >= v_since);
     SELECT count(*) INTO v_n FROM public.loyalty_night_guests(c.id, e.id, e.day, e.start_at) q WHERE q.can AND NOT q.stamped;
     IF v_n > 0 THEN v_came := v_came || jsonb_build_object('eventId', e.id, 'title', e.title, 'on', e.day, 'waiting', v_n); END IF;
     EXIT WHEN jsonb_array_length(v_came) = 5;
@@ -357,16 +402,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
       'photoUrl', (SELECT p.avatar_url FROM public.profiles p WHERE p.id = h.account_id),
       'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = h.id),
       'firstVisitOn', h.first_visit_on, 'lastVisitOn', h.last_visit_on,
-      'rewardsReady', (SELECT count(*) FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held')
-        AND public.loyalty_still_open(r.expires_at, (SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = h.card_id), NULL, h.account_id)),
+      'rewardsReady', (SELECT count(*) FROM public.loyalty_rewards r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND u.can_use),
       'programs', (SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', g.id, 'kind', g.kind, 'round', b.round, 'have', GREATEST(b.amount, 0),
           'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END) ORDER BY g.kind DESC), '[]')
         FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'
         JOIN public.loyalty_program_versions v ON v.id = CASE WHEN g.kind = 'points' THEN public.loyalty_version_for(g.id, NULL, h.account_id) ELSE public.loyalty_version_now(g.id) END WHERE b.holder_id = h.id))
     || CASE WHEN p_full THEN jsonb_build_object('history', public.loyalty_history(h.id, true),
-      'rewards', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', r.state, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
+      'rewards', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', u.state, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
           'endsOn', d.ends_on, 'expiresAt', public.loyalty_day_end(d.ends_on::timestamp AT TIME ZONE d.zone, d.zone)) ORDER BY r.created_at DESC), '[]')
-        FROM (SELECT * FROM public.loyalty_rewards q WHERE q.holder_id = h.id AND q.state <> 'released' ORDER BY q.created_at DESC LIMIT 50) r
+        FROM (SELECT * FROM public.loyalty_rewards q WHERE q.holder_id = h.id AND public.loyalty_reward_now(q) <> 'released' ORDER BY q.created_at DESC LIMIT 50) r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
         CROSS JOIN LATERAL (SELECT public.loyalty_reward_ends_on(r.id) AS ends_on, public.loyalty_timezone((SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = h.card_id)) AS zone) d)) ELSE '{}'::jsonb END
     FROM public.loyalty_holders h WHERE h.id = p_holder_id
 $fn$;

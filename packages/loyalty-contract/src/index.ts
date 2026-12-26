@@ -105,19 +105,36 @@ export interface LoyaltyLook {
 // ── Guest ──────────────────────────────────────────────────────────────────
 
 /** Rewards first, then nearest to full. */
-export interface LoyaltyCardRow {
+/**
+ * What stops a reward they already have from being used now, in the order the server checks:
+ * the host is paused, another one is being handed over, or today is one of the host's days off.
+ */
+export type LoyaltyNotNow = 'clock_stopped' | 'already_held' | 'blackout'
+/** Sent beside `state` wherever a reward can be mentioned. Never say "ready to use" from anything else. */
+export interface LoyaltyWhenUsable {
+  reason?: LoyaltyNotNow | null
+  /** Only with `blackout`: the next day it can be used, on the host's calendar. Null when no day is left. */
+  nextOn?: string | null
+}
+
+export interface LoyaltyCardRow extends LoyaltyWhenUsable {
   cardId: string
   brandId: string
   brandName: string
   look: LoyaltyLook
-  state: 'ready' | 'held' | 'collecting' | 'closing' | 'closed' | 'host_left'
+  /**
+   * ready: a tap on Use works now. not_today: they have a reward, but `reason` says why it can't be used now.
+   * `reason` is also `clock_stopped` on a held, collecting or closing card while the host is paused.
+   */
+  state: 'ready' | 'held' | 'not_today' | 'collecting' | 'closing' | 'closed' | 'host_left'
   /** "Ready to use", "3 visits to go". Built from the numbers below; translate from those. */
   line: string
   rewardTitle: string | null
+  /** How many can be used now: 0 while one is held, on a day off and while the host is paused. */
   rewardsReady: number
   toGo: number | null
   toGoUnit: 'visits' | 'points' | null
-  /** The program `line` is about, and where they are on it. All null once nothing is running. */
+  /** The program `line` is about, and where they are on it. All null once nothing can be added to any program. */
   kind: LoyaltyProgramKind | null
   have: number | null
   /** What is set aside for a reward waiting to be handed over: 0 when none, never more than `have`. */
@@ -158,16 +175,20 @@ export interface LoyaltyGuestProgram {
   deal: LoyaltyDeal
   /** A change that will make a points deal worse, and the first day of it. */
   change: { startsOn: string; deal: LoyaltyDeal } | null
+  /** Can a visit still add to it, going by its last day to earn? Say "to go" only when true. */
+  canEarn?: boolean
   lastEarnOn: string | null
   lastUseOn: string | null
 }
 
-export interface LoyaltyGuestReward {
+export interface LoyaltyGuestReward extends LoyaltyWhenUsable {
   rewardId: string
   programId: string
   title: string
   worthMinor: number
   state: LoyaltyRewardState
+  /** A tap on Use works now. False with a `reason` when it is `ready` but something stands in the way. */
+  canUse?: boolean
   checkId: boolean
   swapTitle: string | null
   pointsPrice: number | null
@@ -185,12 +206,13 @@ export interface LoyaltyGuestReward {
   lastHold: LoyaltyHoldEnd | null
 }
 
-export interface LoyaltyPointsChoice {
+export interface LoyaltyPointsChoice extends LoyaltyWhenUsable {
   programId: string
   rewardKey: string
   title: string
   price: number
   checkId: boolean
+  /** A tap on Use works now. `reason` is set only when they have the points and something else stands in the way. */
   canUse: boolean
   shortBy: number
 }
@@ -203,7 +225,7 @@ export interface LoyaltyGuestVisit {
   points: number
 }
 
-export interface LoyaltyGuestCard {
+export interface LoyaltyGuestCard extends LoyaltyWhenUsable {
   cardId: string
   brandId: string
   brandName: string
@@ -225,20 +247,26 @@ export interface LoyaltyGuestCard {
   now: string
 }
 
+/**
+ * Null when this event can't add anything for this person and they have nothing waiting.
+ */
 export interface LoyaltyOffer {
   brandId: string
   brandName: string
-  /** "A free cocktail on your 6th visit" */
+  /** "A free cocktail on your 6th visit". The same as `mine.line` when `programs` is empty. */
   line: string
+  /** Only the deals this event can still add to for this person. Can be empty. */
   programs: LoyaltyDeal[]
-  /** Does the event you asked about count? True when no event was sent. */
+  /** Can this event still add to this person's card? False when only a reward they already have is mentioned. */
   counts: boolean
   /**
+   * What they already have comes first: `state` ready, held or not_today, with the same line, reason and
+   * title as on the list of cards. Otherwise `collecting`, about a program this event can still add to.
    * `have` is everything they have, and `held` what is set aside for a reward waiting to be handed
-   * over: 0 when none, never more than `have`. One more is ready to use only when have - held >= need.
+   * over: 0 when none, never more than `have`. Go by `state` for "ready to use", never by the numbers.
    * rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`.
    */
-  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; held?: number; need: number; rewardTitle?: string | null } | null
+  mine: (LoyaltyWhenUsable & { cardId: string; state?: 'ready' | 'held' | 'not_today' | 'collecting'; line: string; kind: LoyaltyProgramKind; have: number; held?: number; need: number; rewardTitle?: string | null }) | null
 }
 
 // ── Host ───────────────────────────────────────────────────────────────────
@@ -392,6 +420,7 @@ export interface LoyaltyPerson {
   visits: number
   firstVisitOn: string | null
   lastVisitOn: string | null
+  /** Visits rewards they could use now: 0 while one is held, on a day off and while the host is paused. */
   rewardsReady: number
   /** `have` is everything they have, held points too: the number the guest sees. */
   programs: { programId: string; kind: LoyaltyProgramKind; round: number; have: number; need: number }[]
