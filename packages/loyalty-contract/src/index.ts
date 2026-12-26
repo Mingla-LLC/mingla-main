@@ -44,6 +44,7 @@ export const LOYALTY_REFUSALS = {
   not_enough_points: 'You don’t have enough points yet.',
   already_held: 'You’re already using a reward. Finish that one first.',
   already_used: 'Already used.',
+  not_waiting: 'This reward isn’t waiting any more. Some points were taken back.',
   nothing_to_undo: 'There’s nothing to undo.',
   clock_stopped: 'This host is paused, so nothing can be used right now. Your card is safe.',
   busy: 'Something else was saving. Try again.',
@@ -119,14 +120,20 @@ export interface LoyaltyCardRow {
   /** The program `line` is about, and where they are on it. All null once nothing is running. */
   kind: LoyaltyProgramKind | null
   have: number | null
-  /** What is set aside for a reward waiting to be handed over: 0 when none, and more than `have` when a refund came after. */
+  /** What is set aside for a reward waiting to be handed over: 0 when none, never more than `have`. */
   held?: number
   need: number | null
 }
 
 /** How a hold ended. Null while one is running, or once a given reward came back. */
 export interface LoyaltyHoldEnd {
+  /** ran_out: it stopped waiting, and nobody gave it or refused it. */
   ended: 'given' | 'refused' | 'ran_out'
+  /**
+   * Why it stopped waiting before its time was up; null or missing otherwise.
+   * points_taken_back: a refund or a change to a visit left too few points for it. They keep the rest.
+   */
+  reason?: 'points_taken_back' | null
   at: string
   rewardId: string
   title: string
@@ -139,7 +146,7 @@ export interface LoyaltyGuestProgram {
   stage: 'live' | 'stopped' | 'closing' | 'closed'
   /** Stamps in this round, or every point they have, held ones too. Never below 0. The same number as on the list of cards and the event page. */
   have: number
-  /** What is set aside for a reward waiting to be handed over: 0 when none, and more than `have` when a refund came after. */
+  /** What is set aside for a reward waiting to be handed over: 0 when none, never more than `have`. */
   held?: number
   /** Visits needed, or the nearest reward's price. */
   need: number
@@ -228,8 +235,7 @@ export interface LoyaltyOffer {
   counts: boolean
   /**
    * `have` is everything they have, and `held` what is set aside for a reward waiting to be handed
-   * over: 0 when none, and more than `have` when a refund came after. One more is ready to use only
-   * when have - held >= need.
+   * over: 0 when none, never more than `have`. One more is ready to use only when have - held >= need.
    * rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`.
    */
   mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; held?: number; need: number; rewardTitle?: string | null } | null

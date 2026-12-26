@@ -388,7 +388,8 @@ BEGIN
         AND m.about = c.id::text || ':' || x.ends AND (m.created_at AT TIME ZONE v_zone)::date + 7 < (v_from AT TIME ZONE v_zone)::date) THEN
       PERFORM public.loyalty_say(x.account_id, c.id, 'quiet_warning', c.id::text || ':' || x.ends, 'Come back soon',
         format('What you’ve collected at %s ends %s. One visit keeps it.', c.brand_name, public.loyalty_day_words(GREATEST(x.ends, v_today + 7))), 'What you’ve collected on a loyalty card ends soon.', ARRAY['push','email']);
-    ELSE
+    -- Not while they are showing a reward at the door: the next round will do.
+    ELSIF NOT EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = x.id AND r.state = 'held' AND r.held_until > now()) THEN
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, round, reason)
       SELECT b.id, -b.amount, 'lapsed', b.round, '12 months without a visit' FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = x.id AND b.amount > 0;
       UPDATE public.loyalty_balances b SET spend_left_minor = 0, promise = CASE WHEN p.kind = 'visits' AND p.stage = 'live' THEN public.loyalty_deal(p.live_version_id) ELSE b.promise END,

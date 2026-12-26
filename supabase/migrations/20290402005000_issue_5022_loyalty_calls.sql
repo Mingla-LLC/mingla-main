@@ -502,6 +502,7 @@ BEGIN
     END IF;
   END IF;
   PERFORM public.loyalty_visit_dates(h.id);
+  PERFORM public.loyalty_settle_holds();
 END $fn$;
 
 CREATE FUNCTION public.loyalty_remove_day(p_holder_id uuid, p_day date, p_by uuid, p_reason text) RETURNS void
@@ -516,6 +517,7 @@ BEGIN
    WHERE v.id = s.visit_id AND v.holder_id = p_holder_id AND v.host_day = p_day AND s.stands;
   FOR x IN SELECT id FROM public.loyalty_visits WHERE holder_id = p_holder_id AND host_day = p_day LOOP PERFORM public.loyalty_settle_visit(x.id); END LOOP;
   PERFORM public.loyalty_visit_dates(p_holder_id);
+  PERFORM public.loyalty_settle_holds();
 END $fn$;
 
 CREATE FUNCTION public.loyalty_entry_by_hand_once(p_holder_id uuid, p_action text, p_on date, p_reason text) RETURNS jsonb

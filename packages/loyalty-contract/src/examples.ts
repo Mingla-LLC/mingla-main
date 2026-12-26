@@ -1,4 +1,4 @@
-import type { LoyaltyCalls, LoyaltyDeal, LoyaltyHostCard, LoyaltyHostProgram, LoyaltyPersonDetail, LoyaltyQuote, LoyaltyDoorCard, LoyaltyGuestReward } from './index.ts'
+import type { LoyaltyCalls, LoyaltyDeal, LoyaltyHoldEnd, LoyaltyHostCard, LoyaltyHostProgram, LoyaltyPersonDetail, LoyaltyQuote, LoyaltyDoorCard, LoyaltyGuestReward } from './index.ts'
 
 /** One happy answer per call. Demo brands only. */
 type Happy<A> = Extract<A, { ok: true }>
@@ -64,7 +64,7 @@ const reward: LoyaltyGuestReward = {
   rewardId: REWARD, programId: POINTS, title: '$10 off', worthMinor: 1000, state: 'held', checkId: false, swapTitle: null, pointsPrice: 200,
   endsOn: '2027-02-20', expiresAt: '2027-02-21T04:59:59.999Z', heldUntil: '2026-12-24T21:10:00Z', usedOn: null, usedAt: null, canSayMissing: false, lastHold: null,
 }
-const given = { rewardId: REWARD, title: '$10 off', ended: 'given', at: '2026-12-14T21:10:00Z' } as const
+const given = { rewardId: REWARD, title: '$10 off', ended: 'given', reason: null, at: '2026-12-14T21:10:00Z' } as const
 const door: LoyaltyDoorCard = {
   state: 'reward', name: 'Ada O.', lines: ['Stamp 6 of 6'],
   programs: [{ programId: VISITS, kind: 'visits', added: 1, have: 6, need: 6 }],
@@ -74,6 +74,9 @@ const door: LoyaltyDoorCard = {
 }
 const request = { requestId: id(8), visitOn: '2026-12-09', words: 'I was with the Quiz night group', answer: null, askedAt: '2026-12-10T09:00:00Z', name: null }
 const endedRequest = { ...request, requestId: id(14), visitOn: '2026-12-02', words: null, answer: 'not_found', endedByClosing: true } as const
+
+/** How a hold can end: handed over, and stopped because points were taken back. */
+export const LOYALTY_HOLD_ENDS: LoyaltyHoldEnd[] = [given, { rewardId: id(15), title: '$10 off', ended: 'ran_out', reason: 'points_taken_back', at: '2026-12-24T21:04:00Z' }]
 
 export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   my_loyalty_cards: {

@@ -272,7 +272,7 @@ CREATE TABLE public.loyalty_reward_events (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   reward_id uuid NOT NULL REFERENCES public.loyalty_rewards(id) ON DELETE CASCADE,
   card_id uuid NOT NULL REFERENCES public.loyalty_cards(id) ON DELETE RESTRICT,
-  kind text NOT NULL CHECK (kind IN ('ready','held','given','refused','lapsed','missing','undone','expired','taken_back','upheld')),
+  kind text NOT NULL CHECK (kind IN ('ready','held','given','refused','lapsed','missing','undone','expired','taken_back','upheld','points_taken_back')),
   by_user uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
   event_id uuid NULL,
   note text NULL,
