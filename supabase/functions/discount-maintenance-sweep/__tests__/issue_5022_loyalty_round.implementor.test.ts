@@ -210,7 +210,7 @@ Deno.test("every alert the database can raise is emailed in words", async () => 
     .map((name) => Deno.readTextFileSync(new URL(name, folder))).join("\n");
   const nightly = sql.slice(
     sql.indexOf("FUNCTION public.loyalty_nightly_check"),
-    sql.indexOf("SELECT * FROM wrong"),
+    sql.indexOf("FROM wrong w GROUP BY"),
   );
   const raised = [
     ...sql.matchAll(/loyalty_alert\('(\w+)'/g),
