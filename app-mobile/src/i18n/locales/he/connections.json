@@ -12,6 +12,7 @@
   "remove_friend_title": "הסר חבר",
   "remove_friend_body": "בטוח שאתה רוצה להסיר את {{name}} מהחברים?",
   "remove_friend_body_alt": "בטוח שאתה רוצה להסיר את {{name}} כחבר?",
+  "remove_friend_body_paired": "בטוח שאתה רוצה להסיר את {{name}} כחבר? גם הצימוד ביניכם יבוטל, והתאריכים ששמרתם זה עבור זה יימחקו.",
   "muted_title": "חבר הושתק",
   "muted_body": "לא תקבל יותר התראות מ-{{name}}.",
   "unmuted_title": "חבר בוטל השתקה",

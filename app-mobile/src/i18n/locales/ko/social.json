@@ -90,6 +90,7 @@
   "blockTitle": "{{name}}님을 차단하시겠습니까?",
   "blockDescription": "차단하면:",
   "blockBulletFriendsList": "친구 목록에서 삭제됩니다",
+  "blockBulletPairing": "페어링된 경우 해제되고 서로를 위해 저장한 날짜가 삭제됩니다",
   "blockBulletMessage": "메시지를 보낼 수 없게 됩니다",
   "blockBulletSearch": "검색에서 찾을 수 없게 됩니다",
   "blockBulletCollaboration": "기존 협업 세션에는 영향 없음",

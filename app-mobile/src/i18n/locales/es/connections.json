@@ -12,6 +12,7 @@
   "remove_friend_title": "Eliminar amigo",
   "remove_friend_body": "¿Estás seguro de que quieres eliminar a {{name}} de tus amigos?",
   "remove_friend_body_alt": "¿Estás seguro de que quieres eliminar a {{name}} como amigo?",
+  "remove_friend_body_paired": "¿Estás seguro de que quieres eliminar a {{name}} como amigo? También dejaréis de estar emparejados y se borrarán las fechas que guardasteis el uno para el otro.",
   "muted_title": "Amigo silenciado",
   "muted_body": "Ya no recibirás notificaciones de {{name}}.",
   "unmuted_title": "Amigo con sonido",

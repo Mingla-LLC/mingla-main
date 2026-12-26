@@ -12,6 +12,7 @@
   "remove_friend_title": "Yọ Ọ̀rẹ́",
   "remove_friend_body": "Ṣé o dá ọ lójú pé o fẹ́ yọ {{name}} kúrò nínú àwọn ọ̀rẹ́ rẹ?",
   "remove_friend_body_alt": "Ṣé o dá ọ lójú pé o fẹ́ yọ {{name}} gẹ́gẹ́ bí ọ̀rẹ́?",
+  "remove_friend_body_paired": "Ṣé o dá ọ lójú pé o fẹ́ yọ {{name}} gẹ́gẹ́ bí ọ̀rẹ́? Ìsopọ̀ yín náà yóò parí, a ó sì pa àwọn ọjọ́ tí ẹ fi pamọ́ fún ara yín rẹ́.",
   "muted_title": "A Ti Pa Ọ̀rẹ́ Tì",
   "muted_body": "Ìwọ kò ní gba ìfitónilétí láti ọ̀dọ̀ {{name}} mọ́.",
   "unmuted_title": "A Ti Ṣí Ọ̀rẹ́",
