@@ -643,19 +643,24 @@ describe("the card", () => {
     listen.mockRestore();
   });
 
-  it("points on hold still show on the card, and the wait says so", async () => {
+  // FAILS ON REVERT: add the held reward's price to a number that already has it, or draw below nothing.
+  it.each([
+    ["as sent, never with the held price added", 212, "212 points"],
+    ["after a refund took it below what's set aside", 150, "150 points"],
+    ["with nothing left", 0, "0 points"],
+    ["below nothing", -5, "0 points"],
+  ])("points while one is held: %s", async (_what, have, says) => {
     const card = (answers.loyalty_card as any).card;
     const points = card.programs[1];
-    // The server counts them out while they're held.
-    Object.assign(points, { have: 12, toGo: 188 });
+    Object.assign(points, { have, held: 200, toGo: 188 });
     card.programs = [points];
     card.rewards = [{ ...READY, ...HELD, programId: points.programId, title: "$10 off", checkId: false, swapTitle: null, pointsPrice: 200 }];
     card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, shortBy: 188 }];
     const words = text(await show(<LoyaltyCardScreen />));
-    expect(words).toContain("212");
+    expect(words.split(" | ")).toContain(says);
     expect(words).toContain("It costs 200 points. They only leave your card when staff hand it over.");
     // How many more it takes isn't known until the hold is settled.
-    expect(words).not.toMatch(/\b12\b|188/);
+    expect(words).not.toMatch(/188|412|350|-\d|Ready|You can use now/);
   });
 
   // FAILS ON REVERT: say the host couldn't find a visit nobody looked for.

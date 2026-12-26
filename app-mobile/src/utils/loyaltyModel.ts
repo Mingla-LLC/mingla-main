@@ -400,23 +400,6 @@ export function heroShade(color: string | null): number {
 }
 
 /**
- * The card with points on hold counted in. The server's number is what can be
- * spent now; until staff hand the reward over, the points are set aside, not gone.
- */
-export function withPointsOnHold(card: LoyaltyGuestCard): LoyaltyGuestCard {
-  const held = card.rewards.find((reward) => reward.state === "held" && reward.pointsPrice !== null);
-  if (held === undefined) return card;
-  return {
-    ...card,
-    programs: card.programs.map((program) => {
-      if (program.programId !== held.programId || program.kind !== "points") return program;
-      const have = program.have + (held.pointsPrice ?? 0);
-      return { ...program, have, toGo: Math.max(0, program.need - have) };
-    }),
-  };
-}
-
-/**
  * The last day to use what's on a program that is ending, or null. A reward that
  * was put back can be good for longer than the program was: then it is that day.
  */

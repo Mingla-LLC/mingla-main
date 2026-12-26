@@ -17,7 +17,6 @@ import {
   loyaltyDay,
   quietWords,
   lastUseDay,
-  withPointsOnHold,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -159,10 +158,8 @@ function CardBody({
   useEffect(() => {
     if (heldId !== null) toTop();
   }, [heldId, toTop]);
-  // Points on hold are still on the card, as the host sees them, until staff hand the reward over.
-  const shown = withPointsOnHold(card);
   const onHold = held?.pointsPrice ?? null;
-  const quiet = quietWords(shown);
+  const quiet = quietWords(card);
   const thanks = <LoyaltyNote live body={t("notGivenSent")} />;
   const stopped = card.hostLeft || card.paused;
   const ready = card.rewards.filter((reward) => reward.state === "ready");
@@ -212,7 +209,7 @@ function CardBody({
         <LoyaltyNote title={t("pausedTitle")} body={t("pausedBody")} />
       ) : null}
 
-      <LoyaltyHero card={shown} />
+      <LoyaltyHero card={card} />
 
       <Dates card={card} day={day} />
 

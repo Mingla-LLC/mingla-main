@@ -115,7 +115,10 @@ function BigStamps({
 
 export function LoyaltyHero({ card }: { card: LoyaltyGuestCard }): React.ReactElement {
   const { t, say, language } = useLoyaltyWords();
-  const programs = card.programs.filter((program) => program.stage !== "closed");
+  // `have` is everything they have, with what's set aside for a held reward in it.
+  const programs = card.programs
+    .filter((program) => program.stage !== "closed")
+    .map((program) => ({ ...program, have: Math.max(0, program.have) }));
   const only = programs.length === 1 && programs[0].kind === "visits" ? programs[0] : null;
   const spoken = (program: LoyaltyGuestProgram): string => {
     const nearest = program.deal.rewards.find((reward) => reward.price === program.need);

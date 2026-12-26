@@ -251,6 +251,8 @@ describe("points set aside for a reward being handed over", () => {
     ["nothing set aside, not enough", 160, 0, { key: "pointsToGo", params: { n: 40 } }],
     ["what's left isn't enough for another", 210, 200, { key: "inUse" }],
     ["one short of another", 399, 200, { key: "inUse" }],
+    ["a refund took it below what's set aside", 150, 200, { key: "inUse" }],
+    ["a refund took it all", 0, 200, { key: "inUse" }],
     ["exactly enough for another", 400, 200, { key: "ready" }],
   ])("%s", (_what, have, held, says) => {
     expect(progressWords({ ...mine, have, held })).toEqual(says);
