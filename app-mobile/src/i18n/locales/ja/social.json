@@ -90,6 +90,7 @@
   "blockTitle": "{{name}}をブロックしますか？",
   "blockDescription": "ブロックすると：",
   "blockBulletFriendsList": "友達リストから削除されます",
+  "blockBulletPairing": "ペアになっている場合は解除され、お互いのために保存した日付は削除されます",
   "blockBulletMessage": "メッセージを送れなくなります",
   "blockBulletSearch": "検索であなたを見つけられなくなります",
   "blockBulletCollaboration": "既存のコラボセッションには影響しません",

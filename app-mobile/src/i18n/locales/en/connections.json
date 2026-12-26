@@ -12,6 +12,7 @@
   "remove_friend_title": "Remove Friend",
   "remove_friend_body": "Are you sure you want to remove {{name}} from your friends?",
   "remove_friend_body_alt": "Are you sure you want to remove {{name}} as a friend?",
+  "remove_friend_body_paired": "Are you sure you want to remove {{name}} as a friend? You'll be unpaired too, and the dates you saved for each other will be deleted.",
   "muted_title": "Friend Muted",
   "muted_body": "You will no longer receive notifications from {{name}}.",
   "unmuted_title": "Friend Unmuted",

@@ -90,6 +90,7 @@
   "blockTitle": "{{name}} blockieren?",
   "blockDescription": "Wenn du jemanden blockierst:",
   "blockBulletFriendsList": "Die Person wird aus deiner Freundesliste entfernt",
+  "blockBulletPairing": "Falls ihr ein Pairing habt, wird es aufgehoben und die füreinander gespeicherten Termine werden gelöscht",
   "blockBulletMessage": "Sie kann dir keine Nachrichten mehr senden",
   "blockBulletSearch": "Sie kann dich nicht mehr in der Suche finden",
   "blockBulletCollaboration": "Bestehende Zusammenarbeits-Sitzungen sind nicht betroffen",

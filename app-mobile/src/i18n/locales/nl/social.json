@@ -90,6 +90,7 @@
   "blockTitle": "{{name}} blokkeren?",
   "blockDescription": "Wanneer je iemand blokkeert:",
   "blockBulletFriendsList": "Ze worden verwijderd uit je vriendenlijst",
+  "blockBulletPairing": "Als jullie gekoppeld zijn, wordt de koppeling verbroken en worden de datums die jullie voor elkaar hebben opgeslagen verwijderd",
   "blockBulletMessage": "Ze kunnen je geen berichten meer sturen",
   "blockBulletSearch": "Ze kunnen je niet meer vinden via zoeken",
   "blockBulletCollaboration": "Bestaande samenwerkingssessies worden niet beïnvloed",
