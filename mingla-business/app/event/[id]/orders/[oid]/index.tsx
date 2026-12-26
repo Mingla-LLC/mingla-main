@@ -76,6 +76,7 @@ import { orderFreeLineCapacitySuffix } from "../../../../../src/services/eventFr
 import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
 import { newUuid } from "../../../../../src/lib/secureId";
 import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodLabels";
+import { buyerOrderReferenceCode } from "../../../../../src/constants/buyerClaimCopy";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
@@ -674,7 +675,8 @@ export default function OrderDetailRoute(): React.ReactElement {
 
         {/* Lines table */}
         <GlassCard variant="base" padding={space[4]} style={styles.lines}>
-          <DetailRow label="Order" value={order.id} mono />
+          {/* issue #3281 (bundle 7e) — the reference on the buyer's receipt and email. */}
+          <DetailRow label="Order" value={buyerOrderReferenceCode(order.id) ?? order.id} mono />
           {bookedTime !== null ? (
             <DetailRow label="Booked time" value={bookedTime} />
           ) : null}

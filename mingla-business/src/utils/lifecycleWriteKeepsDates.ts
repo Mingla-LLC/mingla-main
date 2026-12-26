@@ -19,6 +19,8 @@ interface DateBearingEvent {
   masterStartAtUtc?: string | null;
   masterEndAtUtc?: string | null;
   timezone: string;
+  /** issue #3281 (bundle 7e) — which of those dates are cancelled. */
+  cancelledDays?: string[];
 }
 
 const hasDate = (event: DateBearingEvent): boolean =>
@@ -46,5 +48,7 @@ export function keepEventDatesAcrossLifecycleWrite<T extends DateBearingEvent>(
     masterEndAtUtc: previous.masterEndAtUtc ?? null,
     // The date's own timezone travels with it.
     timezone: previous.timezone,
+    // So does which dates are cancelled: ending ticket sales restores none.
+    ...(previous.cancelledDays ? { cancelledDays: previous.cancelledDays } : {}),
   };
 }

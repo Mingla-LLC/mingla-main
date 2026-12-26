@@ -1929,6 +1929,7 @@
     {
       "capability_key": "events-edit-live",
       "paths": [
+        "mingla-business/src/utils/lifecycleWriteKeepsDates.ts",
         "mingla-business/src/utils/liveEditRuleCopy.ts",
         "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20280523003281_issue_3281_cancelled_dates_and_live_save.sql",

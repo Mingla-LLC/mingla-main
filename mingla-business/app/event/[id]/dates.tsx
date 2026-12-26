@@ -27,6 +27,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TopBar } from "../../../src/components/ui/TopBar";
 import { Button } from "../../../src/components/ui/Button";
 import { Toast } from "../../../src/components/ui/Toast";
+import { useQueryClient } from "@tanstack/react-query";
+import { businessEventKeys } from "../../../src/hooks/useBusinessEvents";
 import { useUnsavedChangesGuard } from "../../../src/hooks/useUnsavedChangesGuard";
 import { fetchEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
 import { supabase } from "../../../src/services/supabase";
@@ -110,6 +112,7 @@ export default function EventDatesScreen(): React.ReactElement {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const [rows, setRows] = useState<DateRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -272,6 +275,10 @@ export default function EventDatesScreen(): React.ReactElement {
       return;
     }
     setCancelPreview(null);
+    // issue #3281 (bundle 7e) — the event page, Hub, Home and Door mode read
+    // the cancelled date from these; without this they kept selling it.
+    void queryClient.invalidateQueries({ queryKey: businessEventKeys.lists() });
+    void queryClient.invalidateQueries({ queryKey: businessEventKeys.detail(id) });
     setRows((prev) =>
       prev.map((r) => (r.id === rowId ? { ...r, status: "cancelled" } : r)),
     );

@@ -717,6 +717,7 @@ export const fetchBusinessEventsForBrand = async (
   // issue #3284 — the organiser's refund terms from the same probe, so a live
   // event opened from the list edits against its REAL terms.
   const refundPolicyById = new Map<string, RefundPolicy | null | undefined>();
+  const cancelledDatesById = new Map<string, CancelledDateRows>();
   // ORCH-1150 — per-RSVP host-control snapshot from the same probe.
   const rsvpMetaById = new Map<
     string,
@@ -743,9 +744,11 @@ export const fetchBusinessEventsForBrand = async (
     const typesResp = await supabase
       .from("events")
       .select(
-        "id, event_type, rsvp_capacity, rsvp_allow_plus_ones, rsvp_plus_ones_max, rsvp_guests_can_bring, rsvp_waitlist_enabled, rsvp_approval_mode, rsvp_discoverable, rsvp_contribution_enabled, rsvp_contribution_suggested_cents, rsvp_contribution_min_cents, refund_policy",
+        "id, event_type, rsvp_capacity, rsvp_allow_plus_ones, rsvp_plus_ones_max, rsvp_guests_can_bring, rsvp_waitlist_enabled, rsvp_approval_mode, rsvp_discoverable, rsvp_contribution_enabled, rsvp_contribution_suggested_cents, rsvp_contribution_min_cents, refund_policy, event_dates(start_at)",
       )
-      .in("id", ids);
+      .in("id", ids)
+      // issue #3281 (bundle 7e) — only the cancelled dates come back; every event does.
+      .eq("event_dates.status", "cancelled");
     if (typesResp.error !== null) throw typesResp.error;
     const tripIds = new Set<string>();
     const rsvpIds: string[] = [];
@@ -765,10 +768,12 @@ export const fetchBusinessEventsForBrand = async (
       rsvp_contribution_min_cents: number | null;
       // issue #3284 — events.refund_policy (jsonb; not on the generated types).
       refund_policy?: unknown;
+      event_dates?: CancelledDateRows;
     }>) {
       const t = r.event_type ?? "event";
       eventTypeById.set(r.id, t);
       refundPolicyById.set(r.id, refundPolicyFromColumn(r.refund_policy));
+      cancelledDatesById.set(r.id, r.event_dates);
       if (t === "trip") tripIds.add(r.id);
       if (t === "rsvp") {
         rsvpIds.push(r.id);
@@ -821,15 +826,18 @@ export const fetchBusinessEventsForBrand = async (
     ),
   ]);
   return filteredRows.map((row, idx) =>
-    withRefundPolicy(
-      eventFromRow(
-        row,
-        ticketLists[idx] ?? [],
-        eventTypeById.get(row.id) ?? "event",
-        rsvpMetaById.get(row.id) ?? null,
-        liveWhen,
+    withCancelledDays(
+      withRefundPolicy(
+        eventFromRow(
+          row,
+          ticketLists[idx] ?? [],
+          eventTypeById.get(row.id) ?? "event",
+          rsvpMetaById.get(row.id) ?? null,
+          liveWhen,
+        ),
+        refundPolicyById.get(row.id),
       ),
-      refundPolicyById.get(row.id),
+      cancelledDatesById.get(row.id),
     ),
   );
 };
@@ -854,6 +862,21 @@ const withRefundPolicy = (
   refundPolicy: RefundPolicy | null | undefined,
 ): LiveEvent =>
   refundPolicy === undefined ? event : { ...event, refundPolicy };
+
+/** issue #3281 (bundle 7e) — an event's cancelled event_dates rows, from a probe. */
+type CancelledDateRows = Array<{ start_at: string }> | null | undefined;
+
+/**
+ * issue #3281 (bundle 7e) — the cancelled days of a single-date or recurring
+ * event, in its own zone. A multi-date event marks its `multiDates` instead.
+ */
+const withCancelledDays = (event: LiveEvent, rows: CancelledDateRows): LiveEvent => {
+  if (event.whenMode === "multi_date" || !rows?.length) return event;
+  const cancelledDays = rows.flatMap(
+    (r) => splitTimestampInTz(r.start_at, event.timezone).date ?? [],
+  );
+  return { ...event, cancelledDays };
+};
 
 /** #4334 — the saved pin columns the by-id probe reads (the view lacks them). */
 interface SavedPinColumns {
@@ -892,9 +915,12 @@ export const fetchBusinessEventById = async (
         // issue #3281 — the pricing mode, for the ticket sheet's capacity and price hints.
         "multi_date_pricing_mode, " +
         // #4334 — the saved pin's place id and precision (the view lacks them).
-        "location_provider_place_id, coordinate_precision",
+        "location_provider_place_id, coordinate_precision, " +
+        // issue #3281 (bundle 7e) — the cancelled dates (filtered below).
+        "event_dates(start_at)",
     )
     .eq("id", eventId)
+    .eq("event_dates.status", "cancelled")
     .maybeSingle();
   if (typeResp.error !== null) throw typeResp.error;
   // ORCH-1172 R3 — the SELECT pulls rsvp_* columns the Supabase generated types
@@ -920,6 +946,7 @@ export const fetchBusinessEventById = async (
     // issue #3284 — events.refund_policy (jsonb; not on the generated types).
     refund_policy?: unknown;
     multi_date_pricing_mode?: string | null;
+    event_dates?: CancelledDateRows;
   } & SavedPinColumns | null;
   if (probeRow !== null && probeRow.event_type === "trip") {
     return null;
@@ -978,9 +1005,9 @@ export const fetchBusinessEventById = async (
   // issue #3284 — the refund terms, so EditPublishedScreen edits and diffs against
   // what is actually published (and the refund sheet can pre-fill from them).
   if (probeRow !== null) {
-    detail.event = withRefundPolicy(
-      detail.event,
-      refundPolicyFromColumn(probeRow.refund_policy),
+    detail.event = withCancelledDays(
+      withRefundPolicy(detail.event, refundPolicyFromColumn(probeRow.refund_policy)),
+      probeRow.event_dates,
     );
     // #4334 — the saved pin's place id and precision seed the editor, so an
     // untouched pin, or a re-pick of the same place, is not a change, and a

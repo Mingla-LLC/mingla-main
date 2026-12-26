@@ -40,7 +40,7 @@ import {
 } from "../../../src/store/liveEventStore";
 import { useDraftById } from "../../../src/store/draftEventStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
-import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
+import { deriveEventPhase, deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
 import { rsvpDashboardGoing } from "../../../src/utils/rsvpDashboardGoing";
 
@@ -542,6 +542,8 @@ export default function RsvpDetailScreen(): React.ReactElement {
             <EventDetailHeroStatusPill
               status={status}
               cancelled={event.status === "cancelled"}
+              noLiveDates={deriveEventPhase(event).noLiveDates}
+              singleDate={event.whenMode === "single"}
             />
           }
           title={event.name.trim().length > 0 ? event.name : "Untitled RSVP"}
@@ -696,7 +698,8 @@ export default function RsvpDetailScreen(): React.ReactElement {
 
         {/* #3645 — same two controls, in the same place, as the experience
             dashboard. Return to draft is offered before the RSVP starts;
-            Cancel while it is upcoming or live. Event managers and above. */}
+            Cancel while it is upcoming or live, or its date is cancelled
+            (#3281 7e). Event managers and above. */}
         {status === "upcoming" &&
         event.status !== "cancelled" &&
         canManageLifecycle ? (
@@ -711,7 +714,9 @@ export default function RsvpDetailScreen(): React.ReactElement {
             />
           </View>
         ) : null}
-        {(status === "live" || status === "upcoming") &&
+        {(status === "live" ||
+          status === "upcoming" ||
+          deriveEventPhase(event).noLiveDates) &&
         event.status !== "cancelled" &&
         canManageLifecycle ? (
           <View style={styles.lifecycleCtaWrap}>
