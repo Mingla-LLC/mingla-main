@@ -63,12 +63,13 @@ Deno.test("#5023 what the results do not show is dropped or marked", () => {
   assertEquals(kept({ price: "From ₦90,000" }).price, null); // invented price
   assertEquals(kept({ price: "Free" }).price, null);
   assertEquals(kept({ venue: "Landmark Beach" }).venue, null); // invented venue
-  assertEquals(kept({ starts_on: "2026-12-28" }).confidence, "needs_check"); // the results never say the 28th
+  assertEquals(kept({ starts_on: "2026-12-28" }), undefined); // the results never say the 28th
   assertEquals(kept({ date_certain: false }).confidence, "needs_check");
   assertEquals(kept({ category: "Concert" }).category, "concert");
   assertEquals(kept({ category: "gig" }).category, "other");
   assertEquals(kept({ ends_on: "2027-06-01" }), undefined); // a months-long run is not an event
-  assertEquals(kept({ starts_on: "2026-12-20", ends_on: "2026-12-30" }).ends_on, "2026-12-30"); // still running
+  const running = acceptEvents(job(), [hit("Flytime Fest 2026", "https://tix.africa/flytime", "Until 30 December")], { events: [event({ starts_on: "2026-12-20", ends_on: "2026-12-30" })] });
+  assertEquals(running[0].ends_on, "2026-12-30"); // still running
 });
 
 function world(over: Partial<CityReportDeps> = {}, queue: CityReportJob[] = [job()]) {
@@ -367,7 +368,44 @@ Deno.test("#5023 a page only backs an event it names, with the date beside it", 
   const filler = "Many other fine evenings are planned across the city this season. ".repeat(20);
   const page: SearchHit = { title: "Full list", link: "https://news.example/list", snippet: `Flytime Fest 25 December Eko Convention Centre ${filler} Palmwine Fest 28 December Landmark`, page: true };
   const got = (title: string, starts_on: string) => acceptEvents(job(), [page], { events: [event({ title, starts_on, venue: null, start_time: null, price: null })] })[0]?.confidence;
-  assertEquals([got("Flytime Fest", "2026-12-25"), got("Flytime Fest", "2026-12-28"), got("Asha Bell Live", "2026-12-28")], ["one_source", "needs_check", undefined]);
+  assertEquals([got("Flytime Fest", "2026-12-25"), got("Flytime Fest", "2026-12-28"), got("Asha Bell Live", "2026-12-28")], ["one_source", undefined, undefined]);
+});
+
+Deno.test("#5023 the AI never picks an event's day itself", () => {
+  const london = job({ city: "London", country_code: "GB", today: "2026-12-26", window_start: "2026-12-26", window_end: "2027-01-19" });
+  const check = (j: CityReportJob, from: SearchHit, title: string, starts_on: string, over: Record<string, unknown> = {}) =>
+    acceptEvents(j, [from], { events: [event({ title, starts_on, venue: null, start_time: null, price: null, ...over })] })[0]?.confidence;
+  // 26 Dec 2026: a list of December gigs, all over by then, came back with that day's date on every one.
+  const gigs: SearchHit = { title: "Best gigs in December 2026", link: "https://www.timeout.com/london/news/gigs", page: true,
+    snippet: `The best gigs: Asha Bell, Tunde Cole and more / Written Tuesday 1 December 2026 / ${"A long introduction. ".repeat(30)} / Asha Bell / Date: Thu Dec 3, 7pm / Venue: The Dome / ${"Great songs. ".repeat(30)} / Tunde Cole / Date: Sat Jan 9, 7pm / Venue: The Dome` };
+  assertEquals([check(london, gigs, "Asha Bell", "2026-12-26"), check(london, gigs, "Tunde Cole", "2026-12-26"), check(london, gigs, "Tunde Cole", "2027-01-09")], [undefined, undefined, "one_source"]);
+  // The date belongs to the event beside it, and next year's is not this year's.
+  const list: SearchHit = { title: "Raleigh concerts", link: "https://concerts.example/december", page: true,
+    snippet: "Raleigh 2026 / Dec 30 Wed • 9:30 PM / Ocean Night / Goodnights / Tickets / Dec 31, 2027 Fri • 4:30 PM / Steve and Friends / Goodnights / Tickets" };
+  const raleigh = job({ city: "Raleigh", country_code: "US" });
+  assertEquals([check(raleigh, list, "Ocean Night", "2026-12-30"), check(raleigh, list, "Ocean Night", "2026-12-31"), check(raleigh, list, "Steve and Friends", "2026-12-31")], ["one_source", undefined, undefined]);
+  // Ways a day is written, each of which must keep a real event.
+  const shown = (words: string, starts_on = "2026-12-26", over = {}, j = london) => check(j, hit("Harbour Night 2026", "https://a.example/x", words), "Harbour Night", starts_on, over);
+  for (const words of ["Sat 26 Dec", "December 26, 2026", "26th of December", "Dec 24, 25 & 26", "26 et 27 décembre", "2026-12-26", "26/12/2026", "26.12.2026", "Sat 26, 7pm", "DATESaturday, 26 ..."]) assertEquals(shown(words), "one_source", words);
+  assertEquals(shown("12/26/2026", "2026-12-26", {}, raleigh), "one_source");
+  for (const words of ["Boxing Day at the Dome", "18 Dec - 3 Jan", "Every Saturday from 9pm"]) assertEquals(shown(words), "needs_check", words);
+  assertEquals([shown("New Year's Eve party", "2026-12-31"), shown("NYE at the Dome", "2026-12-31"), shown("Until 3 January", "2026-12-26", { ends_on: "2027-01-03" })], ["needs_check", "needs_check", "needs_check"]);
+  for (const words of ["Dec 3", "Saturday 2 January", "26 people, doors 7:26pm", "December 2026", "Dec 31, 2025 and Jan 26", "Sunday 26"]) assertEquals(shown(words), undefined, words);
+  // The search's own date is when the page was written, not when the event is.
+  assertEquals(check(london, hit("Harbour Night 2026", "https://a.example/x", "Harbour Night is coming", "Dec 26, 2026"), "Harbour Night", "2026-12-26"), undefined);
+});
+
+Deno.test("#5023 an event in another town never reaches this city", () => {
+  const got = (city: string, country_code: string, link: string, words: string, over: Record<string, unknown> = {}) => {
+    const j = job({ city, country_code });
+    const others = Array.from({ length: 30 }, (_, i) => hit(`Night ${i}`, `https://a.example/${i}`, i < 25 ? "Main St, New York, NY" : "Main St, Newark, NJ"));
+    return acceptEvents(j, [hit("Harbour Night", link, `Sat 26 Dec 2026. ${words}`), ...others], { events: [event({ title: "Harbour Night", starts_on: "2026-12-26", venue: null, start_time: null, price: null, ...over })] }).length;
+  };
+  const skiddle = (town: string) => `https://www.skiddle.com/whats-on/${town}/Soho-Social/Harbour-Night/42477532/`;
+  assertEquals([got("London", "GB", skiddle("Barnsley"), "Live"), got("London", "GB", skiddle("London"), "Live"), got("Port Harcourt", "NG", skiddle("Port-Harcourt"), "Live")], [0, 1, 1]);
+  const page = "https://a.example/harbour";
+  assertEquals([got("New York", "US", page, "Wyndham Garden, York, PA"), got("New York", "US", page, "Main St, Newark, NJ"), got("New York", "US", page, "Pier 17"), got("New York", "US", page, "Wyndham Garden", { town: "York, PA" })], [0, 1, 1, 0]);
+  assertEquals([got("London", "GB", page, "Live", { town: "Leeds", in_area: false }), got("London", "GB", page, "Live", { town: "Croydon", in_area: true })], [0, 1]);
 });
 
 Deno.test("#5023 trying a site answers Admin and never touches a report", async () => {
