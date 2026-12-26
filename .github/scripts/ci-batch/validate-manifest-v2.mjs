@@ -1021,7 +1021,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 bundle 7c-2 (refund settles right tickets): migration 20290321003281_issue_3281_refund_settles_right_tickets registered after 20290320104995 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and rewrites refund function bodies that migrations skipped there define); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #3281 bundle 7d (event cards from price): migration 20290322003281_issue_3281_event_cards_from_price registered after 20290321003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and rewrites price readers that migrations skipped there define); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #4995 published event keeps no draft copy: migration 20290321104995_issue_4995_published_event_drops_draft_copy registered after 20290321003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it replaces the #2489 and #4420 theme functions they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "3d5d02a778a9f5c8cadb48d928ec1ae5d1bf3335deaaaeab053f526c224131dc";
+// #4995 signed-in event address rule: migration 20290323104995_issue_4995_signed_in_event_address_rule registered after 20290322003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it calls the #2489 address test they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "ff26e4f21126e0f0feb848b9b5ea0a1f7345400cc0d8a3e63363007d8508aeea";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
