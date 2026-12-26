@@ -6313,6 +6313,7 @@
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
         "mingla-business/src/hooks/useVenueOrganicInsights.ts",
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
+        "supabase/migrations/20290322005023_issue_5023_city_report_repeats.sql",
         "supabase/functions/city-report-worker/index.ts",
         "supabase/functions/_shared/cityReportPages.ts",
         "supabase/functions/_shared/cityReportScan.ts",
