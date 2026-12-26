@@ -90,6 +90,7 @@
   "blockTitle": "Blocca {{name}}?",
   "blockDescription": "Quando you block someone:",
   "blockBulletFriendsList": "They'll be removed from your friends list",
+  "blockBulletPairing": "Se siete abbinati, l'abbinamento verrà annullato e le date che avete salvato l'uno per l'altro saranno eliminate",
   "blockBulletMessage": "They won't be able to message you",
   "blockBulletSearch": "They won't be able to find you in search",
   "blockBulletCollaboration": "Existing collaboration sessions remain unaffected",

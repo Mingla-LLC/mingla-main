@@ -353,7 +353,7 @@ BEGIN
   PERFORM pg_temp.buy('xr', 're', 'r1'); PERFORM pg_temp.come('xr1', interval '-1 second'); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('X-EARN', pg_temp.has('r', 'r1')::text, '1');
   PERFORM pg_temp.later('r', interval '200 days'); PERFORM pg_temp.care();
-  PERFORM pg_temp.eq('X-SHOWN her card still shows it ready', pg_temp.as_a('r1', 'public.my_loyalty_cards()')->'cards'->0->>'rewardsReady', '1');
+  PERFORM pg_temp.eq('X-SHOWN her card says the host is paused, not that it is ready', (SELECT concat_ws(' ', c->>'state', c->>'reason', c->>'rewardsReady', c->>'line') FROM (SELECT pg_temp.as_a('r1', 'public.my_loyalty_cards()')->'cards'->0 AS c) q), 'not_today clock_stopped 0 This host is paused');
   PERFORM pg_temp.ok('X-SAFE nothing ran out', (SELECT state = 'ready' FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r1')));
   PERFORM pg_temp.admin(format('public.loyalty_admin(''start_clock'', ''Back'', %L)', pg_temp.u('r')));
   PERFORM pg_temp.ok('X-MOVED', (SELECT (expires_at AT TIME ZONE 'UTC')::date = (v_ends AT TIME ZONE 'UTC')::date FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r1')) AND (SELECT quiet_extra_days = 200 FROM public.loyalty_holders WHERE id = pg_temp.holder('r', 'r1')));

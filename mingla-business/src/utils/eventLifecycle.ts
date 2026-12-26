@@ -56,6 +56,11 @@ const wallTime = (hhmm: string | null | undefined): string => {
  *                 index i of `multiDates`.
  *   recurring   → each expanded date with the event's doors/end times
  *
+ * A single or recurring date is `cancelled` when its day is in
+ * `cancelledDays` (bundle 7e). A recurring event whose rule is missing falls
+ * back to one date here and is never marked: one cancelled date is not the
+ * whole series.
+ *
  * A missing end stays null on purpose: the phase function then keeps the
  * date LIVE until the end of that local day.
  */
@@ -103,6 +108,7 @@ export const liveEventPhaseOccurrences = (
           event.endsAt,
           tz,
         ),
+        cancelled: event.cancelledDays?.includes(d),
       }));
     }
   }
@@ -119,6 +125,10 @@ export const liveEventPhaseOccurrences = (
               event.endsAt,
               event.timezone,
             ),
+      cancelled:
+        event.whenMode === "single" &&
+        event.date !== null &&
+        event.cancelledDays?.includes(event.date),
     },
   ];
 };

@@ -175,7 +175,7 @@ CREATE FUNCTION public.loyalty_who_are(p_brand_id uuid, p_event_id uuid, p_accou
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   -- One look-up a person (OFFSET 0 keeps it that way), never a walk through everyone with an account.
-  RETURN QUERY SELECT w.id, NOT w.blocked AND NOT w.theirs, NOT w.blocked AND w.theirs FROM (SELECT a.id,
+  RETURN QUERY SELECT w.id, NOT w.blocked AND NOT w.theirs, w.theirs FROM (SELECT a.id,
       EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = a.id AND x.blocked_id = b.account_id) AS blocked,
       CASE WHEN a.id IN (SELECT b.account_id FROM public.brands b WHERE b.id = p_brand_id UNION ALL SELECT m.user_id FROM public.brand_team_members m WHERE m.brand_id = p_brand_id
                  UNION ALL SELECT z.user_id FROM public.event_scanners z WHERE z.event_id = p_event_id)

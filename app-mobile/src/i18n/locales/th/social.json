@@ -90,6 +90,7 @@
   "blockTitle": "บล็อก {{name}}?",
   "blockDescription": "เมื่อคุณบล็อกใครสักคน:",
   "blockBulletFriendsList": "จะถูกลบออกจากรายชื่อเพื่อน",
+  "blockBulletPairing": "หากจับคู่กันอยู่ การจับคู่จะสิ้นสุดและวันที่ที่บันทึกไว้ให้กันจะถูกลบ",
   "blockBulletMessage": "จะไม่สามารถส่งข้อความถึงคุณได้",
   "blockBulletSearch": "จะไม่สามารถค้นหาคุณได้",
   "blockBulletCollaboration": "เซสชันร่วมมือที่มีอยู่จะไม่ได้รับผลกระทบ",

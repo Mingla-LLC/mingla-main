@@ -231,7 +231,7 @@ BEGIN
     FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id
     CROSS JOIN LATERAL (SELECT CASE WHEN v_open AND b.amount >= v_low THEN public.loyalty_can_spend(b.id) ELSE 0 END AS free) s WHERE b.program_id = g.id;
   SELECT v_owed + count(*), v_worth + COALESCE(sum(r.worth_minor), 0) INTO v_owed, v_worth
-    FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state = 'ready' AND r.expires_at >= v_from OR r.state = 'held' AND (r.points_price IS NULL OR r.held_until > now()));
+    FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state IN ('ready','held') AND r.points_price IS NULL AND r.expires_at >= v_from OR r.state = 'held' AND r.held_until > now());
   -- The same number the 30% check goes by.
   SELECT num, den INTO v_num, v_den FROM public.loyalty_program_share(g.id, COALESCE(p_usual, public.loyalty_usual_spend(v_brand, public.loyalty_brand_currency(v_brand))));
   RETURN jsonb_build_object('programId', g.id, 'kind', g.kind, 'stage', g.stage, 'lockVersion', g.lock_version,

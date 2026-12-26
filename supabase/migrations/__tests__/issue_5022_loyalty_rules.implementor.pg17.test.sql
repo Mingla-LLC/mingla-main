@@ -429,13 +429,13 @@ BEGIN
   PERFORM pg_temp.eq('W-SAME', pg_temp.has('wd', 'wes') || '/' || pg_temp.has('wd', 'win') || '/' || pg_temp.has('wd', 'una'), '0/0/0');
   PERFORM pg_temp.uncome('wdo1'); PERFORM pg_temp.work(); PERFORM pg_temp.come('wdo1'); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-RUNNING', pg_temp.has('wd', 'wes')::text, '1');
 
-  -- Closed a minute after the first guest walked in.
-  PERFORM pg_temp.brand('we5'); PERFORM pg_temp.live('we5', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wee', 'we5'); PERFORM pg_temp.buy('weo', 'wee', 'wes'); PERFORM pg_temp.come('weo1', interval '1 minute');
+  -- Closed a minute after the first guest walked in, by the same clock however long this file has been running.
+  PERFORM pg_temp.brand('we5'); PERFORM pg_temp.live('we5', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wee', 'we5'); PERFORM pg_temp.buy('weo', 'wee', 'wes'); PERFORM pg_temp.come('weo1', clock_timestamp() - now() + interval '1 minute');
   PERFORM pg_temp.eq('W-WAITS', pg_temp.stage('we5', 'visits', 'close')->'program'->>'stage', 'closing');
   PERFORM pg_temp.care(); PERFORM pg_temp.work(); PERFORM pg_temp.care(); PERFORM pg_temp.care();
   PERFORM pg_temp.eq('W-KEPT', pg_temp.has('we5', 'wes') || (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('we5', 'visits')) || (SELECT count(*) FROM public.loyalty_messages WHERE account_id = pg_temp.u('wes') AND kind = 'closing' AND card_id = pg_temp.card('we5')), '1closing1');
   -- And when whoever walked in has no account, it closes by itself.
-  PERFORM pg_temp.brand('wf'); PERFORM pg_temp.live('wf', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wfe', 'wf'); PERFORM pg_temp.buy('wfo', 'wfe', 'wes'); UPDATE public.orders SET buyer_user_id = NULL WHERE id = pg_temp.u('wfo'); PERFORM pg_temp.come('wfo1', interval '1 minute');
+  PERFORM pg_temp.brand('wf'); PERFORM pg_temp.live('wf', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wfe', 'wf'); PERFORM pg_temp.buy('wfo', 'wfe', 'wes'); UPDATE public.orders SET buyer_user_id = NULL WHERE id = pg_temp.u('wfo'); PERFORM pg_temp.come('wfo1', clock_timestamp() - now() + interval '1 minute');
   PERFORM pg_temp.stage('wf', 'visits', 'close'); PERFORM pg_temp.work(); PERFORM pg_temp.care(); PERFORM pg_temp.eq('W-CLOSES', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('wf', 'visits')), 'closed');
 
   -- A filled round, then an easier deal, then the check-in is undone.

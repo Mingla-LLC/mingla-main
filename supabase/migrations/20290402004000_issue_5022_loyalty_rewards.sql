@@ -214,7 +214,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT CASE WHEN x.kind IN ('given','refused','lapsed','points_taken_back') THEN jsonb_build_object('rewardId', x.reward_id, 'title', x.title,
            'ended', CASE WHEN x.kind IN ('given','refused') THEN x.kind ELSE 'ran_out' END,
            'reason', CASE x.kind WHEN 'points_taken_back' THEN x.kind END, 'at', x.created_at) END
-    FROM (SELECT e.kind, e.created_at, r.id AS reward_id, r.reward->>'title' AS title FROM public.loyalty_rewards r JOIN public.loyalty_reward_events e ON e.reward_id = r.id
+    -- One that ran out without being tidied away ended when its time was up.
+    FROM (SELECT CASE WHEN e.kind = 'held' AND r.state = 'held' AND r.held_until <= now() THEN 'lapsed' ELSE e.kind END AS kind,
+                 CASE WHEN e.kind = 'held' AND r.state = 'held' AND r.held_until <= now() THEN r.held_until ELSE e.created_at END AS created_at, r.id AS reward_id, r.reward->>'title' AS title FROM public.loyalty_rewards r JOIN public.loyalty_reward_events e ON e.reward_id = r.id
            WHERE r.holder_id = p_holder_id AND (p_reward_id IS NULL OR r.id = p_reward_id) AND e.kind IN ('held','given','refused','lapsed','undone','upheld','points_taken_back') ORDER BY e.id DESC LIMIT 1) x
 $fn$;
 
@@ -234,15 +236,46 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
     FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id WHERE r.id = p_reward_id
 $fn$;
 
+-- What a reward is at this moment. A hold that has run out is over by the clock,
+-- whether or not anything has tidied it away: points are back, and a visits
+-- reward is ready again, unless the check-in behind it was undone meanwhile.
+CREATE FUNCTION public.loyalty_reward_now(r public.loyalty_rewards) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT CASE WHEN r.state <> 'held' OR r.held_until > now() THEN r.state WHEN r.points_price IS NOT NULL THEN 'released'
+    WHEN EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.id = r.balance_id AND b.amount < 0 AND b.round = r.round + 1) THEN 'taken_back' ELSE 'ready' END
+$fn$;
+
+-- The next day that isn't a day off, up to the last day it could be used.
+CREATE FUNCTION public.loyalty_next_day(p_today date, p_off date[], p_last date) RETURNS date
+LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
+  SELECT min(d.day) FROM (SELECT p_today + n AS day FROM generate_series(1, 400) n) d WHERE NOT d.day = ANY (p_off) AND (p_last IS NULL OR d.day <= p_last)
+$fn$;
+
+-- What "Use" would answer now: can they, and if not, what stands in the way, in
+-- the order loyalty_reward_use_once looks. next_on is only for a day off.
+CREATE FUNCTION public.loyalty_use_now(p_reward_id uuid) RETURNS TABLE(state text, can_use boolean, reason text, next_on date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT x.state, x.state = 'ready' AND x.serving AND x.reason IS NULL, CASE WHEN x.state = 'ready' AND x.serving THEN x.reason END,
+         CASE WHEN x.state = 'ready' AND x.serving AND x.reason = 'blackout' THEN public.loyalty_next_day(x.today, ARRAY(SELECT jsonb_array_elements_text(x.off)::date), public.loyalty_reward_ends_on(p_reward_id)) END
+    FROM (SELECT CASE WHEN n.state = 'ready' AND NOT public.loyalty_still_open(r.expires_at, c.brand_id, NULL, h.account_id) THEN 'expired' ELSE n.state END AS state,
+                 c.host_left_at IS NULL AS serving, t.today, COALESCE(NULLIF(r.promise->'blackoutDays', 'null'), '[]') AS off,
+                 CASE WHEN c.clock_stopped_since IS NOT NULL THEN 'clock_stopped'
+                      WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards o WHERE o.holder_id = h.id AND o.state = 'held' AND o.held_until > now()) THEN 'already_held'
+                      WHEN r.promise->'blackoutDays' ? t.today::text THEN 'blackout' END AS reason
+            FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id
+            CROSS JOIN LATERAL (SELECT public.loyalty_reward_now(r) AS state) n CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date AS today) t
+           WHERE r.id = p_reward_id) x
+$fn$;
+
 CREATE FUNCTION public.loyalty_guest_reward(p_reward_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT jsonb_build_object('rewardId', r.id, 'programId', r.program_id, 'title', r.reward->>'title', 'worthMinor', r.worth_minor,
-    'state', CASE WHEN r.state = 'ready' AND NOT public.loyalty_still_open(r.expires_at, c.brand_id, NULL, h.account_id) THEN 'expired' ELSE r.state END,
+    'state', u.state, 'canUse', u.can_use, 'reason', u.reason, 'nextOn', u.next_on,
     'checkId', r.reward->'checkId', 'swapTitle', r.reward->'swapTitle', 'pointsPrice', r.points_price, 'endsOn', d.ends_on, 'expiresAt', public.loyalty_day_end(d.ends_on::timestamp AT TIME ZONE d.zone, d.zone),
-    'heldUntil', CASE WHEN r.state = 'held' THEN r.held_until END, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
+    'heldUntil', CASE WHEN u.state = 'held' THEN r.held_until END, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
     'canSayMissing', r.state = 'used' AND r.missing_at IS NULL AND r.used_at > now() - interval '7 days',
     'lastHold', public.loyalty_last_hold(r.holder_id, r.id))
-    FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id
+    FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
     CROSS JOIN LATERAL (SELECT public.loyalty_timezone(c.brand_id) AS zone, public.loyalty_reward_ends_on(r.id) AS ends_on) d WHERE r.id = p_reward_id
 $fn$;
 
@@ -404,15 +437,15 @@ BEGIN
     END IF;
     v_programs := v_programs || jsonb_build_object('programId', x.id, 'kind', x.kind, 'added', v_added, 'have', v_have, 'need', v_need);
   END LOOP;
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', r.state, 'checkId', r.reward->'checkId', 'swapTitle', r.reward->'swapTitle',
-      'endsOn', d.ends_on, 'expiresAt', public.loyalty_day_end(d.ends_on::timestamp AT TIME ZONE v_zone, v_zone), 'heldUntil', CASE WHEN r.state = 'held' THEN r.held_until END,
-      'canGive', w.why IS NULL, 'canUndo', r.state = 'used' AND NOT v_own, 'whyNot', w.why) ORDER BY r.state = 'used', r.state = 'held' DESC, r.expires_at), '[]')
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', n.state, 'checkId', r.reward->'checkId', 'swapTitle', r.reward->'swapTitle',
+      'endsOn', d.ends_on, 'expiresAt', public.loyalty_day_end(d.ends_on::timestamp AT TIME ZONE v_zone, v_zone), 'heldUntil', CASE WHEN n.state = 'held' THEN r.held_until END,
+      'canGive', w.why IS NULL, 'canUndo', r.state = 'used' AND NOT v_own, 'whyNot', w.why) ORDER BY n.state = 'used', n.state = 'held' DESC, r.expires_at), '[]')
     INTO v_rewards
-    FROM public.loyalty_rewards r
+    FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT public.loyalty_reward_now(r) AS state) n
     CROSS JOIN LATERAL (SELECT CASE WHEN r.state = 'used' THEN 'already_used' WHEN v_own THEN 'own_card' WHEN c.clock_stopped_since IS NOT NULL THEN 'clock_stopped'
-      WHEN r.state = 'ready' AND r.promise->'blackoutDays' ? v_today::text THEN 'blackout' END AS why) w
+      WHEN n.state = 'ready' AND r.promise->'blackoutDays' ? v_today::text THEN 'blackout' END AS why) w
     CROSS JOIN LATERAL (SELECT public.loyalty_reward_ends_on(r.id) AS ends_on) d
-   WHERE r.holder_id = h.id AND (r.state = 'ready' AND public.loyalty_still_open(r.expires_at, c.brand_id, p_event_id) OR r.state = 'held' AND r.held_until > now() OR r.state = 'used' AND r.used_at > now() - interval '10 minutes');
+   WHERE r.holder_id = h.id AND (n.state = 'ready' AND public.loyalty_still_open(r.expires_at, c.brand_id, p_event_id) OR n.state = 'held' OR r.state = 'used' AND r.used_at > now() - interval '10 minutes');
   v_state := CASE WHEN p_working THEN 'working' WHEN v_own THEN 'own' WHEN jsonb_array_length(v_rewards) > 0 THEN 'reward' WHEN cardinality(v_lines) > 0 THEN 'stamp' ELSE 'nothing' END;
   RETURN jsonb_build_object('state', v_state, 'name', public.loyalty_name(p_account_id, true), 'lines', to_jsonb(v_lines), 'programs', v_programs, 'rewards', v_rewards, 'now', now());
 END $fn$;
