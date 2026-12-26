@@ -767,7 +767,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5023 City report: migration 20290320004023_issue_5023_city_report registered after 20290319013281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it reads the private-event, address-privacy, card-price and brand-visibility functions they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #4995 plus-one link address: migration 20290320104995_issue_4995_plus_one_link_address registered after 20290320004023 in the #1857, #1931 and #2117 inventories; it replaces one plpgsql body outright, guards no existing body and registers its gate carrier only where that table exists, so neither filtered replay skips it; its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #3281 bundle 7c-2 (refund settles right tickets): migration 20290321003281_issue_3281_refund_settles_right_tickets registered after 20290320104995 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and rewrites refund function bodies that migrations skipped there define); its pg17 suite and sidecar registered in both suite lists; re-sealed.
-export const BOOTSTRAP_SHA256 = "f554856a209493dc402672ce3556fa14f1a4cca1b2f3843191cb264d6f18060f";
+// #5023 City report repeats: migration 20290322005023_issue_5023_city_report_repeats registered after 20290321003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it builds on the City report tables of 20290320004023, which they skip); its checks are in the existing City report suite; re-sealed.
+export const BOOTSTRAP_SHA256 = "f0896ad5d35c90db6802ca44176185d03f0db7043fd537d0d12ef9b892414d6a";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
