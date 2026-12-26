@@ -42,6 +42,25 @@ BEGIN
   END IF;
 END $fn$;
 
+-- The points deal for someone at the door or with their card open. A change
+-- with 90 days' notice starts at midnight; at an event that began the day
+-- before, the old prices hold until the event is over.
+CREATE FUNCTION public.loyalty_version_for(p_program_id uuid, p_event_id uuid DEFAULT NULL, p_account_id uuid DEFAULT NULL) RETURNS uuid
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v public.loyalty_program_versions%ROWTYPE; v_from timestamptz;
+BEGIN
+  SELECT * INTO v FROM public.loyalty_program_versions WHERE id = public.loyalty_version_now(p_program_id);
+  -- Only a change that waited starts later than it was made.
+  IF v.starts_at > v.made_at THEN
+    SELECT public.loyalty_open_from(c.brand_id, p_event_id, p_account_id) INTO v_from FROM public.loyalty_programs g JOIN public.loyalty_cards c ON c.id = g.card_id WHERE g.id = p_program_id;
+    IF v.starts_at > v_from THEN
+      RETURN COALESCE((SELECT x.id FROM public.loyalty_program_versions x WHERE x.program_id = p_program_id AND x.status IN ('live','past') AND x.id <> v.id AND x.starts_at < v.starts_at
+        ORDER BY x.starts_at DESC, x.number DESC LIMIT 1), v.id);
+    END IF;
+  END IF;
+  RETURN v.id;
+END $fn$;
+
 -- Does this event or ticket type count? RSVPs have no ticket type.
 CREATE FUNCTION public.loyalty_counts(p_counts jsonb, p_event_id uuid, p_ticket_type_id uuid) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
@@ -188,7 +207,7 @@ CREATE FUNCTION public.loyalty_host_program(p_program_id uuid, p_usual jsonb DEF
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   g public.loyalty_programs%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; w public.loyalty_program_versions%ROWTYPE;
-  v_zone text; v_people bigint; v_back bigint; v_away bigint; v_owed bigint; v_worth numeric; v_low bigint; v_per bigint; v_brand uuid; v_open boolean; v_num numeric; v_den numeric;
+  v_zone text; v_people bigint; v_back bigint; v_away bigint; v_owed bigint; v_worth numeric; v_low bigint; v_per bigint; v_brand uuid; v_open boolean; v_from timestamptz; v_num numeric; v_den numeric;
 BEGIN
   SELECT * INTO g FROM public.loyalty_programs WHERE id = p_program_id;
   IF NOT FOUND THEN RETURN NULL; END IF;
@@ -200,7 +219,8 @@ BEGIN
   v_per := GREATEST(1, v.usual_spend_minor / g.step_minor);
   -- Points are owed until the last day to use them. A reward on hold is counted
   -- below, so the points set aside for it are not counted here as well.
-  v_open := g.kind = 'points' AND g.stage <> 'closed' AND (g.last_use_at IS NULL OR public.loyalty_reward_ends(g.id, g.last_use_at) > now());
+  v_from := public.loyalty_open_from(v_brand);
+  v_open := g.kind = 'points' AND g.stage <> 'closed' AND (g.last_use_at IS NULL OR g.last_use_at >= v_from);
   SELECT count(*), count(*) FILTER (WHERE h.last_visit_on > current_date - 30 AND h.first_visit_on < h.last_visit_on),
          count(*) FILTER (WHERE CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint - GREATEST(b.amount, 0) = 1
            ELSE v_low - b.amount BETWEEN 1 AND v_per END),
@@ -211,7 +231,7 @@ BEGIN
     FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id
     CROSS JOIN LATERAL (SELECT CASE WHEN v_open AND b.amount >= v_low THEN public.loyalty_can_spend(b.id) ELSE 0 END AS free) s WHERE b.program_id = g.id;
   SELECT v_owed + count(*), v_worth + COALESCE(sum(r.worth_minor), 0) INTO v_owed, v_worth
-    FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state = 'ready' AND public.loyalty_reward_ends(g.id, r.expires_at) > now() OR r.state = 'held' AND (r.points_price IS NULL OR r.held_until > now()));
+    FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state = 'ready' AND r.expires_at >= v_from OR r.state = 'held' AND (r.points_price IS NULL OR r.held_until > now()));
   -- The same number the 30% check goes by.
   SELECT num, den INTO v_num, v_den FROM public.loyalty_program_share(g.id, COALESCE(p_usual, public.loyalty_usual_spend(v_brand, public.loyalty_brand_currency(v_brand))));
   RETURN jsonb_build_object('programId', g.id, 'kind', g.kind, 'stage', g.stage, 'lockVersion', g.lock_version,
@@ -220,7 +240,7 @@ BEGIN
     'change', CASE WHEN w.id IS NOT NULL THEN jsonb_build_object('startsOn', (w.starts_at AT TIME ZONE v_zone)::date, 'deal', public.loyalty_deal(w.id)) END,
     'stoppedBy', CASE WHEN g.stage = 'stopped' THEN g.stopped_by END, 'people', v_people, 'cameBackThisMonth', v_back,
     'oneVisitAway', v_away, 'rewardsOwed', v_owed, 'owedWorthMinor', v_worth,
-    'lastEarnOn', (g.last_earn_at AT TIME ZONE v_zone)::date, 'lastUseOn', (g.last_use_at AT TIME ZONE v_zone)::date,
+    'lastEarnOn', public.loyalty_last_on(v_brand, g.last_earn_at), 'lastUseOn', public.loyalty_last_on(v_brand, g.last_use_at),
     'canDelete', v_people = 0);
 END $fn$;
 
@@ -369,7 +389,8 @@ BEGIN
           v_version := public.loyalty_add_version(g.id, v_merged, 'live', now(), v_quote, v_user);
         END IF;
         IF v_cmp->'worse' <> '[]' THEN
-          v_starts := now() + interval '90 days';
+          -- 90 whole days: the old deal holds to the end of the last one.
+          v_starts := public.loyalty_day_end(now() + interval '90 days', public.loyalty_timezone(p_brand_id)) + interval '1 microsecond';
           v_worse_on := (v_starts AT TIME ZONE public.loyalty_timezone(p_brand_id))::date;
           v_id := public.loyalty_add_version(g.id, v_deal, 'waiting', v_starts, v_quote, v_user);
           PERFORM public.loyalty_tell_holders(g.id, 'deal_worse', v_id::text, 'Your deal is changing', public.loyalty_worse_words(v_id), 'A deal on one of your loyalty cards is changing.');
@@ -440,7 +461,7 @@ CREATE FUNCTION public.loyalty_tell_closing(p_program_id uuid, p_kind text) RETU
 LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT public.loyalty_say(h.account_id, c.id, p_kind, g.id::text || ':' || g.closing_at::date,
     CASE g.kind WHEN 'visits' THEN 'Your visits program is ending' ELSE 'Your points are ending' END,
-    format('%s’s %s program ends %s. ', c.brand_name, g.kind, public.loyalty_day_words((g.last_earn_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date))
+    format('%s’s %s program ends %s. ', c.brand_name, g.kind, public.loyalty_day_words(public.loyalty_last_on(c.brand_id, g.last_earn_at)))
       || CASE WHEN n.short <= 0 THEN 'You have enough for a reward.'
               WHEN g.kind = 'visits' THEN format('You need %s.', public.loyalty_count(n.short, 'more visit', 'more visits'))
               ELSE format('You need %s.', public.loyalty_count(n.short, 'more point', 'more points')) END,
@@ -534,7 +555,7 @@ BEGIN
       IF g.stage NOT IN ('live','stopped') THEN PERFORM public.loyalty_refuse('wrong_stage'); END IF;
       PERFORM public.loyalty_close_program(g.id);
     WHEN 'cancel_close' THEN
-      IF g.stage <> 'closing' OR g.last_earn_at <= now() THEN PERFORM public.loyalty_refuse('wrong_stage'); END IF;
+      IF g.stage <> 'closing' OR NOT public.loyalty_still_open(g.last_earn_at, c.brand_id, p_nights => false) THEN PERFORM public.loyalty_refuse('wrong_stage'); END IF;
       UPDATE public.loyalty_programs SET stage = g.closing_from, new_people_until = CASE WHEN g.closing_from = 'live' THEN NULL ELSE new_people_until END,
              closing_from = NULL, closing_at = NULL, last_earn_at = NULL, last_use_at = NULL WHERE id = g.id;
       PERFORM public.loyalty_must_fit(c.brand_id, v_usual, v_num, v_den);

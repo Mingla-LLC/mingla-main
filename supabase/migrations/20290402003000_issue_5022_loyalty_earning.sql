@@ -377,7 +377,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   f record; c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; h public.loyalty_holders%ROWTYPE; s public.loyalty_sources%ROWTYPE;
   v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
-  v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; x record;
+  v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; v_zone text; x record;
 BEGIN
   IF p_kind = 'order' THEN
     FOR x IN SELECT t.id FROM public.tickets t WHERE t.order_id = p_id AND (t.used_at IS NOT NULL
@@ -391,6 +391,7 @@ BEGIN
   IF NOT FOUND THEN RETURN 'gone'; END IF;
   SELECT * INTO c FROM public.loyalty_cards k WHERE k.brand_id = f.brand_id;
   IF NOT FOUND THEN RETURN 'no_card'; END IF;
+  v_zone := public.loyalty_timezone(c.brand_id);
 
   -- The stamp is for whoever held the ticket when it was checked in. The note
   -- says who that was, even if it has changed hands since.
@@ -430,7 +431,7 @@ BEGIN
     IF c.host_left_at IS NOT NULL THEN RETURN 'host_left'; END IF;
     IF NOT public.loyalty_may_earn(f.brand_id, f.event_id, f.account_id) THEN RETURN 'may_not_earn'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing')
-                    AND f.came_at >= p.started_at AND (p.last_earn_at IS NULL OR f.came_at < p.last_earn_at)) THEN RETURN 'nothing_counts'; END IF;
+                    AND f.came_at >= p.started_at AND public.loyalty_earns_on(p.last_earn_at, v_zone, f.host_day, f.came_at)) THEN RETURN 'nothing_counts'; END IF;
     v_owner := f.account_id;
   END IF;
 
@@ -448,7 +449,7 @@ BEGIN
   FOR g IN SELECT * FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.kind DESC, p.started_at LOOP
     SELECT * INTO s FROM public.loyalty_sources z WHERE z.program_id = g.id AND z.kind = p_kind AND z.subject_id = p_id FOR UPDATE;
     IF NOT FOUND OR v_moved THEN
-      CONTINUE WHEN f.came_at IS NULL OR g.stage = 'closed' OR f.came_at < g.started_at OR f.came_at >= g.last_earn_at;
+      CONTINUE WHEN f.came_at IS NULL OR g.stage = 'closed' OR f.came_at < g.started_at OR NOT public.loyalty_earns_on(g.last_earn_at, v_zone, f.host_day, f.came_at);
       CONTINUE WHEN f.came_at >= g.new_people_until AND NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id);
       CONTINUE WHEN NOT public.loyalty_counts_for(h.id, g.id, f.event_id, f.ticket_type_id);
       v_visit := public.loyalty_open_visit(h.id, g.id, f.host_day);

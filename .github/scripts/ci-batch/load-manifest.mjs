@@ -772,7 +772,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5022 (discount money): migrations 20290401000000-20290401090000 registered after 20290321003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290321003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists. Migration 20290402007000 (the Feature Guide entry) registered after them; it only adds one row to the #3720 guide tables, which both filtered replays build, so neither skips it; its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
-export const BOOTSTRAP_SHA256 = "a1cdd2ae781546573799794d65174e31bc3d5a7805fe4748c10abd5a4cbbfbf1";
+// #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
+export const BOOTSTRAP_SHA256 = "3202fe7581769c8fb88e6e7caa788e92eac7c77996123e25ac0c2ae3c98aa5cc";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

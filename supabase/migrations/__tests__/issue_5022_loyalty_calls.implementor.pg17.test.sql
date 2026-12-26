@@ -15,6 +15,17 @@ BEGIN;
 \ir issue_5022_loyalty_fixture.sql
 
 CREATE TEMP TABLE ex AS SELECT :'loyalty_examples'::jsonb AS all_of;
+-- The plain days every reward and "Who came?" list carry. Adding the same keys
+-- to the examples changes nothing here.
+CREATE FUNCTION pg_temp.days(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
+BEGIN
+  IF jsonb_typeof(p) = 'array' THEN RETURN (SELECT COALESCE(jsonb_agg(pg_temp.days(value) ORDER BY n), '[]') FROM jsonb_array_elements(p) WITH ORDINALITY x(value, n)); END IF;
+  IF jsonb_typeof(p) <> 'object' THEN RETURN p; END IF;
+  p := COALESCE((SELECT jsonb_object_agg(key, pg_temp.days(value)) FROM jsonb_each(p)), '{}');
+  RETURN p || CASE WHEN p ? 'expiresAt' THEN '{"endsOn":"2027-02-20"}'::jsonb ELSE '{}' END || CASE WHEN p ? 'expiresAt' AND p ? 'usedAt' THEN '{"usedOn":"2026-12-14"}'::jsonb ELSE '{}' END
+    || CASE WHEN p ? 'closesAt' THEN '{"closesOn":"2026-12-21"}'::jsonb ELSE '{}' END;
+END $f$;
+UPDATE ex SET all_of = jsonb_set(all_of, '{answers}', pg_temp.days(all_of->'answers'));
 
 -- Where the two differ. Null on either side is fine; a missing or extra key,
 -- another type, or a list with no example behind it is not.

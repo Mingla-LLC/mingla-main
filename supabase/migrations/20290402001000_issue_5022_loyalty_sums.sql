@@ -105,29 +105,33 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
     ELSE '{}'::text[] END), false)
 $fn$;
 
--- Is this event on? From the start of the day it begins, in its own time zone,
--- until 12 hours after it ends. A booked experience goes by its bookings.
-CREATE FUNCTION public.loyalty_on_now(p_event_id uuid) RETURNS boolean
+-- The day of the night that is on at an event, or null when nothing is. A night
+-- is on from the start of the day it begins, in its own time zone, until 12
+-- hours after it ends, and keeps that day past midnight. A booked experience
+-- goes by its bookings. With two on at once, the one that began first.
+CREATE FUNCTION public.loyalty_night_on(p_event_id uuid, p_at timestamptz DEFAULT now()) RETURNS date
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE e record; v_zone text; d record;
+DECLARE e record; v_zone text; d record; v_day date; v_night date;
 BEGIN
   SELECT x.brand_id, NULLIF(btrim(x.timezone), '') AS zone INTO e FROM public.events x WHERE x.id = p_event_id AND x.deleted_at IS NULL AND x.status NOT IN ('draft','cancelled');
-  IF NOT FOUND THEN RETURN false; END IF;
+  IF NOT FOUND THEN RETURN NULL; END IF;
   -- Two days either side is more than any zone can move a day by.
   FOR d IN SELECT y.start_at, NULLIF(btrim(y.timezone), '') AS zone FROM public.event_dates y
-            WHERE y.event_id = p_event_id AND y.status <> 'cancelled' AND y.start_at < now() + interval '2 days' AND y.end_at + interval '12 hours' >= now()
+            WHERE y.event_id = p_event_id AND y.status <> 'cancelled' AND y.start_at < p_at + interval '2 days' AND y.end_at >= p_at - interval '12 hours'
            UNION ALL
-           (SELECT o.booked_start_at, NULL FROM public.orders o WHERE o.event_id = p_event_id AND o.booked_start_at BETWEEN now() - interval '30 days' AND now() + interval '2 days'
-              AND COALESCE(o.booked_end_at, o.booked_start_at) + interval '12 hours' >= now() AND public.issue_3281_order_admits(o.payment_status, o.cancelled_at) ORDER BY 1 LIMIT 1) LOOP
-    BEGIN
-      v_zone := COALESCE(d.zone, e.zone, public.loyalty_timezone(e.brand_id));
-      IF now() >= date_trunc('day', d.start_at AT TIME ZONE v_zone) AT TIME ZONE v_zone THEN RETURN true; END IF;
-    EXCEPTION WHEN invalid_parameter_value THEN
-      IF now() >= date_trunc('day', d.start_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN RETURN true; END IF;
+           (SELECT o.booked_start_at, NULL FROM public.orders o WHERE o.event_id = p_event_id AND o.booked_start_at BETWEEN p_at - interval '30 days' AND p_at + interval '2 days'
+              AND COALESCE(o.booked_end_at, o.booked_start_at) + interval '12 hours' >= p_at AND public.issue_3281_order_admits(o.payment_status, o.cancelled_at) ORDER BY 1 LIMIT 1) LOOP
+    v_zone := COALESCE(d.zone, e.zone, public.loyalty_timezone(e.brand_id));
+    BEGIN PERFORM p_at AT TIME ZONE v_zone;
+    EXCEPTION WHEN invalid_parameter_value THEN v_zone := 'UTC';
     END;
+    v_day := (d.start_at AT TIME ZONE v_zone)::date;
+    IF v_day <= (p_at AT TIME ZONE v_zone)::date THEN v_night := LEAST(v_night, v_day); END IF;
   END LOOP;
-  RETURN false;
+  RETURN v_night;
 END $fn$;
+CREATE FUNCTION public.loyalty_on_now(p_event_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$ SELECT public.loyalty_night_on(p_event_id) IS NOT NULL $fn$;
 
 -- May this person open a guest's card and give a reward here? They need scan
 -- rights for this event, and a seat the brand gave them that they still hold,
@@ -197,6 +201,64 @@ BEGIN
   RETURN COALESCE(v_zone, 'UTC');
 EXCEPTION WHEN invalid_parameter_value THEN RETURN 'UTC';
 END $fn$;
+
+-- ── Last days ───────────────────────────────────────────────────────────────
+-- Every date a person reads as a last day includes the whole of that day, where
+-- the host is. The records keep the exact moment; these five say what day that
+-- is and whether it is over. Nothing else compares one with the clock.
+--
+-- The rule is declared beside its tests, in issue_5022_loyalty_last_days.
+
+-- The last moment of the day this falls on.
+CREATE FUNCTION public.loyalty_day_end(p_at timestamptz, p_zone text) RETURNS timestamptz
+LANGUAGE sql STABLE SET search_path TO '' AS $fn$ SELECT ((p_at AT TIME ZONE p_zone)::date + 1)::timestamp AT TIME ZONE p_zone - interval '1 microsecond' $fn$;
+
+-- The start of the earliest day that is still running for this host. A last day
+-- that falls before it is over. That is today, or the day an event began that
+-- is still on: at p_event_id, or at any the host has on that p_account_id is on
+-- the list for (anyone, without one). p_nights false leaves events out. While
+-- the host's clock is stopped it stays at the day it stopped.
+CREATE FUNCTION public.loyalty_open_from(p_brand_id uuid, p_event_id uuid DEFAULT NULL, p_account_id uuid DEFAULT NULL, p_nights boolean DEFAULT true, p_at timestamptz DEFAULT NULL) RETURNS timestamptz
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_zone text := public.loyalty_timezone(p_brand_id); v_at timestamptz; v_day date; v_night date;
+BEGIN
+  v_at := COALESCE(p_at, (SELECT c.clock_stopped_since FROM public.loyalty_cards c WHERE c.brand_id = p_brand_id), now());
+  v_day := (v_at AT TIME ZONE v_zone)::date;
+  IF p_event_id IS NOT NULL THEN v_night := public.loyalty_night_on(p_event_id, v_at);
+  ELSIF p_nights THEN
+    WITH n AS MATERIALIZED (SELECT e.id, public.loyalty_night_on(e.id, v_at) AS day FROM public.events e WHERE e.brand_id = p_brand_id AND e.deleted_at IS NULL
+        AND (EXISTS (SELECT 1 FROM public.event_dates d WHERE d.event_id = e.id AND d.end_at >= v_at - interval '12 hours' AND d.start_at < v_at)
+          OR EXISTS (SELECT 1 FROM public.orders o WHERE o.event_id = e.id AND o.booked_start_at BETWEEN v_at - interval '30 days' AND v_at)))
+    SELECT min(n.day) INTO v_night FROM n WHERE n.day < v_day AND (p_account_id IS NULL OR public.loyalty_is_here(n.id, p_account_id));
+  END IF;
+  RETURN LEAST(v_day, v_night)::timestamp AT TIME ZONE v_zone;
+END $fn$;
+
+-- Is this last day still running? Asks about events only once the exact moment has passed.
+CREATE FUNCTION public.loyalty_still_open(p_ends timestamptz, p_brand_id uuid, p_event_id uuid DEFAULT NULL, p_account_id uuid DEFAULT NULL, p_nights boolean DEFAULT true) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  IF p_ends IS NULL OR p_ends >= now() THEN RETURN true; END IF;
+  RETURN p_ends >= public.loyalty_open_from(p_brand_id, p_event_id, p_account_id, p_nights);
+END $fn$;
+
+-- The day a person reads. While the clock is stopped a day still to come keeps moving on.
+CREATE FUNCTION public.loyalty_last_on(p_brand_id uuid, p_ends timestamptz) RETURNS date
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_zone text; v_stopped timestamptz;
+BEGIN
+  IF p_ends IS NULL THEN RETURN NULL; END IF;
+  v_zone := public.loyalty_timezone(p_brand_id);
+  SELECT c.clock_stopped_since INTO v_stopped FROM public.loyalty_cards c WHERE c.brand_id = p_brand_id;
+  IF v_stopped < now() AND public.loyalty_day_end(p_ends, v_zone) > v_stopped THEN p_ends := public.loyalty_day_end(p_ends, v_zone) + (now() - v_stopped); END IF;
+  RETURN (p_ends AT TIME ZONE v_zone)::date;
+END $fn$;
+
+-- Can a visit on this day still be added, going by the last day to earn? The
+-- day is the event's own, so one that began on the last day counts all night,
+-- and one worked out or ticked later still counts.
+CREATE FUNCTION public.loyalty_earns_on(p_last timestamptz, p_zone text, p_day date, p_at timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SET search_path TO '' AS $fn$ SELECT p_last IS NULL OR p_at < p_last OR p_day <= (p_last AT TIME ZONE p_zone)::date $fn$;
 
 -- ── The sums ────────────────────────────────────────────────────────────────
 -- Whole numbers only: divide and round up.
@@ -367,7 +429,7 @@ CREATE FUNCTION public.loyalty_can_earn(p_program_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   RETURN EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.id = p_program_id AND (g.stage IN ('live','stopped')
-    OR g.stage = 'closing' AND public.loyalty_reward_ends(g.id, g.last_earn_at) > now()));
+    OR g.stage = 'closing' AND public.loyalty_still_open(g.last_earn_at, (SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = g.card_id))));
 END $fn$;
 
 -- What the whole card can give back on one visit. This is the only place the

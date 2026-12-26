@@ -152,7 +152,8 @@ BEGIN
   PERFORM dblink_exec('one', 'COMMIT');
   v := pg_temp.answer('two');
   PERFORM pg_temp.eq('S-AGAIN let go after the first go, it is on', v || ' ' || (SELECT is_enabled FROM public.feature_flags WHERE flag_key = 'loyalty_enabled'), 'on true');
-  PERFORM pg_temp.eq('S-AGAIN and the dates moved once', round(extract(epoch FROM pg_temp.ends('ivy') - v_ends) / 86400)::text, '3');
+  -- Off for three days and a moment, and a last day is never cut short: the day after.
+  PERFORM pg_temp.eq('S-AGAIN and the dates moved once', ((pg_temp.ends('ivy') AT TIME ZONE 'UTC')::date - (v_ends AT TIME ZONE 'UTC')::date)::text, '4');
 
   -- 4. The switch while an account is on its way out: deleting one takes the
   -- account first and its card after. The switch waits before it moves a date.
@@ -168,7 +169,7 @@ BEGIN
   PERFORM dblink_exec('one', 'COMMIT');
   v := pg_temp.answer('two');
   PERFORM pg_temp.eq('S-ACCOUNT then it is on', v || ' ' || (SELECT count(*) FROM public.loyalty_holders WHERE account_id = pg_temp.u('hal')), 'on 0');
-  PERFORM pg_temp.eq('S-ACCOUNT and everyone else''s dates moved', round(extract(epoch FROM pg_temp.ends('ivy') - v_ends) / 86400)::text, '3');
+  PERFORM pg_temp.eq('S-ACCOUNT and everyone else''s dates moved', ((pg_temp.ends('ivy') AT TIME ZONE 'UTC')::date - (v_ends AT TIME ZONE 'UTC')::date)::text, '4');
   PERFORM pg_temp.eq('S-QUIET no alert from any of it', (SELECT string_agg(kind || ' ' || detail, ', ') FROM public.loyalty_alerts WHERE created_at > now() - interval '1 hour'), NULL);
 
   PERFORM dblink_disconnect('one'); PERFORM dblink_disconnect('two');
