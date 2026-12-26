@@ -152,7 +152,6 @@ Deno.test("#5023 failures say why and what they cost", async () => {
 });
 
 Deno.test("#5023 an answer that runs out of room keeps its whole events", async () => {
-  // Raleigh, 25 Dec 2026: 16,000 tokens were not enough for every event, and the whole scan was thrown away, twice.
   const whole = JSON.stringify(event());
   const second = JSON.stringify(event({ title: "Harbour {Night}", results: [1] }));
   for (const text of [`{"events":[${whole},{"title":"Half an ev`, `{"events": [\n ${whole},\n {"title":"Harbour {Night} an`, `{"events":[${whole}`]) {
@@ -167,6 +166,19 @@ Deno.test("#5023 an answer that runs out of room keeps its whole events", async 
   // The events asked for have to fit in the room given: about 150 tokens each, measured on the first live scans.
   const most = Number(/at most (\d+) events/.exec(CITY_REPORT_SYSTEM)?.[1]);
   assert(most >= 60 && most * 150 <= aiParams({ job: job(), hits: HITS, searches: 4 }).max_tokens, String(most));
+});
+
+Deno.test("#5023 all of an answer's room goes to events, and the log says how it was used", async () => {
+  // Raleigh, 25 Dec 2026: four scans filled 16,000 tokens without one whole event. Thinking is on unless it is turned off.
+  for (const kind of ["first", "weekly", "manual", "date", "try"] as const) {
+    assertEquals(aiParams({ job: job({ kind }), hits: HITS, searches: 4 }).thinking, { type: "disabled" }, kind);
+  }
+  const logs: [string, Record<string, unknown>][] = [];
+  const w = world({ ask: () => Promise.resolve({ text: "", stopReason: "max_tokens", inputTokens: 20_000, outputTokens: 16_000 }), log: (event, fields) => void logs.push([event, fields]) });
+  await runCityReportWorker(w.deps);
+  assertEquals(w.only("city_report_fail")[0].p_error, "ai_stopped:max_tokens");
+  const [, fields] = logs.find(([event]) => event === "city_report_unreadable")!;
+  assertEquals([fields.stop, fields.output_tokens, fields.text_length], ["max_tokens", 16_000, 0]);
 });
 
 Deno.test("#5023 a far-off date with nothing listed is an answer, not a failure", async () => {

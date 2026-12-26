@@ -64,6 +64,8 @@ export function aiParams({ job, hits }: Prepared) {
     max_tokens: job.kind === "date" || job.kind === "try" ? 6_000 : 16_000,
     system: CITY_REPORT_SYSTEM,
     messages: [{ role: "user", content: cityReportPrompt(job, hits) }],
+    // This model thinks by default, inside max_tokens. In a busy city that left no room for a single event.
+    thinking: { type: "disabled" as const },
     output_config: { effort: "low", format: { type: "json_schema", schema: CITY_REPORT_SCHEMA } },
   };
 }
@@ -149,12 +151,16 @@ async function gather(deps: CityReportDeps, job: CityReportJob): Promise<Prepare
   return { job, hits: [...mergeHits(resolved), ...read.hits], searches: paid, pages: read.pages };
 }
 
+/** How an answer used its room. Many tokens and little text means something other than events filled it. */
+const room = (answer: AiAnswer) => ({ stop: answer.stopReason, input_tokens: answer.inputTokens, output_tokens: answer.outputTokens, text_length: answer.text.length });
+
 async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, answer: AiAnswer, batch: boolean, searchesToCount: number, tries = 1): Promise<void> {
   const cost = costOf(prepared.searches, answer, batch, tries);
   let events;
   try {
     events = acceptEvents(prepared.job, prepared.hits, readAnswer(answer.text, answer.stopReason));
   } catch (error) {
+    deps.log("city_report_unreadable", { city: prepared.job.city, kind: prepared.job.kind, error: code(error), ...room(answer) });
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
@@ -166,7 +172,7 @@ async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, a
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
-  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...(answer.stopReason === "max_tokens" ? { cut_short: true } : {}) });
+  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...room(answer), ...(answer.stopReason === "max_tokens" ? { cut_short: true } : {}) });
 }
 
 /** One search on one site, answered for the Admin page. Nothing goes into a report. */
