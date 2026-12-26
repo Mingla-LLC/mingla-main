@@ -223,6 +223,26 @@ Deno.test("#4271 create refuses a caller without the payment permission", async 
   assert(!db.rpcs.some((r) => r.name === "issue_4271_door_quote_lines"));
 });
 
+Deno.test("#3281 create says why when the sale was cancelled between the price and the save", async () => {
+  for (
+    const [message, error] of [
+      ["ticket_not_valid_on_chosen_days", "ticket_not_valid_on_chosen_days"],
+      ["door_event_unavailable", "door_event_unavailable"],
+    ]
+  ) {
+    const res = await handler(makeDb({ insertErrors: [{ message, code: "22023" }] }))(post({
+      action: "create", eventId: EVENT, eventDateId: null, lines: [{ ticketTypeId: TIER, quantity: 2 }],
+    }));
+    assertEquals(res.status, 400);
+    assertEquals(await res.json(), { error });
+  }
+  const other = await handler(makeDb({ insertErrors: [{ message: "statement timeout" }] }))(post({
+    action: "create", eventId: EVENT, eventDateId: null, lines: [{ ticketTypeId: TIER, quantity: 2 }],
+  }));
+  assertEquals(other.status, 500);
+  assertEquals(await other.json(), { error: "server_error" });
+});
+
 Deno.test("#4271 create draws a new code on a collision", async () => {
   const db = makeDb({ insertErrors: [{ message: "duplicate", code: "23505" }] });
   const res = await handler(db, ["AAAA2222", "BBBB3333"])(post({

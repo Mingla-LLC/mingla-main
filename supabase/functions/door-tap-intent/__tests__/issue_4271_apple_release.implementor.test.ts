@@ -73,6 +73,8 @@ function makeDb(
       if (name === "issue_4830_door_tap_hold") {
         return { data: { lines: [], held: false }, error: null };
       }
+      // #3281: the sale is still open (nothing was cancelled).
+      if (name === "issue_3281_door_sale_closed") return { data: null, error: null };
       return { data: null, error: { message: `unexpected rpc ${name}` } };
     },
   );
@@ -290,6 +292,9 @@ function sweepHarness(options: {
     (name) =>
       name === "biz_door_tap_record"
         ? { data: { orderId: "o1", ticketIds: [] }, error: null }
+        // #3281: no sale was cancelled.
+        : name === "issue_3281_door_taps_to_stop"
+        ? { data: [], error: null }
         : { data: null, error: { message: `unexpected rpc ${name}` } },
   );
   const stripe = fakeStripe({

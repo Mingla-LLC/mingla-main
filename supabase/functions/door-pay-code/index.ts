@@ -319,7 +319,9 @@ async function handleCreate(
     if (error) {
       if (error.code === "23505") continue; // code collision: draw again
       console.error("[door-pay-code] insert failed", error.message);
-      return jsonResponse({ error: "server_error" }, 500);
+      // #3281: the database refuses a code whose sale was cancelled since the quote.
+      const mapped = doorErrorFromDb(error.message);
+      return jsonResponse({ error: mapped.error }, mapped.status);
     }
     return jsonResponse({
       codeId: inserted.id,
