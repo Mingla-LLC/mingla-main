@@ -193,6 +193,21 @@ describe("#5022 host screens", () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
+  // FAILS ON REVERT: drop the log, or swallow the failure and show an order with no money.
+  test.each([
+    ["the server refuses", () => Promise.resolve({ data: null, error: { message: "no access" } }), "no access"],
+    ["there is no connection", () => Promise.reject(new Error("Failed to fetch")), "Failed to fetch"],
+    ["the answer can't be read", () => Promise.resolve({ data: [], error: null }), "order_money_unreadable"],
+  ])("a failure is logged with its reason and the earlier display stays: %s", async (_name, answer, reason) => {
+    mockRpc.mockImplementation(answer);
+    expect(await show(host())).toEqual(["earlier display"]);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[order-money] money lines not available, showing the older display",
+      expect.objectContaining({ message: reason }),
+    );
+    await expect(fetchOrderMoney("ticket", ["a"], false)).rejects.toThrow(reason);
+  });
+
   test("a list asks once for up to 200 orders, never once per order", async () => {
     mockRpc.mockResolvedValue({ data: {}, error: null });
     const ids = Array.from({ length: 250 }, (_, i) => `id-${i}`);

@@ -4,7 +4,8 @@
  *
  * Both take a list of ids, so a list screen makes one call, not one per row.
  * An order the caller may not read is missing from the answer. A screen that
- * gets nothing keeps what it showed before: these throw, and the caller logs.
+ * gets nothing keeps what it showed before: these throw. fetchOrderMoney logs
+ * why first; for the others, the caller logs.
  */
 import {
   readOrderMoneyLines,
@@ -49,7 +50,10 @@ export async function fetchOrderMoney(
       p_ids: batch,
       p_with_items: withItems,
     }),
-  );
+  ).catch((error: unknown) => {
+    console.warn("[order-money] money lines not available, showing the older display", error);
+    throw error;
+  });
   const result = new Map<string, OrderMoneyLines>();
   for (const [id, value] of Object.entries(answer)) {
     const money = readOrderMoneyLines(value);
