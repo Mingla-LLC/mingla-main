@@ -262,8 +262,8 @@ END $fn$;
 -- Can a visit on this day still be added, going by the last day to earn? The
 -- day is the event's own, so one that began on the last day counts all night,
 -- and one worked out later still counts. p_marked is when it was checked in, or
--- now for one added by hand. Once the last day has passed, that can be up to 30
--- days after the visit.
+-- now for one added by hand, or when the guest asked, if they asked in time.
+-- Once the last day has passed, that can be up to 30 days after the visit.
 CREATE FUNCTION public.loyalty_earns_on(p_brand_id uuid, p_last timestamptz, p_day date, p_at timestamptz, p_marked timestamptz DEFAULT now()) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_zone text; v_last date;
@@ -439,16 +439,28 @@ BEGIN
   END LOOP;
 END $fn$;
 
+-- Did a guest ask about this visit within 30 days of it? Then the answer can come
+-- later: what counts is when they asked.
+CREATE FUNCTION public.loyalty_asked_in_time(p_brand_id uuid, p_day date, p_asked timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$ SELECT COALESCE((p_asked AT TIME ZONE public.loyalty_timezone(p_brand_id))::date - p_day <= 30, false) $fn$;
+
 -- Can a visit still count on this program? Live, stopped to new people, or
 -- closing with its last day to earn not over, or so recent that a visit on it
--- can still be added.
+-- can still be added, or with a guest's question that came in time and is still
+-- to be answered.
 CREATE FUNCTION public.loyalty_can_earn(p_program_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   RETURN EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.id = p_program_id AND (g.stage IN ('live','stopped')
     OR g.stage = 'closing' AND EXISTS (SELECT 1 FROM public.loyalty_cards c WHERE c.id = g.card_id AND (public.loyalty_still_open(g.last_earn_at, c.brand_id)
       OR (public.loyalty_open_from(c.brand_id, p_nights => false) AT TIME ZONE public.loyalty_timezone(c.brand_id))::date
-         - (g.last_earn_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date <= 30))));
+         - (g.last_earn_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date <= 30
+      OR EXISTS (SELECT 1 FROM public.loyalty_requests q JOIN public.loyalty_holders h ON h.card_id = q.card_id AND h.account_id = q.account_id
+                   JOIN public.loyalty_balances b ON b.holder_id = h.id AND b.program_id = g.id
+                  WHERE q.card_id = c.id AND q.answer IS NULL AND public.loyalty_asked_in_time(c.brand_id, q.visit_on, q.created_at)
+                    AND q.visit_on >= (g.started_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date
+                    AND public.loyalty_earns_on(c.brand_id, g.last_earn_at, q.visit_on, (q.visit_on + time '20:00') AT TIME ZONE public.loyalty_timezone(c.brand_id), q.created_at)
+                    AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = h.id AND v.host_day = q.visit_on))))));
 END $fn$;
 
 -- What the whole card can give back on one visit. This is the only place the

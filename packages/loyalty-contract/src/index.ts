@@ -390,6 +390,21 @@ export interface LoyaltyPeople {
   person: LoyaltyPersonDetail | null
 }
 
+/** Why a tick would add nothing. A server can add more: show anything new as 'does_not_count'. */
+export type LoyaltyWhyNot =
+  /** No Mingla account: nothing can land yet. */
+  | 'no_account'
+  /** The person asking: nobody ticks their own ticket. */
+  | 'own'
+  /** The event hasn't started and they are not in. */
+  | 'not_yet'
+  /** On the host's team, or Mingla's. */
+  | 'team'
+  /** The visit is from before the program started. */
+  | 'before_start'
+  /** Anything else. */
+  | 'does_not_count'
+
 export interface LoyaltyAttendance {
   eventId: string
   title: string
@@ -405,6 +420,8 @@ export interface LoyaltyAttendance {
     stamped: boolean
     /** False for someone with no Mingla account: nothing can land yet. */
     canStamp: boolean
+    /** Null when `canStamp` or `stamped` is true. An older server leaves it out. */
+    whyNot?: LoyaltyWhyNot | null
   }[]
   /** Stamps added by this call. */
   added: number

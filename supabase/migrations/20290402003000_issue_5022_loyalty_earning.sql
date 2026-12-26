@@ -167,21 +167,27 @@ END $fn$;
 -- who may check people in for that event, never Mingla's own accounts, never
 -- someone who has blocked the host. Hardly any guest comes near the first three,
 -- so the slow questions are only asked about the few who might be one: a list of
--- thousands takes about as long as reading it.
-CREATE FUNCTION public.loyalty_who_may_earn(p_brand_id uuid, p_event_id uuid, p_accounts uuid[]) RETURNS SETOF uuid
+-- thousands takes about as long as reading it. The five words are in every
+-- address admin_internal_email_rule can say yes to, and it still decides; the
+-- suite checks that they are the right ones when the rule changes. team is never
+-- true for someone who has blocked the host: nothing here tells a host of that.
+CREATE FUNCTION public.loyalty_who_are(p_brand_id uuid, p_event_id uuid, p_accounts uuid[]) RETURNS TABLE(id uuid, may boolean, team boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   -- One look-up a person (OFFSET 0 keeps it that way), never a walk through everyone with an account.
-  RETURN QUERY SELECT a.id FROM (SELECT DISTINCT x.id FROM unnest(p_accounts) x(id)) a CROSS JOIN LATERAL (SELECT y.email FROM auth.users y WHERE y.id = a.id OFFSET 0) u
-    WHERE NOT EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = a.id AND x.blocked_id = b.account_id)
-      AND CASE WHEN a.id IN (SELECT b.account_id FROM public.brands b WHERE b.id = p_brand_id UNION ALL SELECT m.user_id FROM public.brand_team_members m WHERE m.brand_id = p_brand_id
+  RETURN QUERY SELECT w.id, NOT w.blocked AND NOT w.theirs, NOT w.blocked AND w.theirs FROM (SELECT a.id,
+      EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = a.id AND x.blocked_id = b.account_id) AS blocked,
+      CASE WHEN a.id IN (SELECT b.account_id FROM public.brands b WHERE b.id = p_brand_id UNION ALL SELECT m.user_id FROM public.brand_team_members m WHERE m.brand_id = p_brand_id
                  UNION ALL SELECT z.user_id FROM public.event_scanners z WHERE z.event_id = p_event_id)
-               THEN public.biz_brand_effective_rank(p_brand_id, a.id) = 0 AND NOT (p_event_id IS NOT NULL AND public.issue_4931_can_check_in(p_event_id, a.id)) ELSE true END
-      AND CASE WHEN EXISTS (SELECT 1 FROM public.admin_internal_accounts i WHERE i.user_id = a.id) OR public.admin_internal_email_rule(u.email)
+               THEN public.biz_brand_effective_rank(p_brand_id, a.id) <> 0 OR p_event_id IS NOT NULL AND public.issue_4931_can_check_in(p_event_id, a.id) ELSE false END
+      OR CASE WHEN EXISTS (SELECT 1 FROM public.admin_internal_accounts i WHERE i.user_id = a.id) OR CASE WHEN u.email ~* 'mingla|example|test|invalid|localhost' THEN public.admin_internal_email_rule(u.email) ELSE false END
                  OR EXISTS (SELECT 1 FROM public.profiles y WHERE y.id = a.id AND y.email <> COALESCE(u.email, '') AND public.admin_internal_email_rule(y.email))
                  OR EXISTS (SELECT 1 FROM public.creator_accounts y WHERE y.id = a.id AND y.email <> COALESCE(u.email, '') AND public.admin_internal_email_rule(y.email))
-               THEN NOT public.admin_account_is_internal(a.id) ELSE true END;
+               THEN public.admin_account_is_internal(a.id) ELSE false END AS theirs
+    FROM (SELECT DISTINCT x.id FROM unnest(p_accounts) x(id)) a CROSS JOIN LATERAL (SELECT y.email FROM auth.users y WHERE y.id = a.id OFFSET 0) u) w;
 END $fn$;
+CREATE FUNCTION public.loyalty_who_may_earn(p_brand_id uuid, p_event_id uuid, p_accounts uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$ SELECT w.id FROM public.loyalty_who_are(p_brand_id, p_event_id, p_accounts) w WHERE w.may $fn$;
 CREATE FUNCTION public.loyalty_may_earn(p_brand_id uuid, p_event_id uuid, p_account_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN

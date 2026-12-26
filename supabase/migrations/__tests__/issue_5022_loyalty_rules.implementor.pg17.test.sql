@@ -594,7 +594,7 @@ BEGIN
   PERFORM pg_temp.person('ovi'); PERFORM pg_temp.buy('ov', 'oe', 'ovi'); UPDATE public.orders SET event_date_id = pg_temp.u('oe:next') WHERE id = pg_temp.u('ov');
   PERFORM pg_temp.person('oli'); PERFORM pg_temp.buy('ol', 'oe', 'oli'); UPDATE public.orders SET event_date_id = pg_temp.u('oe:date') WHERE id = pg_temp.u('ol');
   r := pg_temp.as_a('o_owner', format('public.loyalty_attendance(%L, ARRAY[%L, %L])', pg_temp.u('oe'), 'ticket:' || pg_temp.u('ov1'), 'ticket:' || pg_temp.u('ol1')))->'attendance';
-  PERFORM pg_temp.eq('O-DATES', (r->>'added') || pg_temp.has('o', 'ovi') || pg_temp.has('o', 'oli') || (SELECT string_agg(x->>'canStamp', '' ORDER BY x->>'ref' = 'ticket:' || pg_temp.u('ov1')) FROM jsonb_array_elements(r->'guests') x), '101truefalsefalse');
+  PERFORM pg_temp.eq('O-DATES', (r->>'added') || pg_temp.has('o', 'ovi') || pg_temp.has('o', 'oli') || (SELECT string_agg(x->>'canStamp', '' ORDER BY x->>'ref' = 'ticket:' || pg_temp.u('ov1'), x->>'ref' = 'ticket:' || pg_temp.u('ol1')) FROM jsonb_array_elements(r->'guests') x), '101truefalsefalse');
 
   -- Off means off.
   PERFORM pg_temp.as_a('oma', format('public.loyalty_request(''ask'', %L, %L, ''I was there'')', pg_temp.card('o'), current_date - 20)); SELECT id INTO v_req FROM public.loyalty_requests WHERE card_id = pg_temp.card('o');

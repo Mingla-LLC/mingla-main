@@ -808,7 +808,8 @@
       "name": "Ada Okafor",
       "checkedIn": false,
       "stamped": false,
-      "canStamp": true
+      "canStamp": true,
+      "whyNot": null
      }
     ]
    }
