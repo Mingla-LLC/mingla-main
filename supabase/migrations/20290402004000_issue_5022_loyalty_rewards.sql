@@ -121,11 +121,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
            WHERE r.balance_id = b.id AND r.state = 'held' AND r.held_until > now()), 0))::bigint FROM public.loyalty_balances b WHERE b.id = p_balance_id
 $fn$;
 
--- What is set aside for a reward waiting to be handed over. Only points can be:
--- stamps leave the count when they fill a reward, so 0 for those.
+-- What is set aside for a reward waiting to be handed over: its price. Only
+-- points can be: stamps leave the count when they fill a reward, so 0 for those.
 CREATE FUNCTION public.loyalty_on_hold(p_balance_id uuid) RETURNS bigint
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT COALESCE((SELECT GREATEST(b.amount, 0) - public.loyalty_can_spend(b.id) FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id AND g.kind = 'points' WHERE b.id = p_balance_id), 0)::bigint
+  SELECT COALESCE((SELECT sum(r.points_price) FROM public.loyalty_rewards r WHERE r.balance_id = p_balance_id AND r.state = 'held' AND r.held_until > now()), 0)::bigint
 $fn$;
 
 -- Three different people refused in 30 days stops new people joining. A
@@ -172,14 +172,50 @@ BEGIN
   END LOOP;
 END $fn$;
 
+-- When points are taken back and what is left no longer covers a reward that is
+-- waiting to be handed over, it stops waiting and the guest is told why. The
+-- points they still have stay theirs. It is not the host refusing, and it is
+-- never counted as that. A hold that has run out already ended by itself.
+--
+-- It looks once everything in the change has been counted, so points that only
+-- move from one ticket to another take nothing away: at the latest when the
+-- change is saved, or sooner where an answer is read out (loyalty_settle_holds).
+CREATE FUNCTION public.loyalty_let_go() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE r record;
+BEGIN
+  FOR r IN UPDATE public.loyalty_rewards x SET state = 'released', held_until = NULL, held_event_id = NULL
+             FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id
+            WHERE b.id = NEW.balance_id AND x.balance_id = b.id AND x.state = 'held' AND x.held_until > now() AND x.points_price > b.amount
+            RETURNING x.id, h.account_id, h.card_id, GREATEST(b.amount, 0) AS have LOOP
+    INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (r.id, r.card_id, 'points_taken_back');
+    PERFORM public.loyalty_say(r.account_id, r.card_id, 'points_taken_back', r.id::text, 'Your reward isn’t waiting',
+      format('Some points were taken back after a refund or a change to a visit, so your reward isn’t waiting any more. You still have %s.', public.loyalty_count(r.have, 'point', 'points')),
+      'There’s a change to a reward on one of your loyalty cards.', ARRAY['push'], jsonb_build_object('rewardId', r.id, 'reason', 'points_taken_back'));
+  END LOOP;
+  RETURN NULL;
+END $fn$;
+CREATE CONSTRAINT TRIGGER loyalty_entries_let_go AFTER INSERT ON public.loyalty_entries DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.amount < 0 AND NEW.kind NOT IN ('stamp_off','round_filled')) EXECUTE FUNCTION public.loyalty_let_go();
+
+-- Looks now instead of when the change is saved.
+CREATE FUNCTION public.loyalty_settle_holds() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  SET CONSTRAINTS public.loyalty_entries_let_go IMMEDIATE;
+  SET CONSTRAINTS public.loyalty_entries_let_go DEFERRED;
+END $fn$;
+
 -- How the last hold ended: "given", "refused" by staff, or "ran_out". Null while
 -- one is running, when there never was one, and once a given reward came back.
+-- One that stopped waiting before its time was up says why in "reason".
 CREATE FUNCTION public.loyalty_last_hold(p_holder_id uuid, p_reward_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT CASE WHEN x.kind IN ('given','refused','lapsed') THEN jsonb_build_object('rewardId', x.reward_id, 'title', x.title,
-           'ended', CASE x.kind WHEN 'lapsed' THEN 'ran_out' ELSE x.kind END, 'at', x.created_at) END
+  SELECT CASE WHEN x.kind IN ('given','refused','lapsed','points_taken_back') THEN jsonb_build_object('rewardId', x.reward_id, 'title', x.title,
+           'ended', CASE WHEN x.kind IN ('given','refused') THEN x.kind ELSE 'ran_out' END,
+           'reason', CASE x.kind WHEN 'points_taken_back' THEN x.kind END, 'at', x.created_at) END
     FROM (SELECT e.kind, e.created_at, r.id AS reward_id, r.reward->>'title' AS title FROM public.loyalty_rewards r JOIN public.loyalty_reward_events e ON e.reward_id = r.id
-           WHERE r.holder_id = p_holder_id AND (p_reward_id IS NULL OR r.id = p_reward_id) AND e.kind IN ('held','given','refused','lapsed','undone','upheld') ORDER BY e.id DESC LIMIT 1) x
+           WHERE r.holder_id = p_holder_id AND (p_reward_id IS NULL OR r.id = p_reward_id) AND e.kind IN ('held','given','refused','lapsed','undone','upheld','points_taken_back') ORDER BY e.id DESC LIMIT 1) x
 $fn$;
 
 -- The last day a reward can be used. Only one still waiting to be used moves on
@@ -404,6 +440,7 @@ BEGIN
     END;
   END LOOP;
   IF NOT v_found THEN PERFORM public.loyalty_refuse('not_here'); END IF;
+  PERFORM public.loyalty_settle_holds();
   SELECT h.id INTO v_holder FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id WHERE c.brand_id = v_brand AND h.account_id = v_account;
   IF v_holder IS NOT NULL THEN
     PERFORM public.loyalty_lock_account(v_account);
@@ -451,12 +488,14 @@ BEGIN
            AND NOT EXISTS (SELECT 1 FROM public.loyalty_reward_events e WHERE e.reward_id = r.id AND e.id > l.id AND e.kind IN ('held','given','lapsed','undone','upheld'))) THEN
       RETURN jsonb_build_object('ok', true, 'door', public.loyalty_door_view(p_event_id, h.account_id, false));
     END IF;
+    -- A card opened at the door before points were taken back still shows it.
+    IF r.state = 'released' AND EXISTS (SELECT 1 FROM public.loyalty_reward_events l WHERE l.reward_id = r.id AND l.kind = 'points_taken_back') THEN PERFORM public.loyalty_refuse('not_waiting'); END IF;
     IF r.state NOT IN ('ready','held') OR r.state = 'ready' AND NOT public.loyalty_still_open(r.expires_at, v_brand, p_event_id) THEN PERFORM public.loyalty_refuse('expired'); END IF;
     IF p_action = 'given' THEN
       IF c.clock_stopped_since IS NOT NULL THEN PERFORM public.loyalty_refuse('clock_stopped'); END IF;
       IF r.state = 'ready' AND r.promise->'blackoutDays' ? (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date::text THEN PERFORM public.loyalty_refuse('blackout'); END IF;
       IF r.points_price IS NOT NULL THEN
-        IF b.amount < r.points_price THEN PERFORM public.loyalty_refuse('not_enough_points'); END IF;
+        IF b.amount < r.points_price THEN PERFORM public.loyalty_refuse('not_waiting'); END IF;
         INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round, by_user) VALUES (b.id, -r.points_price, 'spent', r.id, b.round, v_user);
       END IF;
       UPDATE public.loyalty_rewards SET state = 'used', used_at = now(), given_by = v_user, event_id = p_event_id, held_until = NULL WHERE id = r.id;

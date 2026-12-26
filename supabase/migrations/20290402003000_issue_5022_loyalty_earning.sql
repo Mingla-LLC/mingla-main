@@ -652,6 +652,7 @@ BEGIN
       PERFORM public.loyalty_reconcile('order', t.order_id) FROM public.tickets t WHERE t.id = q.subject_id AND EXISTS (SELECT 1 FROM public.refunds r
         JOIN public.refund_line_items x ON x.refund_id = r.id WHERE r.order_id = t.order_id AND r.status = 'succeeded');
     END IF;
+    PERFORM public.loyalty_settle_holds();
     UPDATE public.loyalty_queue SET done_at = now(), outcome = v_note, last_error = NULL WHERE id = q.id;
     RETURN true;
   EXCEPTION

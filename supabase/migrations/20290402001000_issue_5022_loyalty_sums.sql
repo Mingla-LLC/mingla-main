@@ -41,6 +41,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
     ('not_enough_points', 'You don’t have enough points yet.'),
     ('already_held', 'You’re already using a reward. Finish that one first.'),
     ('already_used', 'Already used.'),
+    ('not_waiting', 'This reward isn’t waiting any more. Some points were taken back.'),
     ('nothing_to_undo', 'There’s nothing to undo.'),
     ('busy', 'Something else was saving. Try again.'),
     ('clock_stopped', 'This host is paused, so nothing can be used right now. Your card is safe.')

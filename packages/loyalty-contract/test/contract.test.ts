@@ -3,7 +3,7 @@
 // The database half (every live answer against examples.json) is
 // supabase/migrations/__tests__/issue_5022_loyalty_calls.implementor.pg17.test.sql.
 import { LOYALTY_ALERT_KINDS, LOYALTY_REFUSALS } from '../src/index.ts'
-import { LOYALTY_EXAMPLES } from '../src/examples.ts'
+import { LOYALTY_EXAMPLES, LOYALTY_HOLD_ENDS } from '../src/examples.ts'
 
 const read = (path: string) => Deno.readTextFileSync(new URL(path, import.meta.url))
 const same = (a: unknown, b: unknown, what: string) => {
@@ -11,7 +11,7 @@ const same = (a: unknown, b: unknown, what: string) => {
 }
 
 Deno.test('examples.json is the same as the typed examples', () => {
-  same(JSON.parse(read('../src/examples.json')), { answers: LOYALTY_EXAMPLES, refusals: LOYALTY_REFUSALS, alertKinds: LOYALTY_ALERT_KINDS }, 'examples.json')
+  same(JSON.parse(read('../src/examples.json')), { answers: LOYALTY_EXAMPLES, refusals: LOYALTY_REFUSALS, alertKinds: LOYALTY_ALERT_KINDS, holdEnds: LOYALTY_HOLD_ENDS }, 'examples.json')
 })
 
 Deno.test('no refusal or message uses a long dash or straight quotes', () => {
@@ -45,6 +45,12 @@ Deno.test('every refusal the database can send is in the contract, word for word
   if (sent.length < 100) throw new Error(`only ${sent.length} refusals read`)
   const missing = inOrder(sent).filter((code) => !Object.hasOwn(LOYALTY_REFUSALS, code))
   same(missing, [], `refusals ${missing}`)
+})
+
+Deno.test('the reasons a hold can stop early are the ones the database sends', () => {
+  const sent = found(between('FUNCTION public.loyalty_last_hold(', '$fn$;'), /'reason', CASE x\.kind WHEN '(\w+)' THEN x\.kind END/g)
+  same(inOrder(sent), inOrder(LOYALTY_HOLD_ENDS.flatMap((end) => end.reason ?? [])), 'the reasons')
+  if (sent.length === 0) throw new Error('no reason read')
 })
 
 Deno.test('every alert the database can raise is in the contract', () => {
