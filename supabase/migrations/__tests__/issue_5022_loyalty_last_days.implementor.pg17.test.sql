@@ -37,7 +37,8 @@
 -- R-MAY and R-PROMISE fail; leave it out of loyalty_tell_closing and R-MAY-TOLD
 -- and R-PROMISE fail; let loyalty_say write to someone who has blocked the host
 -- and R-MAY-TOLD and R-PROMISE fail; leave them out of any number the host reads
--- and R-MAY-HOST and R-PROMISE fail; go by the event's day alone in "Who came?" and
+-- and R-MAY-HOST and R-PROMISE fail; say a reward can be used because it is ready,
+-- or give the host a reason of its own, in loyalty_person and R-PROMISE fails; go by the event's day alone in "Who came?" and
 -- W-SINCE fails; drop loyalty_let_go, or count
 -- what it does as a refusal, and P-REFUND, P-THREE-LEFT and P-FIGURES fail; look
 -- at each entry as it is written and P-KEEP fails; tell who ended a request by answered_by and L-ENDED fails.
@@ -832,7 +833,7 @@ END $t$;
 -- Anything that can be true of a card at once: what each screen says, against
 -- what Use, the door and a check-in then answer. Every try is undone.
 DO $t$
-DECLARE i integer; w text; h uuid; c jsonb; l jsonb; o jsonb; x jsonb; v_door jsonb; v_r uuid; v_did text; v_n integer; v_visits integer; v_bad text := ''; v_yes integer := 0; v_no integer := 0; v_adds integer := 0; v_none integer := 0; v_quiet integer := 0; v_told integer := 0; v_silent integer := 0; v_has uuid[]; v_said text; v_want text; v_sees text; v_block integer; v_at text; v_e text; v_kinds text[]; v_paused boolean; v_held boolean; v_ids uuid[]; v_prices integer[] := ARRAY[0, 60, 150, 190, 400]; v_who text[] := ARRAY['una2','una2','una2','una2','px_finance_manager','nia2'];
+DECLARE i integer; w text; h uuid; c jsonb; l jsonb; o jsonb; x jsonb; v_door jsonb; v_r uuid; v_did text; v_n integer; v_visits integer; v_bad text := ''; v_yes integer := 0; v_no integer := 0; v_adds integer := 0; v_none integer := 0; v_quiet integer := 0; v_told integer := 0; v_silent integer := 0; v_has uuid[]; v_said text; v_host jsonb; v_why integer := 0; v_want text; v_sees text; v_block integer; v_at text; v_e text; v_kinds text[]; v_paused boolean; v_held boolean; v_ids uuid[]; v_prices integer[] := ARRAY[0, 60, 150, 190, 400]; v_who text[] := ARRAY['una2','una2','una2','una2','px_finance_manager','nia2'];
 BEGIN
   PERFORM pg_temp.brand('px'); PERFORM pg_temp.home('px', 'UTC'); PERFORM pg_temp.event('pxe', 'px', interval '1 hour', 10000); PERFORM pg_temp.event('pxf', 'px', interval '-3 days', 10000);
   PERFORM pg_temp.live('px', pg_temp.draft('visits', 3)); PERFORM pg_temp.live('px', pg_temp.draft('points', NULL, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free bottle","worthMinor":2000,"price":150},{"key":null,"kind":"item","title":"A free soda","worthMinor":300,"price":40}]}'));
@@ -881,7 +882,10 @@ BEGIN
       -- Whatever they have something to use on: held now, or for Use to answer below.
       v_has := ARRAY(SELECT r.program_id FROM public.loyalty_rewards r WHERE r.holder_id = h AND r.state = 'held' AND r.held_until > now());
       IF h IS NOT NULL THEN
-        c := public.loyalty_guest_card(h); l := pg_temp.row(w, 'px');
+        c := public.loyalty_guest_card(h); l := pg_temp.row(w, 'px'); v_host := public.loyalty_person(h, true);
+        -- One being handed over can't be used again, and only three things are ever said to stand in the way: none is about who the guest is.
+        IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_host->'rewards') y WHERE y->>'state' = 'held' AND ((y->>'canUse')::boolean OR y->>'reason' IS NOT NULL) OR y->>'reason' NOT IN ('clock_stopped','already_held','blackout'))
+           OR v_sees <> concat_ws(' ', v_host, public.loyalty_host_program(pg_temp.prog('px', 'visits')), public.loyalty_host_program(pg_temp.prog('px', 'points'))) THEN v_bad := v_bad || format('[%s the host reads %s] ', v_at, v_host); END IF;
         -- Every reward and every points choice on the card, against Use.
         FOR x IN SELECT value || jsonb_build_object('call', format('public.loyalty_reward_use(%L)', value->>'rewardId'), 'mine', true) FROM jsonb_array_elements(c->'rewards') WHERE value->>'state' <> 'held'
              UNION ALL SELECT value || jsonb_build_object('call', format('public.loyalty_reward_use(p_program_id => %L, p_reward_key => %L)', value->>'programId', value->>'rewardKey'), 'mine', false) FROM jsonb_array_elements(c->'pointsChoices')
@@ -891,6 +895,13 @@ BEGIN
           IF v_did = 'true' THEN v_yes := v_yes + 1; v_n := v_n + 1; IF (x->>'mine')::boolean THEN v_visits := v_visits + 1; END IF; ELSE v_no := v_no + 1; END IF;
           IF (x->>'canUse')::boolean IS DISTINCT FROM (v_did = 'true') OR x->>'reason' IS NOT NULL AND x->>'reason' <> v_did OR x->>'state' = 'ready' AND v_did <> 'true' AND x->>'reason' IS NULL THEN
             v_bad := v_bad || format('[%s %s %s says %s %s, Use says %s] ', v_at, x->>'title', x->>'state', x->>'canUse', x->>'reason', v_did); END IF;
+          -- The host's card of this guest says the same about each reward.
+          IF (x->>'mine')::boolean THEN
+            o := (SELECT value FROM jsonb_array_elements(v_host->'rewards') WHERE value->>'rewardId' = x->>'rewardId');
+            IF (o->>'canUse')::boolean IS DISTINCT FROM (v_did = 'true') OR o->>'reason' IS NOT NULL AND o->>'reason' <> v_did OR o->>'state' = 'ready' AND v_did <> 'true' AND o->>'reason' IS NULL OR NOT o ? 'nextOn' OR concat_ws(' ', o->>'state', o->>'reason', o->>'nextOn') <> concat_ws(' ', x->>'state', x->>'reason', x->>'nextOn') THEN
+              v_bad := v_bad || format('[%s %s the host reads %s, Use says %s] ', v_at, x->>'title', o, v_did); END IF;
+            IF o->>'reason' IS NOT NULL THEN v_why := v_why + 1; END IF;
+          END IF;
         END LOOP;
         -- The list, the card and the host's list say the same.
         IF (l->>'rewardsReady')::integer IS DISTINCT FROM v_n OR (l->>'state' = 'ready') IS DISTINCT FROM (v_n > 0) OR (l->>'line' = 'Ready to use') IS DISTINCT FROM (v_n > 0) OR (l->>'state' = 'held') IS DISTINCT FROM v_held OR l->>'state' IS DISTINCT FROM c->>'state' OR l->>'reason' IS DISTINCT FROM c->>'reason'
@@ -941,7 +952,7 @@ BEGIN
     END;
   END LOOP;
   PERFORM pg_temp.eq('R-PROMISE every screen, against the next tap', left(v_bad, 3000), '');
-  PERFORM pg_temp.ok(format('R-PROMISE both ways: %s could be used and %s not, %s check-ins added and %s did not, %s times on a card nothing adds to, %s told it is ending and %s not', v_yes, v_no, v_adds, v_none, v_quiet, v_told, v_silent), v_yes > 15 AND v_no > 15 AND v_adds > 15 AND v_none > 15 AND v_quiet > 5 AND v_told > 5 AND v_silent > 5);
+  PERFORM pg_temp.ok(format('R-PROMISE both ways: %s could be used and %s not, %s check-ins added and %s did not, %s times on a card nothing adds to, %s told it is ending and %s not, %s rewards the host reads a reason on', v_yes, v_no, v_adds, v_none, v_quiet, v_told, v_silent, v_why), v_yes > 15 AND v_no > 15 AND v_adds > 15 AND v_none > 15 AND v_quiet > 5 AND v_told > 5 AND v_silent > 5 AND v_why > 5);
 END $t$;
 
 -- ── Open questions when a program ends at once, or the host leaves ──────────

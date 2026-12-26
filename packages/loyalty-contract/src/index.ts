@@ -427,7 +427,8 @@ export interface LoyaltyPerson {
 }
 export interface LoyaltyPersonDetail extends LoyaltyPerson {
   history: { on: string; title: string; how: LoyaltyGuestVisit['how']; stamp: boolean; points: number; by: string | null; reason: string | null }[]
-  rewards: { rewardId: string; title: string; state: LoyaltyRewardState; usedOn: string | null; usedAt: string | null; endsOn: string; expiresAt: string }[]
+  /** `canUse`, `reason` and `nextOn` mean the same as on the guest's own card: what a tap on Use would do now. */
+  rewards: ({ rewardId: string; title: string; state: LoyaltyRewardState; canUse?: boolean; usedOn: string | null; usedAt: string | null; endsOn: string; expiresAt: string } & LoyaltyWhenUsable)[]
 }
 export interface LoyaltyPeople {
   people: LoyaltyPerson[]

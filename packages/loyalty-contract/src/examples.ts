@@ -58,7 +58,7 @@ const person: LoyaltyPersonDetail = {
   holderId: HOLDER, name: 'Ada Okafor', photoUrl: null, visits: 9, firstVisitOn: '2026-03-04', lastVisitOn: '2026-12-14', rewardsReady: 0,
   programs: [{ programId: VISITS, kind: 'visits', round: 2, have: 3, need: 6 }],
   history: [{ on: '2026-12-14', title: 'Wine tasting', how: 'hand', stamp: true, points: 0, by: 'Kemi Adeyemi', reason: 'Scanner was down' }],
-  rewards: [{ rewardId: REWARD, title: 'A free cocktail', state: 'used', usedOn: '2026-11-20', usedAt: '2026-11-21T02:10:00Z', endsOn: '2027-01-10', expiresAt: '2027-01-11T04:59:59.999Z' }],
+  rewards: [{ rewardId: REWARD, title: 'A free cocktail', state: 'used', canUse: false, reason: null, nextOn: null, usedOn: '2026-11-20', usedAt: '2026-11-21T02:10:00Z', endsOn: '2027-01-10', expiresAt: '2027-01-11T04:59:59.999Z' }],
 }
 const reward: LoyaltyGuestReward = {
   rewardId: REWARD, programId: POINTS, title: '$10 off', worthMinor: 1000, state: 'held', canUse: false, reason: null, nextOn: null, checkId: false, swapTitle: null, pointsPrice: 200,

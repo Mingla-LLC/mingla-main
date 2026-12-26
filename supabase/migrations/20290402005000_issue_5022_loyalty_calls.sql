@@ -411,7 +411,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
         FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'
         JOIN public.loyalty_program_versions v ON v.id = CASE WHEN g.kind = 'points' THEN public.loyalty_version_for(g.id, NULL, h.account_id) ELSE public.loyalty_version_now(g.id) END WHERE b.holder_id = h.id))
     || CASE WHEN p_full THEN jsonb_build_object('history', public.loyalty_history(h.id, true),
-      'rewards', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', u.state, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
+      'rewards', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', r.id, 'title', r.reward->>'title', 'state', u.state, 'canUse', u.can_use, 'reason', u.reason, 'nextOn', u.next_on, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
           'endsOn', d.ends_on, 'expiresAt', public.loyalty_day_end(d.ends_on::timestamp AT TIME ZONE d.zone, d.zone)) ORDER BY r.created_at DESC), '[]')
         FROM (SELECT * FROM public.loyalty_rewards q WHERE q.holder_id = h.id AND public.loyalty_reward_now(q) <> 'released' ORDER BY q.created_at DESC LIMIT 50) r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
         CROSS JOIN LATERAL (SELECT public.loyalty_reward_ends_on(r.id) AS ends_on, public.loyalty_timezone((SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = h.card_id)) AS zone) d)) ELSE '{}'::jsonb END
