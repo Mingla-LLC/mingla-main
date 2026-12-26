@@ -200,7 +200,7 @@ BEGIN
   IF (v_json->>'remaining')::integer IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'a cancelled date must not add places, got %',v_json;
   END IF;
-  UPDATE public.event_dates SET cancelled_at=NULL WHERE id=v_sat;
+  UPDATE public.event_dates SET cancelled_at=NULL,status='active' WHERE id=v_sat;  -- issue #3281 7f-2: the time now carries the status with it
 
   -- Scope writers: absent key keeps the list, null clears, junk is refused.
   v_scope := public.issue_3281_resolve_tier_scope(v_event,'{"id":"x"}'::jsonb,ARRAY['fri']);
