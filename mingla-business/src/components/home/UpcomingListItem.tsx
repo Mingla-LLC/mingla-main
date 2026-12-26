@@ -13,6 +13,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import { formatDraftDateLine } from "../../utils/eventDateDisplay";
+import { withActiveDateFirst } from "../../utils/eventLifecycle";
 import { formatRelativeTime } from "../../utils/relativeTime";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 import { Pill } from "../ui/Pill";
@@ -143,7 +144,7 @@ const UpcomingListItemComponent: React.FC<UpcomingListItemProps> = ({
           {getEventName(event.name, "Untitled event")}
         </Text>
         <Text style={styles.eventWhen} numberOfLines={1}>
-          {formatDraftDateLine(event)}
+          {formatDraftDateLine(withActiveDateFirst(event))}
         </Text>
       </View>
       <View style={styles.eventSoldCol}>
