@@ -108,8 +108,9 @@ $fn$;
 -- The day of the night that is on at an event, or null when nothing is. A night
 -- is on from the start of the day it begins, in its own time zone, until 12
 -- hours after it ends, and keeps that day past midnight. A booked experience
--- goes by its bookings. With two on at once, the one that began first.
-CREATE FUNCTION public.loyalty_night_on(p_event_id uuid, p_at timestamptz DEFAULT now()) RETURNS date
+-- goes by its bookings. With two on at once, the one that began first. With
+-- p_begun false, also one whose day has not begun there yet.
+CREATE FUNCTION public.loyalty_night_on(p_event_id uuid, p_at timestamptz DEFAULT now(), p_begun boolean DEFAULT true) RETURNS date
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE e record; v_zone text; d record; v_day date; v_night date;
 BEGIN
@@ -126,7 +127,7 @@ BEGIN
     EXCEPTION WHEN invalid_parameter_value THEN v_zone := 'UTC';
     END;
     v_day := (d.start_at AT TIME ZONE v_zone)::date;
-    IF v_day <= (p_at AT TIME ZONE v_zone)::date THEN v_night := LEAST(v_night, v_day); END IF;
+    IF NOT p_begun OR v_day <= (p_at AT TIME ZONE v_zone)::date THEN v_night := LEAST(v_night, v_day); END IF;
   END LOOP;
   RETURN v_night;
 END $fn$;
@@ -214,21 +215,25 @@ CREATE FUNCTION public.loyalty_day_end(p_at timestamptz, p_zone text) RETURNS ti
 LANGUAGE sql STABLE SET search_path TO '' AS $fn$ SELECT ((p_at AT TIME ZONE p_zone)::date + 1)::timestamp AT TIME ZONE p_zone - interval '1 microsecond' $fn$;
 
 -- The start of the earliest day that is still running for this host. A last day
--- that falls before it is over. That is today, or the day an event began that
--- is still on: at p_event_id, or at any the host has on that p_account_id is on
--- the list for (anyone, without one). p_nights false leaves events out. While
--- the host's clock is stopped it stays at the day it stopped.
+-- that falls before it is over. That is today, or the own day of an event that
+-- is not over: at p_event_id, or at any the host has that p_account_id is on
+-- the list for (anyone, without one). Further west an event can still have
+-- yesterday's date and not have begun, so one still to come counts from the
+-- start: as time passes this only ever moves on, and nothing that ended opens
+-- again. p_nights false leaves events out. While the host's clock is stopped it
+-- stays at the day it stopped.
 CREATE FUNCTION public.loyalty_open_from(p_brand_id uuid, p_event_id uuid DEFAULT NULL, p_account_id uuid DEFAULT NULL, p_nights boolean DEFAULT true, p_at timestamptz DEFAULT NULL) RETURNS timestamptz
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_zone text := public.loyalty_timezone(p_brand_id); v_at timestamptz; v_day date; v_night date;
 BEGIN
   v_at := COALESCE(p_at, (SELECT c.clock_stopped_since FROM public.loyalty_cards c WHERE c.brand_id = p_brand_id), now());
   v_day := (v_at AT TIME ZONE v_zone)::date;
-  IF p_event_id IS NOT NULL THEN v_night := public.loyalty_night_on(p_event_id, v_at);
+  IF p_event_id IS NOT NULL THEN v_night := public.loyalty_night_on(p_event_id, v_at, false);
   ELSIF p_nights THEN
-    WITH n AS MATERIALIZED (SELECT e.id, public.loyalty_night_on(e.id, v_at) AS day FROM public.events e WHERE e.brand_id = p_brand_id AND e.deleted_at IS NULL
-        AND (EXISTS (SELECT 1 FROM public.event_dates d WHERE d.event_id = e.id AND d.end_at >= v_at - interval '12 hours' AND d.start_at < v_at)
-          OR EXISTS (SELECT 1 FROM public.orders o WHERE o.event_id = e.id AND o.booked_start_at BETWEEN v_at - interval '30 days' AND v_at)))
+    -- An event with an earlier date than the host's today starts within 26 hours at most.
+    WITH n AS MATERIALIZED (SELECT e.id, public.loyalty_night_on(e.id, v_at, false) AS day FROM public.events e WHERE e.brand_id = p_brand_id AND e.deleted_at IS NULL
+        AND (EXISTS (SELECT 1 FROM public.event_dates d WHERE d.event_id = e.id AND d.end_at >= v_at - interval '12 hours' AND d.start_at < v_at + interval '2 days')
+          OR EXISTS (SELECT 1 FROM public.orders o WHERE o.event_id = e.id AND o.booked_start_at BETWEEN v_at - interval '30 days' AND v_at + interval '2 days')))
     SELECT min(n.day) INTO v_night FROM n WHERE n.day < v_day AND (p_account_id IS NULL OR public.loyalty_is_here(n.id, p_account_id));
   END IF;
   RETURN LEAST(v_day, v_night)::timestamp AT TIME ZONE v_zone;
@@ -256,9 +261,20 @@ END $fn$;
 
 -- Can a visit on this day still be added, going by the last day to earn? The
 -- day is the event's own, so one that began on the last day counts all night,
--- and one worked out or ticked later still counts.
-CREATE FUNCTION public.loyalty_earns_on(p_last timestamptz, p_zone text, p_day date, p_at timestamptz) RETURNS boolean
-LANGUAGE sql STABLE SET search_path TO '' AS $fn$ SELECT p_last IS NULL OR p_at < p_last OR p_day <= (p_last AT TIME ZONE p_zone)::date $fn$;
+-- and one worked out later still counts. p_marked is when it was checked in, or
+-- now for one added by hand, or when the guest asked, if they asked in time.
+-- Once the last day has passed, that can be up to 30 days after the visit.
+CREATE FUNCTION public.loyalty_earns_on(p_brand_id uuid, p_last timestamptz, p_day date, p_at timestamptz, p_marked timestamptz DEFAULT now()) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_zone text; v_last date;
+BEGIN
+  IF p_last IS NULL THEN RETURN true; END IF;
+  v_zone := public.loyalty_timezone(p_brand_id);
+  v_last := (p_last AT TIME ZONE v_zone)::date;
+  IF p_at >= p_last AND p_day > v_last THEN RETURN false; END IF;
+  RETURN p_marked < p_last OR (p_marked AT TIME ZONE v_zone)::date - LEAST(p_day, v_last) <= 30
+      OR p_last >= public.loyalty_open_from(p_brand_id, p_at => p_marked);
+END $fn$;
 
 -- ── The sums ────────────────────────────────────────────────────────────────
 -- Whole numbers only: divide and round up.
@@ -423,13 +439,28 @@ BEGIN
   END LOOP;
 END $fn$;
 
+-- Did a guest ask about this visit within 30 days of it? Then the answer can come
+-- later: what counts is when they asked.
+CREATE FUNCTION public.loyalty_asked_in_time(p_brand_id uuid, p_day date, p_asked timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$ SELECT COALESCE((p_asked AT TIME ZONE public.loyalty_timezone(p_brand_id))::date - p_day <= 30, false) $fn$;
+
 -- Can a visit still count on this program? Live, stopped to new people, or
--- closing with its last day to earn still to come.
+-- closing with its last day to earn not over, or so recent that a visit on it
+-- can still be added, or with a guest's question that came in time and is still
+-- to be answered.
 CREATE FUNCTION public.loyalty_can_earn(p_program_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   RETURN EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.id = p_program_id AND (g.stage IN ('live','stopped')
-    OR g.stage = 'closing' AND public.loyalty_still_open(g.last_earn_at, (SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = g.card_id))));
+    OR g.stage = 'closing' AND EXISTS (SELECT 1 FROM public.loyalty_cards c WHERE c.id = g.card_id AND (public.loyalty_still_open(g.last_earn_at, c.brand_id)
+      OR (public.loyalty_open_from(c.brand_id, p_nights => false) AT TIME ZONE public.loyalty_timezone(c.brand_id))::date
+         - (g.last_earn_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date <= 30
+      OR EXISTS (SELECT 1 FROM public.loyalty_requests q JOIN public.loyalty_holders h ON h.card_id = q.card_id AND h.account_id = q.account_id
+                   JOIN public.loyalty_balances b ON b.holder_id = h.id AND b.program_id = g.id
+                  WHERE q.card_id = c.id AND q.answer IS NULL AND public.loyalty_asked_in_time(c.brand_id, q.visit_on, q.created_at)
+                    AND q.visit_on >= (g.started_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date
+                    AND public.loyalty_earns_on(c.brand_id, g.last_earn_at, q.visit_on, (q.visit_on + time '20:00') AT TIME ZONE public.loyalty_timezone(c.brand_id), q.created_at)
+                    AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = h.id AND v.host_day = q.visit_on))))));
 END $fn$;
 
 -- What the whole card can give back on one visit. This is the only place the

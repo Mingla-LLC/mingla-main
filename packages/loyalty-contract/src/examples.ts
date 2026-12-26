@@ -118,7 +118,7 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
     ok: true,
     attendance: {
       eventId: EVENT, title: 'Wine tasting', on: '2026-12-14', closesOn: '2026-12-21', closesAt: '2026-12-22T04:59:59.999Z', added: 0,
-      guests: [{ ref: `rsvp:${id(11)}`, name: 'Ada Okafor', checkedIn: false, stamped: false, canStamp: true }],
+      guests: [{ ref: `rsvp:${id(11)}`, name: 'Ada Okafor', checkedIn: false, stamped: false, canStamp: true, whyNot: null }],
     },
   },
   loyalty_request: { ok: true, requests: [{ ...request, name: 'Ada Okafor' }] },

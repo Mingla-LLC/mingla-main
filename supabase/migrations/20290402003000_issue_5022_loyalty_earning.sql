@@ -163,19 +163,35 @@ BEGIN
   RETURN NEXT;
 END $fn$;
 
--- May this person earn here? Never the host's own team, never anyone who may
--- check people in for that event, never Mingla's own accounts, never someone
--- who has blocked the host.
--- plpgsql, one test at a time: the plans are kept between guests, so a guest
--- list of hundreds asks this for everyone without planning it afresh each time.
+-- Which of these people may earn here? Never the host's own team, never anyone
+-- who may check people in for that event, never Mingla's own accounts, never
+-- someone who has blocked the host. Hardly any guest comes near the first three,
+-- so the slow questions are only asked about the few who might be one: a list of
+-- thousands takes about as long as reading it. The five words are in every
+-- address admin_internal_email_rule can say yes to, and it still decides; the
+-- suite checks that they are the right ones when the rule changes. team is never
+-- true for someone who has blocked the host: nothing here tells a host of that.
+CREATE FUNCTION public.loyalty_who_are(p_brand_id uuid, p_event_id uuid, p_accounts uuid[]) RETURNS TABLE(id uuid, may boolean, team boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  -- One look-up a person (OFFSET 0 keeps it that way), never a walk through everyone with an account.
+  RETURN QUERY SELECT w.id, NOT w.blocked AND NOT w.theirs, NOT w.blocked AND w.theirs FROM (SELECT a.id,
+      EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = a.id AND x.blocked_id = b.account_id) AS blocked,
+      CASE WHEN a.id IN (SELECT b.account_id FROM public.brands b WHERE b.id = p_brand_id UNION ALL SELECT m.user_id FROM public.brand_team_members m WHERE m.brand_id = p_brand_id
+                 UNION ALL SELECT z.user_id FROM public.event_scanners z WHERE z.event_id = p_event_id)
+               THEN public.biz_brand_effective_rank(p_brand_id, a.id) <> 0 OR p_event_id IS NOT NULL AND public.issue_4931_can_check_in(p_event_id, a.id) ELSE false END
+      OR CASE WHEN EXISTS (SELECT 1 FROM public.admin_internal_accounts i WHERE i.user_id = a.id) OR CASE WHEN u.email ~* 'mingla|example|test|invalid|localhost' THEN public.admin_internal_email_rule(u.email) ELSE false END
+                 OR EXISTS (SELECT 1 FROM public.profiles y WHERE y.id = a.id AND y.email <> COALESCE(u.email, '') AND public.admin_internal_email_rule(y.email))
+                 OR EXISTS (SELECT 1 FROM public.creator_accounts y WHERE y.id = a.id AND y.email <> COALESCE(u.email, '') AND public.admin_internal_email_rule(y.email))
+               THEN public.admin_account_is_internal(a.id) ELSE false END AS theirs
+    FROM (SELECT DISTINCT x.id FROM unnest(p_accounts) x(id)) a CROSS JOIN LATERAL (SELECT y.email FROM auth.users y WHERE y.id = a.id OFFSET 0) u) w;
+END $fn$;
+CREATE FUNCTION public.loyalty_who_may_earn(p_brand_id uuid, p_event_id uuid, p_accounts uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$ SELECT w.id FROM public.loyalty_who_are(p_brand_id, p_event_id, p_accounts) w WHERE w.may $fn$;
 CREATE FUNCTION public.loyalty_may_earn(p_brand_id uuid, p_event_id uuid, p_account_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
-  IF p_account_id IS NULL OR public.admin_account_is_internal(p_account_id) THEN RETURN false; END IF;
-  IF public.biz_brand_effective_rank(p_brand_id, p_account_id) <> 0 THEN RETURN false; END IF;
-  IF p_event_id IS NOT NULL AND public.issue_4931_can_check_in(p_event_id, p_account_id) THEN RETURN false; END IF;
-  RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_account_id)
-    AND NOT EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id);
+  RETURN p_account_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.loyalty_who_may_earn(p_brand_id, p_event_id, ARRAY[p_account_id]));
 END $fn$;
 
 -- ── Rounds ──────────────────────────────────────────────────────────────────
@@ -369,6 +385,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
      AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id AND (z.removed_at IS NOT NULL OR z.by_hand))
 $fn$;
 
+-- Does this check-in count on this program? The one answer for the worker and
+-- for "Who came?".
+CREATE FUNCTION public.loyalty_scan_counts(g public.loyalty_programs, p_brand_id uuid, p_holder_id uuid, p_event_id uuid, p_ticket_type_id uuid, p_day date, p_came_at timestamptz) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  IF g.stage NOT IN ('live','stopped','closing') OR p_came_at IS NULL OR p_came_at < g.started_at THEN RETURN false; END IF;
+  IF p_came_at >= g.new_people_until AND NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = p_holder_id AND b.program_id = g.id) THEN RETURN false; END IF;
+  RETURN public.loyalty_earns_on(p_brand_id, g.last_earn_at, p_day, p_came_at, p_came_at) AND public.loyalty_counts_for(p_holder_id, g.id, p_event_id, p_ticket_type_id);
+END $fn$;
+
 -- ── The worker's one step ───────────────────────────────────────────────────
 -- Reads what is true now and makes the card match. Safe to run any number of
 -- times, in any order. Says what it did.
@@ -377,7 +403,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   f record; c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; h public.loyalty_holders%ROWTYPE; s public.loyalty_sources%ROWTYPE;
   v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
-  v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; v_zone text; x record;
+  v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; x record;
 BEGIN
   IF p_kind = 'order' THEN
     FOR x IN SELECT t.id FROM public.tickets t WHERE t.order_id = p_id AND (t.used_at IS NOT NULL
@@ -391,7 +417,6 @@ BEGIN
   IF NOT FOUND THEN RETURN 'gone'; END IF;
   SELECT * INTO c FROM public.loyalty_cards k WHERE k.brand_id = f.brand_id;
   IF NOT FOUND THEN RETURN 'no_card'; END IF;
-  v_zone := public.loyalty_timezone(c.brand_id);
 
   -- The stamp is for whoever held the ticket when it was checked in. The note
   -- says who that was, even if it has changed hands since.
@@ -431,7 +456,7 @@ BEGIN
     IF c.host_left_at IS NOT NULL THEN RETURN 'host_left'; END IF;
     IF NOT public.loyalty_may_earn(f.brand_id, f.event_id, f.account_id) THEN RETURN 'may_not_earn'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing')
-                    AND f.came_at >= p.started_at AND public.loyalty_earns_on(p.last_earn_at, v_zone, f.host_day, f.came_at)) THEN RETURN 'nothing_counts'; END IF;
+                    AND f.came_at >= p.started_at AND public.loyalty_earns_on(c.brand_id, p.last_earn_at, f.host_day, f.came_at, f.came_at)) THEN RETURN 'nothing_counts'; END IF;
     v_owner := f.account_id;
   END IF;
 
@@ -449,9 +474,7 @@ BEGIN
   FOR g IN SELECT * FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.kind DESC, p.started_at LOOP
     SELECT * INTO s FROM public.loyalty_sources z WHERE z.program_id = g.id AND z.kind = p_kind AND z.subject_id = p_id FOR UPDATE;
     IF NOT FOUND OR v_moved THEN
-      CONTINUE WHEN f.came_at IS NULL OR g.stage = 'closed' OR f.came_at < g.started_at OR NOT public.loyalty_earns_on(g.last_earn_at, v_zone, f.host_day, f.came_at);
-      CONTINUE WHEN f.came_at >= g.new_people_until AND NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id);
-      CONTINUE WHEN NOT public.loyalty_counts_for(h.id, g.id, f.event_id, f.ticket_type_id);
+      CONTINUE WHEN NOT public.loyalty_scan_counts(g, c.brand_id, h.id, f.event_id, f.ticket_type_id, f.host_day, f.came_at);
       v_visit := public.loyalty_open_visit(h.id, g.id, f.host_day);
       IF s.id IS NULL THEN
         INSERT INTO public.loyalty_sources(visit_id, program_id, kind, subject_id, event_id, checked_in_at)
@@ -461,6 +484,10 @@ BEGIN
                free_visit = false, created_at = now() WHERE id = s.id RETURNING * INTO s;
       END IF;
       v_new := true;
+    ELSIF NOT s.stands AND NOT s.by_hand AND f.came_at <> s.checked_in_at
+      AND (g.stage = 'closed' OR NOT public.loyalty_earns_on(c.brand_id, g.last_earn_at, f.host_day, f.came_at, f.came_at)) THEN
+      -- Undone, then checked in again when a visit on that day can't be added any more.
+      CONTINUE;
     ELSIF g.stage <> 'closed' AND NOT s.by_hand AND f.came_at <> s.checked_in_at AND f.host_day <> (SELECT y.host_day FROM public.loyalty_visits y WHERE y.id = s.visit_id)
       AND (NOT s.stands AND s.removed_at IS NULL OR s.stands AND public.loyalty_undone_since(p_kind, p_id, f.came_at)) THEN
       -- Undone and checked in again on another day (the event moved, or the

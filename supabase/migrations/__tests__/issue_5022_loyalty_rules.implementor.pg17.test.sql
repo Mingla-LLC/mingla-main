@@ -191,7 +191,7 @@ BEGIN
   PERFORM pg_temp.person('tom'); PERFORM pg_temp.stamps('t', 'tom', 1); PERFORM pg_temp.stage('t', 'visits', 'close');
   -- People can still finish what they are collecting, so it still counts.
   PERFORM pg_temp.eq('T-CLOSING still counts', pg_temp.stage('t', 'points', 'start')->>'code', 'over_thirty');
-  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 day' WHERE id = pg_temp.prog('t', 'visits');
+  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '32 days' WHERE id = pg_temp.prog('t', 'visits');
   PERFORM pg_temp.eq('T-FITS once nobody can earn on the first', pg_temp.stage('t', 'points', 'start')->>'ok', 'true');
   UPDATE public.loyalty_programs SET last_earn_at = now() + interval '90 days' WHERE id = pg_temp.prog('t', 'visits');
   -- 37% now, and a closing program is part of it: calling the closing off gives no more, so it goes through.
@@ -245,7 +245,7 @@ BEGIN
   PERFORM pg_temp.brand('gc'); PERFORM pg_temp.live('gc', pg_temp.vd(3, 2380)); PERFORM pg_temp.stamps('gc', 'gil', 1); PERFORM pg_temp.stage('gc', 'visits', 'close');
   PERFORM pg_temp.eq('G-CLOSING', pg_temp.save('gc', pg_temp.draft('points', NULL, 50, '{"usualSpendMinor":2800}'))->>'code', 'over_thirty');
   PERFORM pg_temp.eq('G-CLOSING-SHOWN', split_part(pg_temp.shown('gc'), '=', 1), '2833');
-  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '1 day' WHERE id = pg_temp.prog('gc', 'visits');
+  UPDATE public.loyalty_programs SET last_earn_at = now() - interval '32 days' WHERE id = pg_temp.prog('gc', 'visits');
   PERFORM pg_temp.eq('G-EARNED-OUT', pg_temp.save('gc', pg_temp.draft('points', NULL, 50, '{"usualSpendMinor":2800}'))->>'ok', 'true');
 
   -- Typed at $600. Twenty-five people paid $10.
@@ -594,7 +594,7 @@ BEGIN
   PERFORM pg_temp.person('ovi'); PERFORM pg_temp.buy('ov', 'oe', 'ovi'); UPDATE public.orders SET event_date_id = pg_temp.u('oe:next') WHERE id = pg_temp.u('ov');
   PERFORM pg_temp.person('oli'); PERFORM pg_temp.buy('ol', 'oe', 'oli'); UPDATE public.orders SET event_date_id = pg_temp.u('oe:date') WHERE id = pg_temp.u('ol');
   r := pg_temp.as_a('o_owner', format('public.loyalty_attendance(%L, ARRAY[%L, %L])', pg_temp.u('oe'), 'ticket:' || pg_temp.u('ov1'), 'ticket:' || pg_temp.u('ol1')))->'attendance';
-  PERFORM pg_temp.eq('O-DATES', (r->>'added') || pg_temp.has('o', 'ovi') || pg_temp.has('o', 'oli') || (SELECT string_agg(x->>'canStamp', '' ORDER BY x->>'ref' = 'ticket:' || pg_temp.u('ov1')) FROM jsonb_array_elements(r->'guests') x), '101truetruefalse');
+  PERFORM pg_temp.eq('O-DATES', (r->>'added') || pg_temp.has('o', 'ovi') || pg_temp.has('o', 'oli') || (SELECT string_agg(x->>'canStamp', '' ORDER BY x->>'ref' = 'ticket:' || pg_temp.u('ov1'), x->>'ref' = 'ticket:' || pg_temp.u('ol1')) FROM jsonb_array_elements(r->'guests') x), '101truefalsefalse');
 
   -- Off means off.
   PERFORM pg_temp.as_a('oma', format('public.loyalty_request(''ask'', %L, %L, ''I was there'')', pg_temp.card('o'), current_date - 20)); SELECT id INTO v_req FROM public.loyalty_requests WHERE card_id = pg_temp.card('o');

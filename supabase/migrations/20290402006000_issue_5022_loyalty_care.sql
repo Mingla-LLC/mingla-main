@@ -121,6 +121,7 @@ BEGIN
   FOR x IN SELECT id FROM public.loyalty_programs WHERE card_id = c.id AND stage IN ('live','stopped') ORDER BY id LOOP
     PERFORM public.loyalty_close_program(x.id, false);
   END LOOP;
+  PERFORM public.loyalty_end_requests(c.id);
   PERFORM public.loyalty_say(h.account_id, c.id, 'host_left', c.id::text || ':' || c.host_left_at::date, 'This host has left Mingla',
     format('%s has left Mingla, so your card there can’t be used any more.', c.brand_name), 'A host you have a loyalty card with has left Mingla.', ARRAY['push','email'])
     FROM public.loyalty_holders h WHERE h.card_id = c.id;
@@ -331,6 +332,7 @@ BEGIN
     -- Closed while a check-in was still waiting, and nobody turned out to be on it.
     IF NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.program_id = g.id) AND NOT EXISTS (SELECT 1 FROM public.loyalty_unanswered(c.brand_id, g.started_at)) THEN
       UPDATE public.loyalty_programs SET stage = 'closed', last_earn_at = LEAST(last_earn_at, now()), last_use_at = LEAST(last_use_at, now()), lock_version = lock_version + 1, updated_at = now() WHERE id = g.id;
+      PERFORM public.loyalty_end_requests(c.id);
       CONTINUE;
     END IF;
     IF c.host_left_at IS NULL AND g.last_earn_at >= v_day THEN
@@ -357,6 +359,7 @@ BEGIN
     END IF;
     IF g.last_use_at < v_from THEN
       UPDATE public.loyalty_programs SET stage = 'closed', lock_version = lock_version + 1, updated_at = now() WHERE id = g.id;
+      PERFORM public.loyalty_end_requests(c.id);
     END IF;
   END LOOP;
 
