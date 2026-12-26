@@ -146,3 +146,8 @@ test("the page is in the menu for staff only, Platform health links to it, and b
   assert.equal(calls.length, 12);
   for (const name of calls) assert.match(migration, new RegExp(`CREATE FUNCTION public\\.${name}\\(`));
 });
+
+test("#5023 a page that opened but could not be read is not called unopened", () => {
+  assert.equal(M.pageReadWords("page_unread"), "This page opened, but its events couldn't be read this time. The scan carried on without it.");
+  assert.match(M.pageReadWords("something_new"), /^This page didn't open\./);
+});

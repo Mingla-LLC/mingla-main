@@ -165,14 +165,17 @@ Rules
 - ends_on: only for an event running over several days, else null.
 - start_time: 24-hour HH:MM.
 - price: short, as shown, such as "From ₦10,000" or "Free".
-- Return at most 45 events: every big one first, then the rest in date order.
+- Return every event that qualifies, up to the most the request allows: every big one first, then the rest in date order.
 - big: true only for events likely to draw a crowd across the city: major artists, arenas and large venues, festivals, fairs, big sports fixtures.`;
 
-export function cityReportPrompt(job: CityReportJob, hits: SearchHit[]): string {
+/** `most` keeps the answer inside the room it is given. */
+export function cityReportPrompt(job: CityReportJob, hits: SearchHit[], most: number): string {
   return `City: ${job.city}${job.country_code ? ` (${job.country_code})` : ""}
 Today: ${job.today}
 Window: ${job.window_start} to ${job.window_end}
-
+Most events to return: ${most}
+${hits.length === 1 && hits[0].page ? `There is one result, a whole page. Go down it line by line, to its last line, and return every event with a date in the window, not only the best known.
+` : ""}
 Search results
 ${hits.map((h, i) => `[${i + 1}] ${siteOf(h.link)?.name ?? ""} | ${h.page ? "WHOLE PAGE | " : ""}${h.title} | ${h.snippet}${h.date ? ` | page date: ${h.date}` : ""} | ${new URL(h.link).pathname.slice(0, 90)}`).join("\n")}`;
 }
@@ -347,13 +350,13 @@ export function readAnswer(text: string, stopReason: string | null): unknown {
   throw new Error(`ai_stopped:${stopReason}`);
 }
 
-/** Checks every event the AI returned against the search results it says it used. */
-export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unknown): CityReportEvent[] {
+/** Checks every event the AI returned against the search results it says it used. `all` is the whole scan, when `hits` is a part of it. */
+export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unknown, all: SearchHit[] = hits): CityReportEvent[] {
   const list = (answer as { events?: unknown })?.events;
   if (!Array.isArray(list)) throw new Error("answer_has_no_events");
   const out: CityReportEvent[] = [];
   const monthFirst = job.country_code === "US";
-  const home = homeStates(job, hits);
+  const home = homeStates(job, all);
   for (const raw of list.slice(0, 200) as Record<string, unknown>[]) {
     const title = typeof raw?.title === "string" ? cut(raw.title, 160) : "";
     if (title.length < 2 || !isDay(raw.starts_on)) continue;
