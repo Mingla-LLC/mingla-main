@@ -142,7 +142,7 @@ INSERT INTO public.stripe_connect_accounts(brand_id,stripe_account_id,charges_en
 VALUES (pg_temp.fid(0,2),'acct_issue3281f7',true,true,'GB','gbp');
 DELETE FROM vault.secrets WHERE name IN ('supabase_url', 'service_role_key');
 SELECT vault.create_secret('http://wake.invalid', 'supabase_url');
-SELECT vault.create_secret('t3281f7-not-a-key', 'service_role_key');
+SELECT vault.create_secret('local-key', 'service_role_key');
 
 -- ---------- S: is the sale closed? ----------
 DO $s$
@@ -384,7 +384,7 @@ BEGIN
   RETURN pg_temp.wakes();
 END $$;
 SELECT vault.create_secret('http://wake.invalid', 'supabase_url');
-SELECT vault.create_secret('t3281f7-not-a-key', 'service_role_key');
+SELECT vault.create_secret('local-key', 'service_role_key');
 DO $w$
 DECLARE n bigint;
 BEGIN
