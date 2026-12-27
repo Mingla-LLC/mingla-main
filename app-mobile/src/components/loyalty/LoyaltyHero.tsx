@@ -12,6 +12,7 @@ import type {
   LoyaltyGuestVisit,
   LoyaltyLook as HostLook,
 } from "@mingla/loyalty-contract";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { dealWords, heroShade, loyaltyDay } from "../../utils/loyaltyModel";
 import { Icon } from "../ui/Icon";
@@ -147,7 +148,7 @@ export function LoyaltyHero({ card }: { card: LoyaltyGuestCard }): React.ReactEl
             key={program.programId}
             style={[styles.program, index > 0 && styles.programNext]}
           >
-            <View style={styles.programHead}>
+            <WordRow style={styles.programHead}>
               <Text style={styles.programName}>
                 {program.kind === "visits" ? t("visits") : t("pointsCount", { n: program.have })}
               </Text>
@@ -161,7 +162,7 @@ export function LoyaltyHero({ card }: { card: LoyaltyGuestCard }): React.ReactEl
                   n: program.need,
                 })}
               </Text>
-            </View>
+            </WordRow>
             {program.kind === "visits" ? (
               <StampDots have={program.have} need={program.need} />
             ) : (

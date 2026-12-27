@@ -36,6 +36,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper. Per SPEC §7.F.
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -307,12 +308,12 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                     line.quantity - line.refundedQuantity;
                   const name = line.ticketNameAtSale;
                   return (
-                    <View
+                    <WordRow
                       key={line.ticketTypeId}
                       style={[styles.lineRow, partialState.selectedQty > 0 && styles.lineRowPicked]}
                     >
                       <View style={styles.lineCol}>
-                        <Text style={styles.lineName} numberOfLines={2} accessibilityLabel={name}>
+                        <Text style={styles.lineName} accessibilityLabel={name}>
                           {name}
                         </Text>
                         <Text style={styles.lineSubline}>
@@ -372,16 +373,16 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                           <Text style={styles.stepperBtnText}>+</Text>
                         </Pressable>
                       </View>
-                    </View>
+                    </WordRow>
                   );
                 })}
               </View>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
                   {refundTotalLabel}
                 </Text>
-              </View>
+              </WordRow>
 
               {/* Required reason input: the helper line says it's required. */}
               <View style={styles.reasonSection}>
@@ -406,7 +407,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                     accessibilityLabel={`Refund reason, required, at least ${REASON_MIN} characters`}
                   />
                 </View>
-                <View style={styles.reasonMetaRow}>
+                <WordRow style={styles.reasonMetaRow}>
                   <Text
                     style={[
                       styles.reasonHelper,
@@ -420,7 +421,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                   {reasonHelper.counter !== null ? (
                     <Text style={styles.reasonCount}>{reasonHelper.counter}</Text>
                   ) : null}
-                </View>
+                </WordRow>
               </View>
             </>
           )}

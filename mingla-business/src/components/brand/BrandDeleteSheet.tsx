@@ -37,6 +37,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: the body scrolls in SheetScrollLayout (SmartScrollView +
 // the library KeyboardAvoidingView on the type-to-confirm step). Per SPEC §7.F.
 
@@ -408,21 +409,21 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
               </View>
             ) : counts !== null ? (
               <View>
-                <View style={styles.previewRow}>
+                <WordRow style={styles.previewRow}>
                   <Text style={styles.previewLabel}>Past events</Text>
                   <Text style={styles.previewValue}>
                     {counts.pastEventCount}
                   </Text>
-                </View>
+                </WordRow>
                 {counts.liveEventCount > 0 ? (
-                  <View style={[styles.previewRow, styles.previewRowDanger]}>
+                  <WordRow style={[styles.previewRow, styles.previewRowDanger]}>
                     <Text style={styles.previewLabelDanger}>Live events</Text>
                     <Text style={styles.previewValueDanger}>
                       {counts.liveEventCount}
                     </Text>
-                  </View>
+                  </WordRow>
                 ) : null}
-                <View style={styles.previewRow}>
+                <WordRow style={styles.previewRow}>
                   <Text style={styles.previewLabel}>Upcoming events</Text>
                   <Text
                     style={
@@ -433,13 +434,13 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
                   >
                     {counts.upcomingEventCount}
                   </Text>
-                </View>
-                <View style={styles.previewRow}>
+                </WordRow>
+                <WordRow style={styles.previewRow}>
                   <Text style={styles.previewLabel}>Team members</Text>
                   <Text style={styles.previewValue}>
                     {counts.teamMemberCount}
                   </Text>
-                </View>
+                </WordRow>
                 <PaymentAccountPreviewRow hasAccount={counts.hasStripeConnect} />
                 {counts.isPaystackBrand ? (
                   <BankPayoutsPreviewRow hasBankPayouts={counts.hasBankPayouts} />
@@ -602,12 +603,12 @@ export const PaymentAccountCloseWarning: React.FC = () => (
  * #3645 — host-facing copy never names a payment provider.
  */
 export const PaymentAccountPreviewRow: React.FC<{ hasAccount: boolean }> = ({ hasAccount }) => (
-  <View style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-payment-account-row">
+  <WordRow style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-payment-account-row">
     <Text style={styles.previewLabel}>Payment account</Text>
     <Text style={[styles.previewValue, styles.previewValueWrap]}>
       {hasAccount ? BRAND_DELETE_COPY.delete.closedOnDelete : BRAND_DELETE_COPY.delete.none}
     </Text>
-  </View>
+  </WordRow>
 );
 
 /**
@@ -616,12 +617,12 @@ export const PaymentAccountPreviewRow: React.FC<{ hasAccount: boolean }> = ({ ha
  * layout as the payment account row.
  */
 export const BankPayoutsPreviewRow: React.FC<{ hasBankPayouts: boolean }> = ({ hasBankPayouts }) => (
-  <View style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-bank-payouts-row">
+  <WordRow style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-bank-payouts-row">
     <Text style={styles.previewLabel}>{BRAND_DELETE_COPY.delete.bankPayouts}</Text>
     <Text style={[styles.previewValue, styles.previewValueWrap]}>
       {hasBankPayouts ? BRAND_DELETE_COPY.delete.bankPayoutsSwitchedOff : BRAND_DELETE_COPY.delete.none}
     </Text>
-  </View>
+  </WordRow>
 );
 
 const styles = StyleSheet.create({

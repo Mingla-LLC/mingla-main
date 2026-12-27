@@ -28,7 +28,7 @@ const HEADING_GROWTH = 1.2;
 /** A little over the largest words a heading stands on (17). */
 const OVER_BODY = 18;
 
-export function LoyaltyText({ children, style, ...props }: TextProps): React.ReactElement {
+export function LoyaltyText({ children, style, maxFontSizeMultiplier, ...props }: TextProps): React.ReactElement {
   const { width, fontScale } = useWindowDimensions();
   const flat: TextStyle = StyleSheet.flatten(style) ?? {};
   const size = flat.fontSize ?? 15;
@@ -38,7 +38,8 @@ export function LoyaltyText({ children, style, ...props }: TextProps): React.Rea
     : null;
   const room = Math.max(120, width - INSETS);
   const fits = room / (size * Math.max(1, widestWordEm(words ?? "")));
-  const most = Math.max(1, size >= HEADING_SIZE ? Math.min(Math.max(HEADING_GROWTH, (OVER_BODY * fontScale) / size), fits) : fits);
+  // A row beside a button or an amount knows better how much room there is.
+  const most = Math.max(1, Math.min(maxFontSizeMultiplier ?? Infinity, size >= HEADING_SIZE ? Math.min(Math.max(HEADING_GROWTH, (OVER_BODY * fontScale) / size), fits) : fits));
   const lineChars = room / (size * Math.min(fontScale, most) * 0.5);
   const shown = words === null ? null : keepLastWords(words, lineChars);
   return (

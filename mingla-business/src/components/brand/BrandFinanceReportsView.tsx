@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 
 import { useBrandPayoutScreen } from "../../hooks/useBrandPayoutScreen";
@@ -71,10 +72,10 @@ const summarizeReleases = (rows: readonly PayoutScreenReleaseDTO[]): FinanceSumm
 };
 
 const MoneyLine: React.FC<{ label: string; value: string; total?: boolean }> = ({ label, value, total = false }) => (
-  <View style={[styles.moneyLine, total ? styles.totalLine : null]}>
+  <WordRow style={[styles.moneyLine, total ? styles.totalLine : null]}>
     <Text style={[styles.moneyLabel, total ? styles.totalText : null]}>{label}</Text>
     <Text style={[styles.moneyValue, total ? styles.totalText : null]}>{value}</Text>
-  </View>
+  </WordRow>
 );
 
 export interface BrandFinanceReportsViewProps { brand: Brand | null; onBack: () => void }
@@ -142,7 +143,7 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
     <>
       <Text style={styles.eyebrow}>PAYOUTS</Text>
       <GlassCard variant="base" padding={0}>
-        {releases.map((row, index) => <View key={row.id} style={[styles.reportRow, index > 0 ? styles.rowDivider : null]}><View style={styles.reportText}><Text style={styles.reportTitle}>{row.offeringName}</Text><Text style={styles.body}>{[payoutSalesLabel(row.salesCount), row.hostState.replaceAll("_", " ")].filter(Boolean).join(" · ")}</Text></View><Text style={styles.reportAmount}>{formatCurrency(row.netReleaseCents, row.currency, true)}</Text></View>)}
+        {releases.map((row, index) => <WordRow key={row.id} style={[styles.reportRow, index > 0 ? styles.rowDivider : null]}><View style={styles.reportText}><Text style={styles.reportTitle}>{row.offeringName}</Text><Text style={styles.body}>{[payoutSalesLabel(row.salesCount), row.hostState.replaceAll("_", " ")].filter(Boolean).join(" · ")}</Text></View><Text style={styles.reportAmount}>{formatCurrency(row.netReleaseCents, row.currency, true)}</Text></WordRow>)}
       </GlassCard>
     </>
   );

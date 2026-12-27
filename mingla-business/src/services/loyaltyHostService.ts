@@ -48,8 +48,13 @@ export function canTryAgain(error: unknown): boolean {
   return !(error instanceof LoyaltyRefusedError) || error.code === "busy";
 }
 
+/** The host is paused: no visit, stamp or reward can change until that's over. */
+export const isPaused = (error: unknown): boolean => error instanceof LoyaltyRefusedError && error.code === "clock_stopped";
+
 /** What a person reads when a call failed: the server's words for a refusal, never a raw error. */
 export function loyaltyProblemWords(error: unknown): string {
+  // The server's sentence for this one speaks to a guest.
+  if (isPaused(error)) return "Your loyalty card is paused, so this can’t be done right now. Everyone keeps what they have.";
   if (error instanceof LoyaltyRefusedError) return error.message;
   if (error instanceof LoyaltyUnsureError) {
     return "We didn’t hear back, so that may have gone through. Check before you try again.";

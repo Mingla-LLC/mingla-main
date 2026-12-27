@@ -96,7 +96,12 @@ const doorCalls = (): unknown[][] => mockRpc.mock.calls.filter(([name]) => name 
 
 let screen: Renderer | undefined;
 const started = jest.fn();
+/** How far this phone's clock has been moved on: people look before they tap again. */
+let later = 0;
+const clock = Date.now;
 beforeEach(() => {
+  later = 0;
+  jest.spyOn(Date, "now").mockImplementation(() => clock() + later);
   started.mockClear();
   mockRpc.mockReset();
   mockScan.mockReset();
@@ -139,6 +144,7 @@ const flat = (node: Found): Record<string, unknown> => Object.assign({}, ...[nod
 const byId = (id: string): Found[] =>
   screen!.root.findAll((node) => node.props.testID === id && typeof node.type === "string");
 const press = async (id: string): Promise<void> => {
+  later += 1500;
   // Not awaited: some of these calls never answer.
   await act(async () => void byId(id)[0].props.onPress());
   await settle();
@@ -507,6 +513,39 @@ describe("handing it over", () => {
     expect(mockRpc).toHaveBeenCalledTimes(1);
   });
 
+  // FAILS ON REVERT: list a given reward last, or take a tap the moment the buttons change.
+  it("a fast second tap never gives the next reward, and nothing moves under the finger", async () => {
+    const two = (): any => {
+      const card = good();
+      const [first] = card.door.rewards;
+      card.door.rewards = [first, { ...first, rewardId: "50220000-0000-4000-8000-0000000000ff", title: "A free soda" }];
+      return card;
+    };
+    /** The server lists what's been given last. */
+    const after = two();
+    after.door.rewards.reverse();
+    Object.assign(after.door.rewards[1], { state: "used", canGive: false, canUndo: true, whyNot: "already_used" });
+    await openWith((door) => Object.assign(door, two().door));
+    mockRpc.mockImplementation(() => answers(after));
+    const tapNow = async (id: string, at = 0): Promise<void> => {
+      await act(async () => void byId(id)[at].props.onPress());
+      await settle();
+    };
+    await tapNow("door-loyalty-given");
+    expect(gives()).toHaveLength(1);
+    // Still first, now with Undo; the other one is still below it.
+    expect(words().indexOf("A free cocktail")).toBeLessThan(words().indexOf("A free soda"));
+    expect(byId("door-loyalty-given")).toHaveLength(1);
+    // The second tap of a double tap: neither the next reward nor Undo.
+    await tapNow("door-loyalty-given");
+    await tapNow("door-loyalty-undo");
+    expect(gives()).toHaveLength(1);
+    // Someone who has looked can give the other one.
+    later += 1500;
+    await tapNow("door-loyalty-given");
+    expect(gives().map(([, args]) => (args as any).p_reward_id)).toEqual([good().door.rewards[0].rewardId, "50220000-0000-4000-8000-0000000000ff"]);
+  });
+
   it("can't give it now sends a reason", async () => {
     await openWith();
     await press("door-loyalty-cant");
@@ -664,7 +703,7 @@ describe("handing it over", () => {
     for (const id of ["door-loyalty-given", "door-loyalty-cant"]) expect(byId(id)[0].props.wrapLabel).toBe(true);
     const said = (text: string): any =>
       screen!.root.findAll((node) => node.type === "Text" && node.children.join("").replace(/\u00a0/g, " ") === text)[0];
-    const { growthThatFits, wordWidth } = require("../../loyalty/wordFit");
+    const { growthThatFits, wordWidth } = require("@mingla/offering-rendering/wordFit");
     const width = require("react-native").useWindowDimensions().width - 34;
     const title = said("Complimentary refreshments");
     const size = flat(title).fontSize as number;

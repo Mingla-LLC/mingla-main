@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useKeyboardIsVisible } from "../../wrappers/useKeyboardIsVisible";
@@ -429,46 +430,42 @@ export function ListRow({
     ) : (
       (right ?? null)
     );
-  const content = (hovered: boolean): React.ReactElement => (
-    <>
-      {leading ??
-        (icon ? (
-          <View style={[styles.rowIcon, roomy && styles.rowIconRoomy]}>
-            <Icon name={icon} size={roomy ? 20 : 18} color={colorTokens.text1} />
-          </View>
-        ) : null)}
-      <View style={styles.rowText}>
-        <View style={tag ? styles.rowTitleLine : null}>
+  const before = leading ??
+    (icon ? (
+      <View style={[styles.rowIcon, roomy && styles.rowIconRoomy]}>
+        <Icon name={icon} size={roomy ? 20 : 18} color={colorTokens.text1} />
+      </View>
+    ) : null);
+  const words = (hovered: boolean): React.ReactElement => (
+    <View style={styles.rowText}>
+        <WordRow style={tag ? styles.rowTitleLine : null}>
           <Text
             style={[
               styles.rowTitle,
               tag && styles.rowTitleShrink,
               hovered && styles.rowTitleHover,
             ]}
-            numberOfLines={compact ? 1 : 2}
           >
             {title}
           </Text>
           {tag ? <StatusTag label={tag.label} tone={tag.tone} /> : null}
-        </View>
+        </WordRow>
         {subtitle ? (
           <Text style={styles.rowSubtitle} numberOfLines={wrap ? undefined : compact ? 1 : 3}>
             {subtitle}
           </Text>
         ) : null}
       </View>
-    </>
   );
   const rowStyle = [styles.row, roomy && styles.rowRoomy];
 
   if (!onPress) {
     return (
-      <View style={rowStyle} testID={testID}>
-        {content(false)}
+      <WordRow style={rowStyle} testID={testID} before={before} after={chevronIcon}>
+        {words(false)}
         {rightNode}
         {action ?? null}
-        {chevronIcon}
-      </View>
+      </WordRow>
     );
   }
 
@@ -485,11 +482,10 @@ export function ListRow({
         ]}
       >
         {(state: WebPressableState) => (
-          <View style={rowStyle}>
-            {content(state.hovered === true)}
+          <WordRow style={rowStyle} before={before} after={chevronIcon}>
+            {words(state.hovered === true)}
             {rightNode}
-            {chevronIcon}
-          </View>
+          </WordRow>
         )}
       </Pressable>
     );
@@ -499,24 +495,10 @@ export function ListRow({
   // still navigates (its own pressable, hidden from assistive tech so the
   // row is ONE element for a screen reader, and the action is another).
   return (
-    <View style={[rowStyle, styles.rowWithAction]} testID={testID}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        testID={testID !== undefined ? `${testID}-open` : undefined}
-        style={(state: WebPressableState) => [
-          styles.rowHit,
-          roomy && styles.rowHitRoomy,
-          state.pressed ? styles.pressed : null,
-          state.focused && Platform.OS === "web" ? styles.focusRing : null,
-        ]}
-      >
-        {(state: WebPressableState) => content(state.hovered === true)}
-      </Pressable>
-      {rightNode}
-      {action}
-      {chevronIcon ? (
+    <WordRow
+      style={[rowStyle, styles.rowWithAction]}
+      testID={testID}
+      after={chevronIcon ? (
         <Pressable
           onPress={onPress}
           accessibilityLabel={label}
@@ -530,7 +512,29 @@ export function ListRow({
           {chevronIcon}
         </Pressable>
       ) : null}
-    </View>
+    >
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        testID={testID !== undefined ? `${testID}-open` : undefined}
+        style={(state: WebPressableState) => [
+          styles.rowHit,
+          roomy && styles.rowHitRoomy,
+          state.pressed ? styles.pressed : null,
+          state.focused && Platform.OS === "web" ? styles.focusRing : null,
+        ]}
+      >
+        {(state: WebPressableState) => (
+          <>
+            {before}
+            {words(state.hovered === true)}
+          </>
+        )}
+      </Pressable>
+      {rightNode}
+      {action}
+    </WordRow>
   );
 }
 
@@ -832,14 +836,14 @@ export function SummaryLine({
 }): React.ReactElement {
   const tall = wrapValue && PixelRatio.getFontScale() > 1.3;
   return (
-    <View style={[styles.summaryLine, tall && styles.summaryLineTall]}>
+    <WordRow style={[styles.summaryLine, tall && styles.summaryLineTall]}>
       <Text style={[styles.summaryLabel, strong && styles.summaryStrong]}>
         {wrapValue ? wholeEnding(label, 13, 12) : label}
       </Text>
       <Text style={[styles.summaryValue, wrapValue && !tall && styles.summaryValueWrap, strong && styles.summaryStrong]}>
         {value}
       </Text>
-    </View>
+    </WordRow>
   );
 }
 
@@ -1019,8 +1023,6 @@ const styles = StyleSheet.create({
     color: colorTokens.text1,
     fontSize: 15,
     fontWeight: "700",
-    flexShrink: 1,
-    maxWidth: "58%",
     textAlign: "right",
   },
   empty: {

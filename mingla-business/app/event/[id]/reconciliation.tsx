@@ -39,6 +39,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -861,12 +862,12 @@ const ScansSection: React.FC<ScansSectionProps> = ({
                 ? "You (operator)"
                 : `Scanner ${scannerKey.slice(0, 8)}`;
             return (
-              <View key={scannerKey} style={styles.scannerCard}>
+              <WordRow key={scannerKey} style={styles.scannerCard}>
                 <Text style={styles.scannerName}>{label}</Text>
                 <Text style={styles.scannerCount}>
                   {count} scan{count === 1 ? "" : "s"}
                 </Text>
-              </View>
+              </WordRow>
             );
           })
         : null}
@@ -982,7 +983,7 @@ const SectionRow: React.FC<SectionRowProps> = ({
             ? styles.rowValueMuted
             : styles.rowValue;
   return (
-    <View style={styles.row}>
+    <WordRow style={styles.row}>
       <View style={styles.rowLabelCol}>
         <Text style={labelStyle}>{label}</Text>
       </View>
@@ -993,7 +994,7 @@ const SectionRow: React.FC<SectionRowProps> = ({
         ) : null}
       </View>
       {hint !== undefined ? <Text style={styles.rowHint}>{hint}</Text> : null}
-    </View>
+    </WordRow>
   );
 };
 

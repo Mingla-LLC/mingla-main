@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { LoyaltyCounts, LoyaltyProgramKind, LoyaltyQuoteProgram, LoyaltySaved } from "@mingla/loyalty-contract";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, space } from "../../constants/designSystem";
 import { useLoyaltyCountables } from "../../hooks/useLoyaltyHost";
@@ -133,7 +134,7 @@ export function RewardSheet({
           testID="loyalty-reward-price"
         />
       ) : null}
-      <View style={styles.switchRow}>
+      <WordRow style={styles.switchRow}>
         <View style={styles.switchWords}>
           <Text style={loyaltyText.strong}>{wholeEnding("It has alcohol in it")}</Text>
           <Text style={loyaltyText.soft}>{wholeEnding("Staff are asked to check their age before giving it.")}</Text>
@@ -144,7 +145,7 @@ export function RewardSheet({
           accessibilityLabel="It has alcohol in it"
           testID="loyalty-reward-age"
         />
-      </View>
+      </WordRow>
       {form.checkId ? (
         <WordsField
           label="What under-age guests get instead"

@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius as radiusTokens, space, color } from "../../constants/designSystem";
 import { AccountInviteSummaryCard } from "./AccountInviteSummaryCard";
@@ -271,10 +272,10 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
       {selectionMode ? <Text style={styles.selectionMark} accessibilityElementsHidden>{selected ? "●" : "○"}</Text> : null}
       <Avatar row={row} />
       <View style={styles.rowMain}>
-        <View style={styles.rowTitleLine}>
-          <Text style={styles.rowName} numberOfLines={1} ellipsizeMode="tail">{row.displayName}</Text>
-          <Text style={styles.rowTime} numberOfLines={1}>{relativeTime(row.latestActivityAt)}</Text>
-        </View>
+        <WordRow style={styles.rowTitleLine}>
+          <Text style={styles.rowName}>{row.displayName}</Text>
+          <Text style={styles.rowTime}>{relativeTime(row.latestActivityAt)}</Text>
+        </WordRow>
         <View style={styles.metaLine}>
           <View style={[styles.statusDot, { backgroundColor: DOT_COLOR[rosterStatusDot(row.primaryStatus)] }]} />
           <Text style={styles.rowMeta} numberOfLines={1} ellipsizeMode="tail" testID={bookedLine !== null ? "guest-roster-booked-start" : undefined}>
@@ -333,10 +334,10 @@ export const InviteeActions: React.FC<{
 };
 
 const Fact: React.FC<{ label: string; value: string; testID?: string }> = ({ label, value, testID }) => (
-  <View style={styles.factRow}>
-    <Text style={styles.factLabel} numberOfLines={1}>{label}</Text>
-    <Text style={styles.factValue} numberOfLines={2} testID={testID}>{value}</Text>
-  </View>
+  <WordRow style={styles.factRow}>
+    <Text style={styles.factLabel}>{label}</Text>
+    <Text style={styles.factValue} testID={testID}>{value}</Text>
+  </WordRow>
 );
 
 const GuestDetailSheet: React.FC<{
@@ -956,12 +957,12 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         </View>
       ) : null}
       {selectionMode && selectedKeys.size > 0 && bulkAction !== null ? (
-        <View style={[styles.bulkBar, { paddingBottom: Math.max(insets.bottom, space[2]) }]} accessibilityRole="toolbar">
+        <WordRow style={[styles.bulkBar, { paddingBottom: Math.max(insets.bottom, space[2]) }]} accessibilityRole="toolbar">
           <Text style={styles.bulkCount}>{selectedKeys.size} selected</Text>
           <Button variant="primary" label={bulkAction === "reminder" ? "Preview reminders" : "Preview retries"}
             disabled={query.isStaleTruth || query.isOffline || actionPending}
             onPress={() => { const rows = data?.rows.filter((row) => selectedKeys.has(row.rosterKey)) ?? []; void previewAction(bulkAction, rows); }} />
-        </View>
+        </WordRow>
       ) : null}
       <Sheet visible={actionPreview !== null} onClose={closePreview} snapPoint="half">
         {actionPreview !== null ? <View style={styles.filterSheet}>
@@ -1003,7 +1004,7 @@ const styles = StyleSheet.create({
   factsCard: { borderRadius: 18, backgroundColor: color.fill.tile, padding: space[4], gap: space[3] },
   factRow: { flexDirection: "row", justifyContent: "space-between", gap: space[3] },
   factLabel: { color: color.text2, fontSize: 14, flexShrink: 0 },
-  factValue: { color: color.text1, fontSize: 14, fontWeight: "600", flex: 1, textAlign: "right", minWidth: 0 },
+  factValue: { color: color.text1, fontSize: 14, fontWeight: "600", flexGrow: 1, textAlign: "right" },
   selectionMark: { color: color.textStrong, fontSize: 22, width: 24, textAlign: "center" },
   freshnessBanner: { marginHorizontal: space[4], marginBottom: space[2], padding: space[4], borderRadius: radiusTokens.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.warning, backgroundColor: color.warningTint, gap: space[1] },
   freshnessTitle: { color: color.text1, fontSize: 14, fontWeight: "800" },

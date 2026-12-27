@@ -25,6 +25,7 @@ import {
 import { useRouter } from "expo-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "react-native-reanimated";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { GlassCard } from "../ui/GlassCard";
 import { Material } from "../ui/Material";
@@ -280,7 +281,7 @@ export function BlastPromotionOverview({
       testID="blast-overview"
     >
       {/* 1. Scope */}
-      <View style={styles.headRow}>
+      <WordRow style={styles.headRow}>
         <Pressable
           ref={pickerRef}
           onPress={() => setPicking(true)}
@@ -306,7 +307,7 @@ export function BlastPromotionOverview({
           {scopeLabel === undefined ? (
             <Skeleton width={96} height={12} radius="sm" />
           ) : (
-            <Text style={styles.pickerValue} numberOfLines={1}>
+            <Text style={styles.pickerValue}>
               {scopeLabel}
             </Text>
           )}
@@ -336,11 +337,11 @@ export function BlastPromotionOverview({
             )}
           </Pressable>
         ) : null}
-      </View>
+      </WordRow>
 
       {/* 2. Notice */}
       {fellBack !== null ? (
-        <View
+        <WordRow
           style={styles.notice}
           accessibilityLiveRegion="polite"
           role="status"
@@ -365,7 +366,7 @@ export function BlastPromotionOverview({
               />
             )}
           </Pressable>
-        </View>
+        </WordRow>
       ) : null}
 
       {/* 3 + 4. Result and ways to promote, in every state */}
@@ -498,13 +499,13 @@ function WayCard({
             <Icon name={way.icon} size={20} color={color.text1} />
           </View>
           <View style={[styles.wayText, action ? null : styles.wayTextChevron]}>
-            <View style={styles.wayTitleLine}>
+            <WordRow style={styles.wayTitleLine}>
               {/* #4972: never ellipsised; the cell is wide enough for the title (wayCell minWidth). */}
               <Text style={styles.wayTitle}>
                 {way.title}
               </Text>
               {way.tag ? <StatusTag label={way.tag.label} tone={way.tag.tone} /> : null}
-            </View>
+            </WordRow>
             <Text style={styles.waySubtitle}>
               {way.subtitle}
             </Text>
@@ -839,7 +840,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space[2],
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 6,
     paddingLeft: 16,
     paddingRight: 14,
     borderRadius: radius.full,

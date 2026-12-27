@@ -157,32 +157,5 @@ export function orderMoneyRowLabel(
   }
 }
 
-/** How wide words draw, as a share of their size: a little too much, so nothing is ever a hair too wide. */
-const drawn = (words: string): number =>
-  [...words].reduce((sum, letter) => sum + (/[.,:’' \u00a0]/.test(letter) ? 0.32 : /[mwMW₦%−]/.test(letter) ? 0.9 : /[a-z]/.test(letter) ? 0.62 : 0.76), 0);
-
-/** Above this text size a name and its amount never share a line. */
-const LARGE_TEXT = 1.5;
-
 /** The room between a name and its amount on one line. */
 export const ORDER_MONEY_GAP = 16;
-
-/**
- * Whether a row's name and amount go on separate lines, and how far each may
- * grow, so that no word and no amount is ever broken in two. `width` is the
- * row's own.
- */
-export function orderMoneyRowFit({ label, value, size, width, fontScale }: {
-  label: string;
-  value: string;
-  size: number;
-  width: number;
-  fontScale: number;
-}): { apart: boolean; labelGrowth: number; valueGrowth: number } {
-  const word = Math.max(0.01, ...label.split(/[\s-]/).map(drawn)) * size;
-  const amount = Math.max(0.01, drawn(value)) * size;
-  const labelGrowth = Math.max(1, width / word);
-  const valueGrowth = Math.max(1, width / amount);
-  const beside = word * Math.min(fontScale, labelGrowth) + ORDER_MONEY_GAP + amount * Math.min(fontScale, valueGrowth);
-  return { apart: fontScale >= LARGE_TEXT || beside > width, labelGrowth, valueGrowth };
-}

@@ -151,7 +151,7 @@ function ProgramBody({
       </Note>
     ) : stage === "closing" ? (
       <Note tone="warn" testID="loyalty-closing-note">
-        {`Closing. ${program.lastEarnOn ? `Last day to earn is ${loyaltyDay(program.lastEarnOn, today)}` : ""}${program.lastUseOn ? `, and last day to use a reward is ${loyaltyDay(program.lastUseOn, today)}` : ""}.`}
+        {`Closing. ${program.lastEarnOn ? `Last day to earn ${program.lastEarnOn < today ? "was" : "is"} ${loyaltyDay(program.lastEarnOn, today)}` : ""}${program.lastUseOn ? `, and last day to use a reward is ${loyaltyDay(program.lastUseOn, today)}` : ""}.`}
       </Note>
     ) : stage === "closed" ? (
       <Note>{`Closed${program.lastUseOn ? `. The last day to use a reward was ${loyaltyDay(program.lastUseOn, today)}` : ""}.`}</Note>

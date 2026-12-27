@@ -10,8 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as native from "react-native";
 import { StyleSheet, Text } from "react-native";
 import examples from "@mingla/offering-rendering/orderMoneyLines.examples.json";
-import { orderMoneyRowFit } from "@mingla/offering-rendering/orderMoneyRows";
 import { readOrderMoneyLines, type OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { growthThatFits } from "@mingla/offering-rendering/wordFit";
 
 const mockRpc = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
@@ -105,6 +105,8 @@ describe("#5022 order money lines", () => {
 // FAILS ON REVERT: let a name and its amount share a line at a large text size,
 // or let either grow until it breaks inside: "Ful / l", "$24.0 / 0".
 describe("#5022 large text", () => {
+  /** Styles in lists inside lists, as a phone reads them. */
+  const whole = (style: unknown): object => Object.assign({}, ...[style].flat(9).filter(Boolean));
   const at = (width: number, fontScale: number): void => {
     jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width, height: 667, fontScale, scale: 3 });
   };
@@ -129,8 +131,9 @@ describe("#5022 large text", () => {
           const rows = tree!.root.findAll((n) => typeof (n as any).type === "string" && String(n.props.testID ?? "").startsWith(`${id}-`));
           expect(rows.length).toBeGreaterThan(0);
           for (const row of rows) {
-            const apart = (StyleSheet.flatten(row.props.style as never) as { flexDirection?: string }).flexDirection === "column";
-            if (fontScale >= 1.5) expect(apart).toBe(true);
+            // The amount drops to the next line before the name gives up any room.
+            expect(whole(row.props.style)).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
+            for (const one of (row as any).children) expect(whole(one.props.style)).toMatchObject({ flexShrink: 0, maxWidth: "100%" });
             for (const words of (row as any).findAll((n: any) => n.type === "Text")) {
               const size = (StyleSheet.flatten(words.props.style) as { fontSize: number }).fontSize;
               const drawn = size * Math.min(fontScale, words.props.maxFontSizeMultiplier);
@@ -147,21 +150,13 @@ describe("#5022 large text", () => {
     }
   });
 
-  test("they share a line while both fit whole, and part when the longest word would not", () => {
-    const fit = (label: string, width: number, fontScale = 1) => orderMoneyRowFit({ label, value: "$24.00", size: 14, width, fontScale });
-    expect(fit("Full price", 311).apart).toBe(false);
-    expect(fit("Full price", 311, 1.353).apart).toBe(false);
-    expect(fit("Full price", 311, 1.786).apart).toBe(true);
-    expect(fit("Complimentary", 160).apart).toBe(true);
-  });
-
   // FAILS ON REVERT: count "US$" and bold digits as narrow as small letters.
   test("an amount with its currency in letters never grows wider than the row", () => {
     // How wide the phone's heaviest letters draw, as a share of their size.
     const widths: Record<string, number> = { U: 0.75, S: 0.69, C: 0.75, A: 0.76, $: 0.68, "−": 0.68, ".": 0.32, ",": 0.32 };
     for (const value of ["US$36.00", "−US$4.00", "CA$1,250.00", "US$8,888.88"]) {
       const drawn = [...value].reduce((sum, letter) => sum + (widths[letter] ?? 0.68), 0) * 17;
-      const { valueGrowth } = orderMoneyRowFit({ label: "You paid", value, size: 17, width: 259, fontScale: 3.571 });
+      const valueGrowth = growthThatFits(value, 17, 259);
       expect(drawn * Math.min(3.571, valueGrowth)).toBeLessThanOrEqual(259);
     }
   });

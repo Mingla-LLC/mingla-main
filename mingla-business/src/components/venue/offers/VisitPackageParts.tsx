@@ -42,6 +42,7 @@ import {
 } from "@mingla/brand-rendering/venueOffers/packageModel";
 
 import { hireChangeRange, hireDayTiles, sessionChipsFor } from "@mingla/brand-rendering/venueOffers/hireModel";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius, size, space, type } from "../../../constants/designSystem";
 import { VenueOfferGuestError, venueOfferGuestService } from "../../../services/venueOfferGuestService";
@@ -127,22 +128,22 @@ export function VisitPackageFacts({
         </Text>
       ) : null}
       <VisitMoney money={moneyLines} bookingTotalMinor={pkg.totalDueMinor} palette={palette} note={vatLine}>
-      <View style={styles.moneyRow}>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.primaryText }]}>{`${pkg.guests} × ${booking.offer.name}`}</Text>
         <Text style={[styles.small, { color: palette.primaryText }]}>{money(pkg.packageMinor)}</Text>
-      </View>
-      <View style={styles.moneyRow}>
+      </WordRow>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.primaryText }]}>{booking.vatMode === "none" ? "Total" : "Total with VAT"}</Text>
         <Text style={[styles.small, { color: palette.primaryText }]}>{money(pkg.totalDueMinor)}</Text>
-      </View>
-      <View style={styles.moneyRow}>
+      </WordRow>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.secondaryText }]}>Paid</Text>
         <Text style={[styles.small, { color: palette.secondaryText }]}>{money(pkg.paidOnlineMinor + pkg.paidAtVenueMinor)}</Text>
-      </View>
-      <View style={styles.moneyRow}>
+      </WordRow>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.row, styles.grow, { color: palette.primaryText }]}>Still to pay</Text>
         <Text style={[styles.row, { color: palette.primaryText }]} testID="issue-4490-visit-still-to-pay">{money(pkg.balanceDueMinor)}</Text>
-      </View>
+      </WordRow>
       </VisitMoney>
     </View>
   );
@@ -457,7 +458,7 @@ function GuestsChange({
   const c = useGuestChange(booking, token, "change_guests", payload);
   return (
     <View style={styles.panel} testID="issue-4490-visit-guests-panel">
-      <View style={styles.stepRow}>
+      <WordRow style={styles.stepRow}>
         <View style={styles.grow}>
           <Text style={[styles.row, themeBoldFace(theme), { color: palette.primaryText }]}>{`${guests} guests`}</Text>
           <Text style={[styles.caption, { color: palette.secondaryText }]}>{`Booked for ${now}. ${range.min} to ${range.max} guests.`}</Text>
@@ -473,7 +474,7 @@ function GuestsChange({
           valueLabel={`${guests} guests`}
           testID="issue-4490-visit-guests-stepper"
         />
-      </View>
+      </WordRow>
       <PreviewNote palette={palette} summary={c.summary} loading={c.loading} error={c.error} exponent={exponent} testID="issue-4490-visit-guests" />
       <EntryButton
         palette={palette}

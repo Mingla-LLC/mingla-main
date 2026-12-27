@@ -8,6 +8,7 @@
  */
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, space, type } from "../../../constants/designSystem";
 import { formatCurrency } from "../../../utils/currency";
@@ -59,12 +60,12 @@ export function VenueTabPhoneBill({
   return (
     <View style={styles.wrap} testID={`venue-tab-phone-bill-${tab.sessionId}`}>
       {lines.map((line) => (
-        <View key={line.label} style={styles.line}>
+        <WordRow key={line.label} style={styles.line}>
           <Text style={styles.label}>{line.label}</Text>
           <Text style={styles.amount}>
             {formatCurrency(line.cents, bill.currency, true)}
           </Text>
-        </View>
+        </WordRow>
       ))}
       <Text style={styles.total}>
         {`On their phone: ${formatCurrency(bill.totalCents, bill.currency, true)}`}

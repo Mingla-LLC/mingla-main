@@ -6,7 +6,7 @@ import type { LoyaltyPersonDetail, LoyaltyRewardState } from "@mingla/loyalty-co
 
 import { color, radius, space, type } from "../../../constants/designSystem";
 import { latestOf, useChangeLoyaltyVisit, useLoyaltyHostCard, useLoyaltyPerson } from "../../../hooks/useLoyaltyHost";
-import { canTryAgain, loyaltyProblemWords } from "../../../services/loyaltyHostService";
+import { canTryAgain, isPaused, loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import {
   Card,
   FieldError,
@@ -75,7 +75,10 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
   useRefreshOnFocus(query.refetch);
   const pull = usePull(query.refetch);
   const person = latestOf(query);
-  const canFix = card?.can.fix === true;
+  // While the host is paused every change to a visit is refused, so none is offered.
+  const paused = card?.paused === true || person?.rewards.some((reward) => reward.reason === "clock_stopped") === true;
+  const mayFix = card?.can.fix === true;
+  const canFix = mayFix && !paused;
 
   return (
     <ProgramScreen
@@ -111,6 +114,7 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
       ) : (
         <PersonBody
           person={person}
+          pausedForHost={mayFix && paused}
           onRemove={canFix ? (on) => setFixing({ action: "remove", on }) : null}
         />
       )}
@@ -120,9 +124,12 @@ export default function LoyaltyPersonScreen(): React.ReactElement {
 
 function PersonBody({
   person,
+  pausedForHost,
   onRemove,
 }: {
   person: LoyaltyPersonDetail;
+  /** Says why there's nothing to add or take off, to someone who usually could. */
+  pausedForHost: boolean;
   onRemove: ((on: string) => void) | null;
 }): React.ReactElement {
   const today = localToday();
@@ -141,6 +148,11 @@ function PersonBody({
           {`${count(person.visits, "visit", "visits")}${person.firstVisitOn ? ` · first came in ${loyaltyMonth(person.firstVisitOn, today)}` : ""}`}
         </Text>
       </View>
+      {pausedForHost ? (
+        <Note testID="loyalty-visits-paused">
+          Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.
+        </Note>
+      ) : null}
       {person.programs.map((program) => (
         <Card key={program.programId}>
           <Text style={loyaltyText.strong}>{kindName(program.kind)}</Text>
@@ -253,8 +265,8 @@ function VisitSheet({
       testID="loyalty-visit-sheet"
       footer={
         <>
-          {/* Another day or reason can fix an add. A visit that can't come off, can't. */}
-          {!adding && change.error && !canTryAgain(change.error) ? null : (
+          {/* Another day or reason can fix an add, but not while the host is paused. A visit that can't come off, can't. */}
+          {(!adding || isPaused(change.error)) && change.error && !canTryAgain(change.error) ? null : (
             <Button
               wrapLabel
               label={adding ? "Add the visit" : "Take it off"}

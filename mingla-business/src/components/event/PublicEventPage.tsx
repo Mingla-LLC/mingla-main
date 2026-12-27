@@ -285,6 +285,7 @@ import { Toast } from "../ui/Toast";
 import { newUuid } from "../../lib/secureId";
 import { themeFontFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { premiumDesktopBarDockStyle } from "@mingla/offering-rendering/offeringFrameMetrics";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 interface PublicEventPageAdapterProps {
   event: LiveEvent;
@@ -1759,7 +1760,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         tickets={event.tickets}
       />
       {dayNotice !== null ? (
-        <View style={styles.dayNotice} testID="issue-3281-scope-notice">
+        <WordRow style={styles.dayNotice} testID="issue-3281-scope-notice">
           <Text
             style={[styles.dayNoticeText, { color: palette.primaryText }]}
             accessibilityRole="alert"
@@ -1776,7 +1777,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
               Undo
             </Text>
           </Pressable>
-        </View>
+        </WordRow>
       ) : null}
     </React.Suspense>
   ) : null;
@@ -2493,7 +2494,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
             style={[styles.returnBannerWrap, { paddingTop: insets.top + 12 }]}
             pointerEvents="box-none"
           >
-            <View
+            <WordRow
               style={[
                 styles.returnBannerCard,
                 // ORCH-1297 [chip-in-banner-opacity] — the banner sits in an absolute
@@ -2552,7 +2553,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
                   ✕
                 </Text>
               </Pressable>
-            </View>
+            </WordRow>
           </View>
         ) : null}
 

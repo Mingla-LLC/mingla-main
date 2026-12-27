@@ -22,6 +22,7 @@
 
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -115,7 +116,7 @@ export function VenueTabsCard({
             style={styles.row}
             testID={`venue-tab-${tab.sessionId}`}
           >
-            <View style={styles.rowHead}>
+            <WordRow style={styles.rowHead}>
               <View style={styles.rowText}>
                 <Text style={styles.destination}>
                   {tabDestinationLabel(tab)}
@@ -135,7 +136,7 @@ export function VenueTabsCard({
                   {formatCurrency(tab.outstandingTotalCents, tab.currency, true)}
                 </Text>
               </View>
-            </View>
+            </WordRow>
 
             <VenueTabPhoneBill tab={tab} canCloseTabs={canCloseTabs} />
 
@@ -297,6 +298,7 @@ const styles = StyleSheet.create({
     gap: space[1],
   },
   actionBtn: {
+    maxWidth: "100%",
     paddingHorizontal: space[4],
     minHeight: 44,
     justifyContent: "center",

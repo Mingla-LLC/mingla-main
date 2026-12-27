@@ -1,5 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
 import {
@@ -82,10 +83,10 @@ const BreakdownLine: React.FC<{
   total?: boolean;
   positive?: boolean;
 }> = ({ label, value, total = false, positive = false }) => (
-  <View style={[styles.line, total ? styles.totalLine : null]}>
+  <WordRow style={[styles.line, total ? styles.totalLine : null]}>
     <Text style={[styles.lineLabel, total ? styles.totalText : null]}>{label}</Text>
     <Text style={[styles.lineValue, total ? styles.totalText : null, positive ? styles.positive : null]}>{value}</Text>
-  </View>
+  </WordRow>
 );
 
 const PayoutBreakdown: React.FC<{ release: PayoutScreenReleaseDTO }> = ({ release }) => {

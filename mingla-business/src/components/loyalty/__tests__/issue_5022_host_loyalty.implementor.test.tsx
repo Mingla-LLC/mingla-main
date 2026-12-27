@@ -289,6 +289,17 @@ describe("one program", () => {
     expect(mockToast).toHaveBeenCalled();
   });
 
+  // FAILS ON REVERT: say "is" about a last day that has gone.
+  it.each([["2020-01-02", "was"], ["2099-01-02", "is"]])("while closing, the last day to earn %s reads right", async (day, verb) => {
+    answers.loyalty_host_card = () => {
+      const answer = example("loyalty_host_card");
+      Object.assign(answer.card.programs.find((one: any) => one.programId === ids.visits), { stage: "closing", lastEarnOn: day, lastUseOn: "2099-06-02" });
+      return answer;
+    };
+    await open("Program", { programId: ids.visits });
+    expect(words()).toContain(`Last day to earn ${verb} Jan 2, ${day.slice(0, 4)}, and last day to use a reward is`);
+  });
+
   it.each(["changed_elsewhere", "wrong_stage", "over_thirty", "stopped_for_refusals"])(
     "a refusal is shown in the server's words and nothing can be confirmed: %s",
     async (code) => {
@@ -869,6 +880,38 @@ describe("people", () => {
     expect(sent("loyalty_entry_by_hand").at(-1)).toEqual({ p_holder_id: ids.holder, p_action: "add", p_on: "2026-12-14", p_reason: "Scanner was down" });
   });
 
+  // FAILS ON REVERT: offer Add a visit while the host is paused, or print the server's words for a guest.
+  it.each<[string, () => void]>([
+    ["the card says so", () => {
+      answers.loyalty_host_card = () => { const card = example("loyalty_host_card"); card.card.paused = true; return card; };
+    }],
+    ["only a reward says so", () => {
+      answers.loyalty_people = () => {
+        const answer = example("loyalty_people");
+        answer.person.rewards = [{ ...answer.person.rewards[0], state: "ready", canUse: false, reason: "clock_stopped" }];
+        return answer;
+      };
+    }],
+  ])("a paused host can't add or take off a visit, and reads why: %s", async (_how, pause) => {
+    pause();
+    await open("Person", { holderId: ids.holder });
+    expect(byId("loyalty-visit-add")).toHaveLength(0);
+    expect(words()).toContain("Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.");
+    expect(byId("loyalty-visit-2026-12-14").every((row) => !row.props.onPress)).toBe(true);
+  });
+
+  it("a pause that starts while a visit is being added says so in the host's words, with nothing left to press", async () => {
+    answers.loyalty_entry_by_hand = refusal("clock_stopped");
+    await open("Person", { holderId: ids.holder });
+    await press("loyalty-visit-add");
+    await act(async () => byId("loyalty-visit-day")[0].props.onChangeValue("2026-12-14"));
+    await type("loyalty-visit-reason", "Scanner was down");
+    await press("loyalty-visit-save");
+    expect(words()).toContain("Your loyalty card is paused, so this can’t be done right now. Everyone keeps what they have.");
+    expect(words()).not.toContain((examples as any).refusals.clock_stopped);
+    expect(byId("loyalty-visit-save")).toHaveLength(0);
+  });
+
   it("takes a visit off from the history", async () => {
     await open("Person", { holderId: ids.holder });
     await press("loyalty-visit-2026-12-14");
@@ -1215,7 +1258,7 @@ describe("what the phone check found", () => {
     });
 
     it("what's typed stays inside its box, and its hint is never cut", async () => {
-      const { wordWidth } = require("../wordFit");
+      const { wordWidth } = require("@mingla/offering-rendering/wordFit");
       for (const [width, height] of [[375, 667], [402, 874]]) {
         on(width, height, 3.571);
         await open("Regulars");
@@ -1229,7 +1272,7 @@ describe("what the phone check found", () => {
     });
 
     it("the brand's name on the card never breaks inside a word", async () => {
-      const { wordWidth } = require("../wordFit");
+      const { wordWidth } = require("@mingla/offering-rendering/wordFit");
       on(375, 667, 3.571);
       withCard((card) => { card.brandName = "Harmattan Club"; });
       await open("Card");
@@ -1242,7 +1285,7 @@ describe("what the phone check found", () => {
     // FAILS ON REVERT: let rows grow without a limit, or keep 130 for the words
     // beside a value: "Montgomery" and "Rewards" broke inside the word.
     it.each([[375, 667], [402, 874]])("a row never breaks a word, and its value drops under the words: %s wide", async (width, height) => {
-      const { wordWidth } = require("../wordFit");
+      const { wordWidth } = require("@mingla/offering-rendering/wordFit");
       const flat = (style: any): any => Object.assign({}, ...[style].flat(5));
       on(width, height, 3.571);
       const seen = new Set<string>();
@@ -1269,7 +1312,7 @@ describe("what the phone check found", () => {
 
     // FAILS ON REVERT: hold a reason to one line, or let its words grow past the row.
     it.each([[375, 667], [402, 874]])("a guest's reason is never cut at the largest text: %s wide", async (width, height) => {
-      const { wordWidth } = require("../wordFit");
+      const { wordWidth } = require("@mingla/offering-rendering/wordFit");
       on(width, height, 3.571);
       answers.loyalty_attendance = () => {
         const answer = example("loyalty_attendance");

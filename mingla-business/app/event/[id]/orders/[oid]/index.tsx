@@ -20,6 +20,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -766,7 +767,7 @@ export default function OrderDetailRoute(): React.ReactElement {
             />
           ))}
           {(order.discountCents ?? 0) > 0 && discountLinesQuery.isError ? (
-            <View style={styles.discountError}>
+            <WordRow style={styles.discountError}>
               <Text style={styles.discountErrorText}>
                 Couldn&apos;t load discount details.
               </Text>
@@ -776,7 +777,7 @@ export default function OrderDetailRoute(): React.ReactElement {
               >
                 <Text style={styles.discountRetry}>Try again</Text>
               </Pressable>
-            </View>
+            </WordRow>
           ) : null}
           {planView !== null ? (
             <>
@@ -1109,7 +1110,7 @@ const DetailRow: React.FC<DetailRowProps> = ({
   last = false,
   previousValue,
 }) => (
-  <View style={[styles.detailRow, last && styles.detailRowLast]}>
+  <WordRow style={[styles.detailRow, last && styles.detailRowLast]}>
     <Text style={styles.detailLabel}>
       {label}
     </Text>
@@ -1129,7 +1130,7 @@ const DetailRow: React.FC<DetailRowProps> = ({
         {value}
       </Text>
     </View>
-  </View>
+  </WordRow>
 );
 
 // ---- RefundLedgerRow ------------------------------------------------
@@ -1144,14 +1145,14 @@ const RefundLedgerRow: React.FC<RefundLedgerRowProps> = ({
   currency,
 }) => (
   <View style={styles.refundLedgerRow}>
-    <View style={styles.refundLedgerHeader}>
+    <WordRow style={styles.refundLedgerHeader}>
       <Text style={styles.refundLedgerAmount}>
         {currency === null ? "—" : formatCurrency(refund.amountGbp, currency)}
       </Text>
       <Text style={styles.refundLedgerDate}>
         {formatRelativeDay(refund.refundedAt)}
       </Text>
-    </View>
+    </WordRow>
     <Text style={styles.refundLedgerReason} numberOfLines={3}>
       {refund.reason}
     </Text>

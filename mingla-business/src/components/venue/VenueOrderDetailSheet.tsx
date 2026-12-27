@@ -18,6 +18,7 @@
 
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -171,7 +172,7 @@ export function VenueOrderDetailSheet({
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
         ) : null}
-        <View style={styles.statusRow}>
+        <WordRow style={styles.statusRow}>
           <Text style={styles.statusLabel}>Status:</Text>
           <Text style={styles.statusValue}>{presentation.label}</Text>
           {order.acknowledgedAt !== null ? (
@@ -179,7 +180,7 @@ export function VenueOrderDetailSheet({
               · picked up by a member of your team
             </Words>
           ) : null}
-        </View>
+        </WordRow>
 
         {notice !== null ? (
           <Words style={styles.escalation} testID="venue-order-detail-escalation">
@@ -211,21 +212,21 @@ export function VenueOrderDetailSheet({
           id={order.id}
           version={`${order.paymentStatus}:${order.fulfillmentStatus}:${order.totalCents}:${order.lines.length}`}
         >
-        <View style={styles.moneyRow}>
+        <WordRow style={styles.moneyRow}>
           <Text style={styles.moneyLabel}>Total</Text>
           <Text style={styles.moneyValue}>
             {formatCurrency(order.totalCents, order.currency, true)}
           </Text>
-        </View>
+        </WordRow>
         {order.tipCents > 0 ? (
-          <View style={styles.moneyRow}>
+          <WordRow style={styles.moneyRow}>
             {/* Tips are shown APART from the sale, everywhere. Mingla takes no
                 cut of one, and it never enters a revenue number. */}
             <Text style={styles.moneyLabel}>Tip (included, yours)</Text>
             <Text style={styles.moneyValue}>
               {formatCurrency(order.tipCents, order.currency, true)}
             </Text>
-          </View>
+          </WordRow>
         ) : null}
         </LazyHostOrderMoney>
 

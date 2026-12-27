@@ -41,6 +41,7 @@ import {
   venueOrderPaymentView,
 } from "./venueOrderingRules";
 import { accentFill } from "@mingla/offering-rendering/themeAccentStyle";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 type Surface = ReturnType<typeof offeringSurfaceStyles>;
 
@@ -261,7 +262,7 @@ const MoneyLine: React.FC<{
   palette: ThemePalette;
   strong?: boolean;
 }> = ({ label, value, palette, strong = false }) => (
-  <View style={styles.moneyRow} accessibilityLabel={`${label} ${value}`}>
+  <WordRow style={styles.moneyRow} accessibilityLabel={`${label} ${value}`}>
     <Text
       style={[
         strong ? styles.moneyLabelStrong : styles.moneyLabel,
@@ -278,7 +279,7 @@ const MoneyLine: React.FC<{
     >
       {value}
     </Text>
-  </View>
+  </WordRow>
 );
 
 const styles = StyleSheet.create({

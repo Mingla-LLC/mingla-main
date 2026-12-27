@@ -4,9 +4,10 @@
  * things to say when something went wrong.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyGuestCard, LoyaltyGuestReward, LoyaltyWhenUsable } from "@mingla/loyalty-contract";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { useIsOnline, useLoyaltyCard } from "../../hooks/useLoyalty";
 import { useReturnToStartOnSignOut } from "../../hooks/useReturnToStartOnSignOut";
@@ -14,11 +15,11 @@ import { LoyaltyRefusedError } from "../../services/loyaltyService";
 import { useAppStore } from "../../store/appStore";
 import {
   holdEnding,
+  earningEndWords,
   loyaltyDay,
   notNowWords,
   quietWords,
   lastUseDay,
-  widestWordEm,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -477,19 +478,16 @@ function Dates({
   card: LoyaltyGuestCard;
   day: (ymd: string) => string;
 }): React.ReactElement | null {
-  const { t } = useLoyaltyWords();
+  const { t, say } = useLoyaltyWords();
   if (card.hostLeft) return null;
+  const year = new Date(card.now).getFullYear();
   const several = card.programs.length > 1;
   const notes: { key: string; title?: string; body: string[] }[] = [];
   for (const program of card.programs) {
     const name = several ? t(program.kind) : undefined;
     const lines: string[] = [];
-    if (program.stage === "closed") lines.push(t("programClosed"));
-    if (program.stage === "closing" && program.lastEarnOn !== null) {
-      lines.push(
-        t(program.kind === "visits" ? "stampsEnd" : "pointsEnd", { date: day(program.lastEarnOn) }),
-      );
-    }
+    const earning = earningEndWords(program, card.now);
+    if (earning !== null) lines.push(say(earning, year));
     const useBy = lastUseDay(card, program);
     if (useBy !== null) lines.push(t("useBy", { date: day(useBy) }));
     if (program.change !== null) lines.push(t("changeSoon", { date: day(program.change.startsOn) }));
@@ -506,8 +504,6 @@ function Dates({
     </View>
   );
 }
-
-const REWARD_WORDS = 130;
 
 function RewardRow({
   title,
@@ -529,11 +525,9 @@ function RewardRow({
 }): React.ReactElement {
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
-  // Bigger words need more room; the button goes under them when there isn't enough.
-  const flexBasis = Math.max(REWARD_WORDS, styles.title.fontSize * widestWordEm(title)) * Math.max(1, useWindowDimensions().fontScale);
   return (
-    <View style={styles.reward}>
-      <View accessible={action === undefined} style={[styles.rewardWords, { flexBasis }]}>
+    <WordRow style={styles.reward}>
+      <View accessible={action === undefined} style={styles.rewardWords}>
         <Text style={plain ? [styles.body, { color: c.textSoft }] : [styles.title, { color: c.text }]}>
           {title}
         </Text>
@@ -559,7 +553,7 @@ function RewardRow({
         />
       ) : null}
       {note ? <View style={styles.rowNote}>{note}</View> : null}
-    </View>
+    </WordRow>
   );
 }
 
@@ -574,7 +568,7 @@ function VisitRow({
 }): React.ReactElement {
   const c = useLoyaltyColors();
   return (
-    <View
+    <WordRow
       accessible
       accessibilityLabel={[title, when, points].filter(Boolean).join(". ")}
       style={styles.visit}
@@ -583,7 +577,7 @@ function VisitRow({
       <Text style={[styles.body, { color: c.textSoft }]}>
         {points === null ? when : `${when} · ${points}`}
       </Text>
-    </View>
+    </WordRow>
   );
 }
 

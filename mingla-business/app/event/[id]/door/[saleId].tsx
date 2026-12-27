@@ -19,6 +19,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   color,
@@ -317,9 +318,9 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
                 sale.lines.find((l) => l.ticketTypeId === t.ticketName)
                   ?.refundedQuantity ?? 0;
               return (
-                <View key={t.ticketId} style={styles.ticketRow}>
+                <WordRow key={t.ticketId} style={styles.ticketRow}>
                   <View style={styles.ticketCol}>
-                    <Text style={styles.ticketName} numberOfLines={1}>
+                    <Text style={styles.ticketName}>
                       {t.ticketName}
                     </Text>
                     <Text style={styles.ticketSub}>
@@ -334,7 +335,7 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
                   {lineRefunded > 0 ? (
                     <Pill variant="warn">Refund applied</Pill>
                   ) : null}
-                </View>
+                </WordRow>
               );
             })}
           </View>
@@ -343,15 +344,15 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
         {/* PAYMENT */}
         <Text style={styles.sectionLabel}>PAYMENT</Text>
         <GlassCard variant="base" radius="md" padding={space[4]}>
-          <View style={styles.summaryRow}>
+          <WordRow style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Payment method</Text>
             <Text style={styles.summaryValue}>{paymentMethodLabel}</Text>
-          </View>
+          </WordRow>
           {cardLine !== null ? (
-            <View style={styles.summaryRow} testID="door-sale-card">
+            <WordRow style={styles.summaryRow} testID="door-sale-card">
               <Text style={styles.summaryLabel}>Card</Text>
               <Text style={styles.summaryValue}>{cardLine}</Text>
-            </View>
+            </WordRow>
           ) : null}
           {/* Issue #5022 — items, discounts, what the buyer paid and what went
               back, as the server has them. The two rows inside show only when
@@ -361,36 +362,36 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
             id={sale.id}
             version={`${sale.status}:${sale.refundedAmountGbp}`}
           >
-          <View style={styles.summaryRow}>
+          <WordRow style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Total</Text>
             <Text style={styles.summaryValue}>
               {formatCurrency(sale.totalGbpAtSale, sale.currency)}
             </Text>
-          </View>
+          </WordRow>
           {sale.refundedAmountGbp > 0 ? (
-            <View style={styles.summaryRow}>
+            <WordRow style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Refunded</Text>
               <Text style={styles.summaryValueWarn}>
                 −{formatCurrency(sale.refundedAmountGbp, sale.currency)}
               </Text>
-            </View>
+            </WordRow>
           ) : null}
           </LazyHostOrderMoney>
           {money.minglaFee > 0 ? (
-            <View style={styles.summaryRow}>
+            <WordRow style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Mingla fee</Text>
               <Text style={styles.summaryValueWarn}>
                 −{formatCurrency(money.minglaFee, sale.currency)}
               </Text>
-            </View>
+            </WordRow>
           ) : null}
           <View style={styles.divider} />
-          <View style={styles.summaryRow}>
+          <WordRow style={styles.summaryRow}>
             <Text style={styles.summaryLabelStrong}>Net</Text>
             <Text style={styles.summaryValueStrong}>
               {money.net === null ? "Confirming" : formatCurrency(money.net, sale.currency)}
             </Text>
-          </View>
+          </WordRow>
           {isCardSale ? (
             <Text style={styles.cardPayoutHint}>
               Card money is paid out with your online sales.
@@ -404,28 +405,28 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
             <Text style={styles.sectionLabel}>BUYER</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
               {sale.buyerName.length > 0 ? (
-                <View style={styles.summaryRow}>
+                <WordRow style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Name</Text>
-                  <Text style={styles.summaryValue} numberOfLines={1}>
+                  <Text style={styles.summaryValue}>
                     {sale.buyerName}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
               {sale.buyerEmail.length > 0 ? (
-                <View style={styles.summaryRow}>
+                <WordRow style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Email</Text>
-                  <Text style={styles.summaryValue} numberOfLines={1}>
+                  <Text style={styles.summaryValue}>
                     {sale.buyerEmail}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
               {sale.buyerPhone.length > 0 ? (
-                <View style={styles.summaryRow}>
+                <WordRow style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Phone</Text>
-                  <Text style={styles.summaryValue} numberOfLines={1}>
+                  <Text style={styles.summaryValue}>
                     {sale.buyerPhone}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
             </GlassCard>
           </>
@@ -447,7 +448,7 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
             <Text style={styles.sectionLabel}>REFUND HISTORY</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
               {sale.refunds.map((r) => (
-                <View key={r.id} style={styles.refundRow}>
+                <WordRow key={r.id} style={styles.refundRow}>
                   <View style={styles.refundCol}>
                     <Text style={styles.refundAmount}>
                       −{formatCurrency(r.amountGbp, sale.currency)}
@@ -456,10 +457,10 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
                       {formatRelativeTime(r.refundedAt)}
                     </Text>
                   </View>
-                  <Text style={styles.refundReason} numberOfLines={3}>
+                  <Text style={styles.refundReason}>
                     {r.reason}
                   </Text>
-                </View>
+                </WordRow>
               ))}
             </GlassCard>
           </>
@@ -680,7 +681,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   refundReason: {
-    flex: 1,
+    flexGrow: 1,
     fontSize: 13,
     lineHeight: 18,
     color: color.text1,

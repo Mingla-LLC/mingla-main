@@ -19,6 +19,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type ScrollView as RNScrollView } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper (keyboard clearance).
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -410,10 +411,10 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
             const inside = guest.tickets.filter(isCheckedIn).map((t) => t.ticketId);
             return (
               <View key={guest.orderId} style={styles.guestRow}>
-                <View style={styles.guestHead}>
-                  <Text style={styles.guestName} numberOfLines={1}>{guest.displayName}</Text>
+                <WordRow style={styles.guestHead}>
+                  <Text style={styles.guestName}>{guest.displayName}</Text>
                   {guest.isGuestList ? <Pill variant="accent">Guest list</Pill> : null}
-                </View>
+                </WordRow>
                 <Text style={styles.guestMeta}>{guest.maskedEmail ?? "No email"}</Text>
                 {guest.cameWithName !== null ? <Text style={styles.guestMeta}>{`with ${guest.cameWithName}`}</Text> : null}
                 {guest.viaLinkLabel !== null ? <Text style={styles.guestMeta}>{`via ${guest.viaLinkLabel}`}</Text> : null}
@@ -435,13 +436,13 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                 {guest.tickets.map((ticket) => {
                   const state = ticketStateLabel(ticket);
                   return (
-                    <View
+                    <WordRow
                       key={ticket.ticketId}
                       style={styles.ticketRow}
                       accessible={state !== null}
                       accessibilityLabel={state !== null ? `${guest.displayName}, ${ticket.ticketName}, ${state}` : undefined}
                     >
-                      <Text style={styles.ticketName} numberOfLines={2}>
+                      <Text style={styles.ticketName}>
                         {admittedEarlierDay(ticket) && ticket.usedAt !== null
                           ? `${ticket.ticketName} · first admitted ${formatClock(ticket.usedAt)}`
                           : ticket.ticketName}
@@ -459,7 +460,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                           accessibilityLabel={`Admit ${guest.displayName}, ${ticket.ticketName}`}
                         />
                       )}
-                    </View>
+                    </WordRow>
                   );
                 })}
                 {open.length > 1 ? (

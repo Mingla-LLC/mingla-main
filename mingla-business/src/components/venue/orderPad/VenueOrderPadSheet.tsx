@@ -35,6 +35,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 // ORCH-0892-B v2 sheet-consumer contract: the Sheet primitive owns NO keyboard
 // logic, so a consumer with TextInputs routes its OWN body scroll through this
@@ -542,7 +543,7 @@ export function VenueOrderPadSheet({
                   <VenueTabPhoneBill tab={billTab} />
                 ) : billOffReason !== null ? null : (
                   <>
-                    <View style={styles.moneyRow}>
+                    <WordRow style={styles.moneyRow}>
                       <Text style={styles.moneyLabel}>
                         {tabRoundsLabel(billTab)}
                       </Text>
@@ -553,7 +554,7 @@ export function VenueOrderPadSheet({
                           true,
                         )}
                       </Text>
-                    </View>
+                    </WordRow>
                     {billTab.outstandingTipCents > 0 ? (
                       <Words style={styles.helper}>
                         Includes{" "}
@@ -569,12 +570,12 @@ export function VenueOrderPadSheet({
                 )}
                 {billOffReason !== null ? (
                   <>
-                    <View style={styles.moneyRow}>
+                    <WordRow style={styles.moneyRow}>
                       <Text style={styles.moneyLabel}>Tab total</Text>
                       <Text style={styles.moneyValue} testID="venue-order-pad-tab-owed">
                         {formatCurrency(billTab.outstandingTotalCents, billTab.currency, true)}
                       </Text>
-                    </View>
+                    </WordRow>
                     <Words style={styles.helper} testID="venue-order-pad-tab-bill-off">
                       {billOffReason}
                     </Words>
@@ -736,7 +737,7 @@ export function VenueOrderPadSheet({
         {/* ---------------- STEP 2 — BUILD IT ---------------- */}
         {!billingTab && step === "build" ? (
           <View style={styles.stepWrap} testID="venue-order-pad-step-build">
-            <View style={styles.destinationRow}>
+            <WordRow style={styles.destinationRow}>
               <Text style={styles.destination}>
                 {counterPickup
                   ? "Counter pickup"
@@ -753,7 +754,7 @@ export function VenueOrderPadSheet({
                   <Text style={styles.linkLabel}>Change</Text>
                 </Pressable>
               ) : null}
-            </View>
+            </WordRow>
 
             {counterPickup ? (
               <HintInput
@@ -877,7 +878,7 @@ export function VenueOrderPadSheet({
                     <View key={section.menuId} style={styles.group}>
                       <Text style={styles.groupTitle}>{section.menuName}</Text>
                       {section.items.map((item) => (
-                        <Pressable
+                        <WordRow as={Pressable}
                           key={item.id}
                           onPress={() => handleTapItem(item)}
                           accessibilityRole="button"
@@ -893,7 +894,7 @@ export function VenueOrderPadSheet({
                               true,
                             )}
                           </Text>
-                        </Pressable>
+                        </WordRow>
                       ))}
                     </View>
                   ))}
@@ -904,8 +905,7 @@ export function VenueOrderPadSheet({
             {/* The docket, and the ONE number that came from the server. */}
             <View style={styles.cart} testID="venue-order-pad-cart">
               {lines.map((line) => (
-                <View key={line.key} style={styles.cartLine}>
-                  <Text style={styles.cartQty}>{line.quantity}×</Text>
+                <WordRow key={line.key} style={styles.cartLine} before={<Text style={styles.cartQty}>{line.quantity}×</Text>}>
                   <View style={styles.cartText}>
                     <Text style={styles.cartName}>{line.name}</Text>
                     {line.modifierNames.length > 0 ? (
@@ -941,13 +941,13 @@ export function VenueOrderPadSheet({
                   >
                     <Text style={styles.stepLabel}>+</Text>
                   </Pressable>
-                </View>
+                </WordRow>
               ))}
               {preview.data !== undefined && preview.data.serviceChargeCents > 0
                 ? (
                   // D-9 — the venue's own charge is ALWAYS its own visible line,
                   // under the venue's own label. Never folded into a total.
-                  <View style={styles.moneyRow}>
+                  <WordRow style={styles.moneyRow}>
                     <Text style={styles.moneyLabel}>
                       {preview.data.serviceChargeLabel}
                     </Text>
@@ -960,14 +960,14 @@ export function VenueOrderPadSheet({
                             true,
                           )}
                     </Text>
-                  </View>
+                  </WordRow>
                 )
                 : null}
               {preview.data !== undefined && preview.data.discountCents > 0 ? (
                 <>
-                  <View style={styles.moneyRow}>
+                  <WordRow style={styles.moneyRow}>
                     <Text style={styles.moneyLabel}>Items</Text>
-                    <View style={styles.discountAmounts}>
+                    <WordRow style={styles.discountAmounts}>
                       <Text style={styles.listPrice}>
                         {previewCurrency === null
                           ? "—"
@@ -986,10 +986,10 @@ export function VenueOrderPadSheet({
                               true,
                             )}
                       </Text>
-                    </View>
-                  </View>
+                    </WordRow>
+                  </WordRow>
                   {preview.data.discounts.map((discount) => (
-                    <View
+                    <WordRow
                       key={discount.id}
                       style={styles.moneyRow}
                       testID={`venue-order-pad-discount-${discount.id}`}
@@ -1004,11 +1004,11 @@ export function VenueOrderPadSheet({
                               true,
                             )}`}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                 </>
               ) : null}
-              <View style={styles.moneyRow}>
+              <WordRow style={styles.moneyRow}>
                 <Text style={styles.moneyLabel}>
                   {cartItemCount(lines)} item{cartItemCount(lines) === 1 ? "" : "s"}
                 </Text>
@@ -1019,7 +1019,7 @@ export function VenueOrderPadSheet({
                     ? "—"
                     : formatCurrency(totalCents, previewCurrency, true)}
                 </Text>
-              </View>
+              </WordRow>
               {nothingToCharge ? (
                 <Words style={styles.freeOrder} testID="venue-order-pad-free-order">
                   Nothing to charge — mark as paid

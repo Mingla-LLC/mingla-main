@@ -4,7 +4,8 @@
  * same here, which is nothing at all.
  */
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { useLoyaltyCards } from "../../hooks/useLoyalty";
 import { rewardsReadyWords } from "../../utils/loyaltyModel";
@@ -35,10 +36,10 @@ export function LoyaltyCardsRow({
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         testID="profile-loyalty-row"
       >
-        <View style={styles.words}>
+        <WordRow style={styles.words}>
           <Text style={styles.title}>{t("title")}</Text>
           {value !== null ? <Text style={styles.value}>{value}</Text> : null}
-        </View>
+        </WordRow>
         <Icon name="chevron-forward" size={18} color="rgba(255,255,255,0.72)" />
       </Pressable>
     </GlassCard>

@@ -309,6 +309,8 @@ export interface LoyaltyHostCard {
   look: LoyaltyLook
   /** False once loyalty was switched off while programs still finish. */
   on: boolean
+  /** The host is suspended: no visit can be added or taken off, and nothing can be given. Missing from an older server. */
+  paused?: boolean
   can: { edit: boolean; fix: boolean; see: boolean }
   people: number
   rewardsOwed: number

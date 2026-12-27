@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius, space, color } from "../../constants/designSystem";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
@@ -149,7 +150,7 @@ const ReportSection: React.FC<{ section: ReportSectionTotals }> = ({ section }) 
           {currency === null ? "By discount" : `By discount, ${currency}`}
         </Text>
         {section.discounts.map((row) => (
-          <View
+          <WordRow
             key={row.discountId}
             style={styles.row}
             accessible
@@ -160,7 +161,7 @@ const ReportSection: React.FC<{ section: ReportSectionTotals }> = ({ section }) 
               <Text style={styles.sub}>{ordersLabel(row.orders)}</Text>
             </View>
             <Text style={styles.amount}>−{money(row.amountGivenAwayCents)}</Text>
-          </View>
+          </WordRow>
         ))}
         {section.discounts.length === 0 ? (
           <Text style={styles.state}>No discounted orders in this period.</Text>

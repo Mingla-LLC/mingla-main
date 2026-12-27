@@ -5,6 +5,7 @@ import { OrderMoneyReceipt } from "@mingla/brand-rendering/OrderMoneyReceipt";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import type { OrderMoneyRow } from "@mingla/offering-rendering/orderMoneyRows";
 
+import { ordinaryDate } from "../../utils/ordinaryDate";
 import { purchaseMoneyText } from "../../utils/purchaseMoney";
 
 const COLORS = {
@@ -66,7 +67,7 @@ export function PurchaseMoneyLines({
           return Number.isNaN(date.getTime())
             ? ""
             : t("money.next_payment", {
-              date: date.toLocaleDateString(i18n.language, {
+              date: ordinaryDate(date, i18n.language, {
                 day: "numeric",
                 month: "short",
                 year: "numeric",

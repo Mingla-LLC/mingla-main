@@ -27,6 +27,7 @@ import {
   type HireStateCard,
 } from "@mingla/brand-rendering/venueOffers/hireModel";
 import { venueLayoutSummary } from "@mingla/brand-rendering/venueOffers/layoutModel";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius, space, type } from "../../../constants/designSystem";
 import { EntryButton, EntryNote } from "./EntryUi";
@@ -316,10 +317,10 @@ export function HireFacts({
   // The lines carry one amount for the hire, so a hire with parts keeps its own rows.
   const hasParts = hire.extraGuests > 0 || hire.overtimeHours > 0 || hire.extras.length > 0 || hire.damageDepositMinor > 0;
   const row = (r: { k: string; v: string; strong?: boolean }): React.ReactElement => (
-    <View key={r.k} style={styles.factRow}>
+    <WordRow key={r.k} style={styles.factRow}>
       <Text style={[styles.small, styles.grow, { color: palette.secondaryText }]}>{r.k}</Text>
       <Text style={[r.strong ? styles.strong : styles.small, styles.value, { color: palette.primaryText }]}>{r.v}</Text>
-    </View>
+    </WordRow>
   );
   return (
     <View style={styles.facts} testID="issue-4490-visit-hire-facts">

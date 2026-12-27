@@ -16,6 +16,7 @@ import {
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
@@ -287,10 +288,10 @@ export function LoyaltyFact({
   const c = useLoyaltyColors();
   return (
     <View accessible accessibilityLabel={[value ? `${label}: ${value}` : label, note].filter(Boolean).join(". ")} style={styles.row}>
-      <View style={styles.fact}>
+      <WordRow style={styles.fact}>
         <Text style={[styles.rowTitle, { color: c.text }]}>{label}</Text>
         {value ? <Text style={[styles.body, { color: c.textSoft }]}>{value}</Text> : null}
-      </View>
+      </WordRow>
       {note ? <Text style={[styles.body, { color: c.textSoft }]}>{note}</Text> : null}
     </View>
   );

@@ -6,6 +6,7 @@ import { checkoutStyles, color } from "./checkoutTheme";
 import { BUYER_CLAIM_COPY } from "../../constants/buyerClaimCopy";
 import { formatCurrency } from "../../utils/currency";
 import { readOrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { LazyBuyerOrderMoney } from "../money/LazyOrderMoney";
 import type { BuyerConfirmationReceipt } from "./CartContext";
 import { GlassCard } from "../ui/GlassCard";
@@ -43,57 +44,55 @@ export function BuyerCheckoutReceipt({
         line.free === true ? (
           // #4830 — "Free × 1 · £0.00" on its own line, in the order's
           // currency (never the word "Free" in the price column).
-          <View
+          <WordRow
             key={`free:${line.name}:${index}`}
             style={styles.line}
             testID="issue-4830-receipt-free-line"
-          >
-            <Text style={styles.qty}>{line.qty}×</Text>
-            <Text style={styles.name} numberOfLines={1}>
+           before={<Text style={styles.qty}>{line.qty}×</Text>}>
+            <Text style={styles.name}>
               Free · {line.name}, with your paid tickets
             </Text>
             <Text style={styles.amount}>
               {formatCurrency(0, receipt.currency)}
             </Text>
-          </View>
+          </WordRow>
         ) : (
-          <View key={`${line.name}:${index}`} style={styles.line}>
-            <Text style={styles.qty}>{line.qty}×</Text>
-            <Text style={styles.name} numberOfLines={1}>
+          <WordRow key={`${line.name}:${index}`} style={styles.line} before={<Text style={styles.qty}>{line.qty}×</Text>}>
+            <Text style={styles.name}>
               {line.name}
             </Text>
             <Text style={styles.amount}>
               {money(line.amountCents, receipt.currency)}
             </Text>
-          </View>
+          </WordRow>
         ),
       )}
       {receipt.discountLines.map((line, index) => (
-        <View key={`${line.label}:${index}`} style={styles.totalRow}>
+        <WordRow key={`${line.label}:${index}`} style={styles.totalRow}>
           <Text style={styles.totalLabel}>{line.label}</Text>
           <Text style={styles.totalValue}>
             −{formatCurrency(line.amountCents / 100, receipt.currency)}
           </Text>
-        </View>
+        </WordRow>
       ))}
 
       <View style={styles.divider} />
       {receipt.feesAndTaxCents > 0 ? (
-        <View style={styles.totalRow}>
+        <WordRow style={styles.totalRow}>
           <Text style={styles.totalLabel}>
             {BUYER_CLAIM_COPY.receipt.feesTax}
           </Text>
           <Text style={styles.totalValue}>
             {formatCurrency(receipt.feesAndTaxCents / 100, receipt.currency)}
           </Text>
-        </View>
+        </WordRow>
       ) : null}
-      <View style={styles.totalRow}>
+      <WordRow style={styles.totalRow}>
         <Text style={styles.totalLabel}>{BUYER_CLAIM_COPY.receipt.paid}</Text>
         <Text style={styles.totalValue}>
           {money(receipt.paidCents, receipt.currency)}
         </Text>
-      </View>
+      </WordRow>
     </>
   );
 

@@ -25,6 +25,7 @@ import {
   space,
 } from "../../../../src/constants/designSystem";
 import { useQueryClient } from "@tanstack/react-query";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
 import type { OrderRecord } from "../../../../src/store/orderStore";
 import {
@@ -752,9 +753,9 @@ export default function GuestDetailRoute(): React.ReactElement {
               ) : null}
               {ticketRows.map((t, idx) => (
                 <View key={t.ticketId} style={styles.perTicketRow}>
-                  <View style={styles.perTicketHeader}>
+                  <WordRow style={styles.perTicketHeader}>
                     <View style={styles.perTicketCol}>
-                      <Text style={styles.perTicketName} numberOfLines={1}>
+                      <Text style={styles.perTicketName}>
                         {t.ticketName}
                       </Text>
                       <Text style={styles.perTicketSubline}>
@@ -784,7 +785,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                         </Text>
                       </View>
                     )}
-                  </View>
+                  </WordRow>
                   {t.state === "not_checked_in" && canDoorScan ? (
                     <View style={styles.perTicketCtaWrap}>
                       <Button
@@ -828,9 +829,9 @@ export default function GuestDetailRoute(): React.ReactElement {
                 const seatRefundApplied = t.seatIdx < lineRefundedQty;
                 return (
                   <View key={t.ticketId} style={styles.perTicketRow}>
-                    <View style={styles.perTicketHeader}>
+                    <WordRow style={styles.perTicketHeader}>
                       <View style={styles.perTicketCol}>
-                        <Text style={styles.perTicketName} numberOfLines={1}>
+                        <Text style={styles.perTicketName}>
                           {t.ticketName}
                         </Text>
                         <Text style={styles.perTicketSubline}>
@@ -845,7 +846,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       ) : (
                         <Pill variant="info">Checked in</Pill>
                       )}
-                    </View>
+                    </WordRow>
                   </View>
                 );
               })}
@@ -884,7 +885,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       accessibilityLabel={`Open ${guest.buyer.name}'s guest page, ${state}`}
                       style={styles.otherRow}
                     >
-                      <Text style={styles.lineName} numberOfLines={1}>{`${guest.buyer.name} · ${state}`}</Text>
+                      <Text style={styles.lineName}>{`${guest.buyer.name} · ${state}`}</Text>
                       <Text style={styles.cameWithChevron} accessibilityElementsHidden>›</Text>
                     </Pressable>
                   );
@@ -906,7 +907,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                 id={order.id}
                 version={`${order.status}:${order.refundedAmountCents ?? 0}`}
               >
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Paid</Text>
                 <Text style={styles.summaryValue}>
                   {order.totalGbpAtPurchase === 0
@@ -915,25 +916,25 @@ export default function GuestDetailRoute(): React.ReactElement {
                       ? "—"
                       : formatCurrency(order.totalGbpAtPurchase, order.currency)}
                 </Text>
-              </View>
+              </WordRow>
               </LazyHostOrderMoney>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Payment method</Text>
                 <Text style={styles.summaryValue}>
                   {orderPaymentMethodLabel(order)}
                 </Text>
-              </View>
-              <View style={styles.summaryRow}>
+              </WordRow>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Purchased</Text>
                 <Text style={styles.summaryValue}>
                   {formatRelativeTime(order.paidAt)}
                 </Text>
-              </View>
+              </WordRow>
               {order.refunds.length > 0 ? (
                 <>
                   <View style={styles.divider} />
                   {order.refunds.map((r) => (
-                    <View key={r.id} style={styles.summaryRow}>
+                    <WordRow key={r.id} style={styles.summaryRow}>
                       <Text style={styles.summaryLabel}>
                         Refunded {formatRelativeTime(r.refundedAt)}
                       </Text>
@@ -942,19 +943,19 @@ export default function GuestDetailRoute(): React.ReactElement {
                           ? "—"
                           : formatCurrency(r.amountGbp, order.currency)}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                 </>
               ) : null}
               {order.cancelledAt !== null ? (
                 <>
                   <View style={styles.divider} />
-                  <View style={styles.summaryRow}>
+                  <WordRow style={styles.summaryRow}>
                     <Text style={styles.summaryLabel}>Cancelled</Text>
                     <Text style={styles.summaryValueWarn}>
                       {formatRelativeTime(order.cancelledAt)}
                     </Text>
-                  </View>
+                  </WordRow>
                 </>
               ) : null}
             </GlassCard>
@@ -966,38 +967,38 @@ export default function GuestDetailRoute(): React.ReactElement {
           <>
             <Text style={styles.sectionLabel}>PAYMENT</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Payment method</Text>
                 <Text style={styles.summaryValue}>
                   {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
                 </Text>
-              </View>
+              </WordRow>
               <LazyHostOrderMoney
                 kind="ticket"
                 id={sale.id}
                 version={`${sale.status}:${sale.refundedAmountGbp}`}
               >
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Total</Text>
                 <Text style={styles.summaryValue}>
                   {formatCurrency(sale.totalGbpAtSale, sale.currency)}
                 </Text>
-              </View>
+              </WordRow>
               {sale.refundedAmountGbp > 0 ? (
-                <View style={styles.summaryRow}>
+                <WordRow style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Refunded</Text>
                   <Text style={styles.summaryValueWarn}>
                     −{formatCurrency(sale.refundedAmountGbp, sale.currency)}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
               </LazyHostOrderMoney>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Recorded</Text>
                 <Text style={styles.summaryValue}>
                   {formatRelativeTime(sale.recordedAt)}
                 </Text>
-              </View>
+              </WordRow>
               {sale.notes.trim().length > 0 ? (
                 <>
                   <View style={styles.divider} />
@@ -1009,14 +1010,14 @@ export default function GuestDetailRoute(): React.ReactElement {
                 <>
                   <View style={styles.divider} />
                   {sale.refunds.map((r) => (
-                    <View key={r.id} style={styles.summaryRow}>
+                    <WordRow key={r.id} style={styles.summaryRow}>
                       <Text style={styles.summaryLabel}>
                         Refunded {formatRelativeTime(r.refundedAt)}
                       </Text>
                       <Text style={styles.summaryValueWarn}>
                         −{formatCurrency(r.amountGbp, sale.currency)}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                 </>
               ) : null}
@@ -1045,9 +1046,9 @@ export default function GuestDetailRoute(): React.ReactElement {
             <GlassCard variant="base" radius="md" padding={space[4]}>
               <View style={styles.linesList}>
                 {otherOrders.map((other) => (
-                  <View key={other.id} style={styles.otherRow}>
+                  <WordRow key={other.id} style={styles.otherRow}>
                     <View style={styles.lineCol}>
-                      <Text style={styles.lineName} numberOfLines={1}>
+                      <Text style={styles.lineName}>
                         {other.lines[0]?.ticketNameAtPurchase ?? "Order"}
                       </Text>
                       <Text style={styles.lineSubline}>
@@ -1062,7 +1063,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       onPress={() => handleOpenOtherOrder(other)}
                       accessibilityLabel={`View order ${other.id}`}
                     />
-                  </View>
+                  </WordRow>
                 ))}
               </View>
             </GlassCard>

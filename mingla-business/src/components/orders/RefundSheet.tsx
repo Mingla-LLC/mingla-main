@@ -39,6 +39,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper. Per SPEC §7.F.
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -252,28 +253,28 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
       freePreviewQuery.isPending || freePreviewQuery.isFetching || freePreviewQuery.isDebouncing;
     if (outcome === undefined || checking) {
       return (
-        <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
+        <WordRow key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
           <View style={styles.lineCol}>
-            <Text style={styles.lineName} numberOfLines={1}>
+            <Text style={styles.lineName}>
               {`Free × ${line.quantity}`}
             </Text>
           </View>
           <Text style={styles.freeOutcome}>
             {freePreviewQuery.isError ? "—" : "Checking…"}
           </Text>
-        </View>
+        </WordRow>
       );
     }
     return (
       <React.Fragment key={refundLineKey(line)}>
         {refundFreeRows(outcome).map((row) => (
-          <View
+          <WordRow
             key={`${refundLineKey(line)}-${row.outcome}`}
             style={styles.lineRow}
             testID={`issue-4830-refund-free-${row.outcome}`}
           >
             <View style={styles.lineCol}>
-              <Text style={styles.lineName} numberOfLines={1}>
+              <Text style={styles.lineName}>
                 {`Free × ${row.quantity}`}
               </Text>
               {row.outcome === "cancelled" ? (
@@ -292,7 +293,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
             >
               {row.outcome === "cancelled" ? "Cancelled" : "Kept"}
             </Text>
-          </View>
+          </WordRow>
         ))}
       </React.Fragment>
     );
@@ -500,14 +501,14 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
           </View>
           {mode === "full" ? (
             <View style={styles.summaryCard}>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
                   {moneyCurrency === null
                     ? "—"
                     : formatCurrency(refundAmount, moneyCurrency)}
                 </Text>
-              </View>
+              </WordRow>
               {freeLines.map(freeLineRows)}
             </View>
           ) : (
@@ -521,9 +522,9 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                 ) ?? { lineKey: refundLineKey(line), selectedQty: 0 };
                 const maxRefundable = line.quantity - line.refundedQuantity;
                 return (
-                  <View key={refundLineKey(line)} style={styles.lineRow}>
+                  <WordRow key={refundLineKey(line)} style={styles.lineRow}>
                     <View style={styles.lineCol}>
-                      <Text style={styles.lineName} numberOfLines={1}>
+                      <Text style={styles.lineName}>
                         {line.ticketNameAtPurchase}
                       </Text>
                       <Text style={styles.lineSubline}>
@@ -586,7 +587,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                         <Text style={styles.stepperBtnText}>+</Text>
                       </Pressable>
                     </View>
-                  </View>
+                  </WordRow>
                 );
               })}
               {/* #4830 — free lines are listed, never picked. Which free
@@ -594,7 +595,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                   never a scanned one. */}
               {freeLines.map(freeLineRows)}
               <View style={styles.summaryDivider} />
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
                   {previewQuery.isPending ||
@@ -605,7 +606,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                       ? "—"
                       : formatCurrency(refundAmount, moneyCurrency)}
                 </Text>
-              </View>
+              </WordRow>
             </View>
           )}
 
@@ -648,7 +649,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
               />
             </View>
             {/* #4271 door polish: one helper line, the same pattern as door refunds. */}
-            <View style={styles.reasonMetaRow}>
+            <WordRow style={styles.reasonMetaRow}>
               <Text
                 style={[
                   styles.reasonHelper,
@@ -662,7 +663,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
               {reasonHelper.counter !== null ? (
                 <Text style={styles.reasonCount}>{reasonHelper.counter}</Text>
               ) : null}
-            </View>
+            </WordRow>
           </View>
 
           {/* Notification footer note (destructive — banner + email + SMS always) */}

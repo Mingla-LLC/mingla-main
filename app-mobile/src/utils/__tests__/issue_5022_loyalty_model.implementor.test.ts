@@ -15,10 +15,12 @@ import {
   COUNTED_WORDS,
   daysToAskAbout,
   dealWords,
+  earningEndWords,
   holdEnding,
   holdLeftMs,
   insideSentence,
   keepLastWords,
+  lastSeenText,
   loyaltyDay,
   loyaltyTicketEventId,
   notNowWords,
@@ -209,6 +211,63 @@ describe("words from numbers", () => {
   it("keeps a day on the host's calendar and on one line", () => {
     expect(loyaltyDay("2026-12-31", "en-US", 2026)).toBe("Dec\u00a031");
     expect(loyaltyDay("2027-01-01", "en-US", 2026)).toBe("Jan\u00a01,\u00a02027");
+  });
+  /**
+   * The phone's engine: it ignores the calendar and digits asked for as options,
+   * and the digits asked for in the language tag. Only the tag's calendar counts.
+   * FAILS ON REVERT: ask for either as an option again, and Arabic shows the
+   * Islamic year, Thai the Buddhist one, Persian its own.
+   */
+  it("shows the ordinary calendar and digits in every language, the way the phone writes dates", () => {
+    const real = Date.prototype.toLocaleString;
+    const OWN: Record<string, string> = { ar: "islamic-umalqura", th: "buddhist", fa: "persian" };
+    const DIGITS: Record<string, string> = { ar: "arab", fa: "arabext" };
+    const spy = jest.spyOn(Date.prototype, "toLocaleString").mockImplementation(function (this: Date, locale?: any, options?: any) {
+      const { calendar: _c, numberingSystem: _n, ...rest } = options ?? {};
+      const [tag, more = ""] = String(locale).split("-u-");
+      const lang = tag.split("-")[0];
+      const calendar = /ca-([a-z]+)/.exec(more)?.[1] ?? OWN[lang] ?? "gregory";
+      return real.call(this, `${tag}-u-ca-${calendar}-nu-${DIGITS[lang] ?? "latn"}`, rest);
+    });
+    try {
+      for (const locale of ["ar-SA", "ar-EG", "th-TH", "fa-IR", "en-US", "de-DE", "ja-JP", "hi-IN", "bn-BD"]) {
+        const day = loyaltyDay("2027-01-09", locale, 2026).replace(/\u2060/g, "");
+        expect([locale, day]).toEqual([locale, expect.stringMatching(/9/)]);
+        expect([locale, day]).toEqual([locale, expect.stringContaining("2027")]);
+        expect(day).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
+        expect(loyaltyDay("2026-12-24", locale, 2026).replace(/\u2060/g, "")).toContain("24");
+      }
+      expect(loyaltyDay("2026-12-24", "ar-SA", 2026).replace(/\u00a0/g, " ")).toBe("24 ديسمبر");
+      expect(lastSeenText(at("2026-12-24T18:05:00Z"), at("2026-12-26T18:05:00Z"), "ar-SA")).toMatch(/24/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  // FAILS ON REVERT: keep naming the last day to earn after it has gone.
+  it("the last day to earn is only named while it is still ahead", () => {
+    const closing = { kind: "visits", stage: "closing", lastEarnOn: "2026-12-24", canEarn: false } as const;
+    expect(earningEndWords(closing, "2026-12-24T12:00:00Z")).toEqual({ key: "stampsEnd", day: "2026-12-24" });
+    expect(earningEndWords(closing, "2026-12-26T12:00:00Z")).toEqual({ key: "programClosed" });
+    expect(earningEndWords({ ...closing, kind: "points" }, "2026-12-20T12:00:00Z")).toEqual({ key: "pointsEnd", day: "2026-12-24" });
+    // The host's day can still be running when this phone's is over.
+    expect(earningEndWords({ ...closing, canEarn: true }, "2026-12-26T12:00:00Z")?.key).toBe("stampsEnd");
+    expect(earningEndWords({ ...closing, stage: "closed" }, "2026-12-20T12:00:00Z")).toEqual({ key: "programClosed" });
+    expect(earningEndWords({ ...closing, stage: "live" }, "2026-12-20T12:00:00Z")).toBeNull();
+    for (const key of ["programClosed", "stampsEnd", "pointsEnd"]) expect(copy[key]).toBeTruthy();
+  });
+  // FAILS ON REVERT: say "2 visits to go" while the host is paused.
+  it("someone collecting while the host is paused reads that it's paused", () => {
+    for (const state of ["collecting", "closing", "ready", "not_today"]) {
+      expect(cardRowWords({ ...row, state, have: 4, need: 6, reason: "clock_stopped" })).toEqual({ key: "pausedTitle" });
+    }
+  });
+  // FAILS ON REVERT: count a Korean letter as narrow as a Latin one, and two words held together break inside.
+  it("never holds more Korean together than a line can take", () => {
+    const end = keepLastWords("프로그램이 종료되었어요 프로그램이 종료되었어요", 20).split(" ").pop()!.replace(/\u2060/g, "");
+    expect(end).toBe("종료되었어요");
+    // Nor a number and its word, once both are wider than the line.
+    expect(keepLastWords("$10 off for 1234 Treuepunkte", 14).split(" ")).toContain("Treuepunkte");
+    expect(keepLastWords("Get 200 points", 60)).toContain("200\u00a0points");
   });
   it("never ends on one or two stray words, and never glues more than fits", () => {
     const tail = (text: string, chars: number): string =>

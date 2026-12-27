@@ -1,6 +1,7 @@
 /** #5022 — form fields for loyalty: money, a whole number, a choice, words. */
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { wordWidth } from "@mingla/offering-rendering/wordFit";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { majorFromMinor } from "../../utils/currency";
@@ -10,7 +11,6 @@ import { Input } from "../ui/Input";
 import { currencySymbol } from "../ui/fieldModels";
 import type { InputVariant } from "../ui/Input.variants";
 import { wholeEnding } from "../ui/Words";
-import { wordWidth } from "./wordFit";
 import { PROGRAM_GUTTER } from "../programs/programLayout";
 import { loyaltyText } from "./LoyaltyPieces";
 

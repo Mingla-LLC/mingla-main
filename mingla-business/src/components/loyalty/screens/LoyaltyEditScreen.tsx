@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind, LoyaltyQuote, LoyaltySaved } from "@mingla/loyalty-contract";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { space } from "../../../constants/designSystem";
 import { latestOf, useLoyaltyHostCard, useLoyaltyQuote, useSaveLoyaltyProgram } from "../../../hooks/useLoyaltyHost";
@@ -298,7 +299,7 @@ function EditForm({
       ) : (
         <>
           {form.kind === "visits" ? (
-            <View style={styles.switchRow}>
+            <WordRow style={styles.switchRow}>
               <View style={styles.grow}>
                 <Text style={loyaltyText.strong}>{wholeEnding("My events are free")}</Text>
                 <Text style={loyaltyText.soft}>{wholeEnding("You choose how many visits it takes.")}</Text>
@@ -313,7 +314,7 @@ function EditForm({
                 accessibilityLabel="My events are free"
                 testID="loyalty-free-events"
               />
-            </View>
+            </WordRow>
           ) : null}
           {!form.freeEvents ? (
             <AmountField

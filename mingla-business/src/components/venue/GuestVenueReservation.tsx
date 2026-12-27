@@ -85,6 +85,7 @@ import {
 import { readOrderMoneyLines, type OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { LazyBuyerOrderMoney } from "../money/LazyOrderMoney";
 import type { PickMoneyLines } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import type { VenueGuestScreens } from "./guest/venueGuestOwner";
 // #4490 P5 / #3729 — the seat map (the shared picker) and the waitlist form
 // load only when a guest opens them, from the ONE Guest venue owner
@@ -1109,7 +1110,7 @@ function GuestVenueReservationBody({
     <View style={styles.host}>
       {pendingCard}
       {barOwned && barStep === "details" && selectedSlot !== undefined ? (
-        <View
+        <WordRow
           style={[
             styles.yourTable,
             { backgroundColor: palette.accentWash, borderColor: palette.panelBorder },
@@ -1150,7 +1151,7 @@ function GuestVenueReservationBody({
             accessibilityLabel="Change your table"
             onPress={() => setStep("pick")}
           />
-        </View>
+        </WordRow>
       ) : null}
       {barOwned && barStep === "details" ? null : (
       <>
@@ -1581,7 +1582,7 @@ function GuestVenueReservationBody({
             placeholder="Notes for the venue (optional)"
             accessibilityLabel="Notes for the venue"
           />
-          <View style={styles.optIn}>
+          <WordRow style={styles.optIn}>
             <Text style={[styles.body, { color: palette.secondaryText }]}>
               Send me occasional Mingla updates
             </Text>
@@ -1591,7 +1592,7 @@ function GuestVenueReservationBody({
               accessibilityLabel="Send me occasional Mingla updates"
               testID="issue-4490-marketing-opt-in"
             />
-          </View>
+          </WordRow>
           {/* #4490 N118: the price area keeps one height whether it is loading or
               settled, so Confirm never slides away from under the pointer. */}
           <View style={previewEnabled ? styles.priceArea : undefined} testID="issue-4490-price-area">
@@ -1625,7 +1626,7 @@ function GuestVenueReservationBody({
             >
               {activePreview.requiresPayment ? (
                 <>
-                  <View style={styles.priceRow}>
+                  <WordRow style={styles.priceRow}>
                     <Text
                       style={[styles.body, { color: palette.secondaryText }]}
                     >
@@ -1643,9 +1644,9 @@ function GuestVenueReservationBody({
                         activePreview.currency,
                       )}
                     </Text>
-                  </View>
+                  </WordRow>
                   {activePreview.discounts.map((discount) => (
-                    <View key={discount.discountId} style={styles.priceRow}>
+                    <WordRow key={discount.discountId} style={styles.priceRow}>
                       <Text
                         style={[styles.body, { color: palette.secondaryText }]}
                       >
@@ -1658,10 +1659,10 @@ function GuestVenueReservationBody({
                           activePreview.currency,
                         )}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                   {activePreview.feesAndTaxCents > 0 ? (
-                    <View style={styles.priceRow}>
+                    <WordRow style={styles.priceRow}>
                       <Text
                         style={[styles.body, { color: palette.secondaryText }]}
                       >
@@ -1678,9 +1679,9 @@ function GuestVenueReservationBody({
                           activePreview.currency,
                         )}
                       </Text>
-                    </View>
+                    </WordRow>
                   ) : null}
-                  <View style={styles.priceRow}>
+                  <WordRow style={styles.priceRow}>
                     <Text
                       style={[
                         styles.totalLabel,
@@ -1700,7 +1701,7 @@ function GuestVenueReservationBody({
                         activePreview.currency,
                       )}
                     </Text>
-                  </View>
+                  </WordRow>
                   <View style={styles.codeRow}>
                     <Input
                       value={discountDraft}

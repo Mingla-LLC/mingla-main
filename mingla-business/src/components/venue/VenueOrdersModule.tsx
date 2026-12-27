@@ -41,6 +41,7 @@ import React, { useCallback, useEffect, useMemo, useState, useRef } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ClipboardList } from "lucide-react-native";
 import { router } from "expo-router";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -274,7 +275,7 @@ export function VenueOrdersModule({
 
   return (
     <View style={styles.host} testID={testID ?? "venue-orders-module"}>
-      <View style={styles.headerRow}>
+      <WordRow style={styles.headerRow}>
         <View style={styles.headerText}>
           <Text style={styles.title}>Orders</Text>
           <Text style={styles.subtitle}>
@@ -309,7 +310,7 @@ export function VenueOrdersModule({
             testID="venue-orders-new-order-till"
           />
         ) : null}
-      </View>
+      </WordRow>
 
       {/* #4490 spec 08 O3 — the kitchen and bar screens for this venue. */}
       {venueId !== null && stationsEntry ? (
@@ -368,7 +369,7 @@ export function VenueOrdersModule({
       {/* ---- The venue's own switches. Ordering is OFF until they say so. ---- */}
       {venueId !== null ? (
         <GlassCard variant="elevated" style={styles.switchCard}>
-          <View style={styles.switchRow}>
+          <WordRow style={styles.switchRow}>
             <View style={styles.switchText}>
               <Text style={styles.switchTitle}>Take orders through Mingla</Text>
               <Text style={styles.switchBody}>
@@ -384,7 +385,7 @@ export function VenueOrdersModule({
               accessibilityLabel="Take orders through Mingla"
               testID="venue-orders-enable-switch"
             />
-          </View>
+          </WordRow>
           {orderingSwitch.note !== null ? (
             <Text
               style={styles.switchNote}
@@ -403,7 +404,7 @@ export function VenueOrdersModule({
             </Text>
           ) : null}
           {orderingEnabled ? (
-            <View style={styles.switchRow}>
+            <WordRow style={styles.switchRow}>
               <View style={styles.switchText}>
                 <Text style={styles.switchTitle}>Pause new orders</Text>
                 <Text style={styles.switchBody}>
@@ -419,7 +420,7 @@ export function VenueOrdersModule({
                 accessibilityLabel="Pause new orders"
                 testID="venue-orders-pause-switch"
               />
-            </View>
+            </WordRow>
           ) : null}
           {!canDecideMoney ? (
             <Text style={styles.switchNote}>

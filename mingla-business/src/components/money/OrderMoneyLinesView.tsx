@@ -8,16 +8,16 @@
  * sits under the paid price so two long amounts never share a line. When a name
  * and its amount don't fit side by side, the amount goes on the next line.
  */
-import React, { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
 import type { OrderMoneyKind, OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import {
   ORDER_MONEY_GAP,
-  orderMoneyRowFit,
   orderMoneyRowLabel,
   orderMoneyRows,
   type OrderMoneyRow,
 } from "@mingla/offering-rendering/orderMoneyRows";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, space, type } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
@@ -41,7 +41,7 @@ const dayOf = (iso: string): string | null => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
     ? null
-    : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    : date.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 };
 
 export function OrderMoneyLinesView({
@@ -51,9 +51,6 @@ export function OrderMoneyLinesView({
   testID = "order-money-lines",
 }: OrderMoneyLinesViewProps): React.ReactElement {
   const rows = orderMoneyRows(money);
-  const { width: screen, fontScale } = useWindowDimensions();
-  const [measured, setMeasured] = useState(0);
-  const width = measured > 0 ? measured : Math.max(0, screen - 64);
   const amount = (minor: number): string => formatCurrency(minor, money.currency, true);
 
   const line = (row: OrderMoneyRow): React.ReactElement => {
@@ -65,39 +62,37 @@ export function OrderMoneyLinesView({
     const was = row.wasMinor === null ? null : amount(row.wasMinor);
     const due = row.dueAt === null ? null : dayOf(row.dueAt);
     const next = due === null ? "" : `Next payment ${due}`;
-    const fit = orderMoneyRowFit({ label, value, size: (strong ? type.body : type.small).fontSize, width, fontScale });
-    const under = orderMoneyRowFit({ label: next, value: was ?? "", size: type.caption.fontSize, width, fontScale });
     return (
-      <View
+      <WordRow
         key={row.key}
         accessible
         accessibilityLabel={`${label}: ${value}${was === null ? "" : `, full price ${was}`}${
           due === null ? "" : `, next payment ${due}`
         }`}
-        style={[styles.row, fit.apart ? styles.apart : null]}
+        style={styles.row}
         testID={`${testID}-${row.kind}`}
       >
-        <View style={fit.apart ? null : styles.label}>
-          <Text maxFontSizeMultiplier={fit.labelGrowth} style={[strong ? styles.strong : styles.text, { color: strong ? colors.text : colors.muted }]}>
+        <View style={styles.label}>
+          <Text style={[strong ? styles.strong : styles.text, { color: strong ? colors.text : colors.muted }]}>
             {label}
           </Text>
           {due !== null ? (
-            <Text maxFontSizeMultiplier={under.labelGrowth} style={[styles.small, { color: colors.muted }]}>{next}</Text>
+            <Text style={[styles.small, { color: colors.muted }]}>{next}</Text>
           ) : null}
         </View>
         <View style={styles.value}>
-          <Text maxFontSizeMultiplier={fit.valueGrowth} style={[strong ? styles.strong : styles.amount, { color: colors.text }]}>{value}</Text>
+          <Text style={[strong ? styles.strong : styles.amount, { color: colors.text }]}>{value}</Text>
           {was !== null ? (
-            <Text maxFontSizeMultiplier={under.valueGrowth} style={[styles.small, styles.was, { color: colors.muted }]}>{was}</Text>
+            <Text style={[styles.small, styles.was, { color: colors.muted }]}>{was}</Text>
           ) : null}
         </View>
-      </View>
+      </WordRow>
     );
   };
 
   const divider = <View style={[styles.divider, { backgroundColor: colors.line }]} />;
   return (
-    <View testID={testID} onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}>
+    <View testID={testID}>
       {rows.items.map(line)}
       {rows.items.length > 0 && rows.sums.length > 0 ? divider : null}
       {rows.sums.map(line)}
@@ -159,9 +154,8 @@ const styles = StyleSheet.create({
     columnGap: ORDER_MONEY_GAP,
     paddingVertical: space[1],
   },
-  apart: { flexDirection: "column", alignItems: "stretch" },
   label: { flex: 1, minWidth: 0 },
-  value: { alignItems: "flex-end" },
+  value: { alignItems: "flex-end", marginLeft: "auto" },
   text: { ...type.small },
   amount: { ...type.small, fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right" },
   strong: { ...type.body, fontWeight: "700", fontVariant: ["tabular-nums"] },

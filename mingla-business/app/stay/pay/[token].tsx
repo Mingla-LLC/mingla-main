@@ -39,6 +39,7 @@ import { themeBoldFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { OfferingGlassBar } from "@mingla/offering-rendering/OfferingGlassBar";
 import { formatStayMoney } from "@mingla/brand-rendering/stayGuest";
 import type { StayPaymentSession } from "@mingla/brand-rendering/stayGuest";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { StayStripePayment } from "../../../src/components/stay/StayStripePayment";
 import { VisitMoney } from "../../../src/components/venue/offers/VisitMoney";
@@ -254,7 +255,7 @@ export default function StayStaffPaymentLinkRoute(): React.ReactElement {
             note={stayWhenNote(details)}
           >
             {details.lines.map((line, index) => (
-              <View key={`${line.name}-${index}`} style={styles.line}>
+              <WordRow key={`${line.name}-${index}`} style={styles.line}>
                 <View style={styles.flexOne}>
                   <Text style={[styles.lineTitle, { color: palette.primaryText }]}>
                     {line.name}
@@ -268,14 +269,14 @@ export default function StayStaffPaymentLinkRoute(): React.ReactElement {
                 <Text style={[styles.amount, { color: palette.primaryText }]}>
                   {formatStayMoney(line.totalMinor, details.currencyCode)}
                 </Text>
-              </View>
+              </WordRow>
             ))}
-            <View style={[styles.totalRow, { borderTopColor: hair }]}>
+            <WordRow style={[styles.totalRow, { borderTopColor: hair }]}>
               <Text style={[styles.totalLabel, { color: palette.primaryText }]}>
                 {paid ? "Paid" : "Total"}
               </Text>
               <Text style={[styles.total, { color: palette.primaryText }]}>{totalLabel}</Text>
-            </View>
+            </WordRow>
           </VisitMoney>
           {paid ? null : (
             <View style={styles.expiryRow}>

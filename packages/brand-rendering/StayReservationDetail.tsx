@@ -23,6 +23,7 @@ import {
 } from "./PublicVenueTabs";
 import { accentFill, accentOutline } from "@mingla/offering-rendering/themeAccentStyle";
 import { opaqueSurfaceColor } from "@mingla/offering-rendering/themePalette";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 export function StayReservationDetail({
   group,
@@ -230,7 +231,8 @@ export function StayReservationDetail({
         const lineCanCancel =
           canCancel && !["cancelled", "declined", "expired"].includes(line.state);
         return (
-          <Pressable
+          <WordRow
+            as={Pressable}
             key={line.lineId}
             accessibilityRole={lineCanCancel ? "checkbox" : undefined}
             accessibilityLabel={`${name}, ${line.state.replaceAll("_", " ")}`}
@@ -268,7 +270,7 @@ export function StayReservationDetail({
             <Text style={[styles.lineAmount, { color: palette.primaryText }]}>
               {formatStayMoney(line.totalMinor, group.currencyCode)}
             </Text>
-          </Pressable>
+          </WordRow>
         );
       })}
 
@@ -410,7 +412,7 @@ function ReceiptRow({
   strong?: boolean;
 }): BrandRenderingReactElement {
   return (
-    <View style={styles.receiptRow}>
+    <WordRow style={styles.receiptRow}>
       <Text
         style={[
           styles.body,
@@ -429,7 +431,7 @@ function ReceiptRow({
       >
         {formatStayMoney(amount, currency)}
       </Text>
-    </View>
+    </WordRow>
   );
 }
 

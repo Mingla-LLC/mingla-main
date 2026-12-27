@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, edge, radius, space } from "../../constants/designSystem";
 import {
@@ -756,7 +757,7 @@ export const ReferralHomeView: React.FC<ReferralHomeViewProps> = ({
         <>
           {leaderboard.length > 0 ? (
             <Card>
-              <View style={styles.rowBetween}>
+              <WordRow style={styles.rowBetween}>
                 <Text style={programStyles.title}>Leaderboard</Text>
                 <Button
                   size="sm"
@@ -764,7 +765,7 @@ export const ReferralHomeView: React.FC<ReferralHomeViewProps> = ({
                   label={showBoard ? "Top 3" : "See all"}
                   onPress={() => setShowBoard((value) => !value)}
                 />
-              </View>
+              </WordRow>
               {(showBoard ? leaderboard : leaderboard.slice(0, 3)).map(
                 (row, index) => (
                   <ListRow

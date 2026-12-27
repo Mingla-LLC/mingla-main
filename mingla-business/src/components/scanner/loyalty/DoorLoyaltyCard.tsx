@@ -51,16 +51,29 @@ const THUMB_ENDS = 12;
 /** A stamp that is still landing gets one more look by itself. */
 const LOOK_AGAIN_MS = 3000;
 
+/**
+ * After an answer lands the buttons have changed under the finger. A tap this
+ * soon was meant for what stood there before, so it does nothing.
+ */
+const SETTLE_MS = 1000;
+
+/** The rewards stay where they were: the server lists a given one last, which would move the next one's buttons up. */
+export function keepOrder(before: readonly Reward[], after: readonly Reward[]): Reward[] {
+  const place = new Map(before.map((reward, index) => [reward.rewardId, index]));
+  const at = (reward: Reward): number => place.get(reward.rewardId) ?? before.length;
+  return [...after].sort((a, b) => at(a) - at(b));
+}
+
 /** The rewards never take more of the screen than this, so the camera stays usable. */
 const MOST_OF_SCREEN = 0.45;
 
 /** How wide a word draws, as a share of its size: a little too much, so it is never a hair too wide. */
 const wordWidth = (word: string): number =>
-  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW₦%]/.test(letter) ? 0.9 : /[A-Z$]/.test(letter) ? 0.74 : 0.62), 0);
+  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW@₦%−]/.test(letter) ? 0.95 : /[A-Z$0-9]/.test(letter) ? 0.76 : 0.62), 0);
 
 /**
  * The most a line may grow before its longest word is wider than the room it has.
- * The loyalty pages have the same sum in wordFit.ts: the door is its own download,
+ * The loyalty pages have the same sum in offering-rendering's wordFit.ts: the door is its own download,
  * and one file for both would be added to what every web page loads first.
  */
 export const doorGrowth = (text: string, size: number, room: number): number =>
@@ -161,6 +174,8 @@ export default function DoorLoyaltyCard({
   const here = useRef(true);
   /** One tap, one call: set in the same instant as the tap, before anything redraws. */
   const sending = useRef(false);
+  /** When the last answer changed what's under the finger. */
+  const settledAt = useRef(0);
   /** Counts what was asked for this guest. Only the newest may change the card. */
   const newest = useRef(0);
   useEffect(() => {
@@ -195,7 +210,7 @@ export default function DoorLoyaltyCard({
     setLooking(false);
     setNone(words);
     if (next) {
-      setCard(next);
+      setCard((now) => ({ ...next, rewards: keepOrder(now?.rewards ?? [], next.rewards) }));
       settle(next);
     } else if (fresh) setCard(null);
   }, [eventId, checkInRef, opened, onAnswer, settle]);
@@ -216,7 +231,7 @@ export default function DoorLoyaltyCard({
   }, [look, scan, eventId, checkInRef]);
 
   const send = async (reward: Reward, action: DoorAction, reason: string | null): Promise<void> => {
-    if (sending.current || held) return;
+    if (sending.current || held || Date.now() - settledAt.current < SETTLE_MS) return;
     sending.current = true;
     newest.current += 1; // A look already on its way is older than this tap.
     setLooking(false);
@@ -225,6 +240,7 @@ export default function DoorLoyaltyCard({
     const answer = await sendDoorAction(eventId, reward.rewardId, action, reason, checkInRef);
     sending.current = false;
     if (!here.current) return;
+    settledAt.current = Date.now();
     newest.current += 1;
     setLooking(false);
     setBusy(null);
@@ -235,7 +251,8 @@ export default function DoorLoyaltyCard({
         // iPhones have no live regions; Android and the web read the note itself.
         if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(NOT_GIVEN);
       }
-      if (answer.door) setCard(answer.door);
+      const { door } = answer;
+      if (door) setCard((now) => ({ ...door, rewards: keepOrder(now?.rewards ?? [], door.rewards) }));
       else if (action !== "cant") onClose();
       else setCard((now) => now && { ...now, rewards: now.rewards.filter((row) => row.rewardId !== reward.rewardId) });
       return;

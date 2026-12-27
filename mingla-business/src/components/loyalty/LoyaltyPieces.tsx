@@ -5,11 +5,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import type { LoyaltyHostCard, LoyaltyHostProgram } from "@mingla/loyalty-contract";
+import { growthThatFits, wordWidth } from "@mingla/offering-rendering/wordFit";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { LoyaltyRefusedError, loyaltyProblemWords } from "../../services/loyaltyHostService";
 import { ProgramButton, ProgramEmpty, StatusTag, type StatusTagTone } from "../programs/ProgramKit";
-import { PROGRAM_CARD_PADDING, PROGRAM_GUTTER } from "../programs/programLayout";
+import { PROGRAM_GUTTER } from "../programs/programLayout";
 import { ProgramSheet } from "../programs/ProgramSheet";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
@@ -17,7 +19,6 @@ import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
 import { keepLastWords, wholeEnding } from "../ui/Words";
 import { dealLine, kindName } from "./loyaltyWords";
-import { growthThatFits, wordWidth } from "./wordFit";
 
 export function sayDone(message: string): void {
   const id = nextToastEntryId();
@@ -82,10 +83,10 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
     const need = deal.visitsNeeded ?? 0;
     return (
       <>
-        <View style={styles.faceHead}>
+        <WordRow style={styles.faceHead}>
           <Text style={styles.faceKind}>Visits</Text>
           <Text style={styles.faceDeal}>{wholeEnding(dealLine(deal))}</Text>
-        </View>
+        </WordRow>
         <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {Array.from({ length: need }, (_, index) => (
             <View key={index} style={styles.dot} />
@@ -96,10 +97,10 @@ function FaceProgram({ program }: { program: LoyaltyHostProgram }): React.ReactE
   }
   return (
     <>
-      <View style={styles.faceHead}>
+      <WordRow style={styles.faceHead}>
         <Text style={styles.faceKind}>0 points</Text>
         <Text style={styles.faceDeal}>{wholeEnding(dealLine(deal))}</Text>
-      </View>
+      </WordRow>
       <View style={styles.bar} />
     </>
   );
@@ -169,11 +170,6 @@ export function usePull(refetch: () => Promise<unknown>): { refreshing: boolean;
   };
 }
 
-/** The words of a row keep at least this much, before its value drops under them. */
-const ROW_WORDS = 130;
-/** Title, detail and value. */
-const ROW_TEXTS = [type.row.fontSize, type.small.fontSize, type.row.fontSize];
-
 export function Row({
   icon,
   leading,
@@ -201,49 +197,31 @@ export function Row({
   testID?: string;
 }): React.ReactElement {
   const tick = selected !== undefined;
-  const { width, fontScale } = useWindowDimensions();
-  // Large text stops growing when its longest word fills the row: a name never splits.
-  const beside = (tick ? 24 : leading || icon ? 40 : -space[3]) + (onPress && !tick ? 16 + space[3] : 0) + space[3];
-  const room = width - 2 * (PROGRAM_GUTTER + PROGRAM_CARD_PADDING) - 2 - beside;
-  const most = Math.min(...ROW_TEXTS.map((size, index) => growthThatFits([title, detail ?? "", value ?? ""][index], size, room)));
-  const longest = Math.max(...`${title} ${detail ?? ""}`.split(/[\s-]/).map(wordWidth)) * type.row.fontSize * Math.min(fontScale, most);
   const body = (
-    <View style={styles.row}>
-      {tick ? (
+    <WordRow
+      style={styles.row}
+      before={tick ? (
         <View style={[styles.tick, selected ? styles.tickOn : null]}>
           {selected ? <Icon name="check" size={14} color={color.textOnSelected} /> : null}
         </View>
-      ) : null}
-      {leading ??
-        (icon ? (
-          <View style={styles.rowIcon}>
-            <Icon name={icon} size={20} color={color.text1} />
-          </View>
-        ) : null)}
-      <View style={styles.rowWords}>
-        <View style={[styles.rowText, { flexBasis: Math.min(room, Math.max(ROW_WORDS, longest)) }]}>
-          <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]} maxFontSizeMultiplier={most}>
-            {wholeEnding(title)}
-          </Text>
-          {detail ? (
-            <Text style={styles.rowDetail} maxFontSizeMultiplier={most}>
-              {wholeEnding(detail)}
-            </Text>
-          ) : null}
-          {tag ? (
-            <View style={styles.rowTag}>
-              <StatusTag wrap label={tag.label} tone={tag.tone} />
-            </View>
-          ) : null}
+      ) : leading ?? (icon ? (
+        <View style={styles.rowIcon}>
+          <Icon name={icon} size={20} color={color.text1} />
         </View>
-        {value ? (
-          <Text style={styles.rowValue} maxFontSizeMultiplier={most}>
-            {value}
-          </Text>
+      ) : null)}
+      after={onPress && !tick ? <Icon name="chevR" size={16} color={color.text3} /> : null}
+    >
+      <View style={styles.rowText}>
+        <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{wholeEnding(title)}</Text>
+        {detail ? <Text style={styles.rowDetail}>{wholeEnding(detail)}</Text> : null}
+        {tag ? (
+          <View style={styles.rowTag}>
+            <StatusTag wrap label={tag.label} tone={tag.tone} />
+          </View>
         ) : null}
       </View>
-      {onPress && !tick ? <Icon name="chevR" size={16} color={color.text3} /> : null}
-    </View>
+      {value ? <Text style={styles.rowValue}>{value}</Text> : null}
+    </WordRow>
   );
   if (!onPress) return <View testID={testID}>{body}</View>;
   return (
@@ -513,8 +491,7 @@ const styles = StyleSheet.create({
    * must not shrink: a phone reads "grows and shrinks" on the only such child of
    * a row as "starts from nothing", and squeezes it instead of wrapping the row.
    */
-  rowWords: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[3], rowGap: 2 },
-  rowText: { flexGrow: 1, maxWidth: "100%", gap: 2 },
+  rowText: { flexGrow: 1, flexBasis: 130, gap: 2 },
   rowTitle: { ...type.row, color: color.text1 },
   rowDanger: { color: color.errorText },
   rowDetail: { ...type.small, color: color.text2 },

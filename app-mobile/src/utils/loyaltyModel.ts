@@ -14,6 +14,8 @@ import type {
   LoyaltyWhenUsable,
 } from "@mingla/loyalty-contract";
 
+import { ordinaryDate } from "./ordinaryDate";
+
 export interface LoyaltyWords {
   key: string;
   params?: Record<string, string | number>;
@@ -89,6 +91,9 @@ function keepLastLetters(text: string): string {
     .replace(/\u2060{2,}/g, JOIN);
 }
 
+/** How many ordinary letters wide: a Korean one takes the room of two. */
+const lettersWide = (text: string): number => text.length + (text.match(/[\uac00-\ud7a3]/g) ?? []).length;
+
 /**
  * Keeps the end of a sentence together, so its last line is never one or two
  * stray words: joins words from the end until they fill half a line,
@@ -102,13 +107,15 @@ export function keepLastWords(text: string, lineChars: number): string {
   return text
     .split("\n")
     .map((line) => {
-      // A day with its year that is wider than the line breaks between its words, not inside them.
-      const loose = line.split(" ").map((word) => (word.length > lineChars ? word.replaceAll(NBSP, " ") : word)).join(" ");
-      const words = loose.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
+      // Words held together that are wider than the line ("200 points", a day with its year) break between them, not inside.
+      const words = line
+        .replace(NUMBER_THEN_WORD, `$1${NBSP}`)
+        .split(" ")
+        .flatMap((word) => (lettersWide(word) * 1.25 > lineChars ? word.split(NBSP) : [word]));
       let end = words.pop() ?? "";
-      while (words.length > 1 && end.length < enough) {
+      while (words.length > 1 && lettersWide(end) < enough) {
         const longer = `${words[words.length - 1]}${NBSP}${end}`;
-        if (longer.length > most) break;
+        if (lettersWide(longer) > most) break;
         end = longer;
         words.pop();
       }
@@ -134,8 +141,7 @@ export function widestWordEm(text: string): number {
   );
 }
 
-/** A date stays on one line, in the same digits as the numbers around it. */
-const DATE_DIGITS = { numberingSystem: "latn" } as const;
+/** A date stays on one line. */
 const wholeDate = (text: string): string => {
   if (NO_SPACES.test(text)) return [...text].join(JOIN);
   // A Korean date is wide, and reads fine across two lines between its words.
@@ -155,8 +161,7 @@ export function loyaltyDay(ymd: string, locale: string, thisYear?: number): stri
   const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
   const other = thisYear !== undefined && y !== thisYear;
   return wholeDate(
-    new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, {
-      ...DATE_DIGITS,
+    ordinaryDate(new Date(Date.UTC(y, m - 1, d)), locale, {
       timeZone: "UTC",
       month: "short",
       day: "numeric",
@@ -168,8 +173,7 @@ export function loyaltyDay(ymd: string, locale: string, thisYear?: number): stri
 export function lastSeenText(updatedAt: number, nowMs: number, locale: string): string {
   const at = new Date(updatedAt);
   const sameDay = at.toDateString() === new Date(nowMs).toDateString();
-  return at.toLocaleString(locale, {
-    ...DATE_DIGITS,
+  return ordinaryDate(at, locale, {
     ...(sameDay ? {} : { month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
@@ -317,6 +321,21 @@ export function quietWords(
   );
   const what = kinds.size > 1 ? "" : kinds.has("visits") ? "Stamps" : "Points";
   return { key: `${visitKeeps ? "quietEnd" : "lastsUntil"}${what}`, on };
+}
+
+/** When a closing program stops adding stamps or points, or that it already has. Null while it goes on. */
+export function earningEndWords(
+  program: Pick<LoyaltyGuestProgram, "kind" | "stage" | "lastEarnOn" | "canEarn">,
+  now: string,
+): LoyaltyWords | null {
+  if (program.stage === "closed") return { key: "programClosed" };
+  if (program.stage !== "closing" || program.lastEarnOn === null) return null;
+  const at = new Date(now);
+  const two = (n: number): string => String(n).padStart(2, "0");
+  const today = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  // The day is the host's, the clock this phone's: a server that says they can still earn is right.
+  if (program.lastEarnOn < today && program.canEarn !== true) return { key: "programClosed" };
+  return { key: program.kind === "visits" ? "stampsEnd" : "pointsEnd", day: program.lastEarnOn };
 }
 
 /** The event a ticket can still earn for: paid or going, and not over yet. */

@@ -29,6 +29,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { useRouter } from "expo-router";
 import {
   createThemePalette,
@@ -1086,17 +1087,18 @@ function ActionRow({
   testID?: string;
 }): React.ReactElement {
   return (
-    <Pressable
+    <WordRow
+      as={Pressable}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={detail !== null ? `${label}, ${detail}` : label}
       style={({ pressed }) => [styles.actionRow, pressed ? styles.pressed : null]}
       testID={testID}
+      before={<Icon name={icon} size={20} color={palette.primaryText} />}
     >
-      <Icon name={icon} size={20} color={palette.primaryText} />
       <Text style={[styles.actionLabel, { color: palette.primaryText }]}>{label}</Text>
       {detail !== null ? <Text style={[styles.caption, { color: palette.secondaryText }]}>{detail}</Text> : null}
-    </Pressable>
+    </WordRow>
   );
 }
 

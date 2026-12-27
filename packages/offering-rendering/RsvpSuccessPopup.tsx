@@ -21,6 +21,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { WordRow } from "./WordRow";
 
 import { boldFontFamily, type ThemePalette } from "./themePalette";
 import { type ResolvedTheme } from "./designTokens";
@@ -142,7 +143,7 @@ const Row: React.FC<{
   palette: ThemePalette;
   bold: string;
 }> = ({ label, value, palette, bold }) => (
-  <View style={styles.detailRow}>
+  <WordRow style={styles.detailRow}>
     <Text style={[styles.detailLabel, { color: palette.tertiaryText }]}>
       {label}
     </Text>
@@ -154,7 +155,7 @@ const Row: React.FC<{
     >
       {value}
     </Text>
-  </View>
+  </WordRow>
 );
 
 export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (

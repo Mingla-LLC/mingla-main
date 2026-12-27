@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { formatStayMoney } from "@mingla/brand-rendering/stayGuest";
 import { Check, Square } from "lucide-react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -136,14 +137,14 @@ function LineCard({
           )
         ) : null}
       </View>
-      <View style={styles.rowBetween}>
+      <WordRow style={styles.rowBetween}>
         <Text style={styles.meta}>
           {line.kind === "room" ? "Room" : "Place"}
         </Text>
         <Text style={styles.money}>
           {formatStayMoney(line.totalMinor, currencyCode)}
         </Text>
-      </View>
+      </WordRow>
       {line.allocations.map((allocation) => (
         <Text key={allocation.ordinal} style={styles.meta}>
           Room {allocation.ordinal + 1}: {allocation.adults} adult
@@ -152,12 +153,12 @@ function LineCard({
         </Text>
       ))}
       {line.fees.map((fee) => (
-        <View key={`${fee.name}-${fee.amountMinor}`} style={styles.rowBetween}>
+        <WordRow key={`${fee.name}-${fee.amountMinor}`} style={styles.rowBetween}>
           <Text style={styles.meta}>{fee.name}</Text>
           <Text style={styles.meta}>
             {formatStayMoney(fee.amountMinor, currencyCode)}
           </Text>
-        </View>
+        </WordRow>
       ))}
       <Text style={styles.meta}>
         Line state: {line.state.replaceAll("_", " ")}
@@ -432,7 +433,7 @@ export function StayReservationManagementDetail({
       testID="stay-staff-reservation-detail"
     >
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.rowBetween}>
+        <WordRow style={styles.rowBetween}>
           <View style={styles.flexOne}>
             <Text style={styles.title}>Reservation group</Text>
             <Text style={styles.helper}>
@@ -440,7 +441,7 @@ export function StayReservationManagementDetail({
             </Text>
           </View>
           <Button label="Close" onPress={onClose} variant="ghost" size="sm" />
-        </View>
+        </WordRow>
 
         {groupQuery.isLoading ? (
           <View style={styles.centerState}>
@@ -490,43 +491,43 @@ export function StayReservationManagementDetail({
                 <Text style={styles.helper}>{group.guest.phone}</Text>
               ) : null}
               <View style={styles.divider} />
-              <View style={styles.rowBetween}>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Booking source</Text>
                 <Text style={styles.value}>
                   {group.bookingSource === "guest"
                     ? "Public page"
                     : group.bookingSource.replaceAll("_", " ")}
                 </Text>
-              </View>
-              <View style={styles.rowBetween}>
+              </WordRow>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Payment collection</Text>
                 <Text style={styles.value}>
                   {group.paymentCollection === "property"
                     ? "Handled by property"
                     : "Mingla checkout"}
                 </Text>
-              </View>
-              <View style={styles.rowBetween}>
+              </WordRow>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Booking mode</Text>
                 <Text style={styles.value}>
                   {group.mode === "request" ? "Request" : "Instant"}
                 </Text>
-              </View>
+              </WordRow>
               {group.requestDeadline ? (
-                <View style={styles.rowBetween}>
+                <WordRow style={styles.rowBetween}>
                   <Text style={styles.meta}>Response deadline</Text>
                   <Text style={styles.value}>
                     {dateTime(group.requestDeadline)}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
               {group.paymentDeadline ? (
-                <View style={styles.rowBetween}>
+                <WordRow style={styles.rowBetween}>
                   <Text style={styles.meta}>Payment deadline</Text>
                   <Text style={styles.value}>
                     {dateTime(group.paymentDeadline)}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
             </GlassCard>
 
@@ -640,7 +641,7 @@ export function StayReservationManagementDetail({
               </GlassCard>
             ) : null}
 
-            <View style={styles.sectionHead}>
+            <WordRow style={styles.sectionHead}>
               <View style={styles.flexOne}>
                 <Text style={styles.sectionTitle}>Rooms & Places</Text>
                 <Text style={styles.helper}>
@@ -669,7 +670,7 @@ export function StayReservationManagementDetail({
                   </Text>
                 </Pressable>
               ) : null}
-            </View>
+            </WordRow>
             {group.lines.map((line) => (
               <LineCard
                 key={line.lineId}
@@ -729,7 +730,7 @@ export function StayReservationManagementDetail({
                 id={group.groupId}
                 version={`${group.state}:${group.payment?.state ?? ""}:${group.refunds.map((refund) => refund.state).join(",")}`}
               >
-              <View style={styles.rowBetween}>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Room & Place subtotal</Text>
                 <Text style={styles.value}>
                   {formatStayMoney(
@@ -737,26 +738,26 @@ export function StayReservationManagementDetail({
                     group.currencyCode,
                   )}
                 </Text>
-              </View>
-              <View style={styles.rowBetween}>
+              </WordRow>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Named fees</Text>
                 <Text style={styles.value}>
                   {formatStayMoney(group.feeTotalMinor, group.currencyCode)}
                 </Text>
-              </View>
-              <View style={styles.rowBetween}>
+              </WordRow>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Taxes</Text>
                 <Text style={styles.value}>
                   {formatStayMoney(group.taxTotalMinor, group.currencyCode)}
                 </Text>
-              </View>
+              </WordRow>
               <View style={styles.divider} />
-              <View style={styles.rowBetween}>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.lineTitle}>Total</Text>
                 <Text style={styles.total}>
                   {formatStayMoney(group.totalMinor, group.currencyCode)}
                 </Text>
-              </View>
+              </WordRow>
               </LazyHostOrderMoney>
               <Text style={styles.helper}>
                 {group.paymentCollection === "property"

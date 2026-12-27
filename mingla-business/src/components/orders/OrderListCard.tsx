@@ -12,6 +12,7 @@
 import React, { useMemo } from "react";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
@@ -157,20 +158,23 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
   }, [order, money]);
 
   return (
-    <Pressable
+    <WordRow
+      as={Pressable}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}${ofTotalLabel === null ? "" : ` ${ofTotalLabel}`}, ${spec.label}${offLabel === null ? "" : `, discount ${offLabel}`}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
       style={({ pressed }) => [styles.host, pressed && styles.hostPressed]}
+      before={(
+        <View
+          style={[
+            styles.avatar,
+            { backgroundColor: `hsl(${hue}, 60%, 45%)` },
+          ]}
+        >
+          <Text style={styles.avatarText}>{initials}</Text>
+        </View>
+      )}
     >
-      <View
-        style={[
-          styles.avatar,
-          { backgroundColor: `hsl(${hue}, 60%, 45%)` },
-        ]}
-      >
-        <Text style={styles.avatarText}>{initials}</Text>
-      </View>
       <View style={styles.body}>
         <Text style={styles.name}>
           {order.buyer.name.trim().length > 0 ? order.buyer.name : "Anonymous"}
@@ -209,7 +213,7 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
           <Pill variant={spec.variant}>{spec.label}</Pill>
         </View>
       </View>
-    </Pressable>
+    </WordRow>
   );
 };
 
