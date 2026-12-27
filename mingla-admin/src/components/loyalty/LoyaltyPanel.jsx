@@ -131,8 +131,7 @@ export function LoyaltyPanel() {
         />
       ) : null}
 
-      <HighRiskActionModal
-        tall
+      <TallQuestion
         open={asking !== null}
         onClose={() => setAsking(null)}
         title={`Open loyalty for ${asking?.name ?? "this brand"}`}
@@ -401,8 +400,7 @@ function LoyaltyAct({ act, name, brand, onFind, onRun, onClose }) {
   };
 
   return (
-    <HighRiskActionModal
-      tall
+    <TallQuestion
       open
       onClose={onClose}
       title={`${words.title}: ${name}`}
@@ -439,6 +437,15 @@ function LoyaltyAct({ act, name, brand, onFind, onRun, onClose }) {
           <Input label="Day" type="date" value={on} onChange={(event) => setOn(event.target.value)} />
         </>
       ) : null}
-    </HighRiskActionModal>
+    </TallQuestion>
+  );
+}
+
+/** The shared question, with buttons tall enough to tap. The shared file itself stays as it is. */
+function TallQuestion(props) {
+  return (
+    <div className="contents [&_button]:min-h-11">
+      <HighRiskActionModal {...props} />
+    </div>
   );
 }

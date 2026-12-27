@@ -30,7 +30,6 @@ export function HighRiskActionModal({
   confirmPhrase,
   onConfirm,
   successMessage = "Action completed.",
-  tall = false,
   children,
 }) {
   const { addToast } = useToast();
@@ -149,11 +148,10 @@ export function HighRiskActionModal({
       </ModalBody>
 
       <ModalFooter>
-        <Button className={tall ? "min-h-11" : ""} variant="secondary" size="md" onClick={handleClose} disabled={submitting}>
+        <Button variant="secondary" size="md" onClick={handleClose} disabled={submitting}>
           Cancel
         </Button>
         <Button
-          className={tall ? "min-h-11" : ""}
           variant={destructive ? "danger" : "primary"}
           size="md"
           onClick={handleConfirm}

@@ -220,10 +220,12 @@ describe("tapping", () => {
   });
   it("the question's own buttons are too, and only for loyalty", () => {
     const panel = source("loyalty/LoyaltyPanel.jsx");
-    assert.equal(panel.match(/<HighRiskActionModal\s+tall\s/g).length, panel.match(/<HighRiskActionModal/g).length);
-    const modal = source("entity/HighRiskActionModal.jsx");
-    assert.match(modal, /tall = false/);
-    assert.equal(modal.match(/className=\{tall \? "min-h-11" : ""\}/g).length, 2);
+    // One wrapper draws the shared question, and it makes every button in it tall.
+    assert.equal(panel.match(/<HighRiskActionModal/g).length, 1);
+    assert.match(panel, /<div className="contents \[&_button\]:min-h-11">\s*<HighRiskActionModal \{\.\.\.props\} \/>/);
+    assert.equal(panel.match(/<TallQuestion/g).length, 2);
+    // The shared question keeps its own size everywhere else.
+    assert.doesNotMatch(source("entity/HighRiskActionModal.jsx"), /min-h-11/);
   });
 });
 

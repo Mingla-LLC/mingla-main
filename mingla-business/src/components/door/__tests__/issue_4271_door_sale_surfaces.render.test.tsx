@@ -44,6 +44,10 @@ let mockTapAvailable = false;
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = { id: "event-1", saleId: "sale-1", code: "K7Q2M9XA" };
 
+jest.mock("../../money/LazyOrderMoney", () => ({
+  // #5022: the server's money lines have their own tests; here the earlier display shows.
+  LazyHostOrderMoney: ({ children }: { children?: React.ReactNode }) => children ?? null,
+}));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), push: mockPush, back: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
