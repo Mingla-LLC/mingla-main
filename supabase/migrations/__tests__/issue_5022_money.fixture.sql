@@ -234,9 +234,12 @@ SELECT g.id, g.brand_id, 'Large', i.currency FROM public.menu_modifier_groups g 
 WHERE g.brand_id IN (public.t50_id('brand'), public.t50_id('brand2'));
 -- One round as the edge functions send it (issue_5022_add_round): p_qty of one
 -- item with one choice, on the sitting p_session. p_more overrides columns.
+-- plpgsql, so it is looked up when a suite calls it: the suites for the first
+-- migrations load this file before the one that creates it.
 CREATE FUNCTION public.t50_add(p_id uuid, p_session uuid, p_item uuid, p_qty integer, p_more jsonb DEFAULT '{}') RETURNS jsonb
-LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $f$
-  SELECT public.issue_5022_add_round(jsonb_build_object('id', p_id, 'session_id', p_session, 'brand_id', m.brand_id, 'venue_id', m.venue_id,
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
+BEGIN
+  RETURN (SELECT public.issue_5022_add_round(jsonb_build_object('id', p_id, 'session_id', p_session, 'brand_id', m.brand_id, 'venue_id', m.venue_id,
       'source', 'staff', 'taken_by_user_id', b.account_id, 'buyer_name', 'Ada', 'pickup_code', lpad((100 + nextval('public.t50_code') % 900)::text, 3, '0'),
       'money_path', 'venue_collected', 'currency', i.currency, 'subtotal_cents', i.price_cents * p_qty, 'list_subtotal_cents', i.price_cents * p_qty,
       'discount_cents', 0, 'service_charge_bps', 0, 'service_charge_cents', 0, 'tip_cents', 0, 'effective_take_rate_bps', 0, 'service_fee_bps', 0,
@@ -249,4 +252,5 @@ LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $f$
         (SELECT x.id FROM public.menu_modifiers x JOIN public.menu_modifier_groups g ON g.id = x.group_id WHERE g.menu_item_id = i.id), 'group_name_at_order', 'Size',
         'modifier_name_at_order', 'Large', 'price_delta_cents', 0, 'currency', i.currency)))))
   FROM public.menu_items i JOIN public.menus m ON m.id = i.menu_id JOIN public.brands b ON b.id = m.brand_id
-  WHERE i.id = p_item $f$;
+  WHERE i.id = p_item);
+END $f$;
