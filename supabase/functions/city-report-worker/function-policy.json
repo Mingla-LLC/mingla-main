@@ -13,7 +13,8 @@
       "ARI_LOCAL_MODEL_ID",
       "CRON_SECRET",
       "GEMINI_API_KEY_ARI",
-      "OPENAI_API_KEY"
+      "OPENAI_API_KEY",
+      "TICKETMASTER_API_KEY"
     ],
     "required_bundle_fields": {},
     "required_top_level": [
