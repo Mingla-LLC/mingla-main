@@ -47,7 +47,7 @@ DECLARE v_brand uuid; l record; v_n integer := 0;
 BEGIN
   SELECT brand_id INTO v_brand FROM public.loyalty_cards WHERE id = p_card_id;
   FOR l IN SELECT DISTINCT ON (p.account_id) p.* FROM public.loyalty_past_checkins(p_card_id) p
-            WHERE NOT EXISTS (SELECT 1 FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND h.account_id = p.account_id AND h.head_start_on IS NOT NULL) ORDER BY p.account_id, p.at DESC LOOP
+            WHERE (SELECT h.head_start_on FROM (SELECT y.card_id, y.head_start_on FROM public.loyalty_holders y WHERE y.account_id = p.account_id OFFSET 0) h WHERE h.card_id = p_card_id) IS NULL ORDER BY p.account_id, p.at DESC LOOP
     CONTINUE WHEN NOT public.loyalty_may_earn(v_brand, l.event_id, l.account_id)
       OR EXISTS (SELECT 1 FROM public.loyalty_head_starts s WHERE s.card_id = p_card_id AND s.fingerprint = ANY (public.loyalty_fingerprints(l.account_id)));
     account_id := l.account_id; came_at := l.at; host_day := public.loyalty_host_day(l.event_id, l.event_date_id, l.booked_start_at, l.at);
@@ -136,7 +136,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE c public.loyalty_cards%ROWTYPE; v_people integer;
 BEGIN
   SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id;
-  SELECT count(DISTINCT r.holder_id) INTO v_people FROM public.loyalty_reward_events e JOIN public.loyalty_rewards r ON r.id = e.reward_id
+  SELECT count(DISTINCT (SELECT r.holder_id FROM public.loyalty_rewards r WHERE r.id = e.reward_id)) INTO v_people FROM public.loyalty_reward_events e
    WHERE e.card_id = c.id AND e.created_at > GREATEST(now() - interval '30 days', c.refusals_from)
      AND (e.kind IN ('refused','missing') OR e.kind = 'lapsed' AND e.event_id IS NOT NULL);
   IF v_people < 3 THEN RETURN; END IF;
@@ -160,7 +160,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE r record; v_card uuid;
 BEGIN
   FOR r IN UPDATE public.loyalty_rewards SET held_until = NULL, held_event_id = NULL,
-             state = CASE WHEN points_price IS NOT NULL THEN 'released' WHEN NOT public.loyalty_still_open(expires_at, (SELECT c.brand_id FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id WHERE h.id = p_holder_id)) THEN 'expired' ELSE 'ready' END
+             state = CASE WHEN points_price IS NOT NULL THEN 'released' WHEN NOT public.loyalty_still_open(expires_at, (SELECT c.brand_id FROM public.loyalty_cards c WHERE c.id = (SELECT h.card_id FROM public.loyalty_holders h WHERE h.id = p_holder_id))) THEN 'expired' ELSE 'ready' END
             WHERE holder_id = p_holder_id AND state = 'held' AND held_until <= now()
             RETURNING id, balance_id, (SELECT o.held_event_id FROM public.loyalty_rewards o WHERE o.id = loyalty_rewards.id) AS event_id,
               (SELECT o.held_until FROM public.loyalty_rewards o WHERE o.id = loyalty_rewards.id) AS ran_out_at LOOP
@@ -185,8 +185,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE r record;
 BEGIN
   FOR r IN UPDATE public.loyalty_rewards x SET state = 'released', held_until = NULL, held_event_id = NULL
-             FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id
-            WHERE b.id = NEW.balance_id AND x.balance_id = b.id AND x.state = 'held' AND x.held_until > now() AND x.points_price > b.amount
+             FROM public.loyalty_balances b CROSS JOIN LATERAL (SELECT y.account_id, y.card_id FROM public.loyalty_holders y WHERE y.id = b.holder_id OFFSET 0) h
+            WHERE b.id = NEW.balance_id AND x.id = ANY (ARRAY(SELECT y.id FROM public.loyalty_rewards y WHERE y.balance_id = NEW.balance_id)) AND x.state = 'held' AND x.held_until > now() AND x.points_price > b.amount
             RETURNING x.id, h.account_id, h.card_id, GREATEST(b.amount, 0) AS have LOOP
     INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (r.id, r.card_id, 'points_taken_back');
     PERFORM public.loyalty_say(r.account_id, r.card_id, 'points_taken_back', r.id::text, 'Your reward isn’t waiting',
@@ -216,7 +216,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
            'reason', CASE x.kind WHEN 'points_taken_back' THEN x.kind END, 'at', x.created_at) END
     -- One that ran out without being tidied away ended when its time was up.
     FROM (SELECT CASE WHEN e.kind = 'held' AND r.state = 'held' AND r.held_until <= now() THEN 'lapsed' ELSE e.kind END AS kind,
-                 CASE WHEN e.kind = 'held' AND r.state = 'held' AND r.held_until <= now() THEN r.held_until ELSE e.created_at END AS created_at, r.id AS reward_id, r.reward->>'title' AS title FROM public.loyalty_rewards r JOIN public.loyalty_reward_events e ON e.reward_id = r.id
+                 CASE WHEN e.kind = 'held' AND r.state = 'held' AND r.held_until <= now() THEN r.held_until ELSE e.created_at END AS created_at, r.id AS reward_id, r.reward->>'title' AS title FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT * FROM public.loyalty_reward_events y WHERE y.reward_id = r.id OFFSET 0) e
            WHERE r.holder_id = p_holder_id AND (p_reward_id IS NULL OR r.id = p_reward_id) AND e.kind IN ('held','given','refused','lapsed','undone','upheld','points_taken_back') ORDER BY e.id DESC LIMIT 1) x
 $fn$;
 
@@ -225,7 +225,7 @@ $fn$;
 CREATE FUNCTION public.loyalty_reward_ends_on(p_reward_id uuid) RETURNS date
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT CASE WHEN r.state IN ('ready','held') THEN public.loyalty_last_on(c.brand_id, r.expires_at) ELSE (r.expires_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date END
-    FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id WHERE r.id = p_reward_id
+    FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT y.id, y.card_id, y.account_id FROM public.loyalty_holders y WHERE y.id = r.holder_id OFFSET 0) h JOIN public.loyalty_cards c ON c.id = h.card_id WHERE r.id = p_reward_id
 $fn$;
 
 -- The day it was given: the day that event began, or the host's day without one.
@@ -233,7 +233,7 @@ CREATE FUNCTION public.loyalty_used_on(p_reward_id uuid) RETURNS date
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT CASE WHEN r.used_at IS NULL THEN NULL WHEN EXISTS (SELECT 1 FROM public.events e WHERE e.id = r.event_id) THEN public.loyalty_host_day(r.event_id, NULL, NULL, r.used_at)
          ELSE (r.used_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date END
-    FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id WHERE r.id = p_reward_id
+    FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT y.id, y.card_id, y.account_id FROM public.loyalty_holders y WHERE y.id = r.holder_id OFFSET 0) h JOIN public.loyalty_cards c ON c.id = h.card_id WHERE r.id = p_reward_id
 $fn$;
 
 -- What a reward is at this moment. A hold that has run out is over by the clock,
@@ -262,7 +262,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
                  CASE WHEN c.clock_stopped_since IS NOT NULL THEN 'clock_stopped'
                       WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards o WHERE o.holder_id = h.id AND o.state = 'held' AND o.held_until > now()) THEN 'already_held'
                       WHEN r.promise->'blackoutDays' ? t.today::text THEN 'blackout' END AS reason
-            FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id
+            FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT y.id, y.card_id, y.account_id FROM public.loyalty_holders y WHERE y.id = r.holder_id OFFSET 0) h JOIN public.loyalty_cards c ON c.id = h.card_id
             CROSS JOIN LATERAL (SELECT public.loyalty_reward_now(r) AS state) n CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date AS today) t
            WHERE r.id = p_reward_id) x
 $fn$;
@@ -275,7 +275,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
     'heldUntil', CASE WHEN u.state = 'held' THEN r.held_until END, 'usedOn', public.loyalty_used_on(r.id), 'usedAt', r.used_at,
     'canSayMissing', r.state = 'used' AND r.missing_at IS NULL AND r.used_at > now() - interval '7 days',
     'lastHold', public.loyalty_last_hold(r.holder_id, r.id))
-    FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id JOIN public.loyalty_cards c ON c.id = h.card_id CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
+    FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT y.id, y.card_id, y.account_id FROM public.loyalty_holders y WHERE y.id = r.holder_id OFFSET 0) h JOIN public.loyalty_cards c ON c.id = h.card_id CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
     CROSS JOIN LATERAL (SELECT public.loyalty_timezone(c.brand_id) AS zone, public.loyalty_reward_ends_on(r.id) AS ends_on) d WHERE r.id = p_reward_id
 $fn$;
 
@@ -290,7 +290,8 @@ BEGIN
   PERFORM public.loyalty_lock_account(v_user);
   SELECT x.* INTO h FROM public.loyalty_holders x WHERE x.account_id = v_user AND x.id = COALESCE(
     (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = p_reward_id),
-    (SELECT y.holder_id FROM public.loyalty_balances y JOIN public.loyalty_holders z ON z.id = y.holder_id AND z.account_id = v_user WHERE y.program_id = p_program_id AND p_reward_id IS NULL))
+    (SELECT z.id FROM (SELECT y.id FROM public.loyalty_holders y WHERE y.account_id = v_user OFFSET 0) z
+      WHERE p_reward_id IS NULL AND EXISTS (SELECT 1 FROM public.loyalty_balances y WHERE y.holder_id = z.id AND y.program_id = p_program_id OFFSET 0)))
     FOR UPDATE;
   IF NOT FOUND THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
@@ -307,7 +308,7 @@ BEGIN
     PERFORM public.loyalty_refuse('already_held');
   END IF;
   -- Where they are, if they were checked in to something here today.
-  SELECT s.event_id INTO v_event FROM public.loyalty_sources s JOIN public.loyalty_visits y ON y.id = s.visit_id
+  SELECT s.event_id INTO v_event FROM public.loyalty_visits y CROSS JOIN LATERAL (SELECT * FROM public.loyalty_sources z WHERE z.visit_id = y.id OFFSET 0) s
    WHERE y.holder_id = h.id AND s.stands AND s.checked_in_at > now() - interval '12 hours' AND s.event_id IS NOT NULL ORDER BY s.checked_in_at DESC LIMIT 1;
 
   IF p_reward_id IS NOT NULL THEN
@@ -344,7 +345,7 @@ DECLARE v_user uuid := auth.uid(); h public.loyalty_holders%ROWTYPE; r public.lo
 BEGIN
   IF v_user IS NULL THEN PERFORM public.loyalty_refuse('not_signed_in'); END IF;
   PERFORM public.loyalty_lock_account(v_user);
-  SELECT x.* INTO h FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id AND y.id = p_reward_id WHERE x.account_id = v_user FOR UPDATE OF x;
+  SELECT x.* INTO h FROM public.loyalty_holders x WHERE x.id = (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = p_reward_id) AND x.account_id = v_user FOR UPDATE;
   IF NOT FOUND OR NOT public.loyalty_serving((SELECT brand_id FROM public.loyalty_cards WHERE id = h.card_id)) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   SELECT * INTO r FROM public.loyalty_rewards WHERE id = p_reward_id FOR UPDATE;
   IF r.missing_at IS NOT NULL THEN PERFORM public.loyalty_refuse('already_answered'); END IF;
@@ -397,8 +398,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
       OR EXISTS (SELECT 1 FROM public.event_rsvps r WHERE r.event_id = p_event_id AND r.user_id = p_account_id AND r.rsvp_status = 'going')
       OR EXISTS (SELECT 1 FROM public.event_rsvps r JOIN public.event_rsvp_guests x ON x.rsvp_id = r.id AND x.claimed_at IS NOT NULL
                   WHERE r.event_id = p_event_id AND x.matched_user_id = p_account_id)
-      OR EXISTS (SELECT 1 FROM public.loyalty_sources s JOIN public.loyalty_visits v ON v.id = s.visit_id JOIN public.loyalty_holders h ON h.id = v.holder_id
-                  WHERE s.event_id = p_event_id AND s.stands AND h.account_id = p_account_id)
+      OR EXISTS (SELECT 1 FROM public.loyalty_holders h CROSS JOIN LATERAL (SELECT y.id FROM public.loyalty_visits y WHERE y.holder_id = h.id OFFSET 0) v
+                  WHERE h.account_id = p_account_id AND EXISTS (SELECT 1 FROM (SELECT y.event_id, y.stands FROM public.loyalty_sources y WHERE y.visit_id = v.id OFFSET 0) s WHERE s.event_id = p_event_id AND s.stands))
 $fn$;
 
 CREATE FUNCTION public.loyalty_door_view(p_event_id uuid, p_account_id uuid, p_working boolean) RETURNS jsonb
@@ -413,11 +414,11 @@ BEGIN
   IF p_account_id IS NULL THEN
     RETURN jsonb_build_object('state', 'no_account', 'name', NULL, 'lines', '[]'::jsonb, 'programs', '[]'::jsonb, 'rewards', '[]'::jsonb, 'now', now());
   END IF;
-  SELECT * INTO h FROM public.loyalty_holders WHERE card_id = c.id AND account_id = p_account_id;
+  SELECT * INTO h FROM (SELECT y.* FROM public.loyalty_holders y WHERE y.account_id = p_account_id OFFSET 0) mine WHERE mine.card_id = c.id;
   FOR x IN SELECT g.id, g.kind, b.id AS balance_id, b.amount, b.round, b.promise, v.host_day, v.id AS visit_id, v.stamp_on, n.rewards
              FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN public.loyalty_program_versions n ON n.id = CASE WHEN g.kind = 'points' THEN public.loyalty_version_for(g.id, p_event_id) ELSE public.loyalty_version_now(g.id) END
-             LEFT JOIN LATERAL (SELECT y.* FROM public.loyalty_visits y JOIN public.loyalty_sources s ON s.visit_id = y.id AND s.event_id = p_event_id AND s.stands
-                                 WHERE y.holder_id = b.holder_id AND y.program_id = g.id ORDER BY y.host_day DESC LIMIT 1) v ON true
+             LEFT JOIN LATERAL (SELECT y.* FROM public.loyalty_visits y WHERE y.holder_id = b.holder_id AND y.program_id = g.id
+                                   AND EXISTS (SELECT 1 FROM (SELECT z.event_id, z.stands FROM public.loyalty_sources z WHERE z.visit_id = y.id OFFSET 0) s WHERE s.event_id = p_event_id AND s.stands) ORDER BY y.host_day DESC LIMIT 1) v ON true
             WHERE b.holder_id = h.id AND g.stage <> 'closed' ORDER BY g.kind DESC LOOP
     IF x.kind = 'visits' THEN
       v_need := (x.promise->>'visitsNeeded')::bigint; v_have := GREATEST(x.amount, 0); v_added := CASE WHEN x.stamp_on THEN 1 ELSE 0 END;
@@ -425,7 +426,7 @@ BEGIN
         -- The stamp that filled a round still reads "6 of 6".
         SELECT (r.promise->>'visitsNeeded')::bigint INTO v_added FROM public.loyalty_rewards r
          WHERE r.balance_id = x.balance_id AND r.round = x.round - 1 AND x.amount = 0 AND r.state <> 'taken_back'
-           AND EXISTS (SELECT 1 FROM public.loyalty_entries t JOIN public.loyalty_sources s ON s.id = t.source_id WHERE t.balance_id = x.balance_id AND t.kind = 'stamp' AND t.round = r.round AND s.visit_id = x.visit_id);
+           AND EXISTS (SELECT 1 FROM public.loyalty_entries t WHERE t.balance_id = x.balance_id AND t.kind = 'stamp' AND t.round = r.round AND (SELECT s.visit_id FROM public.loyalty_sources s WHERE s.id = t.source_id) = x.visit_id);
         IF v_added IS NOT NULL THEN v_have := v_added; v_need := v_added; END IF;
         v_added := 1;
         v_lines := v_lines || format('Stamp %s of %s', v_have, v_need);
@@ -474,7 +475,7 @@ BEGIN
   END LOOP;
   IF NOT v_found THEN PERFORM public.loyalty_refuse('not_here'); END IF;
   PERFORM public.loyalty_settle_holds();
-  SELECT h.id INTO v_holder FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id WHERE c.brand_id = v_brand AND h.account_id = v_account;
+  SELECT h.id INTO v_holder FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_account OFFSET 0) h WHERE h.card_id = (SELECT c.id FROM public.loyalty_cards c WHERE c.brand_id = v_brand);
   IF v_holder IS NOT NULL THEN
     PERFORM public.loyalty_lock_account(v_account);
     PERFORM 1 FROM public.loyalty_holders WHERE id = v_holder FOR UPDATE;
@@ -495,10 +496,10 @@ BEGIN
   PERFORM public.loyalty_must_give(p_event_id);
   SELECT brand_id INTO v_brand FROM public.events WHERE id = p_event_id;
   -- One at a time per guest: two taps at once cannot both work.
-  PERFORM public.loyalty_lock_account((SELECT x.account_id FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id AND y.id = p_reward_id
-    JOIN public.loyalty_cards k ON k.id = x.card_id AND k.brand_id = v_brand));
-  SELECT x.* INTO h FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id AND y.id = p_reward_id
-    JOIN public.loyalty_cards k ON k.id = x.card_id AND k.brand_id = v_brand FOR UPDATE OF x;
+  PERFORM public.loyalty_lock_account((SELECT x.account_id FROM public.loyalty_holders x WHERE x.id = (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = p_reward_id)
+    AND x.card_id = (SELECT k.id FROM public.loyalty_cards k WHERE k.brand_id = v_brand)));
+  SELECT x.* INTO h FROM public.loyalty_holders x WHERE x.id = (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = p_reward_id)
+    AND x.card_id = (SELECT k.id FROM public.loyalty_cards k WHERE k.brand_id = v_brand) FOR UPDATE;
   IF NOT FOUND OR NOT public.loyalty_serving(v_brand) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   IF h.account_id = v_user THEN PERFORM public.loyalty_refuse('own_card'); END IF;
   IF NOT public.loyalty_is_here(p_event_id, h.account_id) THEN PERFORM public.loyalty_refuse('not_here'); END IF;

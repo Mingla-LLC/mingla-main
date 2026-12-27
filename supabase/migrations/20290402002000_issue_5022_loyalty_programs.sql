@@ -156,23 +156,27 @@ END $fn$;
 -- ── Messages ────────────────────────────────────────────────────────────────
 -- Writes a message once. Sending is not connected here: the sender reads
 -- loyalty_messages_next. private_body leaves the host's name out, for a lock
--- screen. A guest who blocked the host hears nothing.
+-- screen. A guest who blocked the host hears nothing. That their card is about
+-- to go quiet is only noted, as already dealt with, so it ends on the same day as
+-- anyone's; if they take the block back before then, it is sent.
 CREATE FUNCTION public.loyalty_say(p_account_id uuid, p_card_id uuid, p_kind text, p_about text, p_title text, p_body text,
   p_private text, p_channels text[] DEFAULT ARRAY['push'], p_data jsonb DEFAULT '{}', p_promo boolean DEFAULT false,
   p_send_after timestamptz DEFAULT now()) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
-  INSERT INTO public.loyalty_messages(account_id, card_id, kind, about, app, target, channels, promo, title, body, private_body, data, send_after)
-  SELECT p_account_id, p_card_id, p_kind, p_about, 'explorer', 'loyalty_card', p_channels, p_promo, p_title, p_body, p_private,
-         jsonb_build_object('cardId', c.id, 'brandId', c.brand_id) || p_data, p_send_after
+  INSERT INTO public.loyalty_messages(account_id, card_id, kind, about, app, target, channels, promo, title, body, private_body, data, send_after, sent_at)
+  SELECT p_account_id, p_card_id, p_kind, p_about, 'explorer', 'loyalty_card', CASE WHEN n.blocked THEN '{}' ELSE p_channels END, p_promo, p_title, p_body, p_private,
+         jsonb_build_object('cardId', c.id, 'brandId', c.brand_id) || p_data, p_send_after, CASE WHEN n.blocked THEN now() END
     FROM auth.users u CROSS JOIN public.loyalty_cards c LEFT JOIN public.brands b ON b.id = c.brand_id
-   WHERE u.id = p_account_id AND c.id = p_card_id
-     AND NOT EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id)
+   CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id) AS blocked) n
+   WHERE u.id = p_account_id AND c.id = p_card_id AND (NOT n.blocked OR p_kind = 'quiet_warning')
   -- An account being deleted right now is waited for, and then hears nothing.
   FOR KEY SHARE OF u
   -- Two tickets worked out one after the other are still one message.
-  ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body
-   WHERE public.loyalty_messages.sent_at IS NULL AND EXCLUDED.kind IN ('stamp_added','points_added');
+  ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, channels = EXCLUDED.channels, sent_at = EXCLUDED.sent_at,
+         send_after = CASE WHEN public.loyalty_messages.sent_at IS NULL THEN public.loyalty_messages.send_after ELSE EXCLUDED.send_after END
+   WHERE public.loyalty_messages.sent_at IS NULL AND EXCLUDED.kind IN ('stamp_added','points_added')
+      OR public.loyalty_messages.channels = '{}' AND EXCLUDED.channels <> '{}';
 END $fn$;
 
 -- To the brand's owner and its own admins.
@@ -194,7 +198,7 @@ $fn$;
 CREATE FUNCTION public.loyalty_tell_holders(p_program_id uuid, p_kind text, p_about text, p_title text, p_body text, p_private text) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT public.loyalty_say(h.account_id, h.card_id, p_kind, p_about, p_title, p_body, p_private, ARRAY['push','email'], jsonb_build_object('programId', p_program_id))
-    FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = p_program_id
+    FROM public.loyalty_balances b CROSS JOIN LATERAL (SELECT y.account_id, y.card_id FROM public.loyalty_holders y WHERE y.id = b.holder_id OFFSET 0) h WHERE b.program_id = p_program_id
      AND (p_kind <> 'closing_cancelled' OR EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.account_id = h.account_id AND m.kind IN ('closing','closing_30_days','closing_7_days') AND m.about = p_about))
 $fn$;
 
@@ -374,7 +378,7 @@ BEGIN
         -- Everyone partway keeps their deal, with only the better parts added, on
         -- the newest round they have begun. An earlier round that undone check-ins
         -- opened again stays on its own deal, so putting them back changes nothing.
-        PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id JOIN public.loyalty_balances q ON q.holder_id = h.id AND q.program_id = g.id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
+        PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.id = ANY (ARRAY(SELECT q.holder_id FROM public.loyalty_balances q WHERE q.program_id = g.id)) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
         FOR x IN SELECT DISTINCT COALESCE(ahead->-1, promise) AS promise FROM public.loyalty_balances WHERE program_id = g.id LOOP
           v_merged := public.loyalty_compare(x.promise, v_deal, g.currency)->'merged';
           CONTINUE WHEN v_merged = x.promise;
@@ -470,7 +474,7 @@ BEGIN
          new_people_until = COALESCE(new_people_until, now()), lock_version = lock_version + 1, updated_at = now()
    WHERE id = g.id;
   IF NOT v_held THEN PERFORM public.loyalty_end_requests(g.card_id); RETURN; END IF;
-  PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id JOIN public.loyalty_balances q ON q.holder_id = h.id AND q.program_id = g.id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
+  PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.id = ANY (ARRAY(SELECT q.holder_id FROM public.loyalty_balances q WHERE q.program_id = g.id)) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
   -- Never before the program's last day to use.
   UPDATE public.loyalty_rewards SET expires_at = now() + interval '180 days', first_ends_at = now() + interval '180 days'
    WHERE program_id = g.id AND state IN ('ready','held') AND expires_at < now() + interval '180 days';
@@ -479,35 +483,50 @@ END $fn$;
 
 -- "Lantern Room's visits program ends Mar 24. You need 2 more visits." Someone
 -- whose visits can't add to it, the same rule as their card, is told only about
--- a reward they already have, with its last day, and otherwise nothing.
+-- a reward they already have, with the last day it can be used, and otherwise
+-- nothing. How far there is to go is left out while nothing that counts is still
+-- to come, and the day while every one left is a day off: then only that it ends.
 CREATE FUNCTION public.loyalty_tell_closing(p_program_id uuid, p_kind text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE g public.loyalty_programs%ROWTYPE; c public.loyalty_cards%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; x record; v_may uuid[]; v_starts text; v_more text; v_short bigint; v_use date;
+DECLARE g public.loyalty_programs%ROWTYPE; c public.loyalty_cards%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; x record; v_may uuid[]; v_starts text; v_more text; v_short bigint; v_use date; v_today date; v_counts jsonb; v_asked jsonb; v_ahead boolean;
 BEGIN
   SELECT * INTO g FROM public.loyalty_programs WHERE id = p_program_id AND stage = 'closing';
   IF NOT FOUND THEN RETURN; END IF;
   SELECT * INTO c FROM public.loyalty_cards WHERE id = g.card_id;
   SELECT * INTO v FROM public.loyalty_program_versions WHERE id = g.live_version_id;
   v_starts := format('%s’s %s program ends %s. ', c.brand_name, g.kind, public.loyalty_day_words(public.loyalty_last_on(c.brand_id, g.last_earn_at)));
-  v_may := ARRAY(SELECT public.loyalty_who_may_earn(c.brand_id, NULL, ARRAY(SELECT h.account_id FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = g.id)));
-  FOR x IN SELECT h.id, h.account_id, b.amount, b.promise FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = g.id ORDER BY h.id LOOP
+  v_today := (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date;
+  v_may := ARRAY(SELECT public.loyalty_who_may_earn(c.brand_id, NULL, ARRAY(SELECT (SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = b.holder_id) FROM public.loyalty_balances b WHERE b.program_id = g.id)));
+  FOR x IN SELECT b.holder_id AS id, (SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = b.holder_id) AS account_id, b.amount, b.promise, b.ahead FROM public.loyalty_balances b WHERE b.program_id = g.id ORDER BY b.holder_id LOOP
     IF x.account_id = ANY (v_may) AND public.loyalty_event_earns(g, c.brand_id, x.id, NULL) THEN
       v_short := CASE g.kind WHEN 'visits' THEN (x.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END - GREATEST(x.amount, 0);
       v_more := CASE WHEN v_short <= 0 THEN 'You have enough for a reward.'
         WHEN g.kind = 'visits' THEN format('You need %s.', public.loyalty_count(v_short, 'more visit', 'more visits'))
         ELSE format('You need %s.', public.loyalty_count(v_short, 'more point', 'more points')) END;
-    ELSE
-      IF g.kind = 'visits' THEN
-        SELECT min(public.loyalty_reward_ends_on(r.id)) INTO v_use FROM public.loyalty_rewards r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u WHERE r.holder_id = x.id AND r.program_id = g.id AND r.state IN ('ready','held') AND u.state IN ('ready','held');
-      ELSE
-        v_use := CASE WHEN x.amount >= (SELECT public.loyalty_low_price(n.rewards) FROM public.loyalty_program_versions n WHERE n.id = public.loyalty_version_for(g.id, NULL, x.account_id))
-          AND public.loyalty_still_open(g.last_use_at, c.brand_id, NULL, x.account_id) THEN public.loyalty_last_on(c.brand_id, g.last_use_at) END;
+      -- Most hold the same deal, so it is looked up once.
+      v_counts := CASE g.kind WHEN 'visits' THEN jsonb_build_array(x.promise->'counts', x.ahead->-1->'counts') ELSE jsonb_build_array(v.counts) END;
+      IF v_counts IS DISTINCT FROM v_asked THEN
+        v_asked := v_counts;
+        v_ahead := EXISTS (SELECT 1 FROM jsonb_array_elements(v_counts) y WHERE (y.value->>'all')::boolean
+          OR public.loyalty_anything_on(c.brand_id, y.value, now(), g.last_earn_at, public.loyalty_last_on(c.brand_id, g.last_earn_at), true));
       END IF;
-      CONTINUE WHEN v_use IS NULL;
+      IF v_short > 0 AND NOT v_ahead THEN v_more := ''; END IF;
+    ELSE
+      -- The last day that isn't a day off, of the reward that ends first.
+      SELECT q.use_by INTO v_use FROM (
+        SELECT public.loyalty_reward_ends_on(r.id) AS ends, COALESCE(NULLIF(r.promise->'blackoutDays', 'null'), '[]') AS off FROM public.loyalty_rewards r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
+         WHERE g.kind = 'visits' AND r.holder_id = x.id AND r.program_id = g.id AND r.state IN ('ready','held') AND u.state IN ('ready','held')
+        UNION ALL
+        SELECT public.loyalty_last_on(c.brand_id, g.last_use_at), to_jsonb(n.blackout_days) FROM public.loyalty_program_versions n
+         WHERE g.kind = 'points' AND n.id = public.loyalty_version_for(g.id, NULL, x.account_id) AND x.amount >= public.loyalty_low_price(n.rewards) AND public.loyalty_still_open(g.last_use_at, c.brand_id, NULL, x.account_id)) r
+        CROSS JOIN LATERAL (SELECT max(d.day::date) AS use_by FROM generate_series(LEAST(v_today, r.ends)::timestamp, r.ends::timestamp, interval '1 day') d(day) WHERE NOT r.off ? d.day::date::text) q
+       ORDER BY q.use_by LIMIT 1;
+      CONTINUE WHEN NOT FOUND;
       v_more := format(CASE g.kind WHEN 'visits' THEN 'You have a reward. Use it by %s.' ELSE 'You have enough for a reward. Use it by %s.' END, public.loyalty_day_words(v_use));
+      IF v_use IS NULL THEN v_more := ''; END IF;
     END IF;
     PERFORM public.loyalty_say(x.account_id, c.id, p_kind, g.id::text || ':' || g.closing_at::date,
-      CASE g.kind WHEN 'visits' THEN 'Your visits program is ending' ELSE 'Your points are ending' END, v_starts || v_more,
+      CASE g.kind WHEN 'visits' THEN 'Your visits program is ending' ELSE 'Your points are ending' END, rtrim(v_starts || v_more),
       'A program on one of your loyalty cards is ending.', ARRAY['push','email'], jsonb_build_object('programId', g.id));
   END LOOP;
 END $fn$;

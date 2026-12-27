@@ -40,8 +40,8 @@ BEGIN
    WHERE card_id = p_card_id AND stage = 'closing' AND last_use_at >= v_from;
   -- A change still starts at midnight, never sooner than the notice it was given.
   UPDATE public.loyalty_program_versions v SET starts_at = public.loyalty_day_end(v.starts_at + p_gap - interval '1 microsecond', v_zone) + interval '1 microsecond' FROM public.loyalty_programs g WHERE g.id = v.program_id AND g.card_id = p_card_id AND v.status = 'waiting' AND v.starts_at > p_from;
-  UPDATE public.loyalty_rewards r SET expires_at = public.loyalty_day_end(r.expires_at, v_zone) + p_gap, first_ends_at = public.loyalty_day_end(r.first_ends_at, v_zone) + p_gap FROM public.loyalty_holders h
-   WHERE h.id = r.holder_id AND h.card_id = p_card_id AND r.state IN ('ready','held') AND r.expires_at >= v_from;
+  UPDATE public.loyalty_rewards r SET expires_at = public.loyalty_day_end(r.expires_at, v_zone) + p_gap, first_ends_at = public.loyalty_day_end(r.first_ends_at, v_zone) + p_gap
+   WHERE (SELECT h.card_id FROM public.loyalty_holders h WHERE h.id = r.holder_id) = p_card_id AND r.state IN ('ready','held') AND r.expires_at >= v_from;
   UPDATE public.loyalty_holders SET quiet_extra_days = quiet_extra_days + ceil(extract(epoch FROM p_gap) / 86400)::integer WHERE card_id = p_card_id;
 END $fn$;
 
@@ -139,9 +139,9 @@ BEGIN
     FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id JOIN public.loyalty_holders h ON h.card_id = c.id
    WHERE c.brand_id = p_brand_id AND c.host_left_at IS NULL AND g.stage IN ('live','stopped','closing')
      AND (g.last_use_at IS NULL OR g.last_use_at >= v_from)
-     AND (EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id AND b.amount > 0)
+     AND (EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id AND b.amount > 0 OFFSET 0)
        OR EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.program_id = g.id AND r.state IN ('ready','held')
-                     AND r.expires_at >= v_from));
+                     AND r.expires_at >= v_from OFFSET 0));
   IF COALESCE(v_people, 0) = 0 THEN RETURN NULL; END IF;
   v_day := public.loyalty_last_on(p_brand_id, v_last);
   RETURN jsonb_build_object('code', 'loyalty_collecting', 'count', v_people, 'last_use_on', v_day, 'closing', NOT v_open,
@@ -284,12 +284,13 @@ CREATE TRIGGER loyalty_note_brand_left AFTER UPDATE OF deleted_at ON public.bran
 
 -- ── What time does ──────────────────────────────────────────────────────────
 -- Is anything on, between two moments, that this program would count? With
--- p_last_day, also anything whose own day is that day or before.
-CREATE FUNCTION public.loyalty_anything_on(p_brand_id uuid, p_counts jsonb, p_from timestamptz, p_to timestamptz, p_last_day date DEFAULT NULL) RETURNS boolean
+-- p_last_day, also anything whose own day is that day or before. With p_running,
+-- also what began before then and isn't over.
+CREATE FUNCTION public.loyalty_anything_on(p_brand_id uuid, p_counts jsonb, p_from timestamptz, p_to timestamptz, p_last_day date DEFAULT NULL, p_running boolean DEFAULT false) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT EXISTS (SELECT 1 FROM public.events e JOIN public.event_dates d ON d.event_id = e.id
     WHERE e.brand_id = p_brand_id AND e.event_type <> 'trip' AND e.deleted_at IS NULL AND e.status NOT IN ('draft','cancelled') AND d.status <> 'cancelled'
-      AND d.start_at >= p_from AND d.start_at < p_to + CASE WHEN p_last_day IS NULL THEN interval '0' ELSE interval '3 days' END
+      AND (d.start_at >= p_from OR p_running AND d.end_at > p_from) AND d.start_at < p_to + CASE WHEN p_last_day IS NULL THEN interval '0' ELSE interval '3 days' END
       AND (d.start_at < p_to OR public.loyalty_host_day(e.id, d.id, NULL, d.start_at) <= p_last_day)
       AND (public.loyalty_counts(p_counts, e.id, NULL) OR EXISTS (SELECT 1 FROM public.ticket_types t WHERE t.event_id = e.id AND p_counts->'ticketTypeIds' ? t.id::text)))
 $fn$;
@@ -350,7 +351,8 @@ BEGIN
         v_counts := public.loyalty_deal(g.live_version_id)->'counts';
         FOR x IN SELECT b.id, b.amount, b.round, CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE v_low END AS need,
                         CASE WHEN g.kind = 'visits' THEN b.promise->'counts' ELSE v_counts END AS counts
-                   FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id JOIN auth.users u ON u.id = h.account_id WHERE b.program_id = g.id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
+                   FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id CROSS JOIN LATERAL (SELECT y.id, y.amount, y.round, y.promise FROM public.loyalty_balances y WHERE y.holder_id = h.id AND y.program_id = g.id OFFSET 0) b
+                  WHERE h.id = ANY (ARRAY(SELECT y.holder_id FROM public.loyalty_balances y WHERE y.program_id = g.id)) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
           CONTINUE WHEN x.amount <= 0 OR x.amount >= x.need OR x.amount * 2 < x.need OR public.loyalty_anything_on(c.brand_id, x.counts, g.closing_at, g.last_earn_at, (g.last_earn_at AT TIME ZONE v_zone)::date);
           INSERT INTO public.loyalty_entries(balance_id, amount, kind, round, reason) VALUES (x.id, x.need - x.amount, 'topped_up', x.round, 'Nothing was on before the program ended');
           IF g.kind = 'visits' THEN PERFORM public.loyalty_settle_rounds(x.id); END IF;
@@ -365,31 +367,35 @@ BEGIN
 
   -- Holds that ran out, and rewards that ended.
   FOR x IN SELECT h.id FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.card_id = c.id AND EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id
-      AND (r.state = 'held' AND r.held_until <= now() OR r.state = 'ready' AND r.expires_at < v_from)) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
+      AND (r.state = 'held' AND r.held_until <= now() OR r.state = 'ready' AND r.expires_at < v_from) OFFSET 0) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
     PERFORM public.loyalty_free_holds(x.id);
   END LOOP;
   IF c.host_left_at IS NULL THEN PERFORM public.loyalty_check_refusals(c.id); END IF;
-  WITH ended AS (UPDATE public.loyalty_rewards r SET state = 'expired' FROM public.loyalty_holders h
-                  WHERE h.id = r.holder_id AND h.card_id = c.id AND r.state = 'ready' AND r.expires_at < v_from RETURNING r.id)
+  WITH ended AS (UPDATE public.loyalty_rewards r SET state = 'expired'
+                  WHERE (SELECT h.card_id FROM public.loyalty_holders h WHERE h.id = r.holder_id) = c.id AND r.state = 'ready' AND r.expires_at < v_from RETURNING r.id)
   INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) SELECT id, c.id, 'expired' FROM ended;
   IF c.host_left_at IS NOT NULL THEN RETURN; END IF;
   PERFORM public.loyalty_say(h.account_id, c.id, 'reward_ending', r.id::text, 'Your reward ends soon', format('Ends %s: %s.',
       CASE WHEN n.days = 0 THEN 'today' ELSE 'in ' || public.loyalty_count(n.days, 'day', 'days') END, public.loyalty_mid(r.reward->>'title')),
       'A reward on one of your loyalty cards ends soon.', ARRAY['push','email'], jsonb_build_object('rewardId', r.id), true)
-    FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id CROSS JOIN LATERAL (SELECT (r.expires_at AT TIME ZONE v_zone)::date - v_today AS days) n
+    FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT y.id, y.card_id, y.account_id FROM public.loyalty_holders y WHERE y.id = r.holder_id OFFSET 0) h CROSS JOIN LATERAL (SELECT (r.expires_at AT TIME ZONE v_zone)::date - v_today AS days) n
    WHERE h.card_id = c.id AND r.state = 'ready' AND r.expires_at >= v_day AND r.expires_at < (v_today + 8)::timestamp AT TIME ZONE v_zone;
 
   -- Twelve months without a visit: a warning a month before, then stamps and
   -- points lapse. Rewards already earned keep their own date.
   FOR x IN SELECT h.id, h.account_id, public.loyalty_quiet_end(h) AS ends FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.card_id = c.id AND public.loyalty_quiet_end(h) <= v_today + 31
-             AND EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = h.id AND b.amount > 0) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
+             AND EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = h.id AND b.amount > 0 OFFSET 0) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
     -- Never before that day is over, nor without a warning at least a week old.
     IF x.ends >= (v_from AT TIME ZONE v_zone)::date OR NOT EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.account_id = x.account_id AND m.kind = 'quiet_warning'
         AND m.about = c.id::text || ':' || x.ends AND (m.created_at AT TIME ZONE v_zone)::date + 7 < (v_from AT TIME ZONE v_zone)::date) THEN
-      -- One visit that counts on any program keeps the whole card. Where none would, up to that day, only the day is said, and never why.
-      v_ends := GREATEST(x.ends, v_today + 7);
+      -- One visit that counts on any program keeps the whole card. Where none would, or nothing that counts is on up to that day, only the day is said, and never why.
+      -- Someone who had the host blocked when it was due is told late, and it ends no later.
+      v_ends := GREATEST(x.ends, COALESCE((SELECT (m.created_at AT TIME ZONE v_zone)::date FROM public.loyalty_messages m WHERE m.account_id = x.account_id AND m.kind = 'quiet_warning' AND m.about = c.id::text || ':' || x.ends), v_today) + 7);
       v_keeps := public.loyalty_may_earn(c.brand_id, NULL, x.account_id) AND EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id
-        AND public.loyalty_event_earns(p, c.brand_id, x.id, NULL) AND (p.last_earn_at IS NULL OR public.loyalty_last_on(c.brand_id, p.last_earn_at) >= v_ends));
+        AND public.loyalty_event_earns(p, c.brand_id, x.id, NULL) AND (p.last_earn_at IS NULL OR public.loyalty_last_on(c.brand_id, p.last_earn_at) >= v_ends)
+        AND EXISTS (SELECT 1 FROM (SELECT public.loyalty_deal(public.loyalty_version_now(p.id))->'counts' AS counts) d
+          LEFT JOIN public.loyalty_balances b ON b.holder_id = x.id AND b.program_id = p.id AND p.kind = 'visits' CROSS JOIN LATERAL (VALUES (COALESCE(b.promise->'counts', d.counts)), (b.ahead->-1->'counts')) y(counts)
+           WHERE (y.counts->>'all')::boolean OR public.loyalty_anything_on(c.brand_id, y.counts, now(), (v_ends + 1)::timestamp AT TIME ZONE v_zone, v_ends, true)));
       PERFORM public.loyalty_say(x.account_id, c.id, 'quiet_warning', c.id::text || ':' || x.ends, CASE WHEN v_keeps THEN 'Come back soon' ELSE 'Your card ends soon' END,
         format('What you’ve collected at %s ends %s.', c.brand_name, public.loyalty_day_words(v_ends)) || CASE WHEN v_keeps THEN ' One visit keeps it.' ELSE '' END, 'What you’ve collected on a loyalty card ends soon.', ARRAY['push','email']);
     -- Not while they are showing a reward at the door: the next round will do.
@@ -421,7 +427,7 @@ CREATE FUNCTION public.loyalty_fold() RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE x record; v_n bigint := 0;
 BEGIN
-  FOR x IN SELECT DISTINCT e.balance_id, b.holder_id FROM public.loyalty_entries e JOIN public.loyalty_balances b ON b.id = e.balance_id
+  FOR x IN SELECT DISTINCT e.balance_id, b.holder_id FROM public.loyalty_entries e CROSS JOIN LATERAL (SELECT y.holder_id FROM public.loyalty_balances y WHERE y.id = e.balance_id OFFSET 0) b
             WHERE e.created_at < now() - interval '24 months' ORDER BY b.holder_id, e.balance_id LIMIT 2000 LOOP
     PERFORM public.loyalty_lock_account((SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = x.holder_id));
     -- It goes through many guests, so it never waits for one. The next night will do.
@@ -541,7 +547,7 @@ END $fn$;
 CREATE FUNCTION public.loyalty_needs_care(p_card_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = p_card_id AND p.stage IN ('live','stopped','closing'))
-      OR EXISTS (SELECT 1 FROM public.loyalty_holders h JOIN public.loyalty_rewards r ON r.holder_id = h.id AND r.state IN ('ready','held') WHERE h.card_id = p_card_id)
+      OR EXISTS (SELECT 1 FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held') OFFSET 0))
 $fn$;
 
 -- Which cards to take next: the ones that have waited longest. They count as

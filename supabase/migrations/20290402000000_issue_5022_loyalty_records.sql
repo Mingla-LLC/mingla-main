@@ -165,7 +165,7 @@ CREATE TABLE public.loyalty_balances (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (holder_id, program_id)
 );
-CREATE INDEX loyalty_balances_program_idx ON public.loyalty_balances(program_id);
+CREATE INDEX loyalty_balances_program_idx ON public.loyalty_balances(program_id, holder_id);
 
 CREATE TABLE public.loyalty_visits (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -332,7 +332,7 @@ CREATE TABLE public.loyalty_messages (
   about text NOT NULL,
   app text NOT NULL CHECK (app IN ('explorer','host')),
   target text NOT NULL,
-  channels text[] NOT NULL CHECK (cardinality(channels) > 0 AND channels <@ ARRAY['push','email']),
+  channels text[] NOT NULL CHECK (channels <@ ARRAY['push','email'] AND (cardinality(channels) > 0 OR sent_at IS NOT NULL)),  -- none: only noted as due, never sent
   promo boolean NOT NULL DEFAULT false,
   title text NOT NULL,  -- 32 characters at most, so a phone shows all of it
   body text NOT NULL,
@@ -610,8 +610,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
          OR EXISTS (SELECT 1 FROM public.loyalty_cards c JOIN public.loyalty_programs p ON p.card_id = c.id
                      WHERE c.brand_id = p_brand_id AND p.stage IN ('live','stopped','closing'))
          OR EXISTS (SELECT 1 FROM public.loyalty_cards c JOIN public.loyalty_holders h ON h.card_id = c.id
-                      JOIN public.loyalty_rewards w ON w.holder_id = h.id
-                     WHERE c.brand_id = p_brand_id AND w.state IN ('ready','held'))))
+                     WHERE c.brand_id = p_brand_id AND EXISTS (SELECT 1 FROM public.loyalty_rewards w WHERE w.holder_id = h.id AND w.state IN ('ready','held') OFFSET 0))))
 $fn$;
 
 REVOKE ALL ON FUNCTION public.loyalty_only_forgot_person(jsonb, jsonb, text[]) FROM PUBLIC, anon, authenticated;

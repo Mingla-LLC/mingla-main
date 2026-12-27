@@ -135,8 +135,8 @@ DECLARE v_user uuid := auth.uid(); v_cards jsonb;
 BEGIN
   IF v_user IS NULL THEN RETURN public.loyalty_refusal('not_signed_in'); END IF;
   SELECT COALESCE(jsonb_agg(r.line ORDER BY array_position(ARRAY['held','ready','not_today','collecting','closing'], r.line->>'state') NULLS LAST, r.share, r.line->>'brandName'), '[]') INTO v_cards
-    FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id CROSS JOIN LATERAL public.loyalty_card_row(public.loyalty_guest_card(h.id)) r
-   WHERE h.account_id = v_user AND (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag());
+    FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_user OFFSET 0) h JOIN public.loyalty_cards c ON c.id = h.card_id CROSS JOIN LATERAL public.loyalty_card_row(public.loyalty_guest_card(h.id)) r
+   WHERE (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag());
   RETURN jsonb_build_object('ok', true, 'cards', v_cards, 'rewardsReady', (SELECT COALESCE(sum((x.value->>'rewardsReady')::bigint), 0) FROM jsonb_array_elements(v_cards) x));
 END $fn$;
 
@@ -148,8 +148,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_user uuid := auth.uid(); v_holder uuid;
 BEGIN
   IF v_user IS NULL THEN RETURN public.loyalty_refusal('not_signed_in'); END IF;
-  SELECT h.id INTO v_holder FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id
-   WHERE h.card_id = p_card_id AND h.account_id = v_user AND (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag());
+  SELECT h.id INTO v_holder FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_user OFFSET 0) h JOIN public.loyalty_cards c ON c.id = h.card_id
+   WHERE h.card_id = p_card_id AND (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag());
   IF NOT FOUND THEN RETURN public.loyalty_refusal('not_available'); END IF;
   IF EXISTS (SELECT 1 FROM public.loyalty_rewards WHERE holder_id = v_holder AND state = 'held' AND held_until <= now()) THEN
     PERFORM public.loyalty_lock_account(v_user);
@@ -161,8 +161,10 @@ END $fn$;
 
 -- Can this guest still earn on this program at this event? A check-in decides the
 -- same way (loyalty_scan_counts): the last day goes by the event's own day. Only
--- a date that isn't over counts, so a visit that could be added late doesn't.
--- With no event, anything of theirs from now on.
+-- a date that isn't over counts, so a visit that could be added late doesn't, nor
+-- does a second one on a day they already have a stamp for.
+-- With no event, anything of theirs from now on. A booking is for the time picked,
+-- never sooner than now.
 CREATE FUNCTION public.loyalty_event_earns(g public.loyalty_programs, p_brand_id uuid, p_holder_id uuid, p_event_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
@@ -172,8 +174,9 @@ BEGIN
   RETURN EXISTS (SELECT 1 FROM public.events e WHERE e.id = p_event_id AND e.brand_id = p_brand_id AND e.event_type <> 'trip' AND e.status <> 'cancelled' AND e.deleted_at IS NULL
       AND (public.loyalty_counts_for(p_holder_id, g.id, e.id, NULL) OR EXISTS (SELECT 1 FROM public.ticket_types t WHERE t.event_id = e.id AND public.loyalty_counts_for(p_holder_id, g.id, e.id, t.id)))
       AND EXISTS (SELECT 1 FROM public.event_dates d CROSS JOIN LATERAL (SELECT GREATEST(d.start_at, now()) AS at) x WHERE d.event_id = e.id AND d.status <> 'cancelled' AND d.end_at > now()
-        -- A booking is for the time picked, never sooner than now.
-        AND public.loyalty_earns_on(p_brand_id, g.last_earn_at, public.loyalty_host_day(e.id, d.id, CASE WHEN e.event_type = 'experience' THEN x.at END, d.start_at), x.at, x.at)));
+        AND EXISTS (SELECT 1 FROM (SELECT public.loyalty_host_day(e.id, d.id, CASE WHEN e.event_type = 'experience' THEN x.at END, d.start_at) AS day OFFSET 0) y WHERE public.loyalty_earns_on(p_brand_id, g.last_earn_at, y.day, x.at, x.at)
+          -- An experience can be booked for another day.
+          AND (g.kind <> 'visits' OR e.event_type = 'experience' OR (SELECT bool_or(v.stamp_on) FROM public.loyalty_visits v WHERE v.holder_id = p_holder_id AND v.program_id = g.id AND v.host_day = y.day) IS NOT TRUE))));
 END $fn$;
 
 -- "A free cocktail on your 6th visit", for event and brand pages. Anyone. Only
@@ -188,7 +191,7 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM public.brands b WHERE b.id = p_brand_id AND b.deleted_at IS NULL) THEN RETURN jsonb_build_object('ok', true, 'offer', NULL); END IF;
   -- One of the host's own team, for one, never earns.
   v_may := v_user IS NULL OR public.loyalty_may_earn(p_brand_id, p_event_id, v_user);
-  IF v_user IS NOT NULL THEN SELECT h.id INTO v_holder FROM public.loyalty_holders h WHERE h.card_id = c.id AND h.account_id = v_user; END IF;
+  IF v_user IS NOT NULL THEN SELECT h.id INTO v_holder FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_user OFFSET 0) h WHERE h.card_id = c.id; END IF;
   IF v_may THEN
     SELECT COALESCE(jsonb_agg(public.loyalty_deal(public.loyalty_version_now(g.id)) ORDER BY g.kind DESC) FILTER (WHERE g.stage = 'live'), '[]'), count(*) > 0 INTO v_deals, v_counts
       FROM public.loyalty_programs g WHERE g.card_id = c.id AND public.loyalty_event_earns(g, p_brand_id, v_holder, p_event_id);
@@ -247,7 +250,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_holder uuid; v_zone text; v_brand uuid;
 BEGIN
   SELECT c.brand_id, public.loyalty_timezone(c.brand_id) INTO v_brand, v_zone FROM public.loyalty_cards c WHERE c.id = p_card_id;
-  SELECT h.id INTO v_holder FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND h.account_id = p_account_id;
+  SELECT h.id INTO v_holder FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = p_account_id OFFSET 0) h WHERE h.card_id = p_card_id;
   RETURN EXISTS (SELECT 1 FROM public.loyalty_programs x WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing')
      AND p_day >= (x.started_at AT TIME ZONE v_zone)::date AND public.loyalty_earns_on(v_brand, x.last_earn_at, p_day, p_at, p_marked)
      AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.program_id = x.id AND s.kind = p_kind AND s.subject_id = p_id AND s.stands)
@@ -478,7 +481,7 @@ END $fn$;
 
 CREATE FUNCTION public.loyalty_day_has_stamp(p_holder_id uuid, p_day date) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT EXISTS (SELECT 1 FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = p_holder_id AND v.host_day = p_day)
+  SELECT EXISTS (SELECT 1 FROM public.loyalty_visits v WHERE v.holder_id = p_holder_id AND v.host_day = p_day AND (SELECT bool_or(s.stands) FROM public.loyalty_sources s WHERE s.visit_id = v.id))
 $fn$;
 
 -- Adds one day. A ticket or RSVP of theirs that day brings its points; with
@@ -507,7 +510,7 @@ BEGIN
   IF public.loyalty_day_has_stamp(h.id, p_day) THEN PERFORM public.loyalty_refuse('day_taken'); END IF;
   v_at := LEAST(now(), (p_day + time '20:00') AT TIME ZONE public.loyalty_timezone(c.brand_id));
   -- Something a manager took off that day goes back on.
-  FOR x IN SELECT DISTINCT s.kind, s.subject_id FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id WHERE v.holder_id = h.id AND v.host_day = p_day AND s.removed_at IS NOT NULL LOOP
+  FOR x IN SELECT DISTINCT s.kind, s.subject_id FROM public.loyalty_visits v CROSS JOIN LATERAL (SELECT * FROM public.loyalty_sources y WHERE y.visit_id = v.id OFFSET 0) s WHERE v.holder_id = h.id AND v.host_day = p_day AND s.removed_at IS NOT NULL LOOP
     UPDATE public.loyalty_sources s SET removed_at = NULL, by_hand = true, by_user = p_by, reason = p_reason, stands = (s.kind = 'hand') FROM public.loyalty_programs p
      WHERE s.kind = x.kind AND s.subject_id = x.subject_id AND p.id = s.program_id AND p.stage IN ('live','stopped','closing') AND public.loyalty_earns_on(c.brand_id, p.last_earn_at, p_day, v_at, v_marked);
     CONTINUE WHEN NOT FOUND;
@@ -524,8 +527,8 @@ BEGIN
              SELECT 'rsvp', r.id FROM public.events e JOIN public.event_rsvps r ON r.event_id = e.id AND r.user_id = h.account_id AND r.rsvp_status = 'going'
               WHERE e.brand_id = c.brand_id AND EXISTS (SELECT 1 FROM public.event_dates d WHERE d.event_id = e.id AND public.loyalty_host_day(e.id, d.id, NULL, d.start_at) = p_day) LIMIT 20 LOOP
       -- One that already counted, or was taken off, on another day is not this day's.
-      CONTINUE WHEN EXISTS (SELECT 1 FROM public.loyalty_sources z JOIN public.loyalty_visits y ON y.id = z.visit_id
-        WHERE z.kind = x.kind AND z.subject_id = x.id AND y.holder_id = h.id AND y.host_day <> p_day AND (z.stands OR z.removed_at IS NOT NULL));
+      CONTINUE WHEN EXISTS (SELECT 1 FROM public.loyalty_visits y WHERE y.id = ANY (ARRAY(SELECT z.visit_id FROM public.loyalty_sources z WHERE z.kind = x.kind AND z.subject_id = x.id AND (z.stands OR z.removed_at IS NOT NULL)))
+        AND y.holder_id = h.id AND y.host_day <> p_day);
       v_spent := v_spent OR public.loyalty_spent(c.id, x.kind, x.id);
       v_any := public.loyalty_tick(c.id, h.account_id, x.kind, x.id, p_day, v_at, p_by, p_reason, v_marked) OR v_any;
     END LOOP;
@@ -563,12 +566,12 @@ CREATE FUNCTION public.loyalty_remove_day(p_holder_id uuid, p_day date, p_by uui
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE x record;
 BEGIN
-  PERFORM 1 FROM public.loyalty_programs p JOIN public.loyalty_holders h ON h.card_id = p.card_id WHERE h.id = p_holder_id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE OF p;
+  PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = (SELECT h.card_id FROM public.loyalty_holders h WHERE h.id = p_holder_id) AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
   PERFORM public.loyalty_lock_account((SELECT account_id FROM public.loyalty_holders WHERE id = p_holder_id));
   PERFORM 1 FROM public.loyalty_holders WHERE id = p_holder_id FOR UPDATE;
   IF NOT public.loyalty_day_has_stamp(p_holder_id, p_day) THEN PERFORM public.loyalty_refuse('nothing_that_day'); END IF;
-  UPDATE public.loyalty_sources s SET removed_at = now(), stands = false, by_user = p_by, reason = p_reason FROM public.loyalty_visits v
-   WHERE v.id = s.visit_id AND v.holder_id = p_holder_id AND v.host_day = p_day AND s.stands;
+  UPDATE public.loyalty_sources SET removed_at = now(), stands = false, by_user = p_by, reason = p_reason
+   WHERE visit_id = ANY (ARRAY(SELECT v.id FROM public.loyalty_visits v WHERE v.holder_id = p_holder_id AND v.host_day = p_day)) AND stands;
   FOR x IN SELECT id FROM public.loyalty_visits WHERE holder_id = p_holder_id AND host_day = p_day LOOP PERFORM public.loyalty_settle_visit(x.id); END LOOP;
   PERFORM public.loyalty_visit_dates(p_holder_id);
   PERFORM public.loyalty_settle_holds();
@@ -643,7 +646,7 @@ BEGIN
     -- Programs first, so none can close between the check and the question.
     PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = p_card_id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
     PERFORM public.loyalty_lock_account(v_user);
-    SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = v_user FOR UPDATE;
+    SELECT * INTO h FROM public.loyalty_holders WHERE id = (SELECT mine.id FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_user OFFSET 0) mine WHERE mine.card_id = p_card_id) FOR UPDATE;
     SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
     IF h.id IS NULL OR c.host_left_at IS NOT NULL OR NOT public.loyalty_serving(c.brand_id) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
     v_today := (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date;
@@ -670,7 +673,7 @@ BEGIN
     IF p_answer IS NULL OR p_answer NOT IN ('added','not_found') THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
     PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
     PERFORM public.loyalty_lock_account(q.account_id);
-    SELECT * INTO h FROM public.loyalty_holders WHERE card_id = c.id AND account_id = q.account_id FOR UPDATE;
+    SELECT * INTO h FROM public.loyalty_holders WHERE id = (SELECT mine.id FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = q.account_id OFFSET 0) mine WHERE mine.card_id = c.id) FOR UPDATE;
     SELECT * INTO q FROM public.loyalty_requests WHERE id = p_request_id FOR UPDATE;
     IF q.answer IS NOT NULL THEN PERFORM public.loyalty_refuse('already_answered'); END IF;
     IF p_answer = 'added' AND NOT public.loyalty_day_has_stamp(h.id, q.visit_on) THEN PERFORM public.loyalty_add_day(h.id, q.visit_on, v_user, 'The guest asked', q.created_at); END IF;
@@ -737,8 +740,8 @@ BEGIN
     IF p_action = 'add_visit' THEN PERFORM public.loyalty_add_day(h.id, (p_args->>'on')::date, v_user, 'Mingla: ' || left(v_reason, 180));
     ELSE PERFORM public.loyalty_remove_day(h.id, (p_args->>'on')::date, v_user, 'Mingla: ' || left(v_reason, 180)); END IF;
   ELSIF p_action = 'uphold_missing' THEN
-    PERFORM public.loyalty_lock_account((SELECT x.account_id FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id WHERE y.id = (p_args->>'rewardId')::uuid AND x.card_id = c.id));
-    SELECT x.* INTO h FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id WHERE y.id = (p_args->>'rewardId')::uuid AND x.card_id = c.id FOR UPDATE OF x;
+    PERFORM public.loyalty_lock_account((SELECT x.account_id FROM public.loyalty_holders x WHERE x.id = (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = (p_args->>'rewardId')::uuid) AND x.card_id = c.id));
+    SELECT x.* INTO h FROM public.loyalty_holders x WHERE x.id = (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = (p_args->>'rewardId')::uuid) AND x.card_id = c.id FOR UPDATE;
     SELECT * INTO r FROM public.loyalty_rewards WHERE id = (p_args->>'rewardId')::uuid AND missing_at IS NOT NULL AND state = 'used';
     IF h.id IS NULL OR r.id IS NULL THEN PERFORM public.loyalty_refuse('not_available'); END IF;
     IF h.account_id = v_user THEN PERFORM public.loyalty_refuse('own_card'); END IF;
@@ -765,7 +768,7 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'brandId', p_brand_id, 'people', v_people, 'phase', (SELECT phase FROM public.program_brand_rollouts WHERE brand_id = p_brand_id AND program = 'loyalty'),
     'flagOn', public.loyalty_flag(), 'clockStoppedSince', c.clock_stopped_since, 'card', CASE WHEN c.id IS NOT NULL THEN public.loyalty_host_view(p_brand_id, NULL) END,
     'refused', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', e.reward_id, 'title', x.reward->>'title', 'kind', e.kind, 'at', e.created_at, 'note', e.note) ORDER BY e.id DESC), '[]')
-      FROM public.loyalty_reward_events e JOIN public.loyalty_rewards x ON x.id = e.reward_id WHERE e.card_id = c.id AND e.created_at > now() - interval '30 days'
+      FROM public.loyalty_reward_events e CROSS JOIN LATERAL (SELECT * FROM public.loyalty_rewards y WHERE y.id = e.reward_id OFFSET 0) x WHERE e.card_id = c.id AND e.created_at > now() - interval '30 days'
        AND (e.kind IN ('refused','missing') OR e.kind = 'lapsed' AND e.event_id IS NOT NULL)),
     'alerts', (SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', a.kind, 'about', a.about, 'at', a.created_at) ORDER BY a.id DESC), '[]') FROM (SELECT * FROM public.loyalty_alerts WHERE brand_id = p_brand_id ORDER BY id DESC LIMIT 50) a),
     'queue', (SELECT jsonb_build_object('waiting', count(*), 'stuck', count(*) FILTER (WHERE tries >= 5)) FROM public.loyalty_queue WHERE brand_id = p_brand_id AND done_at IS NULL));
