@@ -34,14 +34,15 @@
 -- a day off, a pause or a hold out of loyalty_use_now and R-DAY-OFF, R-PAUSED and
 -- R-PROMISE fail; ask only whether a program is live in loyalty_event_earns and
 -- R-EVENT and R-PROMISE fail; leave loyalty_may_earn out of the guest's card and
--- R-MAY and R-PROMISE fail; leave it out of loyalty_tell_closing and R-MAY-TOLD
+-- R-MAY and R-PROMISE fail; leave it out of loyalty_tell_closing or of the warning a month before a card goes quiet and R-MAY-TOLD
 -- and R-PROMISE fail; let loyalty_say write to someone who has blocked the host
 -- and R-MAY-TOLD and R-PROMISE fail; leave them out of any number the host reads
 -- and R-MAY-HOST and R-PROMISE fail; say a reward can be used because it is ready,
 -- or give the host a reason of its own, in loyalty_person and R-PROMISE fails; go by the event's day alone in "Who came?" and
 -- W-SINCE fails; drop loyalty_let_go, or count
 -- what it does as a refusal, and P-REFUND, P-THREE-LEFT and P-FIGURES fail; look
--- at each entry as it is written and P-KEEP fails; tell who ended a request by answered_by and L-ENDED fails.
+-- at each entry as it is written and P-KEEP fails; tell who ended a request by answered_by and L-ENDED fails;
+-- join these tables in one go again in any of the calls LOOKS-EMPTY counts, and it fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-WHOLE-LAST-DAY | issue #5022 | a last day to earn, use or keep something is never over before that day ends in the host's time zone, an event that began on or before it still counts past midnight, and every screen is sent the same plain date (this whole suite)
 
@@ -431,6 +432,68 @@ BEGIN
   PERFORM pg_temp.eq('L-CLOSED', pg_temp.code(pg_temp.as_a('l_owner', format(q, h, pg_temp.day('l', -11)))), 'wrong_stage');
 END $t$;
 
+-- ── When the loyalty tables look empty ──────────────────────────────────────
+-- A clean-up that runs while the only rows are deleted or not saved yet leaves
+-- the planner believing there are none, until the next one, and then every
+-- index looks as good as any other. This puts the tables in that state on
+-- purpose (what ANALYZE writes down stays, the deletes are undone) and counts
+-- the rows each call reads: seconds would depend on the machine. The guests go
+-- again, and everything below runs in that state too.
+CREATE FUNCTION pg_temp.rows_read() RETURNS bigint LANGUAGE sql AS $f$
+  SELECT sum(seq_tup_read + COALESCE(idx_tup_fetch, 0))::bigint FROM pg_stat_xact_user_tables WHERE relname IN ('loyalty_holders','loyalty_balances','loyalty_visits','loyalty_sources','loyalty_entries')
+$f$;
+DO $t$
+DECLARE x record; v bigint; y text; v_much text := '';
+BEGIN
+  BEGIN
+  PERFORM pg_temp.brand('le'); PERFORM pg_temp.live('le', pg_temp.draft('visits', 10)); PERFORM pg_temp.live('le', pg_temp.draft('points', NULL, 200)); PERFORM pg_temp.event('lee', 'le', interval '30 hours');
+  PERFORM pg_temp.person('le_z'); PERFORM pg_temp.buy('le_zo', 'lee', 'le_z'); PERFORM pg_temp.come('le_zo1', interval '29 hours'); PERFORM pg_temp.work();
+  -- 1,200 more like that one, every third with a check-in that was undone: a table of a few pages is quicker read whole, and that is fine.
+  SET LOCAL session_replication_role = replica;
+  CREATE TEMP TABLE le ON COMMIT DROP AS SELECT n, gen_random_uuid() AS u, gen_random_uuid() AS h, gen_random_uuid() AS o, gen_random_uuid() AS t FROM generate_series(1, 1200) n;
+  INSERT INTO auth.users(id, email) SELECT u, 'le' || n || '@guestmail.co' FROM le;
+  INSERT INTO public.orders SELECT (jsonb_populate_record(s, jsonb_build_object('id', o, 'buyer_user_id', u))).* FROM public.orders s, le WHERE s.id = pg_temp.u('le_zo');
+  INSERT INTO public.tickets SELECT (jsonb_populate_record(s, jsonb_build_object('id', t, 'order_id', o, 'qr_code', 'q' || t))).* FROM public.tickets s, le WHERE s.id = pg_temp.u('le_zo1');
+  INSERT INTO public.loyalty_holders SELECT (jsonb_populate_record(s, jsonb_build_object('id', h, 'account_id', u))).* FROM public.loyalty_holders s, le WHERE s.id = pg_temp.holder('le', 'le_z');
+  INSERT INTO public.loyalty_balances SELECT (jsonb_populate_record(s, jsonb_build_object('id', gen_random_uuid(), 'holder_id', h))).* FROM public.loyalty_balances s, le WHERE s.holder_id = pg_temp.holder('le', 'le_z');
+  CREATE TEMP TABLE lv ON COMMIT DROP AS SELECT le.*, v.id AS old, gen_random_uuid() AS new FROM public.loyalty_visits v, le WHERE v.holder_id = pg_temp.holder('le', 'le_z');
+  INSERT INTO public.loyalty_visits SELECT (jsonb_populate_record(s, jsonb_build_object('id', new, 'holder_id', h))).* FROM public.loyalty_visits s JOIN lv ON lv.old = s.id;
+  INSERT INTO public.loyalty_sources SELECT (jsonb_populate_record(s, jsonb_build_object('id', gen_random_uuid(), 'visit_id', new, 'subject_id', t, 'stands', n % 3 > 0))).* FROM public.loyalty_sources s JOIN lv ON lv.old = s.visit_id;
+  INSERT INTO k SELECT 'le_p' || n, u FROM le WHERE n <= 3;
+  -- The first of them has been 40 times before.
+  CREATE TEMP TABLE lw ON COMMIT DROP AS SELECT lv.new AS old, gen_random_uuid() AS new, d FROM lv, generate_series(1, 40) d WHERE n = 1;
+  INSERT INTO public.loyalty_visits SELECT (jsonb_populate_record(s, jsonb_build_object('id', new, 'host_day', s.host_day - d))).* FROM public.loyalty_visits s JOIN lw ON lw.old = s.id;
+  INSERT INTO public.loyalty_sources SELECT (jsonb_populate_record(s, jsonb_build_object('id', gen_random_uuid(), 'visit_id', new, 'subject_id', gen_random_uuid(), 'stands', true))).* FROM public.loyalty_sources s JOIN lw ON lw.old = s.visit_id;
+  BEGIN
+    FOREACH y IN ARRAY ARRAY['holders','balances','visits','sources','entries','rewards','queue','messages'] LOOP
+      EXECUTE format('DELETE FROM public.%I', 'loyalty_' || y); EXECUTE format('ANALYZE public.%I', 'loyalty_' || y);
+    END LOOP;
+    RAISE EXCEPTION USING ERRCODE = 'ZZ001', MESSAGE = 'undo';
+  EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+  END;
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.eq('LOOKS-EMPTY to the planner, with 1,200 guests in it', (SELECT string_agg(c.relname, ' ' ORDER BY c.relname) FROM pg_class c WHERE c.reltuples = 0 AND c.relpages > 0
+    AND c.oid IN ('public.loyalty_holders'::regclass,'public.loyalty_balances'::regclass,'public.loyalty_visits'::regclass,'public.loyalty_sources'::regclass)), 'loyalty_balances loyalty_holders loyalty_sources loyalty_visits');
+  FOR x IN SELECT * FROM (VALUES
+      ('host card', 80000, format('public.loyalty_host_card(%L)', pg_temp.u('le'))),
+      ('who came', 40000, format('public.loyalty_attendance(%L)', pg_temp.u('lee'))),
+      ('people', 300000, format('public.loyalty_people(%L)', pg_temp.u('le'))),
+      ('one person', 8000, format('public.loyalty_person(%L, true)', pg_temp.holder('le', 'le_p1'))),
+      ('their card', 8000, format('public.loyalty_guest_card(%L)', pg_temp.holder('le', 'le_p1'))),
+      ('visit dates', 5000, format('public.loyalty_visit_dates(%L)', pg_temp.holder('le', 'le_p1'))),
+      ('rounds', 5000, format('public.loyalty_settle_rounds((SELECT id FROM public.loyalty_balances WHERE holder_id = %L LIMIT 1))', pg_temp.holder('le', 'le_p1'))),
+      ('the daily comparison', 500000, format('public.loyalty_nightly_check(%L)', pg_temp.card('le')))) q(what, most, call) LOOP
+    v := pg_temp.rows_read();
+    IF x.call ~ 'host_card|attendance|people' THEN PERFORM pg_temp.as_a('le_owner', x.call); ELSE EXECUTE 'SELECT ' || x.call; END IF;
+    v := pg_temp.rows_read() - v;
+    IF v > x.most THEN v_much := v_much || format('%s read %s rows; ', x.what, v); END IF;
+  END LOOP;
+  RAISE EXCEPTION USING ERRCODE = 'ZZ003', MESSAGE = 'undo';
+  EXCEPTION WHEN SQLSTATE 'ZZ003' THEN NULL;
+  END;
+  PERFORM pg_temp.eq('LOOKS-EMPTY and still nobody reads more than they need', v_much, '');
+END $t$;
+
 -- ── Who came: the number is the list, and the list is what a tick does ──────
 DO $t$
 DECLARE r jsonb; v uuid; v_bad text := ''; v_can boolean; v_did boolean; v_wait integer; v_list integer; v_n integer := 0; v_yes integer := 0; v_no integer := 0; v_q text; y text; v_was bigint; v_sources text;
@@ -728,7 +791,7 @@ CREATE FUNCTION pg_temp.heard(p_brand text, p_kind text) RETURNS text LANGUAGE s
     FROM public.loyalty_messages m JOIN public.loyalty_programs g ON g.id = (m.data->>'programId')::uuid JOIN (VALUES ('zoe2'), ('zed2'), ('zip2'), (p_brand || '_finance_manager'), (p_brand || '_scanner')) k(tag) ON pg_temp.u(k.tag) = m.account_id
    WHERE m.card_id = pg_temp.card(p_brand) AND m.kind = p_kind) x $f$;
 DO $t$
-DECLARE d1 text; r uuid; v_next text; v_sees text[]; v_told text[]; v_later text[]; v_back text[];
+DECLARE d1 text; r uuid; v_next text; v_sees text[]; v_told text[]; v_later text[]; v_back text[]; v_day date; v_said text; v_n integer;
 BEGIN
   PERFORM pg_temp.brand('rv'); PERFORM pg_temp.home('rv', 'UTC'); PERFORM pg_temp.live('rv', pg_temp.draft('visits', 3)); PERFORM pg_temp.person('ira2'); PERFORM pg_temp.person('ivy2'); PERFORM pg_temp.stamps('rv', 'ira2', 1);
   PERFORM pg_temp.event('rve', 'rv', interval '1 hour'); PERFORM pg_temp.event('rvf', 'rv', interval '-3 days'); PERFORM pg_temp.event('rvo', 'rv', interval '5 hours'); PERFORM pg_temp.event('rvt', 'rv', interval '-1 day', 2000, 'trip'); PERFORM pg_temp.event('rvx', 'rv', interval '-1 day', 2000, 'experience');
@@ -820,6 +883,34 @@ BEGIN
   PERFORM pg_temp.eq('R-MAY-TOLD carrying on after all, only to them', regexp_replace(v_back[1], ':[^/]*', '', 'g'), regexp_replace(v_told[1], ':[^/]*', '', 'g'));
   PERFORM pg_temp.ok('R-MAY-HOST the host reads the same, block or not', v_sees[0] = v_sees[1]);
   PERFORM pg_temp.ok('R-MAY-HOST and everyone is in it', (SELECT bool_and((x.m)[1] = '5') AND count(*) > 5 FROM regexp_matches(v_sees[1], '"people": (\d+)', 'g') x(m)));
+
+  -- Eleven months on: what the warning says, and that what they collected ends all the same.
+  PERFORM pg_temp.brand('rq'); PERFORM pg_temp.home('rq', 'UTC'); PERFORM pg_temp.live('rq', pg_temp.draft('visits', 6)); PERFORM pg_temp.live('rq', pg_temp.draft('points', NULL, 200)); PERFORM pg_temp.person('ora2');
+  PERFORM pg_temp.stamps('rq', q.a, 2) FROM (VALUES ('ora2'), ('rq_finance_manager')) q(a);
+  PERFORM pg_temp.later('rq', interval '340 days'); v_day := (SELECT public.loyalty_quiet_end(h) FROM public.loyalty_holders h WHERE h.id = pg_temp.holder('rq', 'ora2')); v_told := '{}';
+  -- As it is; both ending the day before; one of them on that very day; one the day before.
+  FOR i IN 0..3 LOOP
+    BEGIN
+      IF i > 0 THEN PERFORM pg_temp.closing('rq', 'points', (v_day - 1)::timestamp AT TIME ZONE 'UTC' + interval '23:59:59'); END IF;
+      IF i IN (1, 2) THEN PERFORM pg_temp.closing('rq', 'visits', (v_day - CASE i WHEN 1 THEN 1 ELSE 0 END)::timestamp AT TIME ZONE 'UTC' + interval '23:59:59'); END IF;
+      PERFORM public.loyalty_care(ARRAY[pg_temp.card('rq')]);
+      v_told[i] := (SELECT string_agg(replace(format('%s: %s. %s', k.tag, m.title, m.body), public.loyalty_day_words(v_day), '<day>'), ' / ' ORDER BY k.tag) FROM public.loyalty_messages m JOIN (VALUES ('ora2'), ('rq_finance_manager')) k(tag) ON pg_temp.u(k.tag) = m.account_id WHERE m.kind = 'quiet_warning');
+      -- Still there on that day, gone once it is over, for both.
+      v_later[i] := '';
+      FOREACH v_n IN ARRAY ARRAY[0, 1] LOOP
+        PERFORM pg_temp.later('rq', make_interval(days => (SELECT public.loyalty_quiet_end(h) FROM public.loyalty_holders h WHERE h.id = pg_temp.holder('rq', 'ora2')) - current_date + v_n)); PERFORM public.loyalty_care(ARRAY[pg_temp.card('rq')]);
+        v_later[i] := concat_ws(' ', v_later[i], pg_temp.has('rq', 'ora2'), pg_temp.has('rq', 'rq_finance_manager'));
+      END LOOP;
+      v_later[i] := v_later[i] || ' ' || (SELECT count(*) FROM public.loyalty_entries e JOIN public.loyalty_balances b ON b.id = e.balance_id WHERE e.kind = 'lapsed' AND b.program_id = pg_temp.prog('rq', 'visits'));
+      RAISE EXCEPTION USING ERRCODE = 'ZZ002', MESSAGE = 'undo';
+    EXCEPTION WHEN SQLSTATE 'ZZ002' THEN NULL;
+    END;
+  END LOOP;
+  v_next := 'Your card ends soon. What you’ve collected at Lantern Room ends <day>.'; v_said := 'Come back soon. What you’ve collected at Lantern Room ends <day>. One visit keeps it.';
+  PERFORM pg_temp.eq('R-MAY-TOLD a year is nearly up: a visit keeps it only for someone whose visits count', v_told[0], format('ora2: %s / rq_finance_manager: %s', v_said, v_next));
+  PERFORM pg_temp.eq('R-MAY-TOLD nor once nothing can be added up to that day', v_told[1], format('ora2: %s / rq_finance_manager: %s', v_next, v_next));
+  PERFORM pg_temp.eq('R-MAY-TOLD one program that still counts keeps the whole card', concat_ws(' ', v_told[2] = v_told[0], v_told[3] = v_told[0]), 't t');
+  PERFORM pg_temp.eq('R-MAY-TOLD and it ends the same whatever it said', array_to_string(v_later, ' | '), ' 2 2 0 0 2 |  2 2 0 0 2 |  2 2 0 0 2 |  2 2 0 0 2');
 
   -- "Who came?" goes by the check-in too: a night from before the program, where someone was checked in after it began.
   PERFORM pg_temp.brand('ws'); PERFORM pg_temp.home('ws', 'UTC'); PERFORM pg_temp.live('ws', pg_temp.draft('visits', 3)); PERFORM pg_temp.event('wse', 'ws', interval '2 days'); PERFORM pg_temp.person('wim2'); PERFORM pg_temp.person('wen2');
@@ -993,4 +1084,6 @@ BEGIN
   PERFORM pg_temp.eq('R-TWO-DOORS one each', v_all || ' ' || (SELECT count(*) FROM public.loyalty_reward_events WHERE reward_id = v AND kind = 'refused') || ' ' || ((SELECT count(*) FROM public.loyalty_messages WHERE account_id = pg_temp.u('pip') AND kind = 'cant_give') <= 2), 'true true true true true true 2 true');
 END $t$;
 
+-- So the next suite doesn't start with tables that look empty.
+ANALYZE public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_entries, public.loyalty_rewards, public.loyalty_queue, public.loyalty_messages;
 ROLLBACK;

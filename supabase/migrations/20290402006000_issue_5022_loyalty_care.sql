@@ -297,7 +297,7 @@ $fn$;
 -- One card. Every step can run again without doing anything twice.
 CREATE FUNCTION public.loyalty_care_card(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; x record; v_low bigint; v_counts jsonb; v_zone text; v_owed jsonb; v_today date; v_day timestamptz; v_from timestamptz;
+DECLARE c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; x record; v_low bigint; v_counts jsonb; v_zone text; v_owed jsonb; v_today date; v_day timestamptz; v_from timestamptz; v_ends date; v_keeps boolean;
 BEGIN
   PERFORM public.loyalty_lock_card(p_card_id);
   SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id;
@@ -386,8 +386,12 @@ BEGIN
     -- Never before that day is over, nor without a warning at least a week old.
     IF x.ends >= (v_from AT TIME ZONE v_zone)::date OR NOT EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.account_id = x.account_id AND m.kind = 'quiet_warning'
         AND m.about = c.id::text || ':' || x.ends AND (m.created_at AT TIME ZONE v_zone)::date + 7 < (v_from AT TIME ZONE v_zone)::date) THEN
-      PERFORM public.loyalty_say(x.account_id, c.id, 'quiet_warning', c.id::text || ':' || x.ends, 'Come back soon',
-        format('What you’ve collected at %s ends %s. One visit keeps it.', c.brand_name, public.loyalty_day_words(GREATEST(x.ends, v_today + 7))), 'What you’ve collected on a loyalty card ends soon.', ARRAY['push','email']);
+      -- One visit that counts on any program keeps the whole card. Where none would, up to that day, only the day is said, and never why.
+      v_ends := GREATEST(x.ends, v_today + 7);
+      v_keeps := public.loyalty_may_earn(c.brand_id, NULL, x.account_id) AND EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id
+        AND public.loyalty_event_earns(p, c.brand_id, x.id, NULL) AND (p.last_earn_at IS NULL OR public.loyalty_last_on(c.brand_id, p.last_earn_at) >= v_ends));
+      PERFORM public.loyalty_say(x.account_id, c.id, 'quiet_warning', c.id::text || ':' || x.ends, CASE WHEN v_keeps THEN 'Come back soon' ELSE 'Your card ends soon' END,
+        format('What you’ve collected at %s ends %s.', c.brand_name, public.loyalty_day_words(v_ends)) || CASE WHEN v_keeps THEN ' One visit keeps it.' ELSE '' END, 'What you’ve collected on a loyalty card ends soon.', ARRAY['push','email']);
     -- Not while they are showing a reward at the door: the next round will do.
     ELSIF NOT EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = x.id AND r.state = 'held' AND r.held_until > now()) THEN
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, round, reason)
@@ -458,19 +462,18 @@ DECLARE x record; v_n jsonb := '{}'; v_day text := current_date::text;
 BEGIN
   FOR x IN
     WITH k AS MATERIALIZED (SELECT * FROM public.loyalty_cards a WHERE p_card_id IS NULL OR a.id = p_card_id),
-    e AS (SELECT n.balance_id, sum(n.amount) AS amount, sum(n.amount) FILTER (WHERE n.kind IN ('stamp','stamp_off','points','points_back')) AS earned
-            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_balances y ON y.program_id = g.id JOIN public.loyalty_entries n ON n.balance_id = y.id GROUP BY n.balance_id),
+    -- Read outwards from each balance, whatever the planner believes about how many rows these tables have.
     b AS (SELECT b.id, b.holder_id, b.program_id, b.amount, b.opening_amount + COALESCE(e.amount, 0) AS said, b.opening_earned + COALESCE(e.earned, 0) AS earned
-            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_balances b ON b.program_id = g.id LEFT JOIN e ON e.balance_id = b.id),
-    v AS (SELECT y.holder_id, y.program_id, count(DISTINCT y.id) FILTER (WHERE y.stamp_on) AS stamps, COALESCE(sum(s.earned - s.taken_back), 0) AS points
-            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_visits y ON y.program_id = g.id LEFT JOIN public.loyalty_sources s ON s.visit_id = y.id GROUP BY y.holder_id, y.program_id),
+            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_balances b ON b.program_id = g.id
+            CROSS JOIN LATERAL (SELECT sum(n.amount) AS amount, sum(n.amount) FILTER (WHERE n.kind IN ('stamp','stamp_off','points','points_back')) AS earned FROM public.loyalty_entries n WHERE n.balance_id = b.id) e),
     wrong AS (
       SELECT 'balance_differs' AS kind, c.brand_id, count(*) AS n, min(b.id::text) AS example FROM b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN k c ON c.id = g.card_id
        WHERE b.amount <> b.said GROUP BY c.brand_id
       UNION ALL
       SELECT 'earned_differs', c.brand_id, count(*), min(b.id::text) FROM b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN k c ON c.id = g.card_id
-        LEFT JOIN v ON v.holder_id = b.holder_id AND v.program_id = b.program_id
-       WHERE b.earned <> COALESCE(CASE WHEN g.kind = 'visits' THEN v.stamps ELSE v.points END, 0) GROUP BY c.brand_id
+        CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE y.stamp_on) AS stamps, COALESCE(sum((SELECT sum(s.earned - s.taken_back) FROM public.loyalty_sources s WHERE s.visit_id = y.id)), 0) AS points
+          FROM public.loyalty_visits y WHERE y.holder_id = b.holder_id AND y.program_id = b.program_id) v
+       WHERE b.earned <> CASE WHEN g.kind = 'visits' THEN v.stamps ELSE v.points END GROUP BY c.brand_id
       UNION ALL
       SELECT 'stamp_differs', c.brand_id, count(*), min(y.id::text) FROM public.loyalty_visits y JOIN public.loyalty_programs g ON g.id = y.program_id AND g.kind = 'visits' JOIN k c ON c.id = g.card_id
        WHERE y.stamp_on <> EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.visit_id = y.id AND s.stands) GROUP BY c.brand_id

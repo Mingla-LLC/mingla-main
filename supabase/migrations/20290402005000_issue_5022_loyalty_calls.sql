@@ -28,7 +28,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
                  CASE WHEN s.kind IN ('hand','head_start') THEN s.kind WHEN bool_or(s.by_hand) THEN 'hand' WHEN s.kind = 'rsvp_guest' THEN 'guest' ELSE s.kind END AS how,
                  bool_or(v.stamp_on AND s.stands) AS stamp, sum(s.earned - s.taken_back) AS points,
                  CASE WHEN p_for_host THEN max(CASE WHEN s.by_user IS NOT NULL THEN public.loyalty_name(s.by_user) END) END AS by_name, max(s.reason) AS reason
-            FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id LEFT JOIN public.events e ON e.id = s.event_id
+            -- One visit at a time, whatever the planner believes about how many rows these tables have.
+            FROM public.loyalty_visits v CROSS JOIN LATERAL (SELECT * FROM public.loyalty_sources y WHERE y.visit_id = v.id OFFSET 0) s LEFT JOIN public.events e ON e.id = s.event_id
            WHERE v.holder_id = p_holder_id AND (s.stands OR p_for_host AND s.removed_at IS NOT NULL)
            GROUP BY v.host_day, s.kind, COALESCE(s.event_id, s.subject_id) ORDER BY v.host_day DESC, 2 DESC LIMIT 100) x
 $fn$;
@@ -270,15 +271,17 @@ BEGIN
   -- Whoever held it at the check-in, as in loyalty_reconcile.
   f.account_id := COALESCE((SELECT q.account_id FROM public.loyalty_queue q WHERE q.subject_kind = p_kind AND q.subject_id = p_id AND q.action = 'earn'
     AND q.source = (extract(epoch FROM p_came_at) * 1000000)::bigint::text), f.account_id);
-  SELECT h.account_id, NOT bool_or(z.stands) AND NOT bool_or(z.removed_at IS NOT NULL) AND h.account_id <> f.account_id INTO v_owner, v_moved
-    FROM public.loyalty_sources z JOIN public.loyalty_visits v ON v.id = z.visit_id JOIN public.loyalty_holders h ON h.id = v.holder_id WHERE z.kind = p_kind AND z.subject_id = p_id GROUP BY h.account_id;
+  -- Read outwards from the one check-in, as loyalty_reconcile does.
+  SELECT (SELECT y.account_id FROM public.loyalty_holders y WHERE y.id = (SELECT v.holder_id FROM public.loyalty_visits v WHERE v.id = z.visit_id)), NOT bool_or(z.stands) AND NOT bool_or(z.removed_at IS NOT NULL) INTO v_owner, v_moved
+    FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id GROUP BY 1;
+  v_moved := v_moved AND v_owner <> f.account_id;
   IF v_owner IS NULL OR v_moved THEN
     IF NOT COALESCE(v_moved, false) AND public.loyalty_spent(p_card_id, p_kind, p_id) THEN RETURN false; END IF;
     IF p_came_at >= c.clock_stopped_since OR EXISTS (SELECT 1 FROM public.loyalty_pauses z WHERE z.card_id = c.id AND p_came_at >= z.from_at AND p_came_at < z.to_at) THEN RETURN false; END IF;
     IF p_ask_who AND NOT public.loyalty_may_earn(c.brand_id, p_event_id, f.account_id) THEN RETURN false; END IF;
     v_owner := f.account_id;
   END IF;
-  SELECT h.id INTO v_holder FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND h.account_id = v_owner;
+  SELECT h.id INTO v_holder FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_owner OFFSET 0) h WHERE h.card_id = p_card_id;
   FOR g IN SELECT * FROM public.loyalty_programs x WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') LOOP
     SELECT z.stands, z.removed_at, z.by_hand, z.checked_in_at INTO s FROM public.loyalty_sources z WHERE z.program_id = g.id AND z.kind = p_kind AND z.subject_id = p_id;
     IF NOT FOUND OR v_moved THEN
@@ -312,8 +315,8 @@ BEGIN
   RETURN QUERY
   WITH q AS MATERIALIZED (SELECT * FROM public.loyalty_event_guests(p_event_id)),
   -- What each holds, gathered once for the whole list.
-  b AS MATERIALIZED (SELECT h.account_id, string_agg(concat_ws(' ', b.program_id, b.promise IS NULL, b.promise->'counts', b.ahead->-1 IS NULL, b.ahead->-1->'counts'), ',' ORDER BY b.program_id) AS holds
-      FROM public.loyalty_holders h JOIN public.loyalty_balances b ON b.holder_id = h.id WHERE h.card_id = p_card_id AND h.account_id = ANY (ARRAY(SELECT q.account_id FROM q)) GROUP BY h.account_id),
+  b AS MATERIALIZED (SELECT h.account_id, (SELECT string_agg(concat_ws(' ', b.program_id, b.promise IS NULL, b.promise->'counts', b.ahead->-1 IS NULL, b.ahead->-1->'counts'), ',' ORDER BY b.program_id::text) FROM public.loyalty_balances b WHERE b.holder_id = h.id) AS holds
+      FROM public.loyalty_holders h WHERE h.card_id = p_card_id AND h.account_id = ANY (ARRAY(SELECT q.account_id FROM q))),
   s AS MATERIALIZED (SELECT z.kind, z.subject_id, bool_or(z.stands) AS stands FROM public.loyalty_sources z WHERE z.subject_id = ANY (ARRAY(SELECT q.id FROM q)) GROUP BY 1, 2),
   t AS MATERIALIZED (SELECT z.kind, z.subject_id FROM q JOIN public.loyalty_counted z ON z.program_id = ANY (v_all) AND z.kind = q.kind AND z.subject_id = q.id GROUP BY 1, 2),
   -- Whose check-in it was, when the ticket has changed hands since.
@@ -403,7 +406,7 @@ CREATE FUNCTION public.loyalty_person(p_holder_id uuid, p_full boolean) RETURNS 
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT jsonb_build_object('holderId', h.id, 'name', public.loyalty_name(h.account_id),
       'photoUrl', (SELECT p.avatar_url FROM public.profiles p WHERE p.id = h.account_id),
-      'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = h.id),
+      'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v WHERE v.holder_id = h.id AND (SELECT bool_or(s.stands) FROM public.loyalty_sources s WHERE s.visit_id = v.id)),
       'firstVisitOn', h.first_visit_on, 'lastVisitOn', h.last_visit_on,
       'rewardsReady', (SELECT count(*) FROM public.loyalty_rewards r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND u.can_use),
       'programs', (SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', g.id, 'kind', g.kind, 'round', b.round, 'have', GREATEST(b.amount, 0),
@@ -748,7 +751,7 @@ BEGIN
     -- Finding one guest by name: enough to pick the right one, and no more.
     IF char_length(v_search) < 2 THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
     SELECT COALESCE(jsonb_agg(jsonb_build_object('holderId', x.id, 'name', x.name, 'lastVisitOn', x.last_visit_on,
-        'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = x.id))
+        'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v WHERE v.holder_id = x.id AND (SELECT bool_or(s.stands) FROM public.loyalty_sources s WHERE s.visit_id = v.id)))
         ORDER BY x.last_visit_on DESC NULLS LAST, x.id), '[]') INTO v_people
       FROM (SELECT y.id, y.last_visit_on, n.name FROM public.loyalty_holders y CROSS JOIN LATERAL (SELECT public.loyalty_name(y.account_id) AS name) n
              WHERE y.card_id = c.id AND n.name ILIKE '%' || replace(replace(replace(v_search, '\', '\\'), '%', '\%'), '_', '\_') || '%'

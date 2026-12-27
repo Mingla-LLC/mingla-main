@@ -229,7 +229,8 @@ BEGIN
          COALESCE(sum((SELECT max((r.value->>'worthMinor')::bigint) FROM jsonb_array_elements(v.rewards) r
                         WHERE v_open AND (r.value->>'price')::bigint <= s.free)), 0)
     INTO v_people, v_back, v_away, v_owed, v_worth
-    FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id
+    -- One holder at a time by their id, whatever the planner believes about how many rows these tables have.
+    FROM public.loyalty_balances b CROSS JOIN LATERAL (SELECT y.first_visit_on, y.last_visit_on FROM public.loyalty_holders y WHERE y.id = b.holder_id OFFSET 0) h
     CROSS JOIN LATERAL (SELECT CASE WHEN v_open AND b.amount >= v_low THEN public.loyalty_can_spend(b.id) ELSE 0 END AS free) s WHERE b.program_id = g.id;
   SELECT v_owed + count(*), v_worth + COALESCE(sum(r.worth_minor), 0) INTO v_owed, v_worth
     FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state IN ('ready','held') AND r.points_price IS NULL AND r.expires_at >= v_from OR r.state = 'held' AND r.held_until > now());

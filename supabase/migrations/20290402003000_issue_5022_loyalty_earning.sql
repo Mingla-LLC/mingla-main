@@ -203,8 +203,9 @@ CREATE FUNCTION public.loyalty_settle_rounds(p_balance_id uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE b public.loyalty_balances%ROWTYPE; g public.loyalty_programs%ROWTYPE; h record; r public.loyalty_rewards%ROWTYPE; v_need bigint; v_id uuid; v_ends timestamptz; v_filled integer := 0;
 BEGIN
-  SELECT x.account_id, x.card_id, c.brand_id, c.brand_name INTO h FROM public.loyalty_balances y JOIN public.loyalty_holders x ON x.id = y.holder_id
-    JOIN public.loyalty_cards c ON c.id = x.card_id WHERE y.id = p_balance_id;
+  -- One look-up inside the other: a plain join can read every holder when these tables look empty to the planner.
+  SELECT x.account_id, x.card_id, c.brand_id, c.brand_name INTO h FROM public.loyalty_holders x JOIN public.loyalty_cards c ON c.id = x.card_id
+   WHERE x.id = (SELECT y.holder_id FROM public.loyalty_balances y WHERE y.id = p_balance_id);
   LOOP
     SELECT * INTO b FROM public.loyalty_balances WHERE id = p_balance_id FOR UPDATE;
     SELECT * INTO g FROM public.loyalty_programs WHERE id = b.program_id;
@@ -346,7 +347,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
   UPDATE public.loyalty_holders h SET first_visit_on = LEAST(h.first_visit_on, d.first), last_visit_on = COALESCE(d.last, h.last_visit_on),
          quiet_extra_days = CASE WHEN d.last > h.last_visit_on THEN 0 ELSE h.quiet_extra_days END
     FROM (SELECT min(v.host_day) AS first, max(v.host_day) AS last FROM public.loyalty_visits v
-           WHERE v.holder_id = p_holder_id AND EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.visit_id = v.id AND s.stands)) d
+           WHERE v.holder_id = p_holder_id AND (SELECT bool_or(s.stands) FROM public.loyalty_sources s WHERE s.visit_id = v.id)) d
    WHERE h.id = p_holder_id
 $fn$;
 
