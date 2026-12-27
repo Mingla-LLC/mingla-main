@@ -433,7 +433,7 @@ export function StayReservationManagementDetail({
       testID="stay-staff-reservation-detail"
     >
       <ScrollView contentContainerStyle={styles.content}>
-        <WordRow style={styles.rowBetween}>
+        <View style={styles.rowBetween}>
           <View style={styles.flexOne}>
             <Text style={styles.title}>Reservation group</Text>
             <Text style={styles.helper}>
@@ -441,7 +441,7 @@ export function StayReservationManagementDetail({
             </Text>
           </View>
           <Button label="Close" onPress={onClose} variant="ghost" size="sm" />
-        </WordRow>
+        </View>
 
         {groupQuery.isLoading ? (
           <View style={styles.centerState}>
@@ -491,43 +491,43 @@ export function StayReservationManagementDetail({
                 <Text style={styles.helper}>{group.guest.phone}</Text>
               ) : null}
               <View style={styles.divider} />
-              <WordRow style={styles.rowBetween}>
+              <View style={styles.rowBetween}>
                 <Text style={styles.meta}>Booking source</Text>
                 <Text style={styles.value}>
                   {group.bookingSource === "guest"
                     ? "Public page"
                     : group.bookingSource.replaceAll("_", " ")}
                 </Text>
-              </WordRow>
-              <WordRow style={styles.rowBetween}>
+              </View>
+              <View style={styles.rowBetween}>
                 <Text style={styles.meta}>Payment collection</Text>
                 <Text style={styles.value}>
                   {group.paymentCollection === "property"
                     ? "Handled by property"
                     : "Mingla checkout"}
                 </Text>
-              </WordRow>
-              <WordRow style={styles.rowBetween}>
+              </View>
+              <View style={styles.rowBetween}>
                 <Text style={styles.meta}>Booking mode</Text>
                 <Text style={styles.value}>
                   {group.mode === "request" ? "Request" : "Instant"}
                 </Text>
-              </WordRow>
+              </View>
               {group.requestDeadline ? (
-                <WordRow style={styles.rowBetween}>
+                <View style={styles.rowBetween}>
                   <Text style={styles.meta}>Response deadline</Text>
                   <Text style={styles.value}>
                     {dateTime(group.requestDeadline)}
                   </Text>
-                </WordRow>
+                </View>
               ) : null}
               {group.paymentDeadline ? (
-                <WordRow style={styles.rowBetween}>
+                <View style={styles.rowBetween}>
                   <Text style={styles.meta}>Payment deadline</Text>
                   <Text style={styles.value}>
                     {dateTime(group.paymentDeadline)}
                   </Text>
-                </WordRow>
+                </View>
               ) : null}
             </GlassCard>
 
@@ -641,7 +641,7 @@ export function StayReservationManagementDetail({
               </GlassCard>
             ) : null}
 
-            <WordRow style={styles.sectionHead}>
+            <View style={styles.sectionHead}>
               <View style={styles.flexOne}>
                 <Text style={styles.sectionTitle}>Rooms & Places</Text>
                 <Text style={styles.helper}>
@@ -670,7 +670,7 @@ export function StayReservationManagementDetail({
                   </Text>
                 </Pressable>
               ) : null}
-            </WordRow>
+            </View>
             {group.lines.map((line) => (
               <LineCard
                 key={line.lineId}

@@ -36,7 +36,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper. Per SPEC §7.F.
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -313,16 +313,16 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                       style={[styles.lineRow, partialState.selectedQty > 0 && styles.lineRowPicked]}
                     >
                       <View style={styles.lineCol}>
-                        <Text style={styles.lineName} accessibilityLabel={name}>
+                        <RowText style={styles.lineName} numberOfLines={2} accessibilityLabel={name}>
                           {name}
-                        </Text>
-                        <Text style={styles.lineSubline}>
+                        </RowText>
+                        <RowText style={styles.lineSubline}>
                           {maxRefundable} left ·{" "}
                           {line.isFreeAtSale
                             ? "Free"
                             : formatCurrency(line.unitPriceGbpAtSale, sale.currency)}{" "}
                           each
-                        </Text>
+                        </RowText>
                       </View>
                       <View style={styles.stepper}>
                         <Pressable
@@ -407,7 +407,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                     accessibilityLabel={`Refund reason, required, at least ${REASON_MIN} characters`}
                   />
                 </View>
-                <WordRow style={styles.reasonMetaRow}>
+                <View style={styles.reasonMetaRow}>
                   <Text
                     style={[
                       styles.reasonHelper,
@@ -421,7 +421,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                   {reasonHelper.counter !== null ? (
                     <Text style={styles.reasonCount}>{reasonHelper.counter}</Text>
                   ) : null}
-                </WordRow>
+                </View>
               </View>
             </>
           )}

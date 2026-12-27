@@ -939,22 +939,25 @@ describe("every word on these screens", () => {
     expect(parseFloat(flat(scroller.parent?.props.style).paddingTop)).toBe(47);
     expect(parseFloat(flat(scroller.props.contentContainerStyle).paddingTop)).toBeLessThan(47);
   });
-  it("gives a reward's words more room as text grows, so its button can go below", async () => {
-    const { Dimensions } = require("react-native");
+  // FAILS ON REVERT: keep a reward's button beside its words in large text, or break a long name at ordinary text.
+  it("a reward's button goes under its words in larger text, or when a name needs the line", async () => {
+    const { Dimensions, View } = require("react-native");
     const usual = Dimensions.get("window");
-    const room = async (fontScale: number): Promise<number> => {
+    const flat = (style: unknown): any => Object.assign({}, ...[style].flat(9).filter(Boolean) as object[]);
+    const shapes = async (fontScale: number): Promise<string[]> => {
       act(() => Dimensions.set({ window: { ...usual, width: 402, fontScale } }));
       client.clear();
       const screen = await show(<LoyaltyCardScreen />);
-      const sizes = screen.root
-        .findAll((node: Node) => typeof node.type === "string" && node.props.style?.flexBasis !== undefined)
-        .map((node: Node) => parseFloat(node.props.style.flexBasis));
-      expect(sizes.length).toBeGreaterThan(0);
-      return Math.min(...sizes);
+      return screen.root
+        .findAll((node: Node) => node.type === View && flat(node.props.style).minHeight === 60)
+        .map((node: Node) => flat(node.props.style).flexDirection);
     };
-    const normal = await room(1);
-    expect(await room(1.5)).toBeGreaterThan(normal);
-    expect(await room(3.571)).toBeGreaterThan(await room(1.5));
+    const ordinary = await shapes(1);
+    expect(ordinary).toContain("row");
+    expect(new Set(await shapes(1.5))).toEqual(new Set(["column"]));
+    // A name with no room beside the button, at ordinary text.
+    for (const one of (answers.loyalty_card as any).card.rewards) one.title = "Complimentarychampagnereception";
+    expect(await shapes(1)).toContain("column");
     act(() => Dimensions.set({ window: usual }));
   });
   it("starts on the same side, whatever the language", async () => {

@@ -20,7 +20,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -1116,11 +1116,11 @@ const DetailRow: React.FC<DetailRowProps> = ({
     </Text>
     <View style={styles.detailValueGroup}>
       {previousValue !== undefined ? (
-        <Text style={styles.detailPreviousValue}>
+        <RowText style={styles.detailPreviousValue}>
           {previousValue}
-        </Text>
+        </RowText>
       ) : null}
-      <Text
+      <RowText
         style={[
           styles.detailValue,
           mono && styles.detailValueMono,
@@ -1128,7 +1128,7 @@ const DetailRow: React.FC<DetailRowProps> = ({
         ]}
       >
         {value}
-      </Text>
+      </RowText>
     </View>
   </WordRow>
 );

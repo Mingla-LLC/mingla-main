@@ -458,7 +458,7 @@ function GuestsChange({
   const c = useGuestChange(booking, token, "change_guests", payload);
   return (
     <View style={styles.panel} testID="issue-4490-visit-guests-panel">
-      <WordRow style={styles.stepRow}>
+      <View style={styles.stepRow}>
         <View style={styles.grow}>
           <Text style={[styles.row, themeBoldFace(theme), { color: palette.primaryText }]}>{`${guests} guests`}</Text>
           <Text style={[styles.caption, { color: palette.secondaryText }]}>{`Booked for ${now}. ${range.min} to ${range.max} guests.`}</Text>
@@ -474,7 +474,7 @@ function GuestsChange({
           valueLabel={`${guests} guests`}
           testID="issue-4490-visit-guests-stepper"
         />
-      </WordRow>
+      </View>
       <PreviewNote palette={palette} summary={c.summary} loading={c.loading} error={c.error} exponent={exponent} testID="issue-4490-visit-guests" />
       <EntryButton
         palette={palette}

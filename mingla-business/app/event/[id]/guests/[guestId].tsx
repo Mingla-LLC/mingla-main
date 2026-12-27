@@ -753,9 +753,9 @@ export default function GuestDetailRoute(): React.ReactElement {
               ) : null}
               {ticketRows.map((t, idx) => (
                 <View key={t.ticketId} style={styles.perTicketRow}>
-                  <WordRow style={styles.perTicketHeader}>
+                  <View style={styles.perTicketHeader}>
                     <View style={styles.perTicketCol}>
-                      <Text style={styles.perTicketName}>
+                      <Text style={styles.perTicketName} numberOfLines={1}>
                         {t.ticketName}
                       </Text>
                       <Text style={styles.perTicketSubline}>
@@ -785,7 +785,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                         </Text>
                       </View>
                     )}
-                  </WordRow>
+                  </View>
                   {t.state === "not_checked_in" && canDoorScan ? (
                     <View style={styles.perTicketCtaWrap}>
                       <Button
@@ -829,9 +829,9 @@ export default function GuestDetailRoute(): React.ReactElement {
                 const seatRefundApplied = t.seatIdx < lineRefundedQty;
                 return (
                   <View key={t.ticketId} style={styles.perTicketRow}>
-                    <WordRow style={styles.perTicketHeader}>
+                    <View style={styles.perTicketHeader}>
                       <View style={styles.perTicketCol}>
-                        <Text style={styles.perTicketName}>
+                        <Text style={styles.perTicketName} numberOfLines={1}>
                           {t.ticketName}
                         </Text>
                         <Text style={styles.perTicketSubline}>
@@ -846,7 +846,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       ) : (
                         <Pill variant="info">Checked in</Pill>
                       )}
-                    </WordRow>
+                    </View>
                   </View>
                 );
               })}
@@ -885,7 +885,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       accessibilityLabel={`Open ${guest.buyer.name}'s guest page, ${state}`}
                       style={styles.otherRow}
                     >
-                      <Text style={styles.lineName}>{`${guest.buyer.name} · ${state}`}</Text>
+                      <Text style={styles.lineName} numberOfLines={1}>{`${guest.buyer.name} · ${state}`}</Text>
                       <Text style={styles.cameWithChevron} accessibilityElementsHidden>›</Text>
                     </Pressable>
                   );
@@ -1046,9 +1046,9 @@ export default function GuestDetailRoute(): React.ReactElement {
             <GlassCard variant="base" radius="md" padding={space[4]}>
               <View style={styles.linesList}>
                 {otherOrders.map((other) => (
-                  <WordRow key={other.id} style={styles.otherRow}>
+                  <View key={other.id} style={styles.otherRow}>
                     <View style={styles.lineCol}>
-                      <Text style={styles.lineName}>
+                      <Text style={styles.lineName} numberOfLines={1}>
                         {other.lines[0]?.ticketNameAtPurchase ?? "Order"}
                       </Text>
                       <Text style={styles.lineSubline}>
@@ -1063,7 +1063,7 @@ export default function GuestDetailRoute(): React.ReactElement {
                       onPress={() => handleOpenOtherOrder(other)}
                       accessibilityLabel={`View order ${other.id}`}
                     />
-                  </WordRow>
+                  </View>
                 ))}
               </View>
             </GlassCard>

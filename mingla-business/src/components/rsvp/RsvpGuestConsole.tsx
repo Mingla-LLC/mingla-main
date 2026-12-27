@@ -28,13 +28,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { FocusAnchor, FocusRow, useFocusRow } from "../ui/FocusRow";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -240,8 +238,6 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventTitle, focusGuestId = null }) => {
   const insets = useSafeAreaInsets();
   const [watch, setWatch] = useState<ListWatch>({}); // #5022
-  // #4931: one line each. #5022: at larger text they wrap, so a name is never cut.
-  const lines = useWindowDimensions().fontScale > 1.2 ? undefined : 1;
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
   const setStatus = useSetRsvpStatus(eventId);
@@ -534,7 +530,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
     (g: RsvpGuest, trailing: React.ReactNode, testID?: string): React.ReactElement => (
       <FocusRow key={g.id} id={g.id} focus={focus}>
       <View key={g.id}>
-      <WordRow style={styles.guestRow} testID={testID}>
+      <View style={styles.guestRow} testID={testID}>
         <Pressable
           style={({ pressed }) => [
             styles.rowBody,
@@ -549,7 +545,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         >
           <GuestAvatar guest={g} size={40} />
           <View style={styles.guestInfo}>
-            <Text style={styles.guestName} numberOfLines={lines} ellipsizeMode="tail">
+            <Text style={styles.guestName} numberOfLines={1} ellipsizeMode="tail">
               {g.displayName}
               {g.plusCount > 0 ? <Text style={styles.plusChip}>  +{g.plusCount}</Text> : null}
             </Text>
@@ -557,7 +553,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               {rosterAnswers !== null ? (
                 <View style={[styles.answerDot, { backgroundColor: rosterAnswers.byRsvp.has(g.id) ? color.success : color.warning }]} testID={`rsvp-answer-dot-${g.id}`} />
               ) : null}
-              <Text style={styles.guestContact} numberOfLines={lines} ellipsizeMode="tail">
+              <Text style={styles.guestContact} numberOfLines={1} ellipsizeMode="tail">
                 {[
                   rosterAnswers !== null ? (rosterAnswers.byRsvp.has(g.id) ? "Answered" : "Not answered") : null,
                   g.source === "app" ? "On Mingla" : "Web RSVP",
@@ -574,7 +570,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           ) : null}
           {trailing}
         </View>
-      </WordRow>
+      </View>
       <DoorLoyalty part="LoyaltyCardButton"
         eventId={eventId}
         guestName={g.displayName}
@@ -586,7 +582,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
       </View>
       </FocusRow>
     ),
-    [focus, contributionByRsvp, eventId, handleSelectGuest, lines, rosterAnswers],
+    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -673,7 +669,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         {/* Pending section */}
         {pending.length > 0 ? (
           <View style={styles.section}>
-            <WordRow style={styles.sectionHeaderRow}>
+            <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>Pending ({pending.length})</Text>
               <Pressable
                 accessibilityRole="button"
@@ -685,7 +681,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               >
                 <Text style={styles.bulkBtnText}>Approve all ({pending.length})</Text>
               </Pressable>
-            </WordRow>
+            </View>
             {pending.map((g) =>
               renderRow(
                 g,
@@ -933,7 +929,6 @@ const styles = StyleSheet.create({
     paddingRight: space[3],
     paddingVertical: space[2],
     flexShrink: 0,
-    marginLeft: "auto",
   },
   // ORCH-1334 — the tappable body is its OWN press target (Constitution #1: the
   // trailing action cluster is a sibling, never swallowed by the body press).

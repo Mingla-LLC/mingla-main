@@ -41,7 +41,6 @@ import {
   type BarcodeScanningResult,
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -1134,16 +1133,17 @@ const SessionLogRow: React.FC<SessionLogRowProps> = ({ scan }) => {
         ? "Comp"
         : "Ticket";
   return (
-    <WordRow style={styles.logRow} before={<View
+    <View style={styles.logRow}>
+      <View
         style={[styles.logRowIconBadge, { backgroundColor: spec.badgeBg }]}
       >
         <Icon name={iconName} size={14} color={spec.iconColor} />
-      </View>}>
+      </View>
       <View style={styles.logRowCol}>
-        <Text style={styles.logRowName}>
+        <Text style={styles.logRowName} numberOfLines={1}>
           {buyer}
         </Text>
-        <Text style={styles.logRowSubline}>
+        <Text style={styles.logRowSubline} numberOfLines={1}>
           {ticketName}
         </Text>
       </View>
@@ -1157,7 +1157,7 @@ const SessionLogRow: React.FC<SessionLogRowProps> = ({ scan }) => {
           </Text>
         </View>
       </View>
-    </WordRow>
+    </View>
   );
 };
 

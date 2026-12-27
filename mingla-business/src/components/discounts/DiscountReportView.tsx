@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius, space, color } from "../../constants/designSystem";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
@@ -157,8 +157,8 @@ const ReportSection: React.FC<{ section: ReportSectionTotals }> = ({ section }) 
             accessibilityLabel={`${row.name}, ${ordersLabel(row.orders)}, ${money(row.amountGivenAwayCents)} off`}
           >
             <View style={styles.rowCopy}>
-              <Text style={styles.name}>{row.name}</Text>
-              <Text style={styles.sub}>{ordersLabel(row.orders)}</Text>
+              <RowText style={styles.name}>{row.name}</RowText>
+              <RowText style={styles.sub}>{ordersLabel(row.orders)}</RowText>
             </View>
             <Text style={styles.amount}>−{money(row.amountGivenAwayCents)}</Text>
           </WordRow>

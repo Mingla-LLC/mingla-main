@@ -737,7 +737,7 @@ export function VenueOrderPadSheet({
         {/* ---------------- STEP 2 — BUILD IT ---------------- */}
         {!billingTab && step === "build" ? (
           <View style={styles.stepWrap} testID="venue-order-pad-step-build">
-            <WordRow style={styles.destinationRow}>
+            <View style={styles.destinationRow}>
               <Text style={styles.destination}>
                 {counterPickup
                   ? "Counter pickup"
@@ -754,7 +754,7 @@ export function VenueOrderPadSheet({
                   <Text style={styles.linkLabel}>Change</Text>
                 </Pressable>
               ) : null}
-            </WordRow>
+            </View>
 
             {counterPickup ? (
               <HintInput
@@ -878,7 +878,7 @@ export function VenueOrderPadSheet({
                     <View key={section.menuId} style={styles.group}>
                       <Text style={styles.groupTitle}>{section.menuName}</Text>
                       {section.items.map((item) => (
-                        <WordRow as={Pressable}
+                        <Pressable
                           key={item.id}
                           onPress={() => handleTapItem(item)}
                           accessibilityRole="button"
@@ -894,7 +894,7 @@ export function VenueOrderPadSheet({
                               true,
                             )}
                           </Text>
-                        </WordRow>
+                        </Pressable>
                       ))}
                     </View>
                   ))}
@@ -905,7 +905,8 @@ export function VenueOrderPadSheet({
             {/* The docket, and the ONE number that came from the server. */}
             <View style={styles.cart} testID="venue-order-pad-cart">
               {lines.map((line) => (
-                <WordRow key={line.key} style={styles.cartLine} before={<Text style={styles.cartQty}>{line.quantity}×</Text>}>
+                <View key={line.key} style={styles.cartLine}>
+                  <Text style={styles.cartQty}>{line.quantity}×</Text>
                   <View style={styles.cartText}>
                     <Text style={styles.cartName}>{line.name}</Text>
                     {line.modifierNames.length > 0 ? (
@@ -941,7 +942,7 @@ export function VenueOrderPadSheet({
                   >
                     <Text style={styles.stepLabel}>+</Text>
                   </Pressable>
-                </WordRow>
+                </View>
               ))}
               {preview.data !== undefined && preview.data.serviceChargeCents > 0
                 ? (

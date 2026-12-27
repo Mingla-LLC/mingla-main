@@ -57,7 +57,7 @@ export function BuyerCheckoutReceipt({
             testID={free ? "issue-4830-receipt-free-line" : undefined}
             before={<Text style={styles.qty}>{line.qty}×</Text>}
           >
-            <Text style={styles.name}>
+            <Text style={styles.name} numberOfLines={1}>
               {free ? `Free · ${line.name}, with your paid tickets` : line.name}
             </Text>
             <Text style={styles.amount}>

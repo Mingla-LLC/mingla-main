@@ -172,7 +172,7 @@ export function VenueOrderDetailSheet({
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
         ) : null}
-        <WordRow style={styles.statusRow}>
+        <View style={styles.statusRow}>
           <Text style={styles.statusLabel}>Status:</Text>
           <Text style={styles.statusValue}>{presentation.label}</Text>
           {order.acknowledgedAt !== null ? (
@@ -180,7 +180,7 @@ export function VenueOrderDetailSheet({
               · picked up by a member of your team
             </Words>
           ) : null}
-        </WordRow>
+        </View>
 
         {notice !== null ? (
           <Words style={styles.escalation} testID="venue-order-detail-escalation">

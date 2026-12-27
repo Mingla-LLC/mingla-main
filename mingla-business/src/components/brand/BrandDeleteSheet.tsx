@@ -37,7 +37,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: the body scrolls in SheetScrollLayout (SmartScrollView +
 // the library KeyboardAvoidingView on the type-to-confirm step). Per SPEC §7.F.
 
@@ -409,21 +408,21 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
               </View>
             ) : counts !== null ? (
               <View>
-                <WordRow style={styles.previewRow}>
+                <View style={styles.previewRow}>
                   <Text style={styles.previewLabel}>Past events</Text>
                   <Text style={styles.previewValue}>
                     {counts.pastEventCount}
                   </Text>
-                </WordRow>
+                </View>
                 {counts.liveEventCount > 0 ? (
-                  <WordRow style={[styles.previewRow, styles.previewRowDanger]}>
+                  <View style={[styles.previewRow, styles.previewRowDanger]}>
                     <Text style={styles.previewLabelDanger}>Live events</Text>
                     <Text style={styles.previewValueDanger}>
                       {counts.liveEventCount}
                     </Text>
-                  </WordRow>
+                  </View>
                 ) : null}
-                <WordRow style={styles.previewRow}>
+                <View style={styles.previewRow}>
                   <Text style={styles.previewLabel}>Upcoming events</Text>
                   <Text
                     style={
@@ -434,13 +433,13 @@ export const BrandDeleteSheet: React.FC<BrandDeleteSheetProps> = ({
                   >
                     {counts.upcomingEventCount}
                   </Text>
-                </WordRow>
-                <WordRow style={styles.previewRow}>
+                </View>
+                <View style={styles.previewRow}>
                   <Text style={styles.previewLabel}>Team members</Text>
                   <Text style={styles.previewValue}>
                     {counts.teamMemberCount}
                   </Text>
-                </WordRow>
+                </View>
                 <PaymentAccountPreviewRow hasAccount={counts.hasStripeConnect} />
                 {counts.isPaystackBrand ? (
                   <BankPayoutsPreviewRow hasBankPayouts={counts.hasBankPayouts} />

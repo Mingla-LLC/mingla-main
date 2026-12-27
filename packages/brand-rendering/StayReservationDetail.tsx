@@ -23,7 +23,7 @@ import {
 } from "./PublicVenueTabs";
 import { accentFill, accentOutline } from "@mingla/offering-rendering/themeAccentStyle";
 import { opaqueSurfaceColor } from "@mingla/offering-rendering/themePalette";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 export function StayReservationDetail({
   group,
@@ -255,17 +255,17 @@ export function StayReservationDetail({
             ]}
           >
             <View style={styles.flex}>
-              <Text style={[styles.lineName, { color: palette.primaryText }]}>
+              <RowText style={[styles.lineName, { color: palette.primaryText }]}>
                 {name}
-              </Text>
-              <Text style={[styles.meta, { color: palette.secondaryText }]}>
+              </RowText>
+              <RowText style={[styles.meta, { color: palette.secondaryText }]}>
                 {line.kind === "room"
                   ? `${line.roomQuantity ?? 1} room${line.roomQuantity === 1 ? "" : "s"} · ${line.roomCheckIn ?? ""} to ${line.roomCheckOut ?? ""}`
                   : `${line.placeGuests ?? line.adults + line.children} guests`}
-              </Text>
-              <Text style={[styles.meta, { color: palette.tertiaryText }]}>
+              </RowText>
+              <RowText style={[styles.meta, { color: palette.tertiaryText }]}>
                 {line.state.replaceAll("_", " ")}
-              </Text>
+              </RowText>
             </View>
             <Text style={[styles.lineAmount, { color: palette.primaryText }]}>
               {formatStayMoney(line.totalMinor, group.currencyCode)}

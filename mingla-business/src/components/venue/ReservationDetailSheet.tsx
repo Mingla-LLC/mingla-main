@@ -10,7 +10,6 @@
 
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -163,10 +162,10 @@ export function ReservationDetailSheet({
           {formatReservationDateTime(reservation.reservedFor, timeZone)}
         </Text>
         <Text style={styles.summary}>{summaryParts.join(" · ")}</Text>
-        <WordRow style={styles.statusRow}>
+        <View style={styles.statusRow}>
           <Text style={styles.statusLabel}>Status:</Text>
           <Text style={styles.statusValue}>{pres.label}</Text>
-        </WordRow>
+        </View>
         {/* #5022 — the deposit, with its discount. Nothing when there is none. */}
         {(reservation.feeCents ?? 0) > 0 || reservation.paymentStatus !== "none" ? (
           <View style={styles.deposit} testID="reservation-deposit-money">

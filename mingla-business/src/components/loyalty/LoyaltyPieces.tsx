@@ -5,8 +5,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import type { LoyaltyHostCard, LoyaltyHostProgram } from "@mingla/loyalty-contract";
-import { growthThatFits, wordWidth } from "@mingla/offering-rendering/wordFit";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { growthThatFits, longestWord, wordWidth } from "@mingla/offering-rendering/wordFit";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { LoyaltyRefusedError, loyaltyProblemWords } from "../../services/loyaltyHostService";
@@ -170,6 +170,9 @@ export function usePull(refetch: () => Promise<unknown>): { refreshing: boolean;
   };
 }
 
+/** The words of a row keep at least this much beside its value. */
+const ROW_WORDS = 130;
+
 export function Row({
   icon,
   leading,
@@ -197,31 +200,38 @@ export function Row({
   testID?: string;
 }): React.ReactElement {
   const tick = selected !== undefined;
+  const { fontScale } = useWindowDimensions();
+  // What the picture and the arrow take from the line.
+  const beside = (tick ? 36 : leading || icon ? 52 : 0) + (onPress && !tick ? 28 : 0);
+  // A name longer than its share of the row gets the whole line: it never splits.
+  const long = longestWord(title) * type.row.fontSize * fontScale > ROW_WORDS;
   const body = (
-    <WordRow
-      style={styles.row}
-      before={tick ? (
+    <View style={styles.row}>
+      {tick ? (
         <View style={[styles.tick, selected ? styles.tickOn : null]}>
           {selected ? <Icon name="check" size={14} color={color.textOnSelected} /> : null}
         </View>
-      ) : leading ?? (icon ? (
-        <View style={styles.rowIcon}>
-          <Icon name={icon} size={20} color={color.text1} />
-        </View>
-      ) : null)}
-      after={onPress && !tick ? <Icon name="chevR" size={16} color={color.text3} /> : null}
-    >
-      <View style={styles.rowText}>
-        <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{wholeEnding(title)}</Text>
-        {detail ? <Text style={styles.rowDetail}>{wholeEnding(detail)}</Text> : null}
-        {tag ? (
-          <View style={styles.rowTag}>
-            <StatusTag wrap label={tag.label} tone={tag.tone} />
+      ) : null}
+      {leading ??
+        (icon ? (
+          <View style={styles.rowIcon}>
+            <Icon name={icon} size={20} color={color.text1} />
           </View>
-        ) : null}
-      </View>
-      {value ? <Text style={styles.rowValue}>{value}</Text> : null}
-    </WordRow>
+        ) : null)}
+      <WordRow style={styles.rowWords} stacked={long}>
+        <View style={styles.rowText}>
+          <RowText beside={beside} style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{wholeEnding(title)}</RowText>
+          {detail ? <RowText beside={beside} style={styles.rowDetail}>{wholeEnding(detail)}</RowText> : null}
+          {tag ? (
+            <View style={styles.rowTag}>
+              <StatusTag wrap label={tag.label} tone={tag.tone} />
+            </View>
+          ) : null}
+        </View>
+        {value ? <RowText beside={beside} style={styles.rowValue}>{value}</RowText> : null}
+      </WordRow>
+      {onPress && !tick ? <Icon name="chevR" size={16} color={color.text3} /> : null}
+    </View>
   );
   if (!onPress) return <View testID={testID}>{body}</View>;
   return (
@@ -491,7 +501,8 @@ const styles = StyleSheet.create({
    * must not shrink: a phone reads "grows and shrinks" on the only such child of
    * a row as "starts from nothing", and squeezes it instead of wrapping the row.
    */
-  rowText: { flexGrow: 1, flexBasis: 130, gap: 2 },
+  rowWords: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[3], rowGap: 2 },
+  rowText: { flexGrow: 1, flexBasis: ROW_WORDS, maxWidth: "100%", gap: 2 },
   rowTitle: { ...type.row, color: color.text1 },
   rowDanger: { color: color.errorText },
   rowDetail: { ...type.small, color: color.text2 },

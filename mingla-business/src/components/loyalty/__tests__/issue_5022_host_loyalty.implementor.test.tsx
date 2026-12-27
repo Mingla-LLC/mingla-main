@@ -201,6 +201,8 @@ describe("rows on a phone", () => {
     ["Regulars", {}],
     ["Came", { eventId: ids.event }],
   ])("%s: a name is never squeezed to make room for what stands beside it", async (name, params) => {
+    const native = jest.requireActual("react-native") as typeof import("react-native");
+    jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 1 });
     await open(name, params);
     if (name === "Edit") await sums();
     const wraps = screen!.root.findAll((node) => typeof node.type === "string" && look(node).flexWrap === "wrap");
@@ -433,6 +435,21 @@ describe("setting one up", () => {
     expect(words()).toContain(part);
     if (code === "too_far") expect(words()).toContain("This would take 15 visits");
     expect(byId("loyalty-save")[0].props.disabled).toBe(true);
+  });
+
+  // FAILS ON REVERT: suggest a number of visits the host can't pick.
+  it.each([[2, "the sums say 3 visits"], [5, "the sums say 5 visits"], [15, null]])("when the sums want %s visits, the suggestion is one the host can use", async (wanted, says) => {
+    answers.loyalty_quote = () => {
+      const answer = example("loyalty_quote");
+      Object.assign(answer.quote.programs[0], { visitsNeeded: 8, visitsWanted: wanted });
+      return answer;
+    };
+    await open("Edit", { program: ids.visits });
+    await sums();
+    await act(async () => byId("loyalty-visits")[0].props.onChange(9));
+    await sums();
+    if (says) expect(words()).toContain(says);
+    else expect(byId("loyalty-visits-suggested")).toHaveLength(0);
   });
 
   it("over 15% is a warning, not a stop", async () => {
@@ -1282,8 +1299,7 @@ describe("what the phone check found", () => {
       expect(wordWidth("Harmattan") * size * name.props.maxFontSizeMultiplier).toBeLessThanOrEqual(375 - 32 - 40);
     });
 
-    // FAILS ON REVERT: let rows grow without a limit, or keep 130 for the words
-    // beside a value: "Montgomery" and "Rewards" broke inside the word.
+    // FAILS ON REVERT: let rows grow without a limit, or keep a value beside the words: "Montgomery" and "Rewards" broke inside the word.
     it.each([[375, 667], [402, 874]])("a row never breaks a word, and its value drops under the words: %s wide", async (width, height) => {
       const { wordWidth } = require("@mingla/offering-rendering/wordFit");
       const flat = (style: any): any => Object.assign({}, ...[style].flat(5));
@@ -1296,12 +1312,9 @@ describe("what the phone check found", () => {
           const says = spell(text);
           const drawn = flat(text.props.style).fontSize * Math.min(3.571, text.props.maxFontSizeMultiplier);
           for (const word of says.split(/[\s-]/)) expect(wordWidth(word) * drawn).toBeLessThanOrEqual(width - 64);
-          const words = screen!.root.findAll((node) => node.type === "View" && flat(node.props.style).flexBasis > 0 && (node as any).findAll((one: any) => one === text).length > 0).pop();
-          if (words) {
-            seen.add(says);
-            const widest = Math.max(...says.split(/[\s-]/).map((word) => Number(wordWidth(word)))) * drawn;
-            expect(flat(words.props.style).flexBasis).toBeGreaterThanOrEqual(Math.floor(widest));
-          }
+          // Its words have the whole line: whatever was beside them is underneath.
+          const words = screen!.root.findAll((node) => node.type === "View" && flat(node.props.style).alignSelf === "stretch" && flat(node.props.style).flexBasis === "auto" && (node as any).findAll((one: any) => one === text).length > 0).pop();
+          if (words) seen.add(says);
         }
         await act(async () => screen!.unmount());
         screen = undefined;

@@ -1110,7 +1110,7 @@ function GuestVenueReservationBody({
     <View style={styles.host}>
       {pendingCard}
       {barOwned && barStep === "details" && selectedSlot !== undefined ? (
-        <WordRow
+        <View
           style={[
             styles.yourTable,
             { backgroundColor: palette.accentWash, borderColor: palette.panelBorder },
@@ -1151,7 +1151,7 @@ function GuestVenueReservationBody({
             accessibilityLabel="Change your table"
             onPress={() => setStep("pick")}
           />
-        </WordRow>
+        </View>
       ) : null}
       {barOwned && barStep === "details" ? null : (
       <>
@@ -1582,7 +1582,7 @@ function GuestVenueReservationBody({
             placeholder="Notes for the venue (optional)"
             accessibilityLabel="Notes for the venue"
           />
-          <WordRow style={styles.optIn}>
+          <View style={styles.optIn}>
             <Text style={[styles.body, { color: palette.secondaryText }]}>
               Send me occasional Mingla updates
             </Text>
@@ -1592,7 +1592,7 @@ function GuestVenueReservationBody({
               accessibilityLabel="Send me occasional Mingla updates"
               testID="issue-4490-marketing-opt-in"
             />
-          </WordRow>
+          </View>
           {/* #4490 N118: the price area keeps one height whether it is loading or
               settled, so Confirm never slides away from under the pointer. */}
           <View style={previewEnabled ? styles.priceArea : undefined} testID="issue-4490-price-area">

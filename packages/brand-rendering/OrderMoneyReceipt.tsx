@@ -13,7 +13,7 @@ import {
   orderMoneyRowLabel,
   orderMoneyRows,
 } from "@mingla/offering-rendering/orderMoneyRows";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   type BrandRenderingReactElement,
@@ -93,7 +93,7 @@ export function OrderMoneyReceipt({
         testID={`${testID}-${row.kind}`}
       >
         <View style={styles.label}>
-          <Text
+          <RowText
             style={[
               strong ? styles.strong : styles.text,
               styles.start,
@@ -101,13 +101,13 @@ export function OrderMoneyReceipt({
             ]}
           >
             {label}
-          </Text>
+          </RowText>
           {next !== ""
-            ? <Text style={[styles.small, styles.start, { color: colors.muted }]}>{next}</Text>
+            ? <RowText style={[styles.small, styles.start, { color: colors.muted }]}>{next}</RowText>
             : null}
         </View>
         <View style={styles.value}>
-          <Text
+          <RowText
             style={[
               strong ? styles.strong : styles.amount,
               styles.end,
@@ -115,16 +115,16 @@ export function OrderMoneyReceipt({
             ]}
           >
             {value}
-          </Text>
+          </RowText>
           {was !== null
             ? (
-              <Text
+              <RowText
                 style={[styles.small, styles.end, styles.was, {
                   color: colors.muted,
                 }]}
               >
                 {was}
-              </Text>
+              </RowText>
             )
             : null}
         </View>
@@ -147,13 +147,15 @@ export function OrderMoneyReceipt({
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "flex-start",
     justifyContent: "space-between",
     columnGap: ORDER_MONEY_GAP,
     paddingVertical: 4,
   },
-  label: { flex: 1, minWidth: 0 },
-  value: { alignItems: "flex-end", marginLeft: "auto" },
+  // Never shrinks, so a phone wraps the row instead of squeezing the words.
+  label: { flexGrow: 1, flexBasis: 130, maxWidth: "100%" },
+  value: { alignItems: "flex-end", marginLeft: "auto", maxWidth: "100%" },
   text: { fontSize: 14, lineHeight: 20 },
   amount: { fontSize: 14, lineHeight: 20, fontWeight: "700" },
   strong: { fontSize: 17, lineHeight: 23, fontWeight: "800" },

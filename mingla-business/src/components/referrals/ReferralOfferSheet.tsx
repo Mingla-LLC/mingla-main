@@ -8,7 +8,6 @@ import { programFormChrome } from "../programs/programLayout";
 import { color, edge, radius, space } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
 import { REFERRAL_OFFER_REFUSALS } from "@mingla/offering-rendering/referralOfferRefusalCopy";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { ReferralOfferRefusal } from "../../services/referralService";
 import { VOUCHER_OFFER_NOTE } from "./referralWords";
 import type {
@@ -382,7 +381,7 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
                 added to the buyer’s total.
               </Text>
               <View style={styles.section}>
-                <WordRow style={styles.rowBetween}>
+                <View style={styles.rowBetween}>
                   <Text style={styles.label}>Sales tiers</Text>
                   <Button
                     size="sm"
@@ -402,7 +401,7 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
                       )
                     }
                   />
-                </WordRow>
+                </View>
                 {tiers.map((tier, index) => (
                   <View key={index} style={styles.tierRow}>
                     <TextInput

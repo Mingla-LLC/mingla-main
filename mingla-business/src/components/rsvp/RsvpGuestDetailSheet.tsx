@@ -19,7 +19,6 @@
 
 import React, { useRef } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -301,7 +300,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                 const checkedInLine = plusGuestCheckedInLine(pg);
                 return (
                   <View key={pg.id} style={styles.plusGroup}>
-                  <WordRow
+                  <View
                     style={styles.plusRow}
                     accessible
                     accessibilityLabel={`${label}, ${claimStatusLabel(pg.claimed).toLowerCase()}${
@@ -310,17 +309,18 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                     testID={`rsvp-plus-guest-${pg.id}`}
                   >
                     <View style={styles.plusRowText}>
-                      <Text style={styles.value}>
+                      <Text style={styles.value} numberOfLines={1}>
                         {label}
                       </Text>
                       {invited !== null ? (
-                        <Text style={styles.meta}>
+                        <Text style={styles.meta} numberOfLines={1}>
                           {invited}
                         </Text>
                       ) : null}
                       {checkedInLine !== null ? (
                         <Text
                           style={[styles.meta, { color: color.success }]}
+                          numberOfLines={1}
                           testID={`rsvp-plus-checked-in-${pg.id}`}
                         >
                           {checkedInLine}
@@ -344,7 +344,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                         {claimStatusLabel(pg.claimed)}
                       </Text>
                     </View>
-                  </WordRow>
+                  </View>
                   {pg.claimed ? renderPlusAnswers?.(pg) : null}
                   {byHand ? (
                     <Button

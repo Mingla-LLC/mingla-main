@@ -22,7 +22,7 @@
 
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -118,23 +118,23 @@ export function VenueTabsCard({
           >
             <WordRow style={styles.rowHead}>
               <View style={styles.rowText}>
-                <Text style={styles.destination}>
+                <RowText style={styles.destination}>
                   {tabDestinationLabel(tab)}
-                </Text>
-                <Text style={styles.meta}>
+                </RowText>
+                <RowText style={styles.meta}>
                   {tabRoundsLabel(tab)}
                   {tab.phoneBillState === "failed"
                     ? " · bill didn't go through"
                     : tab.phoneBillState === "paid"
                     ? " · bill changed"
                     : tab.tabState === "settling" ? " · bill sent" : ""}
-                </Text>
+                </RowText>
               </View>
               <View style={styles.totalBlock}>
-                <Text style={styles.meta}>Tab total</Text>
-                <Text style={styles.total} testID={`venue-tab-total-${tab.sessionId}`}>
+                <RowText style={styles.meta}>Tab total</RowText>
+                <RowText style={styles.total} testID={`venue-tab-total-${tab.sessionId}`}>
                   {formatCurrency(tab.outstandingTotalCents, tab.currency, true)}
-                </Text>
+                </RowText>
               </View>
             </WordRow>
 
@@ -298,7 +298,6 @@ const styles = StyleSheet.create({
     gap: space[1],
   },
   actionBtn: {
-    maxWidth: "100%",
     paddingHorizontal: space[4],
     minHeight: 44,
     justifyContent: "center",

@@ -1,8 +1,8 @@
 /**
  * #5022: on Payments, a long event name never breaks a letter a line or gets
- * cut beside its amount: the amount goes under it first. Drawn from the real
+ * cut beside its amount: in larger text the amount goes under it. Drawn from the real
  * screen, at the phone's own text sizes.
- * FAILS ON REVERT: make a payout or waiting row a plain row again, or cut its name.
+ * FAILS ON REVERT: make a payout or waiting row a plain row again, cut its name in large text, or change the row at ordinary text.
  */
 /* eslint-disable @typescript-eslint/no-require-imports, import/first */
 import { describe, expect, jest, test } from "@jest/globals";
@@ -119,14 +119,18 @@ describe("#5022 Payments: a long event name beside its amount, at every text siz
     const { root } = tree;
     const names = root.findAll((n) => typeof n.type !== "string" && (n.type as { displayName?: string }).displayName === "Text" && textOf(n) === NAME);
     expect(names.length).toBeGreaterThanOrEqual(2);
-    for (const name of names) expect(name.props.numberOfLines).toBeUndefined();
-    const lines = root.findAll((n) => box(n) && whole(n.props.style).flexWrap === "wrap" && textOf(n).startsWith(NAME));
+    const lines = root.findAll((n) => box(n) && whole(n.props.style).flexGrow === (fontScale > 1.25 ? 0 : undefined) && textOf(n).startsWith(NAME) && !textOf(n).includes("₦") && whole(n.props.style).fontSize === undefined);
     expect(new Set(lines.map(textOf)).size).toBe(2);
-    for (const line of lines) {
-      const words = line.findAll((n) => n !== line && box(n) && whole(n.props.style).flexGrow === 1 && textOf(n).startsWith(NAME))[0];
-      // Wide enough for "Celebrations" at this size, or the whole line, and it never gives that up.
-      expect(whole(words.props.style)).toMatchObject({ flexGrow: 1, flexShrink: 0, maxWidth: "100%" });
-      expect(whole(words.props.style).flexBasis).toBeGreaterThanOrEqual(Math.min(200, 12 * 0.55 * 14 * fontScale));
+    const amounts = root.findAll((n) => (n.type as { displayName?: string }).displayName === "Text" && /^(About )?₦/.test(textOf(n)) && whole(n.props.style).fontSize === whole(names[0].props.style).fontSize);
+    expect(amounts.length).toBeGreaterThanOrEqual(2);
+    for (const one of [...names, ...lines, ...amounts]) {
+      const style = whole(one.props.style);
+      if (fontScale <= 1.25) {
+        // Main's own row.
+        if (lines.includes(one)) expect(style).toMatchObject({ flex: 1, minWidth: 0 });
+        else expect(one.props.maxFontSizeMultiplier).toBeUndefined();
+      } else if (lines.includes(one)) expect(style).toMatchObject({ alignSelf: "stretch", flexShrink: 0, flexBasis: "auto" });
+      else expect([one.props.numberOfLines, typeof one.props.maxFontSizeMultiplier]).toEqual([undefined, "number"]);
     }
     TestRenderer.act(() => tree.unmount());
     size.mockRestore();

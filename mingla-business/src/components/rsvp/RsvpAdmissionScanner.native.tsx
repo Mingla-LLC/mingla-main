@@ -36,7 +36,6 @@ import {
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useQuery } from "@tanstack/react-query";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -856,16 +855,17 @@ const SessionLogRow: React.FC<SessionLogRowProps> = ({ scan }) => {
   const spec = overlaySpec(scan.result);
   const iconName = SESSION_RESULT_ICON[scan.result];
   return (
-    <WordRow style={styles.logRow} before={<View
+    <View style={styles.logRow}>
+      <View
         style={[styles.logRowIconBadge, { backgroundColor: spec.badgeBg }]}
       >
         <Icon name={iconName} size={14} color={spec.iconColor} />
-      </View>}>
+      </View>
       <View style={styles.logRowCol}>
-        <Text style={styles.logRowName}>
+        <Text style={styles.logRowName} numberOfLines={1}>
           {scan.guestName}
         </Text>
-        <Text style={styles.logRowSubline}>
+        <Text style={styles.logRowSubline} numberOfLines={1}>
           {scanDetailLine(scan.role, scan.invitedByName)}
         </Text>
       </View>
@@ -879,7 +879,7 @@ const SessionLogRow: React.FC<SessionLogRowProps> = ({ scan }) => {
           </Text>
         </View>
       </View>
-    </WordRow>
+    </View>
   );
 };
 

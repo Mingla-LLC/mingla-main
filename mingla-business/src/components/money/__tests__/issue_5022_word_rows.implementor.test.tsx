@@ -1,11 +1,13 @@
 /**
- * #5022: words beside an amount or a control. At large text a phone squeezes
- * such words to a letter a line, or cuts them, unless what's beside them drops
- * to the next line first. WordRow is the one place that decides it.
+ * #5022: words beside an amount or a control. At ordinary text a WordRow is the
+ * plain row its caller wrote. In larger text it stacks: the words get the whole
+ * line, the amount goes under them, and nothing is broken or cut.
  *
- * Drawn here at every text size. That rows use WordRow at all is checked by
- * .github/scripts/strict-grep/issue-5022-word-rows.mjs.
- * FAILS ON REVERT: let the words shrink, or take away the wrap.
+ * This reads what WordRow asks a phone for, at every text size. It can't show what
+ * a phone then does with it, so the row must never measure itself and draw again:
+ * .github/scripts/strict-grep/issue-5022-word-rows.mjs holds that, and that rows use it.
+ * FAILS ON REVERT: change the ordinary row, keep two things side by side in large
+ * text, hold a line limit there, or let a word outgrow the line.
  */
 import React from "react";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
@@ -13,7 +15,7 @@ import * as native from "react-native";
 import { Text, View } from "react-native";
 
 import { longestWord } from "@mingla/offering-rendering/wordFit";
-import { WordRow } from "../../../../../packages/offering-rendering/WordRow";
+import { ROW_STACKS_ABOVE, RowText, WordRow } from "../../../../../packages/offering-rendering/WordRow";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const TestRenderer = require("react-test-renderer") as {
@@ -22,75 +24,120 @@ const TestRenderer = require("react-test-renderer") as {
 };
 interface Node { type: unknown; props: Record<string, any>; children: unknown[] }
 
-/** iPhone SE and iPhone 17, at each step of the phone's own text setting. */
-const PHONES = [375, 402];
-const SIZES = [1, 1.118, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571];
+/** An old small phone, iPhone SE, iPhone 17 and a tablet, at each step of the phone's own text setting. */
+const PHONES = [320, 375, 402, 834];
+const ORDINARY = [0.823, 1, 1.118, 1.235];
+const LARGE = [1.3, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571];
 const LONG = "Harmattan Club Anniversary Celebrations with the Lantern Room Orchestra";
+type Root = { findAll: (f: (n: Node) => boolean) => Node[] };
 
 describe("WordRow on a phone", () => {
   afterEach(() => { jest.restoreAllMocks(); });
   /** Styles in lists inside lists, as a phone reads them. */
   const whole = (style: unknown): Record<string, any> => Object.assign({}, ...[style].flat(9).filter(Boolean));
-  const draw = (node: React.ReactElement, width: number, fontScale: number): Node => {
+  const draw = (node: React.ReactElement, width: number, fontScale: number): Root => {
     jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width, height: 800, fontScale, scale: 3 });
     let tree!: ReturnType<typeof TestRenderer.create>;
     TestRenderer.act(() => { tree = TestRenderer.create(node); });
-    return tree.root.findAll((one) => one.type === WordRow)[0];
+    return tree.root;
   };
-  const text = (root: { findAll?: unknown }, words: string): Node =>
-    (root as { findAll: (f: (n: Node) => boolean) => Node[] }).findAll((one) => one.type === Text && one.props.children === words)[0];
+  const words = (root: Root, said: string): Node => root.findAll((one) => one.type === Text && one.props.children === said)[0];
+  const rowStyle = { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 } as const;
+  const column = { flex: 1, minWidth: 0 };
+  const row = (extra: object = {}): React.ReactElement => (
+    <WordRow testID="row" style={rowStyle} {...extra}>
+      <View testID="words" style={column}>
+        <RowText style={{ fontSize: 16 }} numberOfLines={1}>{LONG}</RowText>
+        <RowText style={{ fontSize: 12 }}>3 sales</RowText>
+      </View>
+      <View testID="side" style={{ alignItems: "flex-end" }}><RowText style={{ fontSize: 16 }}>$1,284,500.00</RowText></View>
+    </WordRow>
+  );
+  const box = (root: Root, testID: string): Node => root.findAll((one) => one.type === View && one.props.testID === testID)[0];
 
-  it.each(["words", "after an icon and before an arrow"])("%s: never narrower than the longest word, never squeezed, never cut", (kind) => {
+  it("at ordinary text is exactly the row its caller wrote", () => {
     for (const width of PHONES) {
-      for (const fontScale of SIZES) {
-        const boxed = kind !== "words";
-        const row = draw(
-          <WordRow style={{ alignItems: "center", gap: 8 }} before={boxed ? <View style={{ width: 32 }} /> : null}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: 16 }}>{LONG}</Text>
-              <Text style={{ fontSize: 12 }}>3 sales</Text>
-            </View>
-            <View style={{ alignItems: "flex-end" }}><Text style={{ fontSize: 16 }}>$1,284,500.00</Text></View>
-          </WordRow>,
-          width,
-          fontScale,
-        );
-        const room = width - 64;
-        for (const [words, size] of [[LONG, 16], ["3 sales", 12], ["$1,284,500.00", 16]] as const) {
-          const drawn = text(row as never, words);
-          const grown = size * Math.min(fontScale, drawn.props.maxFontSizeMultiplier);
-          // Whole on a line of its own…
-          expect(longestWord(words) * grown).toBeLessThanOrEqual(room + 0.01);
-          // …and as large as the reader asked, unless a word says otherwise.
-          if (longestWord(words) * size * fontScale <= room) expect(drawn.props.maxFontSizeMultiplier).toBeGreaterThanOrEqual(fontScale);
+      for (const fontScale of ORDINARY) {
+        const root = draw(row({ before: <View testID="icon" />, after: <View testID="arrow" /> }), width, fontScale);
+        const line = box(root, "row");
+        expect(line.props.style).toBe(rowStyle);
+        expect(React.Children.toArray(line.props.children).map((one) => (one as React.ReactElement<{ testID: string }>).props.testID)).toEqual(["icon", "words", "side", "arrow"]);
+        expect(box(root, "words").props.style).toBe(column);
+        const name = words(root, LONG);
+        expect(name.props.numberOfLines).toBe(1);
+        expect(name.props.style).toEqual({ fontSize: 16 });
+        expect(name.props.maxFontSizeMultiplier).toBeUndefined();
+      }
+    }
+    expect(ROW_STACKS_ABOVE).toBeGreaterThan(Math.max(...ORDINARY));
+    expect(ROW_STACKS_ABOVE).toBeLessThan(Math.min(...LARGE));
+  });
+
+  it.each(["on its own", "between an icon and an arrow"])("in larger text the words get the whole line and the amount goes under them: %s", (kind) => {
+    const boxed = kind !== "on its own";
+    for (const width of PHONES) {
+      for (const fontScale of LARGE) {
+        const root = draw(row(boxed ? { before: <View testID="icon" />, after: <View testID="arrow" /> } : {}), width, fontScale);
+        const line = box(root, "row");
+        if (boxed) {
+          const [icon, stack, arrow] = React.Children.toArray((line.props.children as React.ReactElement<{ children: React.ReactNode }>).props.children) as React.ReactElement<Record<string, any>>[];
+          expect([icon.props.testID, arrow.props.testID]).toEqual(["icon", "arrow"]);
+          expect(whole(line.props.style)).toMatchObject({ flexDirection: "row", flexWrap: "nowrap" });
+          expect(whole(stack.props.style)).toMatchObject({ flex: 1, minWidth: 0 });
+          expect(whole(stack.props.style).flexDirection ?? "column").toBe("column");
+        } else {
+          expect(whole(line.props.style)).toMatchObject({ flexDirection: "column", alignItems: "stretch", flexWrap: "nowrap" });
         }
-        const name = text(row as never, LONG);
-        const box = whole(
-          (row as unknown as { findAll: (f: (n: Node) => boolean) => Node[] })
-            .findAll((one) => one.type === View && whole(one.props.style)?.flexGrow === 1)[0].props.style,
-        );
-        expect(box.flexBasis).toBeGreaterThanOrEqual(Math.min(room, longestWord(LONG) * 16 * Math.min(fontScale, name.props.maxFontSizeMultiplier)) - 1);
-        // A phone would ignore the basis if this could shrink.
-        expect(box).toMatchObject({ flexGrow: 1, flexShrink: 0, maxWidth: "100%" });
+        for (const one of ["words", "side"]) {
+          const style = whole(box(root, one).props.style);
+          // The whole line, and never the share it had in the row: that would flatten it here.
+          expect(style).toMatchObject({ alignSelf: "stretch", flexGrow: 0, flexShrink: 0, flexBasis: "auto" });
+          expect(style.flex).toBeUndefined();
+          expect(style.width).toBeUndefined();
+        }
+        const room = Math.min(width, 430) - 96;
+        for (const [said, size] of [[LONG, 16], ["3 sales", 12], ["$1,284,500.00", 16]] as const) {
+          const drawn = words(root, said);
+          expect(drawn.props.numberOfLines).toBeUndefined();
+          expect(whole(drawn.props.style).textAlign).toBe("left");
+          expect(longestWord(said) * size * Math.min(fontScale, drawn.props.maxFontSizeMultiplier)).toBeLessThanOrEqual(room + 0.01);
+          // As large as the reader asked, unless a word says otherwise.
+          if (longestWord(said) * size * fontScale <= room) expect(drawn.props.maxFontSizeMultiplier).toBeGreaterThanOrEqual(fontScale);
+        }
       }
     }
   });
 
-  it("wraps, keeps a tag right after its title, and lets a button keep its answer to a press", () => {
-    const row = draw(
-      <WordRow style={{ gap: 8 }}>
-        <Text style={{ fontSize: 16, flexShrink: 1 }}>Free drink</Text>
-        <View style={{ width: 40 }} />
-      </WordRow>,
-      375,
-      1,
+  it("draws once, and nothing in it is measured", () => {
+    for (const fontScale of [1, 3.571]) {
+      const drawn = jest.fn();
+      const Count = (): null => { drawn(); return null; };
+      const root = draw(row({ before: <Count /> }), 375, fontScale);
+      expect(drawn).toHaveBeenCalledTimes(1);
+      expect(root.findAll((one) => one.props.onLayout !== undefined || one.props.onTextLayout !== undefined)).toHaveLength(0);
+    }
+  });
+
+  it("plain words and a control in one row: the words lose their limit, the control its place but not its shape", () => {
+    const Control = (props: { style: object }): React.ReactElement => <View testID="control" {...props} />;
+    const shape = { width: 51, height: 31 };
+    const root = draw(
+      <WordRow style={rowStyle}><Text style={{ fontSize: 16, flex: 1, textAlign: "right" }} numberOfLines={2}>Free drink</Text><Control style={shape} /></WordRow>,
+      375, 2.143,
     );
-    const root = row as unknown as { findAll: (f: (n: Node) => boolean) => Node[] };
-    expect(whole(root.findAll((one) => one.type === View)[0].props.style)).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
-    expect(whole(text(row as never, "Free drink").props.style)).toMatchObject({ flexGrow: 0, flexBasis: "auto", flexShrink: 0 });
-    const style = jest.fn((state: { pressed: boolean }) => ({ opacity: state.pressed ? 0.5 : 1 }));
-    const pressed = draw(<WordRow as={native.Pressable} onPress={() => undefined} style={style}><Text>Name</Text><Text>$5</Text></WordRow>, 375, 1);
-    const button = (pressed as unknown as typeof root).findAll((one) => one.type === native.Pressable)[0];
-    expect(whole(button.props.style({ pressed: true }))).toMatchObject({ opacity: 0.5, flexDirection: "row" });
+    const said = words(root, "Free drink");
+    expect(said.props.numberOfLines).toBeUndefined();
+    expect(whole(said.props.style)).toMatchObject({ alignSelf: "stretch", flexGrow: 0, textAlign: "left" });
+    expect(box(root, "control").props.style).toBe(shape);
+    expect(whole(root.findAll((one) => one.type === View && (one.props.children as React.ReactElement)?.type === Control)[0].props.style)).toMatchObject({ alignSelf: "stretch", alignItems: "flex-start" });
+  });
+
+  it("stacks at any size when its caller already knows the words need the line, and a button keeps its answer to a press", () => {
+    const style = jest.fn((state: { pressed: boolean }) => ({ flexDirection: "row" as const, opacity: state.pressed ? 0.5 : 1 }));
+    for (const [stacked, direction] of [[false, "row"], [true, "column"]] as const) {
+      const root = draw(<WordRow as={native.Pressable} stacked={stacked} onPress={() => undefined} style={style}><Text>Name</Text><Text>$5</Text></WordRow>, 375, 1);
+      const button = root.findAll((one) => one.type === native.Pressable)[0];
+      expect(whole(button.props.style({ pressed: true }))).toMatchObject({ opacity: 0.5, flexDirection: direction });
+    }
   });
 });

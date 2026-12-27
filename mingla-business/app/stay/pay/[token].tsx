@@ -39,7 +39,7 @@ import { themeBoldFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { OfferingGlassBar } from "@mingla/offering-rendering/OfferingGlassBar";
 import { formatStayMoney } from "@mingla/brand-rendering/stayGuest";
 import type { StayPaymentSession } from "@mingla/brand-rendering/stayGuest";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { StayStripePayment } from "../../../src/components/stay/StayStripePayment";
 import { VisitMoney } from "../../../src/components/venue/offers/VisitMoney";
@@ -257,14 +257,14 @@ export default function StayStaffPaymentLinkRoute(): React.ReactElement {
             {details.lines.map((line, index) => (
               <WordRow key={`${line.name}-${index}`} style={styles.line}>
                 <View style={styles.flexOne}>
-                  <Text style={[styles.lineTitle, { color: palette.primaryText }]}>
+                  <RowText style={[styles.lineTitle, { color: palette.primaryText }]}>
                     {line.name}
-                  </Text>
-                  <Text style={[styles.helper, { color: palette.secondaryText }]}>
+                  </RowText>
+                  <RowText style={[styles.helper, { color: palette.secondaryText }]}>
                     {line.kind === "room"
                       ? `${line.roomCheckIn ?? ""} → ${line.roomCheckOut ?? ""}`
                       : `${line.placeGuests ?? 0} guests`}
-                  </Text>
+                  </RowText>
                 </View>
                 <Text style={[styles.amount, { color: palette.primaryText }]}>
                   {formatStayMoney(line.totalMinor, details.currencyCode)}

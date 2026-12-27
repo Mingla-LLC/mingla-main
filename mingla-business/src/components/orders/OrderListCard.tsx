@@ -12,7 +12,7 @@
 import React, { useMemo } from "react";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
@@ -176,16 +176,16 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
       )}
     >
       <View style={styles.body}>
-        <Text style={styles.name}>
+        <RowText beside={54} style={styles.name}>
           {order.buyer.name.trim().length > 0 ? order.buyer.name : "Anonymous"}
-        </Text>
-        <Text style={styles.subline}>
+        </RowText>
+        <RowText beside={54} style={styles.subline}>
           {subline}
-        </Text>
+        </RowText>
         {offLabel !== null ? (
-          <Text style={styles.off} testID={`order-${order.id}-discount`}>
+          <RowText beside={54} style={styles.off} testID={`order-${order.id}-discount`}>
             {offLabel}
-          </Text>
+          </RowText>
         ) : null}
         {meetingPoint !== null ? (
           <View style={styles.chips}>
@@ -199,7 +199,8 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         ) : null}
       </View>
       <View style={styles.right}>
-        <Text
+        <RowText
+          beside={54}
           style={[
             styles.amount,
             { color: spec.amountColor },
@@ -207,8 +208,8 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
           ]}
         >
           {amountLabel}
-        </Text>
-        {ofTotalLabel !== null ? <Text style={styles.ofTotal}>{ofTotalLabel}</Text> : null}
+        </RowText>
+        {ofTotalLabel !== null ? <RowText beside={54} style={styles.ofTotal}>{ofTotalLabel}</RowText> : null}
         <View style={styles.pillSlot}>
           <Pill variant={spec.variant}>{spec.label}</Pill>
         </View>

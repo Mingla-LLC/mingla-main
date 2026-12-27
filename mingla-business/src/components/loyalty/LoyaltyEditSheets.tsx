@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { LoyaltyCounts, LoyaltyProgramKind, LoyaltyQuoteProgram, LoyaltySaved } from "@mingla/loyalty-contract";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, space } from "../../constants/designSystem";
 import { useLoyaltyCountables } from "../../hooks/useLoyaltyHost";
@@ -136,8 +136,8 @@ export function RewardSheet({
       ) : null}
       <WordRow style={styles.switchRow}>
         <View style={styles.switchWords}>
-          <Text style={loyaltyText.strong}>{wholeEnding("It has alcohol in it")}</Text>
-          <Text style={loyaltyText.soft}>{wholeEnding("Staff are asked to check their age before giving it.")}</Text>
+          <RowText style={loyaltyText.strong}>{wholeEnding("It has alcohol in it")}</RowText>
+          <RowText style={loyaltyText.soft}>{wholeEnding("Staff are asked to check their age before giving it.")}</RowText>
         </View>
         <Switch
           value={form.checkId}

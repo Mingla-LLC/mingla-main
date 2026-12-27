@@ -8,7 +8,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as native from "react-native";
-import { StyleSheet, Text } from "react-native";
+import { Text } from "react-native";
 import examples from "@mingla/offering-rendering/orderMoneyLines.examples.json";
 import { readOrderMoneyLines, type OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { growthThatFits } from "@mingla/offering-rendering/wordFit";
@@ -131,12 +131,15 @@ describe("#5022 large text", () => {
           const rows = tree!.root.findAll((n) => typeof (n as any).type === "string" && String(n.props.testID ?? "").startsWith(`${id}-`));
           expect(rows.length).toBeGreaterThan(0);
           for (const row of rows) {
-            // The amount drops to the next line before the name gives up any room.
-            expect(whole(row.props.style)).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
-            for (const one of (row as any).children) expect(whole(one.props.style)).toMatchObject({ flexShrink: 0, maxWidth: "100%" });
+            // On a line together the name keeps its share or the amount goes under it; in larger text it always does.
+            expect(whole(row.props.style)).toMatchObject(fontScale > 1.25 ? { flexDirection: "column" } : { flexDirection: "row", flexWrap: "wrap" });
+            for (const one of (row as any).children) {
+              expect(whole(one.props.style)).toMatchObject({ maxWidth: "100%" });
+              expect((whole(one.props.style) as { flexShrink?: number }).flexShrink ?? 0).toBe(0);
+            }
             for (const words of (row as any).findAll((n: any) => n.type === "Text")) {
-              const size = (StyleSheet.flatten(words.props.style) as { fontSize: number }).fontSize;
-              const drawn = size * Math.min(fontScale, words.props.maxFontSizeMultiplier);
+              const size = (whole(words.props.style) as { fontSize: number }).fontSize;
+              const drawn = size * Math.min(fontScale, words.props.maxFontSizeMultiplier ?? Infinity);
               // Narrower than the real letters, so this can't pass by being generous.
               for (const word of words.children.join("").split(/[\s-]/)) {
                 expect(word.length * 0.5 * drawn).toBeLessThanOrEqual(width - 64);

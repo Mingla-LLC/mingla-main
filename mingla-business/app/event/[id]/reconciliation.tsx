@@ -39,7 +39,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -862,12 +862,12 @@ const ScansSection: React.FC<ScansSectionProps> = ({
                 ? "You (operator)"
                 : `Scanner ${scannerKey.slice(0, 8)}`;
             return (
-              <WordRow key={scannerKey} style={styles.scannerCard}>
+              <View key={scannerKey} style={styles.scannerCard}>
                 <Text style={styles.scannerName}>{label}</Text>
                 <Text style={styles.scannerCount}>
                   {count} scan{count === 1 ? "" : "s"}
                 </Text>
-              </WordRow>
+              </View>
             );
           })
         : null}
@@ -985,12 +985,12 @@ const SectionRow: React.FC<SectionRowProps> = ({
   return (
     <WordRow style={styles.row}>
       <View style={styles.rowLabelCol}>
-        <Text style={labelStyle}>{label}</Text>
+        <RowText style={labelStyle}>{label}</RowText>
       </View>
       <View style={styles.rowValueCol}>
-        <Text style={valueStyle}>{value}</Text>
+        <RowText style={valueStyle}>{value}</RowText>
         {subValue !== undefined && subValue.length > 0 ? (
-          <Text style={styles.rowSubValue}>{subValue}</Text>
+          <RowText style={styles.rowSubValue}>{subValue}</RowText>
         ) : null}
       </View>
       {hint !== undefined ? <Text style={styles.rowHint}>{hint}</Text> : null}

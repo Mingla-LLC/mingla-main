@@ -19,7 +19,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   color,
@@ -318,9 +318,9 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
                 sale.lines.find((l) => l.ticketTypeId === t.ticketName)
                   ?.refundedQuantity ?? 0;
               return (
-                <WordRow key={t.ticketId} style={styles.ticketRow}>
+                <View key={t.ticketId} style={styles.ticketRow}>
                   <View style={styles.ticketCol}>
-                    <Text style={styles.ticketName}>
+                    <Text style={styles.ticketName} numberOfLines={1}>
                       {t.ticketName}
                     </Text>
                     <Text style={styles.ticketSub}>
@@ -335,7 +335,7 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
                   {lineRefunded > 0 ? (
                     <Pill variant="warn">Refund applied</Pill>
                   ) : null}
-                </WordRow>
+                </View>
               );
             })}
           </View>
@@ -405,28 +405,28 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
             <Text style={styles.sectionLabel}>BUYER</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
               {sale.buyerName.length > 0 ? (
-                <WordRow style={styles.summaryRow}>
+                <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Name</Text>
-                  <Text style={styles.summaryValue}>
+                  <Text style={styles.summaryValue} numberOfLines={1}>
                     {sale.buyerName}
                   </Text>
-                </WordRow>
+                </View>
               ) : null}
               {sale.buyerEmail.length > 0 ? (
-                <WordRow style={styles.summaryRow}>
+                <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Email</Text>
-                  <Text style={styles.summaryValue}>
+                  <Text style={styles.summaryValue} numberOfLines={1}>
                     {sale.buyerEmail}
                   </Text>
-                </WordRow>
+                </View>
               ) : null}
               {sale.buyerPhone.length > 0 ? (
-                <WordRow style={styles.summaryRow}>
+                <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Phone</Text>
-                  <Text style={styles.summaryValue}>
+                  <Text style={styles.summaryValue} numberOfLines={1}>
                     {sale.buyerPhone}
                   </Text>
-                </WordRow>
+                </View>
               ) : null}
             </GlassCard>
           </>
@@ -450,14 +450,14 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
               {sale.refunds.map((r) => (
                 <WordRow key={r.id} style={styles.refundRow}>
                   <View style={styles.refundCol}>
-                    <Text style={styles.refundAmount}>
+                    <RowText style={styles.refundAmount}>
                       −{formatCurrency(r.amountGbp, sale.currency)}
-                    </Text>
-                    <Text style={styles.refundTime}>
+                    </RowText>
+                    <RowText style={styles.refundTime}>
                       {formatRelativeTime(r.refundedAt)}
-                    </Text>
+                    </RowText>
                   </View>
-                  <Text style={styles.refundReason}>
+                  <Text style={styles.refundReason} numberOfLines={3}>
                     {r.reason}
                   </Text>
                 </WordRow>
@@ -681,7 +681,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   refundReason: {
-    flexGrow: 1,
+    flex: 1,
     fontSize: 13,
     lineHeight: 18,
     color: color.text1,

@@ -39,7 +39,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper. Per SPEC §7.F.
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -255,9 +255,9 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
       return (
         <WordRow key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
           <View style={styles.lineCol}>
-            <Text style={styles.lineName}>
+            <RowText style={styles.lineName} numberOfLines={1}>
               {`Free × ${line.quantity}`}
-            </Text>
+            </RowText>
           </View>
           <Text style={styles.freeOutcome}>
             {freePreviewQuery.isError ? "—" : "Checking…"}
@@ -274,15 +274,15 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
             testID={`issue-4830-refund-free-${row.outcome}`}
           >
             <View style={styles.lineCol}>
-              <Text style={styles.lineName}>
+              <RowText style={styles.lineName} numberOfLines={1}>
                 {`Free × ${row.quantity}`}
-              </Text>
+              </RowText>
               {row.outcome === "cancelled" ? (
-                <Text style={styles.lineSubline}>
+                <RowText style={styles.lineSubline}>
                   Cancelled with the paid tickets, not refundable.
-                </Text>
+                </RowText>
               ) : row.outcome === "scanned" ? (
-                <Text style={styles.lineSubline}>Already scanned, so it’s kept.</Text>
+                <RowText style={styles.lineSubline}>Already scanned, so it’s kept.</RowText>
               ) : null}
             </View>
             <Text
@@ -524,10 +524,10 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                 return (
                   <WordRow key={refundLineKey(line)} style={styles.lineRow}>
                     <View style={styles.lineCol}>
-                      <Text style={styles.lineName}>
+                      <RowText style={styles.lineName} numberOfLines={1}>
                         {line.ticketNameAtPurchase}
-                      </Text>
-                      <Text style={styles.lineSubline}>
+                      </RowText>
+                      <RowText style={styles.lineSubline}>
                         {maxRefundable} remaining · Paid{" "}
                         {moneyCurrency === null
                           ? "—"
@@ -542,7 +542,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                           line.unitPriceGbpAtPurchase
                           ? ` (was ${formatCurrency(line.listUnitPriceGbpAtPurchase, moneyCurrency)})`
                           : ""}
-                      </Text>
+                      </RowText>
                     </View>
                     <View style={styles.stepper}>
                       <Pressable
@@ -649,7 +649,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
               />
             </View>
             {/* #4271 door polish: one helper line, the same pattern as door refunds. */}
-            <WordRow style={styles.reasonMetaRow}>
+            <View style={styles.reasonMetaRow}>
               <Text
                 style={[
                   styles.reasonHelper,
@@ -663,7 +663,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
               {reasonHelper.counter !== null ? (
                 <Text style={styles.reasonCount}>{reasonHelper.counter}</Text>
               ) : null}
-            </WordRow>
+            </View>
           </View>
 
           {/* Notification footer note (destructive — banner + email + SMS always) */}

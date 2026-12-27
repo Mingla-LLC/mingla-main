@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { ROW_STACKS_ABOVE, RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   color,
@@ -165,14 +165,14 @@ const WaitingRow: React.FC<{ group: WaitingSaleGroupDTO; noBank: boolean }> = ({
       )}
     >
       <View style={styles.payoutText}>
-        <Text style={styles.payoutTitle}>{group.offeringName}</Text>
-        <Text style={styles.payoutMeta}>
+        <RowText beside={66} style={styles.payoutTitle}>{group.offeringName}</RowText>
+        <RowText beside={66} style={styles.payoutMeta} numberOfLines={2}>
           {[payoutSalesLabel(group.salesCount), `sold ${formatDate(group.lastSoldAt)}`].filter(Boolean).join(" · ")}
-        </Text>
-        <Text style={styles.payoutTiming}>{waitingRowTiming(group, noBank)}</Text>
+        </RowText>
+        <RowText beside={66} style={styles.payoutTiming} numberOfLines={2}>{waitingRowTiming(group, noBank)}</RowText>
       </View>
       <View style={styles.amountCol}>
-        <Text style={styles.amount}>{amount}</Text>
+        <RowText beside={66} style={styles.amount} numberOfLines={1}>{amount}</RowText>
         <View style={[styles.statePill, { backgroundColor: tone.bg }]}>
           <Text style={[styles.statePillText, { color: tone.fg }]}>{pillLabel}</Text>
         </View>
@@ -240,17 +240,14 @@ const WhereYourSalesCard: React.FC<{
   const rows = moneyMapRows(map, waiting);
   const total = rows.reduce((sum, row) => sum + row.cents, 0);
   const money = (cents: number): string => formatCurrency(cents, map.currency, true);
-  const bought = money(map.lifetimeCents + map.refundedCents);
   return (
     <GlassCard variant="base" padding={space[4]} testID="payout-money-map">
       <Text style={styles.eyebrow}>WHERE YOUR SALES ARE</Text>
-      <WordRow>
-        <Text style={styles.mapHead}>
-          {map.refundedCents > 0
-            ? `${bought} paid by buyers`
-            : `${money(map.lifetimeCents)} sold`}
-        </Text>
-      </WordRow>
+      <RowText style={styles.mapHead}>
+        {map.refundedCents > 0
+          ? `${money(map.lifetimeCents + map.refundedCents)} paid by buyers`
+          : `${money(map.lifetimeCents)} sold`}
+      </RowText>
       <View style={styles.mapBar}>
         {rows.map((row) => (
           <View key={row.key} style={{ flex: total > 0 ? row.cents / total : 0, backgroundColor: row.tint }} />
@@ -259,7 +256,7 @@ const WhereYourSalesCard: React.FC<{
       {rows.map((row) => (
         <WordRow key={row.key} style={styles.mapRow} before={<View style={[styles.mapSwatch, { backgroundColor: row.tint }]} />}>
           <View style={styles.mapLabelCol}>
-            <Text style={styles.mapLabel}>{row.label}</Text>
+            <RowText style={styles.mapLabel}>{row.label}</RowText>
             {row.sub !== undefined ? <Text style={styles.mapSub}>{row.sub}</Text> : null}
           </View>
           <Text style={styles.mapValue}>{money(row.cents)}</Text>
@@ -269,7 +266,7 @@ const WhereYourSalesCard: React.FC<{
         <Text style={styles.mapSub}>
           {map.refundedCents > 0 ? "Your sales after refunds (as on Home)" : "Your sales (as on Home)"}
         </Text>
-        <Text style={styles.mapLabel}>{money(map.lifetimeCents)}</Text>
+        <RowText style={styles.mapLabel}>{money(map.lifetimeCents)}</RowText>
       </WordRow>
       {otherLine !== null ? <Text style={styles.body}>{otherLine}</Text> : null}
     </GlassCard>
@@ -302,22 +299,22 @@ const PayoutRow: React.FC<{
       after={<Icon name="chevR" size={18} color={color.text3} />}
     >
       <View style={styles.payoutText}>
-        <Text style={styles.payoutTitle}>{release.offeringName}</Text>
-        <Text style={styles.payoutMeta}>
+        <RowText beside={66} style={styles.payoutTitle}>{release.offeringName}</RowText>
+        <RowText beside={66} style={styles.payoutMeta} numberOfLines={2}>
           {[
             payoutSalesLabel(release.salesCount),
             release.lastSaleAt ? `sold ${formatDate(release.lastSaleAt)}` : null,
           ].filter(Boolean).join(" · ")}
-        </Text>
-        <Text style={styles.payoutTiming}>{timing}</Text>
+        </RowText>
+        <RowText beside={66} style={styles.payoutTiming} numberOfLines={2}>{timing}</RowText>
         {release.olderPricing ? (
-          <Text style={styles.olderPricing}>Older pricing</Text>
+          <RowText beside={66} style={styles.olderPricing}>Older pricing</RowText>
         ) : null}
       </View>
       <View style={styles.amountCol}>
-        <Text style={styles.amount}>
+        <RowText beside={66} style={styles.amount} numberOfLines={1}>
           {formatCurrency(amountFor(release), release.currency, true)}
-        </Text>
+        </RowText>
         <View style={[styles.statePill, { backgroundColor: tone.bg }]}>
           <Text style={[styles.statePillText, { color: tone.fg }]}>{copy.label}</Text>
         </View>
@@ -345,7 +342,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const { isWideDesktop } = useResponsiveLayout();
   const { fontScale } = useWindowDimensions();
   // Half a phone is too narrow for a tile's words at a large text size.
-  const kpi = fontScale > 1.4 ? styles.kpiAlone : styles.kpi;
+  const kpi = fontScale > ROW_STACKS_ABOVE ? styles.kpiAlone : styles.kpi;
   const data = query.data ?? null;
   const unpaid = useMemo(
     () => [...(data?.releases.filter((release) =>
@@ -443,11 +440,9 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const heroCard = (
     <GlassCard variant="elevated" padding={space[6]} style={styles.hero}>
       <Text style={styles.eyebrow}>{heroLabel}</Text>
-      <WordRow>
-        <Text style={styles.heroAmount}>
-          {nextWaiting !== null && !nextWaiting.feeKnown ? "About " : ""}{renderMoney(heroAmount)}
-        </Text>
-      </WordRow>
+      <RowText style={styles.heroAmount}>
+        {nextWaiting !== null && !nextWaiting.feeKnown ? "About " : ""}{renderMoney(heroAmount)}
+      </RowText>
       {next !== null ? (
         <Text style={styles.nextDate}>
           {heroTiming(next)}
@@ -458,7 +453,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     </GlassCard>
   );
   const kpiTiles = (
-    <View style={[styles.kpis, fontScale > 1.4 ? styles.kpisStacked : null, isWideDesktop ? styles.kpisWideTiles : null]}>
+    <View style={[styles.kpis, fontScale > ROW_STACKS_ABOVE ? styles.kpisStacked : null, isWideDesktop ? styles.kpisWideTiles : null]}>
       {waitingForBank ? null : (
         <KpiTile label="Total coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Next payout included · after fees" style={kpi} />
       )}
@@ -466,10 +461,10 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     </View>
   );
   const rateLine = (
-    <WordRow as={Pressable} onPress={onOpenExplainer} accessibilityRole="button" accessibilityLabel="How payouts work" style={styles.rateLine}>
+    <Pressable onPress={onOpenExplainer} accessibilityRole="button" accessibilityLabel="How payouts work" style={styles.rateLine}>
       <Text style={styles.rateText}>Mingla keeps a flat 4.5%. Mingla pays card processing.</Text>
       <Text style={styles.learnText}>How payouts work</Text>
-    </WordRow>
+    </Pressable>
   );
   const waitingList = waiting.length > 0 ? (
     <>
@@ -659,7 +654,7 @@ const styles = StyleSheet.create({
   payoutMeta: { marginTop: 2, fontSize: type.caption.fontSize, lineHeight: type.caption.lineHeight, color: color.text2 },
   payoutTiming: { marginTop: 2, fontSize: type.caption.fontSize, lineHeight: type.caption.lineHeight, color: color.text3 },
   olderPricing: { marginTop: 2, fontSize: type.caption.fontSize, lineHeight: type.caption.lineHeight, color: color.info },
-  amountCol: { alignItems: "flex-end", marginLeft: "auto" },
+  amountCol: { alignItems: "flex-end" },
   amount: { fontSize: type.body.fontSize, lineHeight: type.body.lineHeight, fontWeight: "700", color: color.text1 },
   statePill: { alignSelf: "flex-end", marginTop: 3, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   statePillText: { fontSize: 11, lineHeight: 14, fontWeight: "700" },

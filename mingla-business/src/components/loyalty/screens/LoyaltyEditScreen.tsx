@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind, LoyaltyQuote, LoyaltySaved } from "@mingla/loyalty-contract";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { space } from "../../../constants/designSystem";
 import { latestOf, useLoyaltyHostCard, useLoyaltyQuote, useSaveLoyaltyProgram } from "../../../hooks/useLoyaltyHost";
@@ -301,8 +301,8 @@ function EditForm({
           {form.kind === "visits" ? (
             <WordRow style={styles.switchRow}>
               <View style={styles.grow}>
-                <Text style={loyaltyText.strong}>{wholeEnding("My events are free")}</Text>
-                <Text style={loyaltyText.soft}>{wholeEnding("You choose how many visits it takes.")}</Text>
+                <RowText style={loyaltyText.strong}>{wholeEnding("My events are free")}</RowText>
+                <RowText style={loyaltyText.soft}>{wholeEnding("You choose how many visits it takes.")}</RowText>
               </View>
               <Switch
                 value={form.freeEvents}
@@ -359,7 +359,9 @@ function EditForm({
     </>
   );
 
-  const suggested = mine?.visitsWanted ?? null;
+  // Only a number of visits the host can pick.
+  const wanted = mine?.visitsWanted ?? null;
+  const suggested = wanted === null || wanted > VISITS_MAX ? null : Math.max(VISITS_MIN, wanted);
   const visits =
     form.kind === "visits" && (form.freeEvents || (mine?.visitsNeeded ?? form.visitsNeeded) !== null) ? (
       <>

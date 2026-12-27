@@ -9,7 +9,7 @@
  * and its amount don't fit side by side, the amount goes on the next line.
  */
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { OrderMoneyKind, OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import {
   ORDER_MONEY_GAP,
@@ -17,7 +17,7 @@ import {
   orderMoneyRows,
   type OrderMoneyRow,
 } from "@mingla/offering-rendering/orderMoneyRows";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { color, space, type } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
@@ -73,17 +73,17 @@ export function OrderMoneyLinesView({
         testID={`${testID}-${row.kind}`}
       >
         <View style={styles.label}>
-          <Text style={[strong ? styles.strong : styles.text, { color: strong ? colors.text : colors.muted }]}>
+          <RowText style={[strong ? styles.strong : styles.text, { color: strong ? colors.text : colors.muted }]}>
             {label}
-          </Text>
+          </RowText>
           {due !== null ? (
-            <Text style={[styles.small, { color: colors.muted }]}>{next}</Text>
+            <RowText style={[styles.small, { color: colors.muted }]}>{next}</RowText>
           ) : null}
         </View>
         <View style={styles.value}>
-          <Text style={[strong ? styles.strong : styles.amount, { color: colors.text }]}>{value}</Text>
+          <RowText style={[strong ? styles.strong : styles.amount, { color: colors.text }]}>{value}</RowText>
           {was !== null ? (
-            <Text style={[styles.small, styles.was, { color: colors.muted }]}>{was}</Text>
+            <RowText style={[styles.small, styles.was, { color: colors.muted }]}>{was}</RowText>
           ) : null}
         </View>
       </WordRow>
@@ -149,13 +149,15 @@ export function HostOrderMoney({
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "flex-start",
     justifyContent: "space-between",
     columnGap: ORDER_MONEY_GAP,
     paddingVertical: space[1],
   },
-  label: { flex: 1, minWidth: 0 },
-  value: { alignItems: "flex-end", marginLeft: "auto" },
+  // Never shrinks, so a phone wraps the row instead of squeezing the words.
+  label: { flexGrow: 1, flexBasis: 130, maxWidth: "100%" },
+  value: { alignItems: "flex-end", marginLeft: "auto", maxWidth: "100%" },
   text: { ...type.small },
   amount: { ...type.small, fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right" },
   strong: { ...type.body, fontWeight: "700", fontVariant: ["tabular-nums"] },

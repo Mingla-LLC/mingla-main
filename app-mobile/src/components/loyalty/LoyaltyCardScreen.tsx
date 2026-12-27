@@ -4,7 +4,7 @@
  * things to say when something went wrong.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyGuestCard, LoyaltyGuestReward, LoyaltyWhenUsable } from "@mingla/loyalty-contract";
 import { WordRow } from "@mingla/offering-rendering/WordRow";
@@ -20,6 +20,7 @@ import {
   notNowWords,
   quietWords,
   lastUseDay,
+  widestWordEm,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -505,6 +506,9 @@ function Dates({
   );
 }
 
+/** What a reward's words keep beside its button. */
+const REWARD_WORDS = 130;
+
 function RewardRow({
   title,
   body,
@@ -525,8 +529,10 @@ function RewardRow({
 }): React.ReactElement {
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
+  // A name longer than its share gets the whole line, and the button goes under it.
+  const long = widestWordEm(title) * styles.title.fontSize * useWindowDimensions().fontScale > REWARD_WORDS;
   return (
-    <WordRow style={styles.reward}>
+    <WordRow style={styles.reward} stacked={long}>
       <View accessible={action === undefined} style={styles.rewardWords}>
         <Text style={plain ? [styles.body, { color: c.textSoft }] : [styles.title, { color: c.text }]}>
           {title}
@@ -598,7 +604,7 @@ const styles = StyleSheet.create({
   },
   // Wide enough to read: a long button in another language drops underneath.
   // Not allowed to shrink: a phone would then squeeze the words before it wraps the row.
-  rewardWords: { flexGrow: 1, maxWidth: "100%" },
+  rewardWords: { flexGrow: 1, flexBasis: REWARD_WORDS, maxWidth: "100%" },
   rowNote: { marginBottom: -12, width: "100%" },
   title: { flexShrink: 1, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   body: { flexShrink: 1, fontSize: 15, lineHeight: 21 },
