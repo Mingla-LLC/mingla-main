@@ -149,5 +149,6 @@ test("the page is in the menu for staff only, Platform health links to it, and b
 
 test("#5023 a page that opened but could not be read is not called unopened", () => {
   assert.equal(M.pageReadWords("page_unread"), "This page opened, but its events couldn't be read this time. The scan carried on without it.");
+  assert.match(M.pageReadWords("page_elsewhere"), /^This page is about another place\./);
   assert.match(M.pageReadWords("something_new"), /^This page didn't open\./);
 });

@@ -1027,7 +1027,8 @@ export function phase3dContractDigest(manifest) {
 // #5023 City report page reading: migration 20290324005023_issue_5023_city_report_page_reading registered after 20290323005040 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it replaces a City report function of 20290320004023, which they skip); its checks are in the existing City report suite; re-sealed.
 // #4995 signed-in event address rule: migration 20290323104995_issue_4995_signed_in_event_address_rule registered after 20290323005040 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it calls the #2489 address test they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #3281 bundle 7f-2 (door code lock order): migration 20290324003281_issue_3281_door_code_lock_order registered after 20290323104995 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and patches biz_update_live_trip, and adds a trigger on event_dates.status, a column that migrations skipped there add); its pg17 suite and sidecar registered in both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5a9d4d324a30617fe4df118c8d2bd7b260e4f87329fa1c2b0306c5e5eca5f584";
+// #5023 City report proof: migration 20290326005023_issue_5023_city_report_proof registered after 20290324005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it builds on the City report tables of 20290320004023, which they skip); its checks are in the existing City report suite; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "a8a58e9a4718a335dde4ea6f285d194dc61a09f741855df132fc7d40e6943142";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

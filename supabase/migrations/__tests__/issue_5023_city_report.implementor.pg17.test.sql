@@ -251,8 +251,8 @@ SELECT pg_temp.ok(pg_temp.scan(910, jsonb_build_array(pg_temp.web('Asha Bell', d
 SELECT pg_temp.ok((SELECT count(*) = 2 FROM public.city_report_events e, t WHERE e.starts_on = t.d) AND (SELECT count(*) = 1 FROM public.city_report_events WHERE title = 'Seattle Lights' AND proof IS NULL), 'a proven event takes its old row; the rest are kept, not deleted');
 -- Runs
 SELECT pg_temp.scan(911, jsonb_build_array(pg_temp.web('Winter Wonders', d + 1, jsonb_build_object('ends_on', d + 9, 'start_time', null)))) FROM t;
-SELECT pg_temp.scan(912, jsonb_build_array(pg_temp.web('Winter Wonders', d + 4, jsonb_build_object('ends_on', d + 9, 'start_time', null)), pg_temp.web('Winter Wonders Market', d + 6), pg_temp.tm('Winter Wonders', d + 7))) FROM t;
-SELECT pg_temp.ok(pg_temp.shown() LIKE '%Winter Wonders 1>9%' AND pg_temp.shown() NOT LIKE '%Market%', 'a run found again from a later day is one run, and its nights are inside it');
+SELECT pg_temp.scan(912, jsonb_build_array(pg_temp.web('Winter Wonders', d + 4, jsonb_build_object('ends_on', d + 9, 'start_time', null)), pg_temp.web('The Winter Wonders 2026', d + 6), pg_temp.tm('Winter Wonders', d + 7))) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%Winter Wonders 1>9%' AND pg_temp.shown() NOT LIKE '%The Winter%', 'a run found again from a later day is one run, and its nights are inside it');
 SELECT pg_temp.scan(913, jsonb_build_array(pg_temp.web('Tunde Cole', d, jsonb_build_object('ends_on', d + 3)))) FROM t;
 SELECT pg_temp.ok(pg_temp.shown() = 'Asha Bell 0, Tunde Cole 0>3, Winter Wonders 1>9', 'nights saved before their run was known join it');
 -- Two events may share a name and a first day by the time a run is moved back.
@@ -273,8 +273,8 @@ SELECT pg_temp.ok(pg_temp.denied(format('SELECT pg_temp.scan(922, jsonb_build_ar
 -- One date: the show at half past midnight is that evening's, and stays when the date is checked.
 UPDATE public.city_report_jobs SET state = 'done' WHERE report_id = (SELECT id FROM lagos);
 INSERT INTO public.city_report_jobs (id, report_id, kind, target_date, state, attempts) SELECT pg_temp.u(923), id, 'date', (SELECT far + 90 FROM t), 'running', 1 FROM lagos;
-SELECT pg_temp.ok(public.city_report_finish(pg_temp.u(923), 1, jsonb_build_array(pg_temp.tm('Late Set', far + 91, '{"start_time":"00:30"}'), pg_temp.tm('Next Evening', far + 91)), 2600, 2, NULL, now(), true) = 1
-  AND EXISTS (SELECT 1 FROM public.city_report_events WHERE title = 'Late Set' AND starts_on = far + 90 AND proof IS NOT NULL), 'a night ends at 3 AM') FROM t;
+SELECT pg_temp.ok(public.city_report_finish(pg_temp.u(923), 1, jsonb_build_array(pg_temp.tm('Late Set', far + 91, '{"start_time":"00:30"}'), pg_temp.tm('Next Evening', far + 91)), 2600, 2, NULL, now(), true) = 1, 'a date takes in only its own night') FROM t;
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.city_report_events WHERE title = 'Late Set' AND starts_on = far + 90 AND proof IS NOT NULL), 'a night ends at 3 AM') FROM t;
 SELECT public.city_report_hide_item(pg_temp.u(11), (SELECT id FROM lagos), 'w:' || id, true) FROM public.city_report_events WHERE title = 'Page Show';
 UPDATE public.city_report_events SET proof = NULL WHERE title = 'Page Show';
 SELECT pg_temp.ok(NOT (public.city_report_read(pg_temp.u(11), pg_temp.u(101)) -> 'hidden')::text LIKE '%Page Show%', 'nor is an unproven one listed among the hidden');
