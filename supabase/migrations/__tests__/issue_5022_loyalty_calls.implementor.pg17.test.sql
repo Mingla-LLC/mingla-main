@@ -5,7 +5,8 @@
 -- approved design shows, in every currency. Everything rolls back.
 --
 -- FAILS-ON-REVERT: rename any key in an answer and SHAPE fails; round down
--- instead of up in loyalty_work_out and SUMS fails.
+-- instead of up in loyalty_work_out and SUMS fails; leave paused out of
+-- loyalty_host_view and SHAPE and PAUSED fail.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and the 30% limit is measured in one place, loyalty_card_share: the richest deal any guest can hold on every program that can still earn, at what people really spend (SUMS here, the T-, G- and U- checks in the rules suite)
 
@@ -120,6 +121,25 @@ BEGIN
     'public.loyalty_reward_use()', format('public.loyalty_reward_use(%L)', gen_random_uuid()), format('public.loyalty_reward_give(%L, %L, ''eat'')', pg_temp.u('e'), gen_random_uuid()),
     'public.loyalty_request(''shout'')', format('public.loyalty_request(''answer'', p_request_id => %L)', gen_random_uuid()), format('public.loyalty_attendance(%L)', gen_random_uuid()),
     format('public.loyalty_entry_by_hand(%L, ''add'', NULL, ''x'')', pg_temp.holder('b', 'ada')), 'public.loyalty_admin(''look_up'', ''x'')', format('public.loyalty_people(%L)', gen_random_uuid()), 'public.loyalty_reward_missing(NULL)']) q;
+END $t$;
+
+-- The host card says it is paused exactly while adding a visit is refused for it.
+DO $t$
+DECLARE v_said text := ''; v_day integer := 10; x text;
+BEGIN
+  PERFORM pg_temp.brand('pz'); PERFORM pg_temp.live('pz', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('pia'); PERFORM pg_temp.stamps('pz', 'pia', 1, 3);
+  FOREACH x IN ARRAY ARRAY['running','paused','resumed'] LOOP
+    IF x = 'paused' THEN PERFORM public.loyalty_stop_clock(pg_temp.card('pz')); ELSIF x = 'resumed' THEN PERFORM public.loyalty_start_clock(pg_temp.card('pz')); END IF;
+    v_day := v_day + 1;
+    v_said := v_said || format('%s: %s, finance %s, add %s; ', x,
+      pg_temp.as_a('pz_owner', format('public.loyalty_host_card(%L)', pg_temp.u('pz')))->'card'->>'paused',
+      pg_temp.as_a('pz_finance_manager', format('public.loyalty_host_card(%L)', pg_temp.u('pz')))->'card'->>'paused',
+      COALESCE((SELECT COALESCE(a->>'code', 'ok') FROM pg_temp.as_a('pz_owner', format('public.loyalty_entry_by_hand(%L, ''add'', %L, ''Was there'')', pg_temp.holder('pz', 'pia'), current_date - v_day)) a), 'nothing'));
+  END LOOP;
+  PERFORM pg_temp.eq('PAUSED', v_said, 'running: false, finance false, add ok; paused: true, finance true, add clock_stopped; resumed: false, finance false, add ok; ');
+  PERFORM public.loyalty_stop_clock(pg_temp.card('pz'));
+  PERFORM pg_temp.eq('PAUSED not for the door, nor a stranger', pg_temp.as_a('pz_scanner', format('public.loyalty_host_card(%L)', pg_temp.u('pz')))::text || pg_temp.as_a('pia', format('public.loyalty_host_card(%L)', pg_temp.u('pz')))::text,
+    public.loyalty_refusal('not_allowed')::text || public.loyalty_refusal('not_allowed')::text);
 END $t$;
 
 -- ── The sums ────────────────────────────────────────────────────────────────

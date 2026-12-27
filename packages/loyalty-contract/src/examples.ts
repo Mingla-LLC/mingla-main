@@ -38,7 +38,7 @@ const pointsProgram: LoyaltyHostProgram = {
   oneVisitAway: 5, rewardsOwed: 0, owedWorthMinor: 0, lastEarnOn: null, lastUseOn: null, canDelete: false,
 }
 const hostCard: LoyaltyHostCard = {
-  cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', currency: 'USD', stepMinor: 100, look, on: true,
+  cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', currency: 'USD', stepMinor: 100, look, on: true, paused: false,
   can: { edit: true, fix: true, see: true }, people: 210, rewardsOwed: 9, owedWorthMinor: 12600, rewardsGiven: 31,
   headStartPeople: 0, headStart: { people: 44, given: 25, done: false, askedAt: '2026-12-16T19:00:00.000Z' }, openRequests: 2, whoCame: [{ eventId: EVENT, title: 'Wine tasting', on: '2026-12-14', waiting: 24 }],
   usualSpend: { minor: 4800, checkIns: 212, enough: true }, eventsPerMonth: 4, totalBackBps: 986,

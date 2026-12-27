@@ -386,7 +386,7 @@ BEGIN
   RETURN jsonb_build_object('cardId', c.id, 'brandId', p_brand_id, 'brandName', COALESCE(v_name, c.brand_name), 'currency', COALESCE(c.currency, v_currency),
     'stepMinor', public.loyalty_step(COALESCE(c.currency, v_currency)),
     'look', COALESCE(public.loyalty_look(c.id), jsonb_build_object('photoUrl', (SELECT profile_photo_url FROM public.brands WHERE id = p_brand_id), 'color', NULL)),
-    'on', public.loyalty_on(p_brand_id),
+    'on', public.loyalty_on(p_brand_id), 'paused', c.clock_stopped_since IS NOT NULL,
     'can', jsonb_build_object('edit', COALESCE(p_role IN ('brand_owner','brand_admin'), false), 'fix', COALESCE(p_role IN ('brand_owner','brand_admin','event_manager'), false), 'see', true),
     'people', (SELECT count(*) FROM public.loyalty_holders h WHERE h.card_id = c.id),
     'rewardsOwed', (SELECT COALESCE(sum((x.value->>'rewardsOwed')::bigint), 0) FROM jsonb_array_elements(v_programs) x),
