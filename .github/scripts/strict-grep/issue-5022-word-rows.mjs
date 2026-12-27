@@ -74,7 +74,7 @@ export function secondDraws(source) {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (note) => note.replace(/[^\n]/g, " ")).replace(/\/\/.*$/gm, "");
   return code.split("\n").flatMap((text, index) => (SECOND_DRAW.test(text) ? [{ line: index + 1, found: text.match(SECOND_DRAW)[0] }] : []));
 }
-const WORD_ROW = ["packages/offering-rendering/WordRow.tsx", "packages/offering-rendering/wordCap.ts", "packages/offering-rendering/wordCap.web.ts", "packages/offering-rendering/wordFit.ts"];
+const WORD_ROW = ["packages/offering-rendering/WordRow.tsx", "packages/offering-rendering/wordCap.ts", "packages/offering-rendering/WordRow.web.tsx", "packages/offering-rendering/wordFit.ts"];
 
 /** Each WordRow in a file, by its style's name, and what is wrong inside it. */
 export function wordRows(source) {

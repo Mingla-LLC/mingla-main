@@ -140,4 +140,14 @@ describe("WordRow on a phone", () => {
       expect(whole(button.props.style({ pressed: true }))).toMatchObject({ opacity: 0.5, flexDirection: direction });
     }
   });
+
+  it("in a browser is always the row its caller wrote, with the picture and arrow where a phone has them", () => {
+    const web = require("../../../../../packages/offering-rendering/WordRow.web.tsx") as { ROW_STACKS_ABOVE: number; WordRow: typeof WordRow; RowText: typeof RowText };
+    expect(web.ROW_STACKS_ABOVE).toBe(ROW_STACKS_ABOVE);
+    expect(web.RowText).toBe(Text);
+    const root = draw(<web.WordRow testID="row" style={rowStyle} before={<View testID="icon" />} after={<View testID="arrow" />}><View testID="words" /><View testID="side" /></web.WordRow>, 402, 1);
+    const line = box(root, "row");
+    expect(line.props.style).toBe(rowStyle);
+    expect(React.Children.toArray(line.props.children).map((one) => (one as React.ReactElement<{ testID: string }>).props.testID)).toEqual(["icon", "words", "side", "arrow"]);
+  });
 });

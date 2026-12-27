@@ -9,6 +9,7 @@ const WIDEST = 430;
 /**
  * Worked out from the screen's width and the words, before anything is drawn.
  * `beside` is what a picture or an arrow takes from the line.
+ * A browser never asks: WordRow.web.tsx.
  */
 export const wordCap = (words: string, size: number, screen: number, beside = 0): number | undefined =>
   growthThatFits(words, size, Math.min(screen, WIDEST) - EDGES - beside);

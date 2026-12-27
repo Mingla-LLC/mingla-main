@@ -219,7 +219,7 @@ export function Row({
           </View>
         ) : null)}
       <WordRow style={styles.rowWords} stacked={long}>
-        <View style={styles.rowText}>
+        <View style={[styles.rowText, long ? styles.rowWhole : null]}>
           <RowText beside={beside} style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{wholeEnding(title)}</RowText>
           {detail ? <RowText beside={beside} style={styles.rowDetail}>{wholeEnding(detail)}</RowText> : null}
           {tag ? (
@@ -503,6 +503,8 @@ const styles = StyleSheet.create({
    */
   rowWords: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[3], rowGap: 2 },
   rowText: { flexGrow: 1, flexBasis: ROW_WORDS, maxWidth: "100%", gap: 2 },
+  /** In a browser the row wraps by itself once the words ask for the whole line. */
+  rowWhole: { flexBasis: "100%" },
   rowTitle: { ...type.row, color: color.text1 },
   rowDanger: { color: color.errorText },
   rowDetail: { ...type.small, color: color.text2 },
