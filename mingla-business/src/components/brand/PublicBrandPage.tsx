@@ -64,10 +64,12 @@ import {
 } from "../brandContact/useBrandMessage";
 import { useStayInLoop } from "../brandContact/useStayInLoop";
 import { ShareModal } from "../ui/ShareModal";
-import { LazyBuyerLoyaltyLine as BuyerLoyaltyLine } from "../buyer/LazyBuyerLoyaltyLine";
+import { BuyerLoyalty } from "../scanner/loyalty/DoorLoyalty";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Toast } from "../ui/Toast";
 
+// #5022 — BuyerLoyalty calls this once the page is idle; the page is whole without it.
+const loadLoyaltyLine = () => import("../buyer/BuyerLoyaltyLine");
 // #4111 — the page foot sits below the fold; lazy so it never weighs on the
 // shared boot chunk. The ref (focus Email) passes through React.lazy.
 const BrandPageFoot = React.lazy(
@@ -695,7 +697,8 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
         foot={
           <>
           {/* #5022 — only when this host has a loyalty card. */}
-          <BuyerLoyaltyLine
+          <BuyerLoyalty
+            load={loadLoyaltyLine}
             brandId={brand.id}
             eventId={null}
             colors={palette}

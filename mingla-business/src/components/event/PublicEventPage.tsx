@@ -128,7 +128,7 @@ import {
   resolvePrimaryRsvpPhoneCountry,
   useBusinessRsvpPhoneField,
 } from "./useBusinessRsvpPhoneField";
-import { LazyBuyerLoyaltyLine as BuyerLoyaltyLine } from "../buyer/LazyBuyerLoyaltyLine";
+import { BuyerLoyalty } from "../scanner/loyalty/DoorLoyalty";
 import { SHOW_PRE_PURCHASE_APP_BOX } from "./prePurchaseAppBox";
 // ORCH-1342 [web-see-whos-going-funnel] — the buyer-web install gate (DESIGN
 // §3) + its entity payload type; analytics ride the buyer-web PostHog facade
@@ -143,6 +143,8 @@ import {
   type GuestFunnelEntity,
 } from "../../services/guestFunnelLink";
 
+// #5022 — BuyerLoyalty calls this once the page is idle; the page is whole without it.
+const loadLoyaltyLine = () => import("../buyer/BuyerLoyaltyLine");
 // #4518 — loaded on intent (a tap on "Join waitlist"), not at boot: the
 // sheet was in the eager shared chunk of every Host web page.
 // issue #3281 S6 — the RSVP form's free add-on picker and its read, one
@@ -1236,7 +1238,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         testID="public-event-presented-by-message"
       />
       {/* #5022 — only when this event counts toward the host's loyalty card. */}
-      <BuyerLoyaltyLine
+      <BuyerLoyalty
+        load={loadLoyaltyLine}
         brandId={brand.id}
         eventId={event.id}
         colors={palette}
@@ -1992,7 +1995,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
             ) : null}
             {/* #5022 — keep this visit, when this event counts. */}
             {rsvpGoingPeople !== null ? (
-              <BuyerLoyaltyLine
+              <BuyerLoyalty
+                load={loadLoyaltyLine}
                 brandId={event.brandId ?? null}
                 eventId={event.id}
                 colors={palette}

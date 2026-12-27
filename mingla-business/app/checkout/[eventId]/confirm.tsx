@@ -51,9 +51,11 @@ import {
   readCheckoutResumePayload,
 } from "../../../src/components/checkout/checkoutPersistence";
 import { BuyerClaimCard } from "../../../src/components/offering/LazyPublicParts";
-import { LazyBuyerLoyaltyLine as BuyerLoyaltyLine } from "../../../src/components/buyer/LazyBuyerLoyaltyLine";
+import { BuyerLoyalty } from "../../../src/components/scanner/loyalty/DoorLoyalty";
 import { LazyYoureInFollowCard as YoureInFollowCard } from "../../../src/components/checkout/LazyYoureInFollowCard";
 
+// #5022 — BuyerLoyalty calls this once the page is idle; the page is whole without it.
+const loadLoyaltyLine = () => import("../../../src/components/buyer/BuyerLoyaltyLine");
 // #4514 wave 5 — "After they purchase": the hand-off to the page's form loads
 // through the ONE forms lazy owner, never in the eager bundle.
 const PurchaseFormHandoff = React.lazy(() =>
@@ -644,7 +646,8 @@ function CheckoutConfirmScreenInner({
           }}
         />
         {/* #5022 — only when this counts toward the host's loyalty card. */}
-        <BuyerLoyaltyLine
+        <BuyerLoyalty
+          load={loadLoyaltyLine}
           brandId={purchaseBrandId}
           eventId={eventId}
           colors={{

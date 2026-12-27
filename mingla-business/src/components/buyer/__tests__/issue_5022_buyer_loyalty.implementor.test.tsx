@@ -90,122 +90,92 @@ it("does nothing in the native apps or without a host", async () => {
   expect(mockRpc).not.toHaveBeenCalled();
 });
 
-describe("a page shows the line through LazyBuyerLoyaltyLine, which", () => {
+describe("a page shows the line through BuyerLoyalty, which", () => {
   const page = globalThis as any;
+  const Late: React.ComponentType<object> = require("../../scanner/loyalty/DoorLoyalty").BuyerLoyalty;
   let idle: Map<number, () => void>;
-  let onLoad: Set<() => void>;
-  /** How often the line's code was fetched. */
-  let fetched: jest.Mock;
-  let Lazy: React.ComponentType<object>;
-  const browser = (kind: "idle" | "still loading" | "loaded" | "none"): void => {
-    if (kind === "idle") {
-      page.requestIdleCallback = (run: () => void) => idle.set(idle.size + 1, run).size;
-      page.cancelIdleCallback = (id: number) => idle.delete(id);
-    } else if (kind !== "none") {
-      page.document = { readyState: kind === "loaded" ? "complete" : "interactive" };
-      page.addEventListener = (_name: string, run: () => void) => onLoad.add(run);
-      page.removeEventListener = (_name: string, run: () => void) => onLoad.delete(run);
-    }
-  };
-  const use = (line: () => unknown): void => {
-    // Nothing is loaded yet, except the same React as the renderer's, so the piece can keep state.
-    jest.resetModules();
-    jest.doMock("react", () => React);
-    jest.doMock("../BuyerLoyaltyLine", () => {
-      fetched();
-      return line();
-    });
-    Lazy = require("../LazyBuyerLoyaltyLine").LazyBuyerLoyaltyLine;
+  let load: jest.Mock;
+  const browserWithIdle = (): void => {
+    page.requestIdleCallback = (run: () => void) => idle.set(idle.size + 1, run).size;
+    page.cancelIdleCallback = (id: number) => idle.delete(id);
   };
   const open = async (): Promise<void> => {
     await act(async () => {
       screen = TestRenderer.create(
         <>
           {"the page"}
-          <Lazy {...{ brandId: "b1", eventId: "e1", colors }} />
+          <Late {...{ brandId: "b1", eventId: "e1", colors, load }} />
         </>,
       );
     });
   };
   beforeEach(() => {
     idle = new Map();
-    onLoad = new Set();
-    fetched = jest.fn();
-    use(() => ({ __esModule: true, default: BuyerLoyaltyLine }));
+    load = jest.fn(async () => ({ default: BuyerLoyaltyLine }));
   });
   afterEach(() => {
     jest.useRealTimers();
-    jest.dontMock("../BuyerLoyaltyLine");
-    jest.dontMock("react");
-    for (const name of ["requestIdleCallback", "cancelIdleCallback", "document", "addEventListener", "removeEventListener"]) delete page[name];
+    delete page.requestIdleCallback;
+    delete page.cancelIdleCallback;
   });
 
   it("fetches, and asks, only once the browser is idle", async () => {
-    browser("idle");
+    browserWithIdle();
     await open();
     await settle();
-    expect(fetched).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
     expect(screen!.toJSON()).toBe("the page");
     idle.forEach((run) => run());
     await settle();
-    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(1);
     expect(mockRpc.mock.calls).toEqual([["loyalty_offer", { p_brand_id: "b1", p_event_id: "e1" }]]);
     expect(words(screen!)).toContain("Counts toward your loyalty card");
   });
 
-  it("waits for the page to finish loading where the browser can't say it is idle", async () => {
-    browser("still loading");
-    await open();
-    await settle();
-    expect(fetched).not.toHaveBeenCalled();
-    onLoad.forEach((run) => run());
-    await settle();
-    expect(words(screen!)).toContain("Counts toward your loyalty card");
-  });
-
-  it.each(["still loading", "loaded", "none"] as const)("keeps no timer, so a page dropped without unmounting leaves nothing waiting (%s)", async (kind) => {
-    browser(kind);
+  it("keeps no timer where the browser can't say it is idle, so a page dropped without unmounting leaves nothing waiting", async () => {
     jest.useFakeTimers();
     mockRpc.mockResolvedValue({ data: { ok: true, offer: null }, error: null });
     await open();
     jest.advanceTimersByTime(0); // React's own, due at once.
     expect(jest.getTimerCount()).toBe(0);
-    // No time has passed, and what could be fetched already is.
-    expect(fetched).toHaveBeenCalledTimes(kind === "still loading" ? 0 : 1);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["idle", "still loading"] as const)("fetches nothing after the page is gone (%s)", async (kind) => {
-    browser(kind);
+  it("shows the line there too", async () => {
     await open();
-    const late = [...idle.values(), ...onLoad];
+    await settle();
+    expect(words(screen!)).toContain("Counts toward your loyalty card");
+  });
+
+  it("fetches nothing after the page is gone", async () => {
+    browserWithIdle();
+    await open();
+    const late = [...idle.values()];
     expect(late).toHaveLength(1);
     await act(() => screen!.unmount());
-    expect(idle.size + onLoad.size).toBe(0);
+    expect(idle.size).toBe(0);
     late.forEach((run) => run()); // Even one the browser had already begun.
     await settle();
-    expect(fetched).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
   });
 
   it("sets nothing when its code arrives after the page is gone", async () => {
     const taken = jest.fn(() => BuyerLoyaltyLine);
-    use(() => Object.defineProperty({ __esModule: true }, "default", { get: taken }));
-    browser("idle");
+    let arrive: (found: unknown) => void = () => undefined;
+    load.mockReturnValue(new Promise((done) => (arrive = done)));
     await open();
-    idle.forEach((run) => run()); // On its way...
-    void act(() => screen!.unmount()); // ...and the page goes first.
-    expect(fetched).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(() => screen!.unmount());
+    arrive(Object.defineProperty({}, "default", { get: taken }));
     await settle();
-    expect(fetched).toHaveBeenCalledTimes(1);
     expect(taken).not.toHaveBeenCalled();
   });
 
   it("leaves the page whole when its code can't load", async () => {
-    use(() => {
-      throw new Error("Loading module failed");
-    });
+    load.mockRejectedValue(new Error("Loading module failed"));
     await open();
     await settle();
-    expect(fetched).toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
     expect(screen!.toJSON()).toBe("the page");
   });
 
@@ -217,9 +187,11 @@ describe("a page shows the line through LazyBuyerLoyaltyLine, which", () => {
     "src/components/event/PublicEventPage.tsx",
   ])("is the only way %s loads it", (file) => {
     const source = fs.readFileSync(path.resolve(__dirname, "../../../..", file), "utf8");
-    expect(source).toMatch(/import \{ LazyBuyerLoyaltyLine as BuyerLoyaltyLine \} from "[^"]*\/buyer\/LazyBuyerLoyaltyLine";/);
-    expect(source).toContain("<BuyerLoyaltyLine\n");
-    expect(source).not.toMatch(/\/BuyerLoyaltyLine"|requestIdleCallback/);
+    expect(source).toMatch(/\nconst loadLoyaltyLine = \(\) => import\("[^"]*\/buyer\/BuyerLoyaltyLine"\);\n/);
+    expect(source.match(/<BuyerLoyalty\n\s*load=\{loadLoyaltyLine\}\n/g)).not.toBeNull();
+    // Named where it is made and where it is handed over, and called nowhere.
+    expect(source.match(/loadLoyaltyLine/g)).toHaveLength(1 + source.match(/<BuyerLoyalty\n/g)!.length);
+    expect(source).not.toContain("requestIdleCallback");
   });
 });
 
