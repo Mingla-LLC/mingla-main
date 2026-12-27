@@ -141,7 +141,7 @@ export function pageProblem(text, pages, knownSites) {
 }
 const PAGE_WORDS = [
   [/^page_refused/, "We never open this kind of site"], [/^page_not_allowed/, "This site doesn't allow its page to be read"], [/^page_http_4(04|10)/, "This page isn't there any more"],
-  [/^page_empty/, "There was no text to read on this page"], [/^page_not_text/, "This link isn't a web page"], [/^page_too_slow/, "This page took too long to open"], [/^page_unread/, "This page opened, but its events couldn't be read this time"],
+  [/^page_empty/, "There was no text to read on this page"], [/^page_not_text/, "This link isn't a web page"], [/^page_elsewhere/, "This page is about another place"], [/^page_too_slow/, "This page took too long to open"], [/^page_unread/, "This page opened, but its events couldn't be read this time"],
 ];
 export const pageReadWords = (error) => `${PAGE_WORDS.find(([re]) => re.test(error))?.[1] || "This page didn't open"}. The scan carried on without it.`;
 export const shortLink = (link) => String(link).replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "");

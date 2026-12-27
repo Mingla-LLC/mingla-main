@@ -3,12 +3,14 @@
  *
  * Money: a job's cost is reserved in the database before it is handed over, and a run cannot spend more than
  * that reservation: a fixed number of searches at a fixed
- * price, two AI answers about the search results and one about each of at most six pages, all of a fixed length (each sent
+ * price, two AI answers about the search results and one about each of at most ten pages, all of a fixed length (each sent
  * twice at most, and the second only when the first was refused unbilled).
  * An attempt that fails reports what it really spent.
  */
 import type { CityPage } from "./cityReportPages.ts";
-import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportEvent, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "./cityReportScan.ts";
+import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportEvent, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, pagePlace, readAnswer, type SearchHit, siteOf } from "./cityReportScan.ts";
+
+import { type AskTicketmaster, bestOfEachNight, type CityListing, listingEvents, readListings, regionOf } from "./cityReportTicketmaster.ts";
 
 export const CITY_REPORT_MODEL = "claude-haiku-5-5";
 const SEARCH_MICROUSD = 1_000;
@@ -33,6 +35,8 @@ export interface CityReportDeps {
   resolve: (hits: SearchHit[]) => Promise<SearchHit[]>;
   /** Opens one public page. Free. Throws a short reason when it cannot, or may not. */
   readPage: (link: string) => Promise<CityPage>;
+  /** One question to Ticketmaster. Free. Throws when it fails. */
+  ticketmaster: AskTicketmaster;
   // deno-lint-ignore no-explicit-any
   ask: (params: any) => Promise<AiAnswer>;
   // deno-lint-ignore no-explicit-any
@@ -49,6 +53,8 @@ interface Prepared {
   searches: number;
   /** What was opened, for Admin: the page, and why not when it could not be read. */
   pages?: PageRead[];
+  /** Ticketmaster's own events there. Null when it could not be read, which is not the same as none. */
+  listings?: CityListing[] | null;
 }
 interface PageRead {
   url: string;
@@ -94,26 +100,31 @@ export function costOf(searches: number, answers: AiAnswer[], batch: boolean, tr
   return Math.ceil(searches * SEARCH_MICROUSD + ai * (batch ? 0.5 * Math.max(1, tries) : 1));
 }
 
-/** Admin's pages, and the first two useful ones this scan found by itself. A page that cannot be read never stops a scan. */
+/** How many pages a scan may open: Admin's first, then the useful ones it found. One date reads fewer, all in one question. */
+const PAGES = { scan: { chosen: 4, found: 6 }, date: { chosen: 3, found: 2 } };
+
+/** Opens the pages that can prove an event. One that cannot be read, or is about another place, never stops a scan. */
 async function readPages(deps: CityReportDeps, job: CityReportJob, found: SearchHit[]): Promise<{ hits: SearchHit[]; pages: PageRead[] }> {
   const hits: SearchHit[] = [];
   const pages: PageRead[] = [];
+  const most = job.kind === "date" ? PAGES.date : PAGES.scan;
   const open = (links: string[], chosen: boolean) =>
     Promise.all(links.map(async (url) => {
       try {
         const page = await deps.readPage(url);
-        return { url, chosen, page, error: null };
+        const place = chosen ? "here" : pagePlace(job, url, page.title, page.text);
+        return place === "elsewhere" ? { url, chosen, page: null, place, error: "page_elsewhere" } : { url, chosen, page, place, error: null };
       } catch (error) {
-        return { url, chosen, page: null, error: code(error) };
+        return { url, chosen, page: null, place: null, error: code(error) };
       }
     }));
   const keep = (reads: Awaited<ReturnType<typeof open>>) => {
-    for (const { url, chosen, page, error } of reads) {
+    for (const { url, chosen, page, place, error } of reads) {
       pages.push({ url, chosen, title: page?.title ?? null, error });
-      if (page) hits.push({ title: page.title, link: url, snippet: page.text, page: true });
+      if (page) hits.push({ title: page.title, link: url, snippet: page.text, page: true, ...(place === "here" ? { here: true as const } : {}) });
     }
   };
-  const chosen = (job.pages ?? []).slice(0, 4);
+  const chosen = (job.pages ?? []).slice(0, most.chosen);
   const hosts = new Set(chosen.map((url) => siteOf(url)?.host));
   const others = found.map((hit) => hit.link).filter((url) => {
     const site = siteOf(url);
@@ -121,15 +132,32 @@ async function readPages(deps: CityReportDeps, job: CityReportJob, found: Search
     hosts.add(site.host);
     return true;
   });
-  const [ours, first] = await Promise.all([open(chosen, true), open(others.slice(0, 2), false)]);
+  const [ours, first] = await Promise.all([open(chosen, true), open(others.slice(0, most.found), false)]);
   keep(ours);
   keep(first);
   const short = first.filter((read) => !read.page).length;
-  if (short) keep(await open(others.slice(2, 2 + short), false));
+  if (short) keep(await open(others.slice(most.found, most.found + short), false));
   return { hits, pages };
 }
 
-async function gather(deps: CityReportDeps, job: CityReportJob): Promise<Prepared> {
+const LISTED_MS = 45_000;
+
+/** Ticketmaster comes first and is free. Without it a scan still has its pages, so a failure is logged and the scan goes on. */
+async function listed(deps: CityReportDeps, job: CityReportJob): Promise<CityListing[] | null> {
+  // A slow day there must not use up the scan's own time.
+  const until = deps.now() + LISTED_MS;
+  try {
+    return await readListings(job, (params) => deps.now() > until ? Promise.reject(new Error("ticketmaster_too_slow")) : deps.ticketmaster(params));
+  } catch (error) {
+    deps.log("city_report_ticketmaster_unread", { city: job.city, kind: job.kind, error: code(error) });
+    return null;
+  }
+}
+
+async function gather(deps: CityReportDeps, claimed: CityReportJob): Promise<Prepared> {
+  const all = claimed.kind === "try" ? null : await listed(deps, claimed);
+  const job = { ...claimed, region: claimed.region ?? regionOf(claimed, all ?? []) };
+  const listings = all && bestOfEachNight(all);
   const queries = cityReportQueries(job);
   const lists: SearchHit[][] = [];
   const failures: string[] = [];
@@ -154,19 +182,22 @@ async function gather(deps: CityReportDeps, job: CityReportJob): Promise<Prepare
   if (lists.length < Math.ceil(queries.length * 0.75)) {
     throw Object.assign(new Error(`search_failed:${failures[0] ?? "none"}`), { spent: paid * SEARCH_MICROUSD });
   }
-  if (!job.page_search) return { job, hits: mergeHits(await Promise.all(lists.map((hits) => deps.resolve(hits)))), searches: paid };
-  // One search more finds pages that list the whole month. Without it the scan simply reads Admin's pages.
-  const found = await deps.search(cityReportQueries(job, [job.page_search])[0], job).catch((error) => {
-    count(error);
-    return null;
-  });
+  if (job.kind === "try") return { job, hits: mergeHits(await Promise.all(lists.map((hits) => deps.resolve(hits)))), searches: paid };
+  // One search more finds pages that list the whole month. Without it, or for one date, the other searches' pages are opened.
+  const found = job.page_search
+    ? await deps.search(cityReportQueries(job, [job.page_search])[0], job).catch((error) => {
+      count(error);
+      return null;
+    })
+    : null;
   if (found) {
     lists.push(found);
     paid++;
   }
   const resolved = await Promise.all(lists.map((hits) => deps.resolve(hits)));
-  const read = await readPages(deps, job, found ? resolved[resolved.length - 1] : []);
-  return { job, hits: [...mergeHits(resolved), ...read.hits], searches: paid, pages: read.pages };
+  const merged = mergeHits(resolved);
+  const read = await readPages(deps, job, [...(found ? resolved[resolved.length - 1] : []), ...merged]);
+  return { job, hits: [...merged, ...read.hits], searches: paid, pages: read.pages, listings };
 }
 
 /** How the answers used their room. Many tokens and little text means something other than events filled it. */
@@ -210,13 +241,13 @@ async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, a
   const pages = prepared.pages?.map((page) => unread.has(page.url) ? { ...page, error: "page_unread" } : page) ?? null;
   let kept;
   try {
-    kept = await deps.rpc("city_report_finish", { p_job: prepared.job.id, p_attempt: attempt, p_events: events, p_actual_microusd: cost, p_searches: searchesToCount, p_pages: pages });
+    kept = await deps.rpc("city_report_finish", { p_job: prepared.job.id, p_attempt: attempt, p_events: [...events, ...listingEvents(prepared.listings ?? [])], p_listed: !!prepared.listings, p_actual_microusd: cost, p_searches: searchesToCount, p_pages: pages });
   } catch (error) {
     // Paid for but not saved: the whole cost still goes on the books.
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
-  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...room(answers), ...(answers.some((answer) => answer.stopReason === "max_tokens") ? { cut_short: true } : {}), ...(unread.size ? { pages_unread: unread.size } : {}) });
+  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, from_pages: events.length, from_ticketmaster: prepared.listings?.length ?? null, microusd: cost, ...room(answers), ...(answers.some((answer) => answer.stopReason === "max_tokens") ? { cut_short: true } : {}), ...(unread.size ? { pages_unread: unread.size } : {}) });
 }
 
 /** One search on one site, answered for the Admin page. Nothing goes into a report. */
@@ -250,7 +281,7 @@ async function runJob(deps: CityReportDeps, job: CityReportJob): Promise<void> {
     if (!prepared.hits.length) {
       // Nothing listed is a real answer for one far-off date, never for a whole city.
       if (job.kind !== "date") throw new Error("search_empty");
-      await deps.rpc("city_report_finish", { p_job: job.id, p_attempt: job.attempt, p_events: [], p_actual_microusd: spent, p_searches: prepared.searches });
+      await deps.rpc("city_report_finish", { p_job: job.id, p_attempt: job.attempt, p_events: listingEvents(prepared.listings ?? []), p_listed: !!prepared.listings, p_actual_microusd: spent, p_searches: prepared.searches });
       return;
     }
     if (job.kind === "weekly") {

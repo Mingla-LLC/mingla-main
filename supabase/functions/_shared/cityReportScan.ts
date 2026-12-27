@@ -31,7 +31,15 @@ export interface CityReportJob {
   /** Pages Admin chose for this city. */
   pages?: string[];
   site?: string | null;
+  /** The city's centre, its US state, and the centres of other cities with a report nearby. */
+  lat?: number | null;
+  lng?: number | null;
+  region?: string | null;
+  neighbours?: { lat: number; lng: number }[];
 }
+
+/** "Washington, DC": the name alone is also a state, and sent a scan to Seattle on 27 Dec 2026. */
+export const cityName = (job: CityReportJob) => job.country_code === "US" && job.region ? `${job.city}, ${job.region}` : job.city;
 
 export interface SearchHit {
   title: string;
@@ -40,6 +48,8 @@ export interface SearchHit {
   date?: string;
   /** The snippet is a whole page we opened, not a line from the search. */
   page?: true;
+  /** The whole page is about this city, so an event on it need not name the city again. */
+  here?: true;
 }
 
 export interface CityReportEvent {
@@ -53,6 +63,10 @@ export interface CityReportEvent {
   confidence: "confirmed" | "one_source" | "needs_check";
   big: boolean;
   links: { name: string; url: string }[];
+  /** Where the event itself was seen: on a page we opened, or in Ticketmaster's own listing. The database keeps nothing without it. */
+  proof?: "page" | "ticketmaster";
+  /** Ticketmaster says it is off that day: it leaves the report. */
+  cancelled?: true;
 }
 
 /** Shortens text by whole characters. Half an emoji or a control character makes the database refuse the whole scan. */
@@ -78,7 +92,7 @@ export function cityReportQueries(job: CityReportJob, searches = job.searches): 
   const next = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
   const middle = new Date((start.getTime() + utc(job.window_end).getTime()) / 2);
   const words: Record<string, string> = {
-    city: job.city,
+    city: cityName(job).replace(",", ""),
     w1: dayText(weekend(0), job.language), w2: dayText(weekend(1), job.language), w3: dayText(weekend(2), job.language), w4: dayText(weekend(3), job.language),
     m: dayText(middle.getUTCMonth() === start.getUTCMonth() ? start : next, job.language, true),
     m1: dayText(start, job.language, true), m2: dayText(next, job.language, true),
@@ -170,7 +184,7 @@ Rules
 
 /** `most` keeps the answer inside the room it is given. */
 export function cityReportPrompt(job: CityReportJob, hits: SearchHit[], most: number): string {
-  return `City: ${job.city}${job.country_code ? ` (${job.country_code})` : ""}
+  return `City: ${cityName(job)}${job.country_code ? ` (${job.country_code})` : ""}
 Today: ${job.today}
 Window: ${job.window_start} to ${job.window_end}
 Most events to return: ${most}
@@ -288,7 +302,7 @@ function datesBeside(text: string, from: number, to: number, monthFirst: boolean
 }
 
 /** The part of a page that names this event on this day, or null when none does. */
-function around(title: string, page: string, onDay: (dates: string) => boolean, monthFirst: boolean): { near: string; dates: string } | null {
+function around(title: string, page: string, onDay: (dates: string) => boolean, monthFirst: boolean, whole = false): { near: string; dates: string } | null {
   const named = [...new Set(words(title))];
   const text = fold(page);
   const places: [number, number, number][] = [];
@@ -301,7 +315,7 @@ function around(title: string, page: string, onDay: (dates: string) => boolean, 
     }
   }
   const best = Math.max(0, ...places.map(([found]) => found));
-  if (best < Math.ceil(look.length / 2)) return null;
+  if (best < (whole ? look.length : Math.ceil(look.length / 2))) return null;
   // A page often names an event in its introduction and dates it further down, so every place that names it is tried.
   for (const [found, at, to] of places) {
     if (found < best) continue;
@@ -312,6 +326,29 @@ function around(title: string, page: string, onDay: (dates: string) => boolean, 
 }
 
 const STATE = /, ?(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/g;
+
+const STATE_NAMES: Record<string, string> = { washington: "WA", "new york": "NY" };
+
+/**
+ * What a page we found has to do with this city. "here": its name or address is the city's. "mentions": its events must
+ * name the city themselves. "elsewhere": it is about another state, such as Seattle's list for Washington, DC.
+ */
+export function pagePlace(job: CityReportJob, link: string, title: string, text: string): "here" | "mentions" | "elsewhere" {
+  const url = new URL(link);
+  const own = fold(`${title} ${url.hostname.replace(/^www\./, "")} ${decode(url.pathname)}`);
+  const all = `${title} ${text}`;
+  if (job.country_code === "US" && job.region) {
+    const seen = new Map<string, number>();
+    for (const [, state] of all.matchAll(STATE)) seen.set(state, (seen.get(state) ?? 0) + 1);
+    const home = seen.get(job.region) ?? 0;
+    const most = Math.max(0, ...seen.values());
+    if (most >= 5 && home < most / 10) return "elsewhere";
+    // The city's name is also another state's, so the page has to say which it means.
+    const other = STATE_NAMES[fold(job.city)];
+    if (other && other !== job.region && !new RegExp(`\\b${job.region.split("").join("\\.?")}\\b`).test(`${all} ${own.toUpperCase()}`)) return "elsewhere";
+  }
+  return namesCity(job, own) || own.replace(/[^a-z0-9]+/g, "").includes(fold(job.city).replace(/[^a-z0-9]+/g, "")) ? "here" : "mentions";
+}
 
 /** The states a scan's results are mostly about. One seen only here and there is somewhere else with a similar name. */
 function homeStates(job: CityReportJob, hits: SearchHit[]): Set<string> | null {
@@ -334,6 +371,21 @@ function elsewhere(job: CityReportJob, home: Set<string> | null, used: SearchHit
   return states.size > 0 && ![...states].some((state) => home.has(state));
 }
 
+/** What else pages call a city. */
+const ALSO: Record<string, string[]> = { brussels: ["bruxelles", "brussel"], "new york": ["nyc", "manhattan", "brooklyn", "queens", "bronx"], washington: ["dc", "d c"] };
+const namesCity = (job: CityReportJob, near: string) => {
+  const text = ` ${fold(near).replace(/[^a-z0-9]+/g, " ")} `;
+  const city = fold(job.city).replace(/[^a-z0-9]+/g, " ").trim();
+  return [city, ...(ALSO[city] ?? [])].some((name) => text.includes(` ${name} `));
+};
+
+/** A name that could only be this event. "New Year's Eve Party" is on every page that week. */
+const COMMON = /^(the|and|with|for|from|new|year|years|eve|day|nye|party|live|music|concert|show|night|nights|christmas|xmas|holiday|festival|fest|comedy|brunch|dance|ladies|event|events|celebration|countdown|happy|free|week|weekend|(mon|tues|wednes|thurs|fri|satur|sun)days?|january|february|march|april|may|june|july|august|september|october|november|december|20\d\d)$/;
+const telling = (title: string) => {
+  const named = words(title);
+  return named.length >= 2 && named.some((w) => !COMMON.test(w));
+};
+
 /** The AI's answer. One that ran out of room keeps its whole events, big ones first, and loses only the one it was writing. */
 export function readAnswer(text: string, stopReason: string | null): unknown {
   if (stopReason === "end_turn") return JSON.parse(text);
@@ -352,6 +404,7 @@ export function readAnswer(text: string, stopReason: string | null): unknown {
 
 /** Checks every event the AI returned against the search results it says it used. `all` is the whole scan, when `hits` is a part of it. */
 export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unknown, all: SearchHit[] = hits): CityReportEvent[] {
+  const isHere = (hit: SearchHit) => hit.here || (job.pages ?? []).includes(hit.link);
   const list = (answer as { events?: unknown })?.events;
   if (!Array.isArray(list)) throw new Error("answer_has_no_events");
   const out: CityReportEvent[] = [];
@@ -375,10 +428,22 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
           return [hit];
         }
         const found = around(title, hit.snippet, (dates) => dayShown(dates, starts, ends, monthFirst) !== "no", monthFirst);
-        if (!found) return [];
+        if (!found || !(isHere(hit) || namesCity(job, found.near))) return [];
         beside.push(found.dates);
         return [{ ...hit, title: "", snippet: found.near }];
       });
+    // A line in a search result is a lead, not proof: of 257 events checked by hand on 27 Dec 2026, 94% were right when a page we
+    // opened showed them and 68% when only a search did. A lead counts once an opened page gives its whole name and its date.
+    if (job.kind !== "try" && !used.some((hit) => hit.page)) {
+      for (const page of telling(title) ? all.filter((hit) => hit.page) : []) {
+        const found = around(title, page.snippet, (dates) => dayShown(dates, starts, null, monthFirst) === "yes", monthFirst, true);
+        if (!found || !(isHere(page) || namesCity(job, found.near))) continue;
+        beside.push(found.dates);
+        used.unshift({ ...page, title: "", snippet: found.near });
+        break;
+      }
+      if (!used[0]?.page) continue;
+    }
     if (!used.length) continue;
     // The AI must never pick the day itself: on 26 Dec 2026 it gave six early-December gigs that day's date.
     const shown = dayShown(beside.join(" \n "), starts, ends, monthFirst);
@@ -411,7 +476,7 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
       category: CITY_REPORT_CATEGORIES.find((c) => c === String(raw.category).toLowerCase()) ?? "other",
       starts_on: starts, ends_on: ends, start_time: time, price: priced ? price : null,
       confidence: !dated ? "needs_check" : links.length > 1 ? "confirmed" : "one_source",
-      big: raw.big === true, links,
+      big: raw.big === true, links, ...(used.some((hit) => hit.page) ? { proof: "page" as const } : {}),
     });
   }
   return out;
