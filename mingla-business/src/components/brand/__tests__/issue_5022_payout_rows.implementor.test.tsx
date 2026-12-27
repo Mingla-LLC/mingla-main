@@ -102,9 +102,9 @@ describe("#5022 Payments: a long event name beside its amount, at every text siz
   /** Styles in lists inside lists, as a phone reads them. */
   const whole = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(9).filter(Boolean));
   const box = (n: Node): boolean => typeof n.type !== "string" && n.props.style !== undefined && typeof n.props.style !== "function";
-  test.each([1, 1.353, 2.143, 3.571])("text at %s", (fontScale) => {
+  test.each([320, 375, 393, 402, 430].flatMap((width) => [1, 1.353, 2.143, 3.571].map((scale) => [width, scale])))("%s wide, text at %s", (width, fontScale) => {
     const native = jest.requireActual("react-native") as typeof import("react-native");
-    const size = jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width: 375, height: 667, scale: 2, fontScale });
+    const size = jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width, height: 667, scale: 2, fontScale });
     mockPayout = screen({
       waitingSales: [group({ offeringName: NAME })],
       releases: [paid({ offeringName: NAME })],

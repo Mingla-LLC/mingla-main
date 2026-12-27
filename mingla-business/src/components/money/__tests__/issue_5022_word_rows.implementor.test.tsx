@@ -24,8 +24,8 @@ const TestRenderer = require("react-test-renderer") as {
 };
 interface Node { type: unknown; props: Record<string, any>; children: unknown[] }
 
-/** An old small phone, iPhone SE, iPhone 17 and a tablet, at each step of the phone's own text setting. */
-const PHONES = [320, 375, 402, 834];
+/** The smallest phone to the largest, iPhone 17 (402) among them, and a tablet, at each step of the phone's own text setting. */
+const PHONES = [320, 375, 393, 402, 430, 834];
 const ORDINARY = [0.823, 1, 1.118, 1.235];
 const LARGE = [1.3, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571];
 const LONG = "Harmattan Club Anniversary Celebrations with the Lantern Room Orchestra";

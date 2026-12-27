@@ -124,7 +124,7 @@ describe("#5022 large text", () => {
 
   test.each(screens)("%s: the amount goes on its own line, and neither ever breaks inside", async (_who, node, id) => {
     for (const money of [read(examples.ticket), read(examples.paymentPlan), long]) {
-      for (const width of [375, 402]) {
+      for (const width of [320, 375, 393, 402, 430]) {
         for (const fontScale of [1, 1.118, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571]) {
           at(width, fontScale);
           await show(node(money));

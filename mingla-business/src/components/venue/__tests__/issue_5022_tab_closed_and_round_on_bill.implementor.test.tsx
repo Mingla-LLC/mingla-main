@@ -10,7 +10,10 @@
  * The real pad, Orders queue, order sheet and mutation hooks run on a real
  * QueryClient; only the network and the read hooks are stubbed.
  *
- * FAILS ON REVERT: drop the `tab_closed` branch and T1 reads "The bill has
+ *   3. In the pad, "−" and "+" are one control: they stay on one line, however
+ *      long the item's name is.
+ *
+ * FAILS ON REVERT: let an order line wrap, and "+" can land under "−"; drop the `tab_closed` branch and T1 reads "The bill has
  * gone"; throw the SDK error from `useVenueOrders` or put the fixed retry line
  * back and T3 loses the server's sentence.
  */
@@ -37,6 +40,7 @@ jest.mock("lucide-react-native", () => ({ __esModule: true, ClipboardList: () =>
 
 let mockOrders: unknown[] = [];
 let mockTabs: unknown[] = [];
+let mockItems: unknown[] = [];
 jest.mock("../../../hooks/useVenueOrders", () => ({
   ...(jest.requireActual("../../../hooks/useVenueOrders") as Record<string, unknown>),
   useVenueOrders: () => ({ data: mockOrders }),
@@ -46,7 +50,7 @@ jest.mock("../../../hooks/useVenueOrderTabs", () => ({
   useVenueTabs: () => ({ data: mockTabs }),
 }));
 jest.mock("../../../hooks/useVenueOrderPad", () => ({
-  useOrderPadMenu: () => ({ data: { items: [], groupsByItemId: {} }, isLoading: false }),
+  useOrderPadMenu: () => ({ data: { items: mockItems, groupsByItemId: {} }, isLoading: false }),
   usePreviewStaffOrder: () => ({ data: undefined, mutate: jest.fn(), isPending: false }),
   useCreateStaffOrder: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
   useSettleStaffOrder: () => ({ mutate: jest.fn(), isPending: false, isError: false }),
@@ -136,6 +140,7 @@ beforeEach(() => {
   mockInvoke.mockClear();
   mockOrders = [];
   mockTabs = [];
+  mockItems = [];
   client = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
 });
 
@@ -287,4 +292,21 @@ describe("#5022 cancelling a round that is on a sent bill", () => {
     expect(byId(tree, "venue-order-detail-error")).toBeUndefined();
     tree.unmount();
   });
+});
+
+test("#5022 the order pad keeps minus and plus on one line beside a long name", async () => {
+  mockItems = [{
+    id: "i-1", name: "Harmattan Club anniversary sharing platter with grilled plantain", priceCents: 1400,
+    currency: "USD", sectionId: null, sectionName: null, available: true, isAvailable: true,
+  }];
+  const tree = await mount(<VenueOrderPadSheet visible onClose={jest.fn()} brandId="brand-1" venueId="venue-1" spots={[]} venues={[]} resumeTab={TAB as never} canOpenTabs />);
+  await fire(tree, "venue-order-pad-item-i-1", "onPress");
+  const [minus, plus] = ["minus", "plus"].map((one) => byId(tree, `venue-order-pad-line-${one}-i-1`) as Node & { parent: Node & { parent: Node } });
+  type Style = { flexDirection?: string; flexWrap?: string; width?: number; flex?: number };
+  const flat = (n: Node): Style => Object.assign({}, ...[n.props.style].flat(9).filter(Boolean) as object[]);
+  const holds = (n: Node, one: Node): boolean => n.findAll((x) => x === one).length > 0;
+  const row = tree.root.findAll((n) => typeof n.type === "string" && holds(n, minus) && holds(n, plus)).pop() as Node;
+  expect(flat(row).flexDirection).toBe("row");
+  expect(flat(row).flexWrap ?? "nowrap").toBe("nowrap");
+  tree.unmount();
 });

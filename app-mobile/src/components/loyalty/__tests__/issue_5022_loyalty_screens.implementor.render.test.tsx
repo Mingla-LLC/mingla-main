@@ -918,7 +918,7 @@ describe("every word on these screens", () => {
     const { Dimensions } = require("react-native");
     const { LoyaltyText } = require("../loyaltyText");
     const usual = Dimensions.get("window");
-    for (const width of [375, 402]) {
+    for (const width of [320, 375, 393, 402, 430]) {
       for (const fontScale of [0.882, 1, 1.353, 1.786, 2.143, 2.643, 3.143, 3.571]) {
         act(() => Dimensions.set({ window: { ...usual, width, fontScale } }));
         const drawn = async (size: number, words: string): Promise<number> => {
