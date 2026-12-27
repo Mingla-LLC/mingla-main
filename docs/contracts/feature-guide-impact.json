@@ -481,6 +481,7 @@
         "mingla-business/app/brand/[id]/loyalty/regulars/index.tsx",
         "mingla-business/app/brand/[id]/loyalty/requests.tsx",
         "mingla-business/src/components/buyer/BuyerLoyaltyLine.tsx",
+        "mingla-business/src/components/buyer/LazyBuyerLoyaltyLine.tsx",
         "mingla-business/src/components/buyer/buyerLoyaltyWords.ts",
         "mingla-business/src/components/loyalty/LoyaltyEditSheets.tsx",
         "mingla-business/src/components/loyalty/LoyaltyFields.tsx",

@@ -45,14 +45,9 @@ import { BuyerClaimCard } from "../../../src/components/offering/LazyPublicParts
 // issue #3281 3d/3e — the booked view of the stops (this route's chunk only).
 import { ExperienceBookedStopsCard } from "../../../src/components/checkout/ExperienceBookedStopsCard";
 import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
+import { LazyBuyerLoyaltyLine as BuyerLoyaltyLine } from "../../../src/components/buyer/LazyBuyerLoyaltyLine";
 import { LazyYoureInFollowCard as YoureInFollowCard } from "../../../src/components/checkout/LazyYoureInFollowCard";
 
-// #5022 — the loyalty line waits until the page is idle; the page is whole without it.
-const BuyerLoyaltyLine = React.lazy(() =>
-  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
-    .then(() => import("../../../src/components/buyer/BuyerLoyaltyLine"))
-    .catch(() => ({ default: (): null => null })),
-);
 // #4514 wave 5 — "After they purchase": the hand-off to the page's form loads
 // through the ONE forms lazy owner, never in the eager bundle.
 const PurchaseFormHandoff = React.lazy(() =>
@@ -645,19 +640,17 @@ function CheckoutExperienceConfirmScreenInner({
           }}
         />
         {/* #5022 — only when this counts toward the host's loyalty card. */}
-        <React.Suspense fallback={null}>
-          <BuyerLoyaltyLine
-            brandId={purchaseBrandId}
-            eventId={experienceEventId}
-            colors={{
-              card: color.card,
-              border: color.lineStrong,
-              text: color.textStrong,
-              textSoft: color.text2,
-            }}
-            confirmed={{ receipt: result.receipt }}
-          />
-        </React.Suspense>
+        <BuyerLoyaltyLine
+          brandId={purchaseBrandId}
+          eventId={experienceEventId}
+          colors={{
+            card: color.card,
+            border: color.lineStrong,
+            text: color.textStrong,
+            textSoft: color.text2,
+          }}
+          confirmed={{ receipt: result.receipt }}
+        />
         <YoureInFollowCard
           brandId={experience?.brandId ?? experienceBrand?.id ?? null}
           brandName={experienceBrand?.name ?? "this brand"}
