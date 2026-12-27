@@ -204,8 +204,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE b public.loyalty_balances%ROWTYPE; g public.loyalty_programs%ROWTYPE; h record; r public.loyalty_rewards%ROWTYPE; v_need bigint; v_id uuid; v_ends timestamptz; v_filled integer := 0;
 BEGIN
   -- One look-up inside the other: a plain join can read every holder when these tables look empty to the planner.
-  SELECT x.account_id, x.card_id, c.brand_id, c.brand_name INTO h FROM public.loyalty_holders x JOIN public.loyalty_cards c ON c.id = x.card_id
-   WHERE x.id = (SELECT y.holder_id FROM public.loyalty_balances y WHERE y.id = p_balance_id);
+  SELECT x.account_id, x.card_id, c.brand_id, c.brand_name INTO h FROM (SELECT z.account_id, z.card_id FROM public.loyalty_holders z
+   WHERE z.id = (SELECT y.holder_id FROM public.loyalty_balances y WHERE y.id = p_balance_id) OFFSET 0) x JOIN public.loyalty_cards c ON c.id = x.card_id;
   LOOP
     SELECT * INTO b FROM public.loyalty_balances WHERE id = p_balance_id FOR UPDATE;
     SELECT * INTO g FROM public.loyalty_programs WHERE id = b.program_id;
@@ -311,7 +311,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = p_account_id) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   INSERT INTO public.loyalty_holders(card_id, account_id) VALUES (p_card_id, p_account_id) ON CONFLICT (card_id, account_id) DO NOTHING;
   IF FOUND THEN INSERT INTO public.loyalty_tallies(card_id, people) VALUES (p_card_id, 1); END IF;
-  SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = p_account_id FOR UPDATE;
+  SELECT * INTO h FROM public.loyalty_holders WHERE id = (SELECT mine.id FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = p_account_id OFFSET 0) mine WHERE mine.card_id = p_card_id) FOR UPDATE;
   RETURN h;
 END $fn$;
 
@@ -354,7 +354,7 @@ $fn$;
 -- "That's 4 of 6 at Lantern Room. Two more for a free cocktail."
 CREATE FUNCTION public.loyalty_progress_words(p_holder_id uuid, p_day date) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  WITH c AS (SELECT k.brand_name FROM public.loyalty_holders h JOIN public.loyalty_cards k ON k.id = h.card_id WHERE h.id = p_holder_id),
+  WITH c AS (SELECT k.brand_name FROM public.loyalty_cards k WHERE k.id = (SELECT h.card_id FROM public.loyalty_holders h WHERE h.id = p_holder_id)),
   b AS (SELECT g.kind, x.amount, x.promise, v.stamp_on,
                (SELECT COALESCE(sum(s.earned - s.taken_back), 0)::bigint FROM public.loyalty_sources s WHERE s.visit_id = v.id) AS points
           FROM public.loyalty_visits v JOIN public.loyalty_balances x ON x.holder_id = v.holder_id AND x.program_id = v.program_id
@@ -372,9 +372,10 @@ $fn$;
 -- A check-in undone before its message went out says nothing.
 CREATE FUNCTION public.loyalty_unsay(p_holder_id uuid, p_day date) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
-  DELETE FROM public.loyalty_messages m USING public.loyalty_holders h
-   WHERE h.id = p_holder_id AND m.account_id = h.account_id AND m.kind IN ('stamp_added','points_added') AND m.about = h.card_id::text || ':' || p_day AND m.sent_at IS NULL
-     AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits y JOIN public.loyalty_sources z ON z.visit_id = y.id AND z.stands WHERE y.holder_id = h.id AND y.host_day = p_day)
+  DELETE FROM public.loyalty_messages m
+   WHERE m.id = ANY (ARRAY(SELECT n.id FROM public.loyalty_holders h CROSS JOIN LATERAL (SELECT x.id, x.kind, x.about, x.sent_at FROM public.loyalty_messages x WHERE x.account_id = h.account_id OFFSET 0) n
+                            WHERE h.id = p_holder_id AND n.kind IN ('stamp_added','points_added') AND n.about = h.card_id::text || ':' || p_day AND n.sent_at IS NULL)) AND m.sent_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits y WHERE y.holder_id = p_holder_id AND y.host_day = p_day AND (SELECT bool_or(z.stands) FROM public.loyalty_sources z WHERE z.visit_id = y.id))
 $fn$;
 
 -- Was the check-in we counted undone before this later one? A second scan of a
@@ -439,7 +440,7 @@ BEGIN
     -- one goes back, then the new one counts.
     PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
     PERFORM public.loyalty_lock_account(v_owner);
-    PERFORM 1 FROM public.loyalty_holders y WHERE y.card_id = c.id AND y.account_id = v_owner FOR UPDATE;
+    PERFORM 1 FROM public.loyalty_holders WHERE id = (SELECT mine.id FROM (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_owner OFFSET 0) mine WHERE mine.card_id = c.id) FOR UPDATE;
     UPDATE public.loyalty_sources z SET stands = false WHERE z.kind = p_kind AND z.subject_id = p_id;
     FOR x IN SELECT v.id, v.holder_id, v.host_day FROM public.loyalty_visits v WHERE v.id IN (SELECT z.visit_id FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id) LOOP
       PERFORM public.loyalty_settle_visit(x.id);
@@ -463,7 +464,7 @@ BEGIN
 
   -- Programs first, then the guest: the same order a save takes them in.
   PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
-  v_had := EXISTS (SELECT 1 FROM public.loyalty_holders y WHERE y.card_id = c.id AND y.account_id = v_owner);
+  v_had := EXISTS (SELECT 1 FROM (SELECT y.card_id FROM public.loyalty_holders y WHERE y.account_id = v_owner OFFSET 0) mine WHERE mine.card_id = c.id);
   IF NOT v_had AND NOT EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing')
       AND f.came_at >= p.started_at AND (p.new_people_until IS NULL OR f.came_at < p.new_people_until)
       AND public.loyalty_counts(public.loyalty_deal(public.loyalty_version_now(p.id))->'counts', f.event_id, f.ticket_type_id)) THEN

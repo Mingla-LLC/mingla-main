@@ -428,7 +428,7 @@ BEGIN
                     SELECT a.value FROM public.loyalty_balances b CROSS JOIN LATERAL jsonb_array_elements(b.ahead - -1) a WHERE b.program_id = g.id AND b.ahead <> '[]'
                     UNION ALL
                     SELECT z.promise FROM (SELECT r.promise, r.round, b.round - row_number() OVER (PARTITION BY r.balance_id ORDER BY r.round DESC) AS due
-                              FROM public.loyalty_rewards r JOIN public.loyalty_balances b ON b.id = r.balance_id
+                              FROM public.loyalty_rewards r CROSS JOIN LATERAL (SELECT y.round FROM public.loyalty_balances y WHERE y.id = r.balance_id OFFSET 0) b
                              WHERE r.program_id = g.id AND r.round IS NOT NULL AND (r.state IN ('ready','held')
                                 OR r.state = 'used' AND (r.missing_at > now() - interval '30 days' OR r.used_at > now() - interval '7 days 1 minute'))) z
                      WHERE z.round = z.due) y
@@ -456,12 +456,11 @@ BEGIN
     OR g.stage = 'closing' AND EXISTS (SELECT 1 FROM public.loyalty_cards c WHERE c.id = g.card_id AND (public.loyalty_still_open(g.last_earn_at, c.brand_id)
       OR (public.loyalty_open_from(c.brand_id, p_nights => false) AT TIME ZONE public.loyalty_timezone(c.brand_id))::date
          - (g.last_earn_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date <= 30
-      OR EXISTS (SELECT 1 FROM public.loyalty_requests q JOIN public.loyalty_holders h ON h.card_id = q.card_id AND h.account_id = q.account_id
-                   JOIN public.loyalty_balances b ON b.holder_id = h.id AND b.program_id = g.id
-                  WHERE q.card_id = c.id AND q.answer IS NULL AND public.loyalty_asked_in_time(c.brand_id, q.visit_on, q.created_at)
+      OR EXISTS (SELECT 1 FROM public.loyalty_requests q CROSS JOIN LATERAL (SELECT y.id, y.card_id FROM public.loyalty_holders y WHERE y.account_id = q.account_id OFFSET 0) h
+                  WHERE q.card_id = c.id AND h.card_id = c.id AND EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id OFFSET 0) AND q.answer IS NULL AND public.loyalty_asked_in_time(c.brand_id, q.visit_on, q.created_at)
                     AND q.visit_on >= (g.started_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date
                     AND public.loyalty_earns_on(c.brand_id, g.last_earn_at, q.visit_on, (q.visit_on + time '20:00') AT TIME ZONE public.loyalty_timezone(c.brand_id), q.created_at)
-                    AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = h.id AND v.host_day = q.visit_on))))));
+                    AND NOT public.loyalty_day_has_stamp(h.id, q.visit_on))))));
 END $fn$;
 
 -- What the whole card can give back on one visit. This is the only place the
