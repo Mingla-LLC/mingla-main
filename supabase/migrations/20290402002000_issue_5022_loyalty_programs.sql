@@ -172,8 +172,9 @@ BEGIN
    WHERE u.id = p_account_id AND c.id = p_card_id AND (NOT n.blocked OR p_kind = 'quiet_warning')
   -- An account being deleted right now is waited for, and then hears nothing.
   FOR KEY SHARE OF u
-  -- Two tickets worked out one after the other are still one message.
-  ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, channels = EXCLUDED.channels, sent_at = EXCLUDED.sent_at,
+  -- Two tickets worked out one after the other are still one message, sent every way the first one was going to be.
+  ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, sent_at = EXCLUDED.sent_at,
+         channels = CASE WHEN public.loyalty_messages.channels = '{}' THEN EXCLUDED.channels ELSE public.loyalty_messages.channels END,
          send_after = CASE WHEN public.loyalty_messages.sent_at IS NULL THEN public.loyalty_messages.send_after ELSE EXCLUDED.send_after END
    WHERE public.loyalty_messages.sent_at IS NULL AND EXCLUDED.kind IN ('stamp_added','points_added')
       OR public.loyalty_messages.channels = '{}' AND EXCLUDED.channels <> '{}';

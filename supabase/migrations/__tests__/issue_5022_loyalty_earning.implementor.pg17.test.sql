@@ -7,7 +7,9 @@
 -- the "removed or refunded" test in loyalty_reconcile and R-FULL fails; drop
 -- EXCEPTION WHEN OTHERS from loyalty_note and B-FIFTY fails; drop the
 -- blocked_users line from loyalty_may_earn and W-BLOCKED fails; count an
--- add-on's refund as ticket money in loyalty_order_money and A-KEEPS fails.
+-- add-on's refund as ticket money in loyalty_order_money and A-KEEPS fails;
+-- take the channels of the later message in loyalty_say and M-FIRST and M-KEEPS
+-- fail; never take them and M-BLOCK fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-CLOSED | issue #5022 | every loyalty_* table has RLS on, no policies, and no privilege for anon or authenticated (N-CLOSED)
 -- MINGLA-INVARIANT: I-5022-LOYALTY-OFF-BY-DEFAULT | issue #5022 | loyalty_on(brand) is false unless the loyalty_enabled flag is on AND the brand has a loyalty rollout row in pilot or ga (O-NOTE to O-FLAG)
@@ -345,6 +347,48 @@ BEGIN
   PERFORM pg_temp.ok('F-UNDO back to 5 of 6, the reward taken back', pg_temp.has('b', 'ron') = 5 AND (SELECT count(*) = 1 AND bool_and(state = 'taken_back') FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('b', 'ron')));
   PERFORM pg_temp.come('ro61'); PERFORM pg_temp.work();
   PERFORM pg_temp.ok('F-REDO ready once', pg_temp.has('b', 'ron') = 0 AND (SELECT count(*) FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('b', 'ron') AND state = 'ready') = 1);
+END $t$;
+
+-- ── One message, every way it was going to be sent ──────────────────────────
+DO $t$
+DECLARE v_kind text; v_all text := ''; v_m text; v_step text; v_got text := '';
+BEGIN
+  -- A first night with two tickets: the second adds nothing to say, and takes nothing away.
+  FOREACH v_kind IN ARRAY ARRAY['one ticket','two together','two apart','points, two apart'] LOOP
+    BEGIN
+      PERFORM pg_temp.brand('vm'); PERFORM pg_temp.live('vm', CASE WHEN v_kind LIKE 'points%' THEN pg_temp.draft('points', NULL, 200) ELSE pg_temp.draft('visits', 6) END);
+      PERFORM pg_temp.event('vme', 'vm'); PERFORM pg_temp.person('vmo'); PERFORM pg_temp.buy('vmt', 'vme', 'vmo', 2);
+      PERFORM pg_temp.come('vmt1'); IF v_kind = 'two together' THEN PERFORM pg_temp.come('vmt2'); END IF; PERFORM pg_temp.work();
+      IF v_kind LIKE '%apart' THEN PERFORM pg_temp.come('vmt2'); PERFORM pg_temp.work(); END IF;
+      SELECT string_agg(concat_ws(' ', m.kind, m.channels, m.sent_at IS NULL), ', ') INTO v_m FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('vmo');
+      v_all := v_all || v_kind || ': ' || COALESCE(v_m, 'none') || '; ';
+      RAISE EXCEPTION USING ERRCODE = 'ZZ002', MESSAGE = 'undo';
+    EXCEPTION WHEN SQLSTATE 'ZZ002' THEN NULL;
+    END;
+  END LOOP;
+  PERFORM pg_temp.eq('M-FIRST', v_all, 'one ticket: stamp_added {push,email} t; two together: stamp_added {push,email} t; two apart: stamp_added {push,email} t; points, two apart: points_added {push,email} t; ');
+
+  -- What saying it again does to a message that waits, was sent, or was only noted.
+  PERFORM pg_temp.brand('vm'); PERFORM pg_temp.live('vm', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('vmo'); PERFORM pg_temp.stamps('vm', 'vmo', 1, 3);
+  DELETE FROM public.loyalty_messages WHERE account_id = pg_temp.u('vmo');
+  FOREACH v_step IN ARRAY ARRAY['stamp','again','block','again','unblock','sent','again','warn','block','again','unblock','sent','again','block','warn 2','again','unblock','again','sent','again','block','again'] LOOP
+    IF v_step = 'block' THEN INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES (pg_temp.u('vmo'), pg_temp.u('vm_owner'));
+    ELSIF v_step = 'unblock' THEN DELETE FROM public.blocked_users WHERE blocker_id = pg_temp.u('vmo');
+    ELSIF v_step = 'sent' THEN PERFORM public.loyalty_messages_next(ARRAY(SELECT m.id FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('vmo') AND m.sent_at IS NULL));
+    ELSE
+      IF v_step <> 'again' THEN v_kind := v_step; END IF;
+      PERFORM public.loyalty_say(pg_temp.u('vmo'), pg_temp.card('vm'), CASE WHEN v_kind = 'stamp' THEN 'stamp_added' ELSE 'quiet_warning' END, 'm ' || v_kind, 'Hi', v_step, 'Hi',
+        CASE WHEN v_kind = 'stamp' AND v_step = 'again' THEN ARRAY['push'] ELSE ARRAY['push','email'] END);
+    END IF;
+    SELECT concat_ws(' ', m.body, m.channels, CASE WHEN m.sent_at IS NULL THEN 'waits' ELSE 'done' END) INTO v_m FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('vmo') AND m.about = 'm ' || v_kind;
+    v_got := v_got || format('%s> %s; ', v_step, v_m);
+  END LOOP;
+  PERFORM pg_temp.ok('M-KEEPS a waiting stamp message keeps its email and takes the newer words: ' || v_got, v_got LIKE
+    'stamp> stamp {push,email} waits; again> again {push,email} waits; block> again {push,email} waits; again> again {push,email} waits; unblock> again {push,email} waits; %');
+  PERFORM pg_temp.ok('M-DONE one that was sent stays sent', v_got LIKE '%; sent> again {push,email} done; again> again {push,email} done; warn> warn {push,email} waits; %');
+  PERFORM pg_temp.ok('M-WAITS a waiting warning is left as it was by a block', v_got LIKE '%; warn> warn {push,email} waits; block> warn {push,email} waits; again> warn {push,email} waits; unblock> warn {push,email} waits; sent> warn {push,email} done; again> warn {push,email} done; %');
+  PERFORM pg_temp.ok('M-BLOCK one only noted is sent once the block is gone, and only once', v_got LIKE
+    '%; block> warn {push,email} done; warn 2> warn 2 {} done; again> warn 2 {} done; unblock> warn 2 {} done; again> again {push,email} waits; sent> again {push,email} done; again> again {push,email} done; block> again {push,email} done; again> again {push,email} done; ');
 END $t$;
 
 -- ── The loyalty code broken on purpose ──────────────────────────────────────
