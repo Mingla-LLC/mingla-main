@@ -100,20 +100,24 @@ $fn$;
 
 -- One line of the list of cards, worked out from the whole card so the two can't
 -- differ. The event page says the same about a reward somebody already has.
--- With something ready or held the line is about that one, the held one first;
--- on a day off, about the one that can be used soonest.
+-- With something ready, held or waiting for another day, the title, reason, date
+-- and numbers are all about one and the same reward: one that can be used now,
+-- else the one that can be used soonest. Of equals, one they already have before
+-- one still to be paid for in points, then by name.
 CREATE FUNCTION public.loyalty_card_row(f jsonb) RETURNS TABLE(line jsonb, share numeric)
 LANGUAGE sql STABLE SET search_path TO '' AS $fn$
   -- The program nearest to its reward, as a share of the way there. One nothing can be added to any more is not on the way anywhere.
   WITH near AS (SELECT p.value AS p FROM jsonb_array_elements(f->'programs') p WHERE (p.value->>'canEarn')::boolean AND f->>'state' <> 'host_left'
-                 ORDER BY (p.value->>'toGo')::numeric / GREATEST((p.value->>'need')::numeric, 1), (p.value->>'toGo')::bigint LIMIT 1),
-  pick AS (SELECT count(*) FILTER (WHERE (r.v->>'canUse')::boolean) AS n, (array_agg(r.v ORDER BY r.v->>'state' = 'held' DESC NULLS LAST, r.v->>'nextOn', r.v->>'title', r.v->>'programId'))[1] AS v
+                 ORDER BY (p.value->>'toGo')::numeric / GREATEST((p.value->>'need')::numeric, 1), (p.value->>'toGo')::bigint, p.value->>'kind' DESC LIMIT 1),
+  pick AS (SELECT count(*) FILTER (WHERE (r.v->>'canUse')::boolean) AS n, (array_agg(r.v ORDER BY r.v->>'nextOn', r.v ? 'rewardId' DESC, r.v->>'title', COALESCE(r.v->>'rewardId', r.v->>'rewardKey')))[1] AS v
              FROM (SELECT x.value AS v FROM jsonb_array_elements(f->'rewards') x UNION ALL SELECT x.value FROM jsonb_array_elements(f->'pointsChoices') x) r
             WHERE CASE f->>'state' WHEN 'held' THEN r.v->>'state' = 'held' WHEN 'ready' THEN (r.v->>'canUse')::boolean WHEN 'not_today' THEN r.v->>'reason' IS NOT NULL ELSE false END)
-  SELECT jsonb_build_object('cardId', f->'cardId', 'brandId', f->'brandId', 'brandName', f->'brandName', 'look', f->'look', 'state', f->'state', 'reason', f->'reason', 'nextOn', f->'nextOn',
-      'line', CASE WHEN f->>'state' = 'host_left' THEN 'This host has left Mingla' WHEN f->>'state' = 'closed' THEN 'Finished' WHEN f->>'state' IN ('held','not_today') AND f->>'reason' = 'clock_stopped' THEN 'This host is paused'
+  SELECT jsonb_build_object('cardId', f->'cardId', 'brandId', f->'brandId', 'brandName', f->'brandName', 'look', f->'look', 'state', f->'state',
+      -- A paused host is so for the whole card, whatever it holds.
+      'reason', COALESCE(NULLIF(f->'reason', '"blackout"'), k.v->'reason', 'null'), 'nextOn', COALESCE(k.v->'nextOn', 'null'),
+      'line', CASE WHEN f->>'state' = 'host_left' THEN 'This host has left Mingla' WHEN f->>'state' = 'closed' THEN 'Finished' WHEN f->>'reason' = 'clock_stopped' THEN 'This host is paused'
         WHEN f->>'state' = 'held' THEN 'Show this at the door' WHEN f->>'state' = 'ready' THEN 'Ready to use'
-        WHEN f->>'state' = 'not_today' THEN COALESCE('You can use it from ' || public.loyalty_day_words((f->>'nextOn')::date), 'Can’t be used today')
+        WHEN f->>'state' = 'not_today' THEN COALESCE('You can use it from ' || public.loyalty_day_words((k.v->>'nextOn')::date), 'Can’t be used today')
         -- Nothing of theirs can add to it: only its name, and never why.
         WHEN n.p IS NULL THEN CASE f->>'state' WHEN 'closing' THEN 'Closing soon' ELSE 'Loyalty card' END
         ELSE CASE WHEN n.p->>'kind' = 'visits' THEN public.loyalty_count((n.p->>'toGo')::bigint, 'visit', 'visits') ELSE public.loyalty_count((n.p->>'toGo')::bigint, 'point', 'points') END || ' to go' END,
