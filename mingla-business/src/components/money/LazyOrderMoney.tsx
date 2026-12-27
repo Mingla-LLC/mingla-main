@@ -8,6 +8,7 @@ import React from "react";
 import type { OrderMoneyReceiptProps } from "@mingla/brand-rendering/OrderMoneyReceipt";
 
 import { useOrderMoney } from "../../hooks/useOrderMoney";
+import { OptionalFeatureBoundary } from "../brandContact/OptionalFeatureBoundary";
 import { RetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import { Skeleton } from "../ui/Skeleton";
 import type { HostOrderMoneyProps, OrderMoneyLinesViewProps } from "./OrderMoneyLinesView";
@@ -18,21 +19,12 @@ const Host = React.lazy(loadHost);
 const Buyer = React.lazy(async () => ({ default: (await load()).OrderMoneyLinesView }));
 const Receipt = React.lazy(async () => ({ default: (await load()).OrderMoneyReceipt }));
 
-class KeepEarlier extends React.Component<
-  { earlier: React.ReactNode; loading?: React.ReactNode; children: React.ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-  componentDidCatch(error: unknown): void {
-    console.warn("[order-money] could not show, keeping the older display", error);
-  }
-  render(): React.ReactNode {
-    const { earlier, loading = earlier, children } = this.props;
-    return this.state.failed ? earlier : <React.Suspense fallback={loading}>{children}</React.Suspense>;
-  }
+function KeepEarlier({ earlier, loading = earlier, children }: { earlier: React.ReactNode; loading?: React.ReactNode; children: React.ReactNode }): React.ReactElement {
+  return (
+    <OptionalFeatureBoundary name="order-money" earlier={earlier}>
+      <React.Suspense fallback={loading}>{children}</React.Suspense>
+    </OptionalFeatureBoundary>
+  );
 }
 
 export function LazyHostOrderMoney(props: HostOrderMoneyProps): React.ReactElement {

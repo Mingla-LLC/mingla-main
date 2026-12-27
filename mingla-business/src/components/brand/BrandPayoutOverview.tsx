@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { WordRow } from "@mingla/offering-rendering/WordRow";
-import { growthThatFits } from "@mingla/offering-rendering/wordFit";
 
 import {
   color,
@@ -28,9 +27,6 @@ import { Icon } from "../ui/Icon";
 import { KpiTile } from "../ui/KpiTile";
 import { DesktopColumns } from "../ui/DesktopCanvas";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
-
-/** What the page and a card keep clear on both sides of a big amount, so it's never broken in two. */
-const AROUND = 72;
 
 export interface BrandPayoutOverviewProps {
   brandId: string;
@@ -245,15 +241,16 @@ const WhereYourSalesCard: React.FC<{
   const total = rows.reduce((sum, row) => sum + row.cents, 0);
   const money = (cents: number): string => formatCurrency(cents, map.currency, true);
   const bought = money(map.lifetimeCents + map.refundedCents);
-  const { width } = useWindowDimensions();
   return (
     <GlassCard variant="base" padding={space[4]} testID="payout-money-map">
       <Text style={styles.eyebrow}>WHERE YOUR SALES ARE</Text>
-      <Text style={styles.mapHead} maxFontSizeMultiplier={growthThatFits(bought, 20, width - AROUND)}>
-        {map.refundedCents > 0
-          ? `${bought} paid by buyers`
-          : `${money(map.lifetimeCents)} sold`}
-      </Text>
+      <WordRow>
+        <Text style={styles.mapHead}>
+          {map.refundedCents > 0
+            ? `${bought} paid by buyers`
+            : `${money(map.lifetimeCents)} sold`}
+        </Text>
+      </WordRow>
       <View style={styles.mapBar}>
         {rows.map((row) => (
           <View key={row.key} style={{ flex: total > 0 ? row.cents / total : 0, backgroundColor: row.tint }} />
@@ -346,7 +343,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   // #4736 D7 — Disconnect sits behind "…", away from Change.
   const [bankMenuOpen, setBankMenuOpen] = useState(false);
   const { isWideDesktop } = useResponsiveLayout();
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   // Half a phone is too narrow for a tile's words at a large text size.
   const kpi = fontScale > 1.4 ? styles.kpiAlone : styles.kpi;
   const data = query.data ?? null;
@@ -446,9 +443,11 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const heroCard = (
     <GlassCard variant="elevated" padding={space[6]} style={styles.hero}>
       <Text style={styles.eyebrow}>{heroLabel}</Text>
-      <Text style={styles.heroAmount} maxFontSizeMultiplier={growthThatFits(renderMoney(heroAmount), 34, width - AROUND - 16)}>
-        {nextWaiting !== null && !nextWaiting.feeKnown ? "About " : ""}{renderMoney(heroAmount)}
-      </Text>
+      <WordRow>
+        <Text style={styles.heroAmount}>
+          {nextWaiting !== null && !nextWaiting.feeKnown ? "About " : ""}{renderMoney(heroAmount)}
+        </Text>
+      </WordRow>
       {next !== null ? (
         <Text style={styles.nextDate}>
           {heroTiming(next)}

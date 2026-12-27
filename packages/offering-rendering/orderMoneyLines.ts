@@ -115,33 +115,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * before this shape existed.
  */
 export function readOrderMoneyLines(value: unknown): OrderMoneyLines | null {
-  if (!isRecord(value) || value.version !== 1) return null;
-  if (typeof value.kind !== "string" || !KINDS.includes(value.kind)) {
-    return null;
-  }
-  if (typeof value.id !== "string" || typeof value.currency !== "string") {
-    return null;
-  }
-  if (!AMOUNTS.every((key) => Number.isSafeInteger(value[key]))) return null;
-  if (!Array.isArray(value.reductions)) return null;
-  if (value.items !== undefined && !Array.isArray(value.items)) return null;
+  if (!isRecord(value)) return null;
   const money = value as unknown as OrderMoneyLines;
-  if (money.listMinor - money.reductionMinor !== money.itemsMinor) return null;
-  if (
-    money.itemsMinor + money.serviceMinor + money.feesAndTaxMinor +
-        money.tipMinor !==
-      money.totalMinor
-  ) return null;
-  const named = money.reductions.reduce(
-    (sum, line) => sum + line.amountMinor,
-    0,
-  );
-  if (named !== money.reductionMinor) return null;
-  if (money.items !== undefined) {
-    const items = money.items.reduce((sum, line) => sum + line.amountMinor, 0);
-    if (items + (money.takenOffMinor ?? 0) !== money.itemsMinor) return null;
-  }
-  return money;
+  const total = (lines: { amountMinor: number }[]) => lines.reduce((sum, line) => sum + line.amountMinor, 0);
+  return money.version === 1 &&
+      KINDS.includes(money.kind) &&
+      typeof money.id === "string" &&
+      typeof money.currency === "string" &&
+      AMOUNTS.every((key) => Number.isSafeInteger(money[key])) &&
+      Array.isArray(money.reductions) &&
+      money.listMinor - money.reductionMinor === money.itemsMinor &&
+      money.itemsMinor + money.serviceMinor + money.feesAndTaxMinor + money.tipMinor === money.totalMinor &&
+      total(money.reductions) === money.reductionMinor &&
+      (money.items === undefined ||
+        (Array.isArray(money.items) && total(money.items) + (money.takenOffMinor ?? 0) === money.itemsMinor))
+    ? money
+    : null;
 }
 
 /**

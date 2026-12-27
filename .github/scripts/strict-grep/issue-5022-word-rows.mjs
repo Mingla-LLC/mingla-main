@@ -1,0 +1,245 @@
+#!/usr/bin/env node
+// MINGLA-INVARIANT: I-5022-WORD-ROWS | issue #5022 | on the screens listed here, a row that puts words beside an amount or a control goes through WordRow, so large text drops the amount to the next line instead of breaking or cutting the words.
+//
+// packages/offering-rendering/WordRow.tsx holds the rule, and
+// mingla-business/src/components/money/__tests__/issue_5022_word_rows.implementor.test.tsx
+// draws it at every text size. This gate only checks that rows use it.
+// Fix: make the row a <WordRow>, words first; an icon goes in `before`, an arrow in `after`.
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+/** CI's class B job installs typescript at the root; a checkout has the app's. */
+function loadTypescript() {
+  for (const from of [import.meta.url, path.join(REPO, "mingla-business/package.json")]) {
+    try {
+      return createRequire(from)("typescript");
+    } catch (error) {
+      if (error.code !== "MODULE_NOT_FOUND") throw error;
+    }
+  }
+  console.error("issue-5022-word-rows: the `typescript` package is not installed. Refusing to pass without parsing.");
+  process.exit(2);
+}
+const ts = loadTypescript();
+
+/** The screens loyalty and its discounts changed. A new screen with such a row belongs here too. */
+const FILES = `
+app-mobile/src/components/ProfilePage.tsx
+app-mobile/src/components/loyalty/LoyaltyCardScreen.tsx
+app-mobile/src/components/loyalty/LoyaltyCardsRow.tsx
+app-mobile/src/components/loyalty/LoyaltyCardsScreen.tsx
+app-mobile/src/components/loyalty/LoyaltyDealScreen.tsx
+app-mobile/src/components/loyalty/LoyaltyHeldPanel.tsx
+app-mobile/src/components/loyalty/LoyaltyHero.tsx
+app-mobile/src/components/loyalty/LoyaltyOfferLine.tsx
+app-mobile/src/components/loyalty/LoyaltySheets.tsx
+app-mobile/src/components/loyalty/loyaltyParts.tsx
+app-mobile/src/components/loyalty/loyaltyText.tsx
+app-mobile/src/components/loyalty/loyaltyTheme.tsx
+app-mobile/src/components/purchases/PurchaseMoneyLines.tsx
+app-mobile/src/components/venueOrdering/ConsumerVenueOrderingSlots.tsx
+app-mobile/src/screens/ConsumerBrandProfileScreen.tsx
+app-mobile/src/screens/Event/ConsumerEventDetailScreen.tsx
+app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx
+mingla-business/app/brand/[id]/loyalty/came/[eventId].tsx
+mingla-business/app/brand/[id]/loyalty/edit.tsx
+mingla-business/app/brand/[id]/loyalty/index.tsx
+mingla-business/app/brand/[id]/loyalty/program/[programId].tsx
+mingla-business/app/brand/[id]/loyalty/regulars/[holderId].tsx
+mingla-business/app/brand/[id]/loyalty/regulars/index.tsx
+mingla-business/app/brand/[id]/loyalty/requests.tsx
+mingla-business/app/checkout-experience/[experienceEventId]/confirm.tsx
+mingla-business/app/checkout/[eventId]/confirm.tsx
+mingla-business/app/event/[id]/door/[saleId].tsx
+mingla-business/app/event/[id]/door/index.tsx
+mingla-business/app/event/[id]/guests/[guestId].tsx
+mingla-business/app/event/[id]/index.tsx
+mingla-business/app/event/[id]/orders/[oid]/index.tsx
+mingla-business/app/event/[id]/orders/index.tsx
+mingla-business/app/event/[id]/reconciliation.tsx
+mingla-business/app/event/[id]/scanner/index.tsx
+mingla-business/app/exp/[brandSlug]/[experienceSlug].tsx
+mingla-business/app/stay/[groupId].tsx
+mingla-business/app/stay/pay/[token].tsx
+mingla-business/src/components/brand/BrandDeleteSheet.tsx
+mingla-business/src/components/brand/BrandFinanceReportsView.tsx
+mingla-business/src/components/brand/BrandPayoutDetailView.tsx
+mingla-business/src/components/brand/BrandPayoutOverview.tsx
+mingla-business/src/components/brand/PublicBrandPage.tsx
+mingla-business/src/components/buyer/BuyerLoyaltyLine.tsx
+mingla-business/src/components/checkout/BuyerCheckoutReceipt.tsx
+mingla-business/src/components/checkout/CartContext.tsx
+mingla-business/src/components/discounts/DiscountReportView.tsx
+mingla-business/src/components/door/DoorRefundSheet.tsx
+mingla-business/src/components/event/PublicEventPage.tsx
+mingla-business/src/components/guests/GuestRosterExperience.tsx
+mingla-business/src/components/loyalty/LoyaltyEditSheets.tsx
+mingla-business/src/components/loyalty/LoyaltyFields.tsx
+mingla-business/src/components/loyalty/LoyaltyGiveBack.tsx
+mingla-business/src/components/loyalty/LoyaltyPieces.tsx
+mingla-business/src/components/loyalty/LoyaltyStageSheet.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyCameScreen.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyCardScreen.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyEditScreen.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyPersonScreen.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyProgramScreen.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyRegularsScreen.tsx
+mingla-business/src/components/loyalty/screens/LoyaltyRequestsScreen.tsx
+mingla-business/src/components/marketing/BlastPromotionOverview.tsx
+mingla-business/src/components/money/LazyOrderMoney.tsx
+mingla-business/src/components/money/OrderMoneyLinesView.tsx
+mingla-business/src/components/orders/OrderListCard.tsx
+mingla-business/src/components/orders/RefundSheet.tsx
+mingla-business/src/components/programs/ProgramBackBar.tsx
+mingla-business/src/components/programs/ProgramKit.tsx
+mingla-business/src/components/referrals/ReferralHomeView.tsx
+mingla-business/src/components/referrals/ReferralOfferSheet.tsx
+mingla-business/src/components/rsvp/RsvpAdmissionScanner.native.tsx
+mingla-business/src/components/rsvp/RsvpGuestConsole.tsx
+mingla-business/src/components/rsvp/RsvpGuestDetailSheet.tsx
+mingla-business/src/components/scanner/DoorGuestSearchSheet.tsx
+mingla-business/src/components/scanner/loyalty/DoorLoyalty.tsx
+mingla-business/src/components/scanner/loyalty/DoorLoyaltyCard.tsx
+mingla-business/src/components/scanner/loyalty/DoorLoyaltySlot.tsx
+mingla-business/src/components/scanner/loyalty/LoyaltyCardButton.tsx
+mingla-business/src/components/stay/StayReservationManagementDetail.tsx
+mingla-business/src/components/ui/Button.tsx
+mingla-business/src/components/ui/HintInput.tsx
+mingla-business/src/components/ui/PhoneField.tsx
+mingla-business/src/components/ui/Words.tsx
+mingla-business/src/components/ui/usePhoneHintBox.tsx
+mingla-business/src/components/venue/GuestVenueReservation.tsx
+mingla-business/src/components/venue/ReservationDetailSheet.tsx
+mingla-business/src/components/venue/VenueOrderDetailSheet.tsx
+mingla-business/src/components/venue/VenueOrdersModule.tsx
+mingla-business/src/components/venue/offers/VisitBooking.tsx
+mingla-business/src/components/venue/offers/VisitHireParts.tsx
+mingla-business/src/components/venue/offers/VisitMoney.tsx
+mingla-business/src/components/venue/offers/VisitPackageParts.tsx
+mingla-business/src/components/venue/orderPad/VenueOrderPadSheet.tsx
+mingla-business/src/components/venue/orderPad/VenueTabPhoneBill.tsx
+mingla-business/src/components/venue/orderPad/VenueTabsCard.tsx
+mingla-business/src/components/venue/stock/OrderSoldOutSection.tsx
+mingla-business/src/components/venueOrdering/BuyerVenueOrderingSlots.tsx
+packages/brand-rendering/OrderMoneyReceipt.tsx
+packages/brand-rendering/StayReservationDetail.tsx
+packages/brand-rendering/venueOrdering/VenueOrderStatusPane.tsx
+packages/calendar/fields.tsx
+packages/offering-rendering/RsvpSuccessPopup.tsx
+`.trim().split("\n");
+
+/** Rows that keep their own shape, by style name, and why. */
+const EXEMPT = {
+  chromeRow: "a page's title bar: one title between two buttons of a fixed size",
+  header: "a page's or sheet's title bar",
+  sheetHead: "a sheet's title bar",
+  stepper: "minus, a number, plus: no words",
+  inline: "a field and its unit",
+  tierRow: "fields and their units",
+  slugRow: "a web address typed in one line",
+  chip: "a filter pill, one short word and a count",
+  picker: "one field-like button",
+  legalRow: "links on one line",
+  heroPills: "short status pills that wrap, no amount beside them",
+  twoCols: "two fields that wrap",
+};
+
+/** Every row that puts words beside something and doesn't go through WordRow. */
+export function badRows(source) {
+  const file = ts.createSourceFile("x.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const styles = new Map();
+  const collect = (node) => {
+    if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) styles.set(node.name.getText(), node.initializer.getText());
+    ts.forEachChild(node, collect);
+  };
+  collect(file);
+  const isTag = (node) => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node);
+  const open = (tag) => (ts.isJsxElement(tag) ? tag.openingElement : tag);
+  const nameOf = (tag) => open(tag).tagName.getText();
+  const styleOf = (tag) =>
+    open(tag).attributes.properties.find((one) => ts.isJsxAttribute(one) && one.name.getText() === "style")?.getText() ?? "";
+  const stylesOf = (tag) => [...styleOf(tag).matchAll(/\w*[sS]tyles\.(\w+)/g)].map((one) => one[1]);
+  const kids = (tag) => {
+    const found = [];
+    const walk = (node) => {
+      if (isTag(node)) found.push(node);
+      else ts.forEachChild(node, walk);
+    };
+    if (ts.isJsxElement(tag)) tag.children.forEach(walk);
+    return found;
+  };
+  const WORDS = /<(\w*Text|Words|Say)\b/;
+  const CONTROL = /<(\w*Text|Words|Say|Pressable|\w*Button|Pill|\w*Switch|\w*Tag|\w*Stepper|TextInput|TouchableOpacity)\b/;
+  /** An icon, a dot, a photo, a tick: a fixed size, and nothing to read or press. */
+  const decor = (tag) => {
+    const name = nameOf(tag);
+    if (/^(Icon|AccentLucideIcon|ActivityIndicator|\w*Avatar|Skeleton|Spinner|Check|Square|CheckInCircle)$/.test(name)) return true;
+    if (/accessibilityElementsHidden/.test(open(tag).getText())) return true;
+    if (stylesOf(tag).some((one) => /\b(min)?[wW]idth: \d+/.test(styles.get(one) ?? "") && !/maxWidth/.test(styles.get(one) ?? "")) && !/<(Pressable|\w*Button)/.test(tag.getText())) return true;
+    // `{trailing}` can be anything, so it counts as something.
+    return name === "View" && !CONTROL.test(tag.getText().replace(/^<View/, "")) && !/>\s*\{\w+\}|\}\s*\{\w+\}/.test(tag.getText());
+  };
+  const bad = [];
+  const visit = (node) => {
+    if (isTag(node)) {
+      const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+      const rows = stylesOf(node).filter((one) => /flexDirection: "row"/.test(styles.get(one) ?? ""));
+      const isRow = rows.length > 0 || /flexDirection: "row"/.test(styleOf(node));
+      const row = rows[0] ?? "inline style";
+      if (nameOf(node) === "WordRow") {
+        if (/numberOfLines=\{\d/.test(node.getText())) bad.push({ line, row, problem: "cuts its words" });
+      } else if (isRow && !(row in EXEMPT)) {
+        const beside = kids(node).filter((one) => !decor(one));
+        // Two buttons are two controls; words are what gets squeezed. A name that can be pressed is still words.
+        const button = (one) => /^(Pressable|TouchableOpacity)$/.test(nameOf(one)) && !/<View\b/.test(one.getText());
+        const words = beside.some((one) => WORDS.test(one.getText()) && !button(one));
+        if (beside.length > 1 && words) bad.push({ line, row, problem: "words beside something, without WordRow" });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return bad;
+}
+
+function selfTest() {
+  const styles = 'const styles = StyleSheet.create({ row: { flexDirection: "row" }, name: { flex: 1 } });';
+  const row = (tag, more = "") =>
+    `const A = () => <${tag} style={styles.row}><Icon name="a" /><Text style={styles.name}${more}>{name}</Text><Text>{amount}</Text></${tag}>; ${styles}`;
+  const cases = [
+    ["words beside an amount in a plain box", row("View"), 1],
+    ["the same in a button", row("Pressable"), 1],
+    ["words cut inside a WordRow", row("WordRow", " numberOfLines={1}"), 1],
+    ["a WordRow", row("WordRow"), 0],
+    ["a name that opens something, beside whatever it was given", `const A = () => <View style={styles.row}><Pressable><View><Text>{name}</Text></View></Pressable><View>{trailing}</View></View>; ${styles}`, 1],
+    ["words beside an icon only", `const A = () => <View style={styles.row}><Icon name="a" /><Text>{name}</Text></View>; ${styles}`, 0],
+  ];
+  const failures = cases.filter(([, source, expected]) => badRows(source).length !== expected);
+  for (const [name] of failures) console.error(`SELF-TEST FAIL: ${name}`);
+  if (failures.length > 0) process.exit(1);
+  console.log(`OK issue-5022-word-rows self-test: ${cases.length} cases`);
+}
+
+if (process.argv.includes("--self-test")) {
+  selfTest();
+} else {
+  let bad = 0;
+  for (const file of FILES) {
+    const full = path.join(REPO, file);
+    if (!fs.existsSync(full)) {
+      bad += 1;
+      console.error(`${file}: listed here but gone. Take it off the list.`);
+      continue;
+    }
+    for (const { line, row, problem } of badRows(fs.readFileSync(full, "utf8"))) {
+      bad += 1;
+      console.error(`${file}:${line} (${row}): ${problem}. Use WordRow from @mingla/offering-rendering/WordRow.`);
+    }
+  }
+  if (bad > 0) process.exit(1);
+  console.log(`OK issue-5022-word-rows: ${FILES.length} files`);
+}

@@ -69,7 +69,7 @@ const MOST_OF_SCREEN = 0.45;
 
 /** How wide a word draws, as a share of its size: a little too much, so it is never a hair too wide. */
 const wordWidth = (word: string): number =>
-  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW@₦%−]/.test(letter) ? 0.95 : /[A-Z$0-9]/.test(letter) ? 0.76 : 0.62), 0);
+  [...word].reduce((sum, letter) => sum + (/[.,:’']/.test(letter) ? 0.32 : /[mwMW@•₦%−]/.test(letter) ? 0.95 : /[A-Z$0-9]/.test(letter) ? 0.76 : 0.62), 0);
 
 /**
  * The most a line may grow before its longest word is wider than the room it has.

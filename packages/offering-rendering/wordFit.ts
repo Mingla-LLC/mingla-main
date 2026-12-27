@@ -12,7 +12,7 @@ export const wordWidth = (words: string): number =>
       sum +
       (/[.,:’' \u00a0]/.test(letter) ? 0.32
         : /[\u2060\u200b\u0300-\u036f]/.test(letter) ? 0
-        : /[mwMW@₦%−\uac00-\ud7a3]/.test(letter) ? 0.95
+        : /[mwMW@•₦%−\uac00-\ud7a3]/.test(letter) ? 0.95
         : NO_SPACES.test(letter) ? 1
         : /[^A-Z$€£0-9]/.test(letter) ? 0.62 : 0.76),
     0,
