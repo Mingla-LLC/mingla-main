@@ -326,6 +326,7 @@ export function ChangeSheet({
   kind,
   saving,
   error,
+  loading,
   onSave,
   onLatest,
   onClose,
@@ -335,6 +336,8 @@ export function ChangeSheet({
   kind: LoyaltyProgramKind;
   saving: boolean;
   error: unknown;
+  /** Their version is on its way. */
+  loading: boolean;
   onSave: () => void;
   onLatest: () => void;
   onClose: () => void;
@@ -351,12 +354,22 @@ export function ChangeSheet({
     <LoyaltySheet
       visible={change !== null}
       onClose={onClose}
-      title="Check your change"
+      title={stale ? SAVED_FIRST : "Check your change"}
+      topWhen={error}
       testID="loyalty-change-sheet"
       footer={
         <>
           {stale ? (
-            <Button wrapLabel label="See the latest" size="lg" fullWidth onPress={onLatest} testID="loyalty-change-latest" />
+            <Button
+              wrapLabel
+              label="Load the latest version"
+              size="lg"
+              fullWidth
+              loading={loading}
+              disabled={loading}
+              onPress={onLatest}
+              testID="loyalty-change-latest"
+            />
           ) : error && !canTryAgain(error) ? null : (
             <Button
               wrapLabel
@@ -373,8 +386,8 @@ export function ChangeSheet({
         </>
       }
     >
-      {error ? <Note tone="stop">{loyaltyProblemWords(error)}</Note> : null}
-      {shown && shown.better.length > 0 ? (
+      {error ? <Note tone="stop">{stale ? LOAD_LATEST : loyaltyProblemWords(error)}</Note> : null}
+      {!stale && shown && shown.better.length > 0 ? (
         <>
           <SectionLabel>Better, so it starts today</SectionLabel>
           <ListGroup>
@@ -385,7 +398,7 @@ export function ChangeSheet({
           </ListGroup>
         </>
       ) : null}
-      {shown && shown.worse.length > 0 ? (
+      {!stale && shown && shown.worse.length > 0 ? (
         <>
           <SectionLabel>
             {kind === "visits"
@@ -407,6 +420,10 @@ export function ChangeSheet({
     </LoyaltySheet>
   );
 }
+
+/** Someone else's save came first: theirs has to be loaded before this one can be saved. */
+export const SAVED_FIRST = "Someone else saved first";
+export const LOAD_LATEST = "Load the latest version to see their change. What you changed here will be lost.";
 
 /** What each reward on the form needs, from the sums. */
 export function rewardNeeds(kind: LoyaltyProgramKind, sums: LoyaltyQuoteProgram | undefined, index: number): string | undefined {

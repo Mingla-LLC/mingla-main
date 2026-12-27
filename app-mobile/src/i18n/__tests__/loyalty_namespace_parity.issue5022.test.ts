@@ -83,10 +83,23 @@ Deno.test("#5022 every word a loyalty screen asks for exists", async () => {
 });
 
 // FAILS ON REVERT: "before {{date}}" in any language. The last day itself counts.
+Deno.test("#5022 how long a card lasts, on its own, is the first sentence of the full one", async () => {
+  for (const language of await locales()) {
+    const words = await read(language);
+    for (const what of ["", "Stamps", "Points"]) {
+      const [alone, full] = [words[`lastsUntil${what}`], words[`quietEnd${what}`]];
+      const rest = full.startsWith(alone) ? full.slice(alone.length).trim() : "";
+      if (rest.length < 5 || !/^{{date}}\D{0,30}$/.test(alone.slice(alone.indexOf("{{date}}")))) {
+        throw new Error(`${language} lastsUntil${what}: ${alone}`);
+      }
+    }
+  }
+});
+
 Deno.test("#5022 the last day to use a reward counts in every language", async () => {
   const before = /قبل|antes de|avant|kafin|sebelum|tupu|vóór|voor |trước|kí .* dé|前|before|prima|înainte|przed|innan|önce|vor /i;
   for (const language of await locales()) {
     const words = await read(language);
-    for (const key of ["useBy", "readyUntil"]) if (before.test(words[key])) throw new Error(`${language} ${key}: ${words[key]}`);
+    for (const key of ["useBy", "readyUntil", "goodUntil"]) if (before.test(words[key])) throw new Error(`${language} ${key}: ${words[key]}`);
   }
 });

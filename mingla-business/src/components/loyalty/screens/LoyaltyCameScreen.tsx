@@ -17,7 +17,7 @@ type Guest = LoyaltyAttendance["guests"][number];
 const canTick = (guest: Guest): boolean => guest.canStamp && !guest.stamped;
 
 /** Stands for several reasons, and any this version doesn't know. It never hints at which. */
-const DOES_NOT_COUNT = "This visit doesn’t count on your card";
+const DOES_NOT_COUNT = "This visit doesn’t count on their card";
 const WHY_NOT = new Map<string, string>([
   ["no_account", "No Mingla account on this one"],
   ["own", "This one is yours, so you can’t tick it"],

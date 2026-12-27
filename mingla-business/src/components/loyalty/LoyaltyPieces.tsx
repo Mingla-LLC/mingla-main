@@ -2,8 +2,8 @@
  * #5022 — pieces every host loyalty screen shares. Text here always wraps: a
  * reward's name, a guest's name or a sum is never cut short.
  */
-import React, { useState } from "react";
-import { Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Animated, Image, PixelRatio, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import type { LoyaltyHostCard, LoyaltyHostProgram } from "@mingla/loyalty-contract";
 
 import { color, radius, space, type } from "../../constants/designSystem";
@@ -309,21 +309,73 @@ const PINNED_MOST = 0.4;
 export function PinnedNote({ children }: { children: React.ReactNode }): React.ReactElement {
   const { height } = useWindowDimensions();
   return (
-    <ScrollView
-      ref={showThereIsMore}
-      style={{ flexGrow: 0, maxHeight: Math.round(height * PINNED_MOST) }}
-      alwaysBounceVertical={false}
-      persistentScrollbar
-      testID="loyalty-pinned-note"
-    >
+    <MoreScroll style={{ maxHeight: Math.round(height * PINNED_MOST) }} testID="loyalty-pinned-note">
       {children}
-    </ScrollView>
+    </MoreScroll>
   );
 }
 
-const showThereIsMore = (scroller: ScrollView | null): void => {
-  scroller?.flashScrollIndicators?.();
-};
+/** The bar stops short of round corners. */
+const BAR_ENDS = 8;
+
+/** A scroller whose bar stays while there is more: an iPhone's own shows only during a scroll. */
+function MoreScroll({
+  children,
+  style,
+  contentStyle,
+  topWhen,
+  testID,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
+  /** Back to the top when this changes: there is something new to read there. */
+  topWhen?: unknown;
+  testID: string;
+}): React.ReactElement {
+  const scroller = useRef<ScrollView>(null);
+  const [size, setSize] = useState({ view: 0, all: 0 });
+  const at = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    scroller.current?.scrollTo?.({ y: 0, animated: false });
+  }, [topWhen]);
+  const over = size.view > 0 ? size.all - size.view : 0;
+  const bar = over > 1 ? Math.max(24, (size.view * size.view) / size.all - 2 * BAR_ENDS) : 0;
+  return (
+    <View style={[styles.more, style]}>
+      <ScrollView
+        ref={scroller}
+        style={styles.moreScroll}
+        contentContainerStyle={contentStyle}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={({ nativeEvent }) => at.setValue(nativeEvent.contentOffset.y)}
+        onLayout={({ nativeEvent: { layout } }) => setSize((was) => ({ ...was, view: layout.height }))}
+        onContentSizeChange={(_, all) => setSize((was) => ({ ...was, all }))}
+        testID={testID}
+      >
+        {children}
+      </ScrollView>
+      {bar > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.moreBar,
+            {
+              height: bar,
+              transform: [
+                { translateY: at.interpolate({ inputRange: [0, over], outputRange: [BAR_ENDS, size.view - bar - BAR_ENDS], extrapolate: "clamp" }) },
+              ],
+            },
+          ]}
+          testID={`${testID}-more`}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 /** A screen that couldn't load: the server's words, and Try again when trying can help. */
 export function Problem({ error, retry }: { error: unknown; retry: () => void }): React.ReactElement {
@@ -341,6 +393,10 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
 
 const LARGE_TEXT = 1.3;
 const SHORT_PHONE = 750;
+/** From here a sheet needs the whole screen to show more than its title. */
+const LARGEST_TEXT = 2;
+/** A sheet's title is large already, so it grows less than the words under it. */
+const TITLE_GROWTH = 1.8;
 
 /** A program sheet: words and fields scroll, buttons stay put. */
 export function LoyaltySheet({
@@ -352,6 +408,7 @@ export function LoyaltySheet({
   typing = false,
   tall = false,
   short = false,
+  topWhen,
   testID,
 }: {
   visible: boolean;
@@ -363,21 +420,45 @@ export function LoyaltySheet({
   tall?: boolean;
   /** A question and its buttons, nothing to fill in. */
   short?: boolean;
+  /** Back to the top when this changes. */
+  topWhen?: unknown;
   testID?: string;
 }): React.ReactElement {
-  const { height, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   // With the keyboard up there may be no room for the buttons and the field
   // above them. The field is what's being used, so the buttons scroll with it.
   const tight = typing && (fontScale > LARGE_TEXT || (!tall && height < SHORT_PHONE));
+  const words = (
+    <>
+      <Text
+        style={styles.sheetTitle}
+        accessibilityRole="header"
+        maxFontSizeMultiplier={Math.min(TITLE_GROWTH, growthThatFits(title, type.h1.fontSize, width - 2 * space[5]))}
+      >
+        {wholeEnding(title, 14)}
+      </Text>
+      {children}
+    </>
+  );
   return (
-    <ProgramSheet visible={visible} onClose={onClose} snapPoint={tall ? "full" : short ? 0.55 : 0.75}>
-      <SheetScrollLayout footer={tight ? undefined : footer} keyboardAware={typing} testID={testID}>
-        <Text style={styles.sheetTitle} accessibilityRole="header">
-          {wholeEnding(title, 14)}
-        </Text>
-        {children}
-        {tight ? <View style={styles.sheetButtons}>{footer}</View> : null}
-      </SheetScrollLayout>
+    <ProgramSheet
+      visible={visible}
+      onClose={onClose}
+      snapPoint={tall || fontScale >= LARGEST_TEXT ? "full" : short ? 0.55 : 0.75}
+    >
+      {typing ? (
+        <SheetScrollLayout footer={tight ? undefined : footer} keyboardAware testID={testID}>
+          {words}
+          {tight ? <View style={styles.sheetButtons}>{footer}</View> : null}
+        </SheetScrollLayout>
+      ) : (
+        <View style={styles.sheet} testID={testID}>
+          <MoreScroll style={styles.sheet} contentStyle={styles.sheetWords} topWhen={topWhen} testID={`${testID ?? "loyalty-sheet"}-scroll`}>
+            {words}
+          </MoreScroll>
+          <View style={styles.sheetFoot}>{footer}</View>
+        </View>
+      )}
     </ProgramSheet>
   );
 }
@@ -427,9 +508,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: color.fill.tile,
   },
-  /** The value drops under the words when there isn't room for both. */
+  /**
+   * The value drops under the words when there isn't room for both. The words
+   * must not shrink: a phone reads "grows and shrinks" on the only such child of
+   * a row as "starts from nothing", and squeezes it instead of wrapping the row.
+   */
   rowWords: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[3], rowGap: 2 },
-  rowText: { flexGrow: 1, flexShrink: 1, gap: 2 },
+  rowText: { flexGrow: 1, maxWidth: "100%", gap: 2 },
   rowTitle: { ...type.row, color: color.text1 },
   rowDanger: { color: color.errorText },
   rowDetail: { ...type.small, color: color.text2 },
@@ -449,6 +534,12 @@ const styles = StyleSheet.create({
   note: { borderRadius: radius.md, padding: space[4], gap: space[3] },
   noteLine: { flexDirection: "row", gap: space[2], alignItems: "flex-start" },
   noteWords: { ...type.small, flex: 1 },
+  more: { flexShrink: 1 },
+  moreScroll: { flexGrow: 0, flexShrink: 1 },
+  moreBar: { position: "absolute", top: 0, right: 2, width: 4, borderRadius: 2, backgroundColor: color.lineStrong },
+  sheet: { flex: 1 },
+  sheetWords: { paddingTop: space[1], paddingBottom: space[4], gap: space[3] },
+  sheetFoot: { paddingTop: space[3], gap: space[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
   sheetTitle: { ...type.h1, color: color.text1 },
   sheetButtons: { gap: space[2], paddingTop: space[2] },
 });

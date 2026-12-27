@@ -159,7 +159,7 @@ export function orderMoneyRowLabel(
 
 /** How wide words draw, as a share of their size: a little too much, so nothing is ever a hair too wide. */
 const drawn = (words: string): number =>
-  [...words].reduce((sum, letter) => sum + (/[.,:’' \u00a0]/.test(letter) ? 0.32 : /[mwMW₦%−]/.test(letter) ? 0.9 : 0.62), 0);
+  [...words].reduce((sum, letter) => sum + (/[.,:’' \u00a0]/.test(letter) ? 0.32 : /[mwMW₦%−]/.test(letter) ? 0.9 : /[a-z]/.test(letter) ? 0.62 : 0.76), 0);
 
 /** Above this text size a name and its amount never share a line. */
 const LARGE_TEXT = 1.5;

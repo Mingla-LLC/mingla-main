@@ -154,6 +154,17 @@ describe("#5022 large text", () => {
     expect(fit("Full price", 311, 1.786).apart).toBe(true);
     expect(fit("Complimentary", 160).apart).toBe(true);
   });
+
+  // FAILS ON REVERT: count "US$" and bold digits as narrow as small letters.
+  test("an amount with its currency in letters never grows wider than the row", () => {
+    // How wide the phone's heaviest letters draw, as a share of their size.
+    const widths: Record<string, number> = { U: 0.75, S: 0.69, C: 0.75, A: 0.76, $: 0.68, "−": 0.68, ".": 0.32, ",": 0.32 };
+    for (const value of ["US$36.00", "−US$4.00", "CA$1,250.00", "US$8,888.88"]) {
+      const drawn = [...value].reduce((sum, letter) => sum + (widths[letter] ?? 0.68), 0) * 17;
+      const { valueGrowth } = orderMoneyRowFit({ label: "You paid", value, size: 17, width: 259, fontScale: 3.571 });
+      expect(drawn * Math.min(3.571, valueGrowth)).toBeLessThanOrEqual(259);
+    }
+  });
 });
 
 describe("#5022 host screens", () => {
@@ -180,6 +191,21 @@ describe("#5022 host screens", () => {
     mockRpc.mockResolvedValue(answer);
     expect(await show(host())).toEqual(["earlier display"]);
     expect(console.warn).toHaveBeenCalled();
+  });
+
+  // FAILS ON REVERT: drop the log, or swallow the failure and show an order with no money.
+  test.each([
+    ["the server refuses", () => Promise.resolve({ data: null, error: { message: "no access" } }), "no access"],
+    ["there is no connection", () => Promise.reject(new Error("Failed to fetch")), "Failed to fetch"],
+    ["the answer can't be read", () => Promise.resolve({ data: [], error: null }), "order_money_unreadable"],
+  ])("a failure is logged with its reason and the earlier display stays: %s", async (_name, answer, reason) => {
+    mockRpc.mockImplementation(answer);
+    expect(await show(host())).toEqual(["earlier display"]);
+    expect(console.warn).toHaveBeenCalledWith(
+      "[order-money] money lines not available, showing the older display",
+      expect.objectContaining({ message: reason }),
+    );
+    await expect(fetchOrderMoney("ticket", ["a"], false)).rejects.toThrow(reason);
   });
 
   test("a list asks once for up to 200 orders, never once per order", async () => {

@@ -42,6 +42,29 @@ const REWARD_STATE: Record<LoyaltyRewardState, string> = {
   released: "Not used",
 };
 
+/**
+ * A reward they still have. "Ready" only when a tap on Use would work now; if not, its own reason.
+ * `otherwise` is for a server that doesn't say per reward.
+ */
+function waitingWords(reward: LoyaltyPersonDetail["rewards"][number], today: string, otherwise: string): string {
+  const goodUntil = `Good until ${loyaltyDay(reward.endsOn, today)}`;
+  if (reward.canUse === undefined) return `${otherwise} ${loyaltyDay(reward.endsOn, today)}`;
+  if (reward.canUse) return `Ready until ${loyaltyDay(reward.endsOn, today)}`;
+  switch (reward.reason) {
+    case "clock_stopped":
+      return "Rewards are paused right now. Their card is safe.";
+    case "already_held":
+      return `They’re using another reward right now. ${goodUntil}`;
+    case "blackout":
+      // With no day left to use it on, its last day would promise one.
+      return reward.nextOn
+        ? `They can use it from ${loyaltyDay(reward.nextOn, today)}. ${goodUntil}`
+        : "It can’t be used today. It’s one of the days off.";
+    default:
+      return `Can’t be used right now. ${goodUntil}`;
+  }
+}
+
 export default function LoyaltyPersonScreen(): React.ReactElement {
   const params = useLocalSearchParams<{ id: string | string[]; holderId: string | string[] }>();
   const brandId = oneParam(params.id);
@@ -103,6 +126,10 @@ function PersonBody({
   onRemove: ((on: string) => void) | null;
 }): React.ReactElement {
   const today = localToday();
+  // An older server only counts what a tap on Use would take now, so nothing is called ready unless all are.
+  const owned = person.rewards.filter((reward) => reward.state === "ready").length;
+  const until =
+    person.rewardsReady >= owned ? "Ready until" : person.rewardsReady === 0 ? "Can’t be used right now. Good until" : "Good until";
   return (
     <>
       <View style={styles.head}>
@@ -142,7 +169,7 @@ function PersonBody({
                   reward.state === "used" && reward.usedOn
                     ? `Given ${loyaltyDay(reward.usedOn, today)}`
                     : reward.state === "ready"
-                      ? `Ready until ${loyaltyDay(reward.endsOn, today)}`
+                      ? waitingWords(reward, today, until)
                       : REWARD_STATE[reward.state]
                 }
               />

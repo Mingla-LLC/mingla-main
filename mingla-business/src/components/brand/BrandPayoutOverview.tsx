@@ -634,7 +634,7 @@ const styles = StyleSheet.create({
   headingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space[1] },
   // #4420 — the fee line is a quiet pane (the mockup), not a dashed box.
   rateLine: { minHeight: 44, paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.card, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: space[2] },
-  rateText: { flexGrow: 1, flexShrink: 1, flexBasis: 220, fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, color: color.text2 },
+  rateText: { flexGrow: 1, flexBasis: 220, maxWidth: "100%", fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, color: color.text2 },
   learnText: { fontSize: type.btnSm.fontSize, lineHeight: type.btnSm.lineHeight, fontWeight: type.btnSm.fontWeight, color: color.text1 },
   payoutRow: { minHeight: 88, padding: space[4], flexDirection: "row", alignItems: "center", gap: space[2] },
   pressed: { backgroundColor: color.fill.tile },

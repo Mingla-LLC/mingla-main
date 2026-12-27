@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import type { LoyaltyGuestCard, LoyaltyGuestReward } from "@mingla/loyalty-contract";
+import type { LoyaltyGuestCard, LoyaltyGuestReward, LoyaltyWhenUsable } from "@mingla/loyalty-contract";
 
 import { useIsOnline, useLoyaltyCard } from "../../hooks/useLoyalty";
 import { useReturnToStartOnSignOut } from "../../hooks/useReturnToStartOnSignOut";
@@ -15,8 +15,10 @@ import { useAppStore } from "../../store/appStore";
 import {
   holdEnding,
   loyaltyDay,
+  notNowWords,
   quietWords,
   lastUseDay,
+  widestWordEm,
   type HoldEnding,
 } from "../../utils/loyaltyModel";
 import { LoyaltyHeldPanel } from "./LoyaltyHeldPanel";
@@ -137,7 +139,7 @@ function CardBody({
   onCheck: () => void;
 }): React.ReactElement {
   const c = useLoyaltyColors();
-  const { t, locale } = useLoyaltyWords();
+  const { t, say, locale } = useLoyaltyWords();
   const router = useRouter();
   const [choice, setChoice] = useState<UseChoice | null>(null);
   const [notGiven, setNotGiven] = useState<LoyaltyGuestReward | null>(null);
@@ -162,7 +164,9 @@ function CardBody({
   const quiet = quietWords(card);
   const thanks = <LoyaltyNote live body={t("notGivenSent")} />;
   const stopped = card.hostLeft || card.paused;
-  const ready = card.rewards.filter((reward) => reward.state === "ready");
+  const waiting = card.rewards.filter((reward) => reward.state === "ready");
+  // An older server sends no `canUse`: there, ready is all there is to go by.
+  const ready = waiting.filter((reward) => reward.canUse !== false);
   const past = card.rewards.filter(
     (reward) => reward.state === "used" || reward.state === "expired",
   );
@@ -171,7 +175,23 @@ function CardBody({
       .find((program) => program.programId === programId)
       ?.deal.rewards.find((reward) => reward.key === key)?.swapTitle ?? null;
   const usable = card.pointsChoices.filter((reward) => reward.canUse);
-  const later = card.pointsChoices.filter((reward) => !reward.canUse);
+  // Theirs, but not to use now: said with the reason, and with no button.
+  const notNow = card.hostLeft
+    ? []
+    : [
+        ...waiting.filter((reward) => reward.canUse === false),
+        ...card.pointsChoices.filter((reward) => !reward.canUse && reward.reason != null),
+      ];
+  const why = (when: LoyaltyWhenUsable): string | null => {
+    const words = notNowWords(when);
+    return words && say(words, year);
+  };
+  // "To go" only where another visit still adds something.
+  const canEarn = (programId: string): boolean =>
+    card.programs.find((program) => program.programId === programId)?.canEarn !== false;
+  const later = card.pointsChoices.filter(
+    (reward) => !reward.canUse && reward.reason == null && canEarn(reward.programId),
+  );
   const open = card.programs.filter((program) => program.stage !== "closed");
   const visits = allVisits ? card.visits : card.visits.slice(0, FIRST_VISITS);
 
@@ -247,6 +267,24 @@ function CardBody({
                   swapTitle: swapFor(reward.programId, reward.rewardKey),
                 })
               }
+            />
+          ))}
+        </LoyaltySection>
+      ) : null}
+
+      {notNow.length > 0 ? (
+        <LoyaltySection>
+          {notNow.map((reward) => (
+            <RewardRow
+              key={"rewardId" in reward ? reward.rewardId : `${reward.programId}:${reward.rewardKey}`}
+              title={reward.title}
+              body={[
+                "price" in reward ? t("pointsCount", { n: reward.price }) : null,
+                why(reward),
+                "endsOn" in reward && reward.nextOn ? t("goodUntil", { date: day(reward.endsOn) }) : null,
+              ]
+                .filter(Boolean)
+                .join("\n")}
             />
           ))}
         </LoyaltySection>
@@ -492,7 +530,7 @@ function RewardRow({
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
   // Bigger words need more room; the button goes under them when there isn't enough.
-  const flexBasis = REWARD_WORDS * Math.max(1, useWindowDimensions().fontScale);
+  const flexBasis = Math.max(REWARD_WORDS, styles.title.fontSize * widestWordEm(title)) * Math.max(1, useWindowDimensions().fontScale);
   return (
     <View style={styles.reward}>
       <View accessible={action === undefined} style={[styles.rewardWords, { flexBasis }]}>
@@ -565,7 +603,8 @@ const styles = StyleSheet.create({
     rowGap: 10,
   },
   // Wide enough to read: a long button in another language drops underneath.
-  rewardWords: { flexGrow: 1, flexShrink: 1 },
+  // Not allowed to shrink: a phone would then squeeze the words before it wraps the row.
+  rewardWords: { flexGrow: 1, maxWidth: "100%" },
   rowNote: { marginBottom: -12, width: "100%" },
   title: { flexShrink: 1, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   body: { flexShrink: 1, fontSize: 15, lineHeight: 21 },

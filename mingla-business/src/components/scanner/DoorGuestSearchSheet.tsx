@@ -16,8 +16,8 @@
  * `onAdmitted`.
  */
 
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type ScrollView as RNScrollView } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper (keyboard clearance).
 import { ScrollView } from "../../wrappers/SmartScrollView";
@@ -145,6 +145,8 @@ export interface DoorGuestSearchPanelProps {
    * scanner's own lazy answers sheet. Absent (the web door): the line only.
    */
   onOpenAnswers?: (target: { scanId: string; guestName: string }) => void;
+  /** #5022 — what this scrolls in, so the loyalty card can bring its choices up. */
+  scroller?: React.RefObject<RNScrollView | null>;
 }
 
 export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
@@ -155,6 +157,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
   autoFocus = false,
   timeZone = null,
   onOpenAnswers,
+  scroller,
 }) => {
   const queryClient = useQueryClient();
   const network = useNetInfoSafe();
@@ -375,7 +378,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
           ) : null}
         </View>
       ) : null}
-      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} inSheet />
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} inSheet scroller={scroller} />
       {admitError !== null ? (
         <View style={[styles.banner, styles.bannerError]} accessibilityLiveRegion="polite">
           <Text style={styles.bannerText}>{admitError}</Text>
@@ -499,27 +502,31 @@ export interface DoorGuestSearchSheetProps extends DoorGuestSearchPanelProps {
   answers?: React.ReactNode;
 }
 
-export const DoorGuestSearchSheet: React.FC<DoorGuestSearchSheetProps> = ({ visible, onClose, answers = null, ...panel }) => (
-  <Sheet visible={visible} onClose={onClose} snapPoint="full">
-    <View style={styles.sheetBody}>
-      <View style={styles.sheetHead}>
-        <Text style={styles.sheetTitle} accessibilityRole="header">Find a guest by name</Text>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close guest search" hitSlop={12} style={styles.closeHit}>
-          <Text style={styles.closeText}>Close</Text>
-        </Pressable>
+export const DoorGuestSearchSheet: React.FC<DoorGuestSearchSheetProps> = ({ visible, onClose, answers = null, ...panel }) => {
+  const scroller = useRef<RNScrollView>(null);
+  return (
+    <Sheet visible={visible} onClose={onClose} snapPoint="full">
+      <View style={styles.sheetBody}>
+        <View style={styles.sheetHead}>
+          <Text style={styles.sheetTitle} accessibilityRole="header">Find a guest by name</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close guest search" hitSlop={12} style={styles.closeHit}>
+            <Text style={styles.closeText}>Close</Text>
+          </Pressable>
+        </View>
+        <ScrollView
+          ref={scroller}
+          style={styles.scrollFlex}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {visible ? <DoorGuestSearchPanel {...panel} scroller={scroller} autoFocus /> : null}
+        </ScrollView>
+        {answers}
       </View>
-      <ScrollView
-        style={styles.scrollFlex}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {visible ? <DoorGuestSearchPanel {...panel} autoFocus /> : null}
-      </ScrollView>
-      {answers}
-    </View>
-  </Sheet>
-);
+    </Sheet>
+  );
+};
 
 const styles = StyleSheet.create({
   sheetBody: {

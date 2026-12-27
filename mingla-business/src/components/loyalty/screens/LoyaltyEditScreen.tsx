@@ -25,12 +25,11 @@ import {
 } from "../../programs/ProgramKit";
 import { Button } from "../../ui/Button";
 import { NumberStepper } from "../../ui/NumberStepper";
-import { SimpleConfirmDialog } from "../../ui/SimpleConfirmDialog";
 import { Switch } from "../../ui/Switch";
 import { wholeEnding } from "../../ui/Words";
-import { ChangeSheet, CountsSheet, DaysOffSheet, rewardNeeds, RewardSheet } from "../LoyaltyEditSheets";
+import { ChangeSheet, CountsSheet, DaysOffSheet, LOAD_LATEST, rewardNeeds, RewardSheet, SAVED_FIRST } from "../LoyaltyEditSheets";
 import { AmountField, Choices } from "../LoyaltyFields";
-import { loyaltyText, Note, PinnedNote, Problem, Row, sayDone } from "../LoyaltyPieces";
+import { LoyaltySheet, loyaltyText, Note, PinnedNote, Problem, Row, sayDone } from "../LoyaltyPieces";
 import {
   askAgainFrom,
   draftOf,
@@ -89,7 +88,11 @@ export default function LoyaltyEditScreen(): React.ReactElement {
         card={card}
         programId={programId}
         kind={program?.kind ?? kind}
-        readCard={() => void query.refetch()}
+        readCard={async () => {
+          const { data, error } = await query.refetch();
+          if (error || !data) throw error ?? new Error("no card");
+          return data;
+        }}
         saving={saving}
       />
     );
@@ -130,7 +133,7 @@ function EditForm({
   programId: string | null;
   kind: LoyaltyProgramKind;
   /** What people spend may have changed since the card was read. */
-  readCard: () => void;
+  readCard: () => Promise<LoyaltyHostCard>;
   /** Set while a save is on its way. */
   saving: React.MutableRefObject<boolean>;
 }): React.ReactElement {
@@ -149,6 +152,9 @@ function EditForm({
   const [sheet, setSheet] = useState<"counts" | "days" | null>(null);
   const [change, setChange] = useState<LoyaltySaved | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [loading, setLoading] = useState(false);
+  /** Their version didn't come. */
+  const [notLoaded, setNotLoaded] = useState<unknown>(null);
   const save = useSaveLoyaltyProgram(card.brandId);
 
   const gap = formGap(form, card);
@@ -197,6 +203,7 @@ function EditForm({
   };
   const send = (preview: boolean): void => {
     saving.current = !preview;
+    setNotLoaded(null);
     save.mutate(
       { draft: draftOf(form), expected: start.version, preview },
       {
@@ -211,12 +218,25 @@ function EditForm({
       },
     );
   };
-  const loadLatest = (): void => {
-    if (!program) {
-      router.replace(loyaltyHref.card(card.brandId) as never);
+  /** Read again first: the card on this page can still be the one from before their save. */
+  const loadLatest = async (): Promise<void> => {
+    const toCard = (): void => router.replace(loyaltyHref.card(card.brandId) as never);
+    if (!program) return toCard();
+    setLoading(true);
+    setNotLoaded(null);
+    let now: LoyaltyHostCard;
+    try {
+      now = await readCard();
+    } catch (error) {
+      setNotLoaded(error);
+      setChange(null);
       return;
+    } finally {
+      setLoading(false);
     }
-    const fresh = { form: formOf(program, card, localToday()), version: program.lockVersion };
+    const theirs = now.programs.find((row) => row.programId === programId);
+    if (!theirs) return toCard();
+    const fresh = { form: formOf(theirs, now, localToday()), version: theirs.lockVersion };
     setStart(fresh);
     setForm(fresh.form);
     setChange(null);
@@ -232,9 +252,9 @@ function EditForm({
       <Note
         tone="stop"
         testID="loyalty-save-problem"
-        action={stale ? <ProgramButton wrapLabel label="See the latest" onPress={loadLatest} testID="loyalty-see-latest" /> : undefined}
+        action={stale ? <ProgramButton wrapLabel label="Load the latest version" disabled={loading} onPress={() => void loadLatest()} testID="loyalty-see-latest" /> : undefined}
       >
-        {sayWhy(save.error, form.kind, running, card)}
+        {stale ? (notLoaded ? loyaltyProblemWords(notLoaded) : `${SAVED_FIRST}. ${LOAD_LATEST}`) : sayWhy(save.error, form.kind, running, card)}
       </Note>
     ) : null;
 
@@ -399,7 +419,7 @@ function EditForm({
       notFree={() => {
         if (save.error) save.reset();
         setForm((now) => setFreeEvents(now, false));
-        readCard();
+        readCard().catch(() => undefined);
       }}
       currency={card.currency}
     />
@@ -480,23 +500,36 @@ function EditForm({
             saving={save.isPending}
             error={save.error}
             onSave={() => send(false)}
-            onLatest={loadLatest}
+            loading={loading}
+            onLatest={() => void loadLatest()}
             onClose={() => setChange(null)}
           />
-          <SimpleConfirmDialog
+          <LoyaltySheet
+            short
             visible={leaving}
             onClose={() => setLeaving(false)}
-            onConfirm={() => {
-              setLeaving(false);
-              leave();
-            }}
             title="Leave without saving?"
-            description="What you changed here will be lost."
-            confirmLabel="Leave"
-            cancelLabel="Stay"
-            destructive
             testID="loyalty-leave"
-          />
+            footer={
+              <>
+                <Button
+                  wrapLabel
+                  label="Leave"
+                  variant="danger"
+                  size="lg"
+                  fullWidth
+                  onPress={() => {
+                    setLeaving(false);
+                    leave();
+                  }}
+                  testID="loyalty-leave-confirm"
+                />
+                <Button wrapLabel label="Stay" variant="secondary" size="lg" fullWidth onPress={() => setLeaving(false)} testID="loyalty-leave-stay" />
+              </>
+            }
+          >
+            <Text style={loyaltyText.body}>{wholeEnding("What you changed here will be lost.")}</Text>
+          </LoyaltySheet>
         </>
       }
     >

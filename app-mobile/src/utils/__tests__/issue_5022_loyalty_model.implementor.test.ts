@@ -21,6 +21,7 @@ import {
   keepLastWords,
   loyaltyDay,
   loyaltyTicketEventId,
+  notNowWords,
   nthVisit,
   oneFullStop,
   progressWords,
@@ -72,8 +73,24 @@ describe("how long stamps and points last", () => {
   });
   it("still says it when staying away ends them before the program does", () => {
     expect(says([program("visits", closing)], "2027-02-01")).toBe("quietEndStamps");
-    expect(says([program("points", closing)], "2027-05-01")).toBe("quietEndPoints");
+    expect(says([program("points", closing)], "2027-03-24")).toBe("quietEndPoints");
     expect(says([program("visits", closing)], "2027-05-01")).toBeNull();
+  });
+  // FAILS ON REVERT: "Any visit before then keeps them going" to someone whose visits add nothing.
+  it("says a visit keeps them going only where one would", () => {
+    const no = { canEarn: false };
+    const yes = { canEarn: true };
+    expect(says([program("visits", no), program("points", no)])).toBe("lastsUntil");
+    expect(says([program("visits", no)])).toBe("lastsUntilStamps");
+    expect(says([program("points", no)])).toBe("lastsUntilPoints");
+    // A visit that counts on one keeps the whole card, even one they have nothing on yet.
+    expect(says([program("visits", no), program("points", yes)])).toBe("quietEnd");
+    expect(says([program("visits", no), program("points", { ...yes, have: 0 })])).toBe("quietEndStamps");
+    // Not once that one has closed.
+    expect(says([program("visits", no), program("points", { stage: "closed" })])).toBe("lastsUntilStamps");
+    // Nor when visits stop counting before the day comes: one after that would add nothing.
+    expect(says([program("points", { ...closing, ...yes })], "2027-05-01")).toBe("lastsUntilPoints");
+    expect(says([program("points", { ...closing, ...yes }), program("visits", yes)], "2027-05-01")).toBe("quietEnd");
   });
 });
 
@@ -166,6 +183,12 @@ describe("words from numbers", () => {
     expect(rewardsReadyWords(0)).toBeNull();
     expect(rewardsReadyWords(1)).toEqual({ key: "rewardsReady", params: { n: 1 } });
   });
+  // FAILS ON REVERT: count from a program the server says nothing can be added to.
+  it.each(["collecting", "closing"] as const)("never says how many to go once nothing can be added: %s", (state) => {
+    const none = { ...row, state, reason: null, kind: null, have: null, held: 0, need: null, toGo: null, toGoUnit: null };
+    expect(cardRowWords(none)).toEqual({ key: state === "closing" ? "closing" : "cardTitle" });
+    expect(progressWords({ ...none, state: "collecting" } as never)).toBeNull();
+  });
   it("puts a host's title inside an English sentence without touching names", () => {
     expect(insideSentence("A free cocktail", "en")).toBe("a free cocktail");
     expect(insideSentence("Free entry", "en-GB")).toBe("free entry");
@@ -232,6 +255,8 @@ describe("words from numbers", () => {
     expect(widestWordEm("ポイントカード")).toBe(7);
     expect(widestWordEm("คุณกำลังใช้รางวัลอยู่ทำรายการนั้นให้เสร็จก่อน")).toBe(8);
     expect(widestWordEm("")).toBe(0);
+    // Capitals draw wider.
+    expect(widestWordEm("COCKTAIL")).toBeGreaterThan(widestWordEm("cocktail"));
   });
   it("has no doubled full stop after a date that ends in one", () => {
     expect(oneFullStop("до 14 дек. 2027 г.. Любой визит")).toBe("до 14 дек. 2027 г. Любой визит");
@@ -260,7 +285,7 @@ describe("points set aside for a reward being handed over", () => {
     ["one short of another", 399, 200, { key: "inUse" }],
     ["a refund took it below what's set aside", 150, 200, { key: "inUse" }],
     ["a refund took it all", 0, 200, { key: "inUse" }],
-    ["exactly enough for another", 400, 200, { key: "ready" }],
+    ["enough for another, but none can start yet", 400, 200, { key: "inUse" }],
   ])("%s", (_what, have, held, says) => {
     expect(progressWords({ ...mine, have, held })).toEqual(says);
   });
@@ -270,6 +295,26 @@ describe("points set aside for a reward being handed over", () => {
       expect(cardRowWords({ ...inList, state, have: 160, held: 0 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
     }
     expect(cardRowWords({ ...inList, state: "held", have: 210, held: 200 })).toEqual({ key: "inUse" });
+    // Another one full or affordable can't be started until this one is settled.
+    expect(cardRowWords({ ...inList, state: "ready", have: 400, held: 200 })).toEqual({ key: "inUse" });
+    expect(cardRowWords({ ...inList, state: "ready", have: 200, held: 0 })).toEqual({ key: "ready" });
+  });
+});
+
+describe("why a reward can't be used now", () => {
+  it("has the reader's words for each reason, and none for one it doesn't know", () => {
+    expect(notNowWords({ reason: "blackout", nextOn: "2026-12-25" })).toEqual({ key: "useFrom", day: "2026-12-25" });
+    expect(notNowWords({ reason: "blackout", nextOn: null })).toEqual({ key: "refused_blackout" });
+    expect(notNowWords({ reason: "clock_stopped" })).toEqual({ key: "pausedTitle" });
+    expect(notNowWords({ reason: "already_held" })).toEqual({ key: "inUse" });
+    expect(notNowWords({ reason: null })).toBeNull();
+    expect(notNowWords({ reason: "brand_new" as never })).toBeNull();
+    expect(cardRowWords({ ...row, state: "not_today", reason: "brand_new" as never })).toEqual({ key: "cardTitle" });
+  });
+  it("a paused host's card never says how many are left or that one is ready", () => {
+    for (const state of ["held", "not_today", "collecting", "closing"] as const) {
+      expect(cardRowWords({ ...row, state, reason: "clock_stopped" })).toEqual({ key: "pausedTitle" });
+    }
   });
 });
 

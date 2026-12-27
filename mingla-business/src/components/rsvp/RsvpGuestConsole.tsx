@@ -778,7 +778,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           setSelectedGuest(null);
           if (loyaltyInSheet) setLoyaltyFor(null);
         }}
-        renderPlusLoyalty={(plusGuest) => (
+        renderPlusLoyalty={(plusGuest, scroller) => (
           <>
             {plusGuest.checkedInAt !== null && loyaltyFor?.ref !== `guest:${plusGuest.id}` ? (
               <DoorLoyalty part="LoyaltyCardButton"
@@ -794,6 +794,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               checkIn={loyaltyFor?.ref === `guest:${plusGuest.id}` ? loyaltyFor : null}
               onClose={() => setLoyaltyFor(null)}
               inSheet
+              scroller={scroller}
             />
           </>
         )}

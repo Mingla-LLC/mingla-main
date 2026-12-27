@@ -112,6 +112,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  nodeOf = () => null;
   jest.useRealTimers();
   await act(async () => screen?.unmount());
   screen = undefined;
@@ -147,9 +148,11 @@ const result = (over: object = {}) => ({
   nextStartAt: null, lastEndAt: null, eventDateId: null, ...over,
 });
 
+/** What a ref holds, for the tests that ask it to scroll. */
+let nodeOf: (element: any) => unknown = () => null;
 const openCamera = async (): Promise<void> => {
   await act(async () => {
-    screen = TestRenderer.create(<Scanner />);
+    screen = (TestRenderer as any).create(<Scanner />, { createNodeMock: (element: any) => nodeOf(element) });
   });
 };
 const scan = async (code: string): Promise<void> => {
@@ -524,6 +527,19 @@ describe("handing it over", () => {
     expect(byId("door-loyalty-given")).toHaveLength(1);
   });
 
+  // FAILS ON REVERT: offer Given for a reward the next tap refuses, or leave the reason out.
+  it.each<[string, object, string]>([
+    ["a day off", { whyNot: "blackout" }, "It can’t be used today. It’s one of the days off."],
+    ["a paused host", { whyNot: "clock_stopped" }, "Rewards are paused right now. Their card is safe."],
+    ["held when the host was paused", { state: "held", heldUntil: "2026-12-24T21:10:00Z", whyNot: "clock_stopped" }, "Rewards are paused right now. Their card is safe."],
+    ["another one being handed over", { whyNot: "already_held" }, "It can’t be given right now."],
+  ])("a reward that can't be used now says why and has no button: %s", async (_what, reward, says) => {
+    await openWith((door) => Object.assign(door.rewards[0], { canGive: false, ...reward }));
+    await shows("A free cocktail");
+    expect(words()).toContain(says);
+    for (const id of ["given", "cant", "age"]) expect(byId(`door-loyalty-${id}`)).toHaveLength(0);
+  });
+
   it.each(["already_used", "not_on_now", "blackout", "expired", "busy", "clock_stopped", "own_card"])(
     "says why in the server's words: %s",
     async (code) => {
@@ -670,6 +686,53 @@ describe("handing it over", () => {
     await act(async () => screen!.root.findAll((node: Found) => node.props.label === "Go back")[0].props.onPress());
     expect(byId("door-loyalty-row")).toHaveLength(2);
     expect(byId("door-loyalty-reason")).toHaveLength(0);
+  });
+
+  // FAILS ON REVERT: start from the reward's name, which can fill a small phone at the largest text.
+  it("the choices are brought up when they open", async () => {
+    const scrollTo = jest.fn();
+    nodeOf = (element) => (element.props.testID === "door-loyalty-scroll" ? { scrollTo } : null);
+    await openWith();
+    const [scroller] = byId("door-loyalty-scroll");
+    await act(async () => {
+      scroller.props.onLayout({ nativeEvent: { layout: { height: 300 } } });
+      scroller.props.onContentSizeChange(300, 2000);
+      byId("door-loyalty-rewards")[0].props.onLayout({ nativeEvent: { layout: { y: 200, height: 900 } } });
+    });
+    await press("door-loyalty-cant");
+    scrollTo.mockClear();
+    await act(async () => byId("door-loyalty-why")[0].props.onLayout({ nativeEvent: { layout: { y: 640, height: 40 } } }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 840, animated: false });
+    // The question grows no larger than its answers, or it fills a small phone by itself.
+    const [asks] = (byId("door-loyalty-why")[0] as any).findAll((node: Found) => node.type === "Text");
+    expect(asks.props.maxFontSizeMultiplier).toBeLessThanOrEqual(2.2);
+    // Where it needs two lines, the second is never one lonely word.
+    await act(async () => screen!.root.findAll((node: Found) => node.props.label === "Go back")[0].props.onPress());
+    expect(byId("door-loyalty-cant")[0].props.label).toBe("Can’t give\u00a0it\u00a0now");
+  });
+
+  it("inside a sheet, the sheet's own scroller brings them up", async () => {
+    const DoorLoyaltyCard = require("../loyalty/DoorLoyaltyCard").default;
+    const { Platform } = require("react-native");
+    const before = Platform.OS;
+    Platform.OS = "ios";
+    mockRpc.mockImplementation(() => answers(good()));
+    const scrollTo = jest.fn();
+    const inner = {};
+    const sheet = { current: { scrollTo, getInnerViewRef: () => inner } };
+    const measureLayout = jest.fn((_to: unknown, done: (x: number, y: number) => void) => done(0, 730));
+    await act(async () => {
+      screen = (TestRenderer as any).create(
+        <DoorLoyaltyCard eventId="e" checkInRef="ticket:t1" look={{}} onClose={jest.fn()} inSheet scroller={sheet} />,
+        { createNodeMock: () => ({ measureLayout }) },
+      );
+    });
+    await shows("Check ID first");
+    await press("door-loyalty-cant");
+    await act(async () => byId("door-loyalty-why")[0].props.onLayout({ nativeEvent: { layout: { y: 640, height: 40 } } }));
+    Platform.OS = before;
+    expect(measureLayout.mock.calls[0][0]).toBe(inner);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 730, animated: false });
   });
 
   describe("nobody answered", () => {

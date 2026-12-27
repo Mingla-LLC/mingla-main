@@ -11,11 +11,14 @@ import type {
   LoyaltyGuestProgram,
   LoyaltyGuestReward,
   LoyaltyOffer,
+  LoyaltyWhenUsable,
 } from "@mingla/loyalty-contract";
 
 export interface LoyaltyWords {
   key: string;
   params?: Record<string, string | number>;
+  /** The `{{date}}` in the words, YYYY-MM-DD on the host's calendar. The screen writes it out. */
+  day?: string;
 }
 
 /** The words that have a form for one ("1 point"), named with "One" on the end. */
@@ -123,7 +126,8 @@ export function widestWordEm(text: string): number {
       if (NO_SPACES.test(word)) {
         return Math.max(1, ...(word.match(KATAKANA) ?? []).map((run) => run.length));
       }
-      const letters = [...word].length * (/[\uac00-\ud7a3]/.test(word) ? 0.95 : 0.62);
+      const caps = (word.match(/[A-Z$]/g) ?? []).length;
+      const letters = [...word].length * (/[\uac00-\ud7a3]/.test(word) ? 0.95 : 0.62) + caps * 0.12;
       // Thai has no spaces either; the phone knows its words, and none is this long.
       return THAI.test(word) ? Math.min(8, letters) : letters;
     }),
@@ -201,19 +205,36 @@ function leftWords(kind: string | undefined, left: number): LoyaltyWords | null 
 
 type Counted = { have: number | null; held?: number; need: number | null };
 
-/**
- * A reward is waiting to be handed over, and what is left isn't enough for
- * another. `have` already counts what's set aside: it's never added again.
- */
-export function waitsForHandover({ have, held, need }: Counted): boolean {
-  return have != null && need != null && (held ?? 0) > 0 && have - (held ?? 0) < need;
+/** While a reward is waiting to be handed over, no other can be started, so nothing is ready. */
+const isHeld = (row: Counted): boolean => (row.held ?? 0) > 0;
+
+/** Why a reward someone has can't be used now. Null when nothing we know of stands in the way. */
+export function notNowWords({ reason, nextOn }: LoyaltyWhenUsable): LoyaltyWords | null {
+  switch (reason) {
+    case "clock_stopped":
+      return { key: "pausedTitle" };
+    case "already_held":
+      return { key: "inUse" };
+    case "blackout":
+      return nextOn ? { key: "useFrom", day: nextOn } : { key: "refused_blackout" };
+    default:
+      return null;
+  }
 }
+
+/** They have a reward, whether or not it can be used now. */
+export const hasReward = (mine: LoyaltyOffer["mine"]): boolean =>
+  mine?.state === "ready" || mine?.state === "held" || mine?.state === "not_today";
 
 /** The line under a card's name in the list. */
 export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
+  // While the host is paused nothing can be earned or used, whatever is on the card.
+  if (row.reason === "clock_stopped") return { key: "pausedTitle" };
   switch (row.state) {
+    case "not_today":
+      return notNowWords(row) ?? { key: "cardTitle" };
     case "ready":
-      return { key: "ready" };
+      return { key: isHeld(row) ? "inUse" : "ready" };
     case "held":
       return { key: "inUse" };
     case "closed":
@@ -222,7 +243,7 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       return { key: "hostLeft" };
     case "collecting":
     case "closing": {
-      if (waitsForHandover(row)) return { key: "inUse" };
+      if (isHeld(row)) return { key: "inUse" };
       // The dots are drawn from have and need, so the words come from them too.
       const counted = row.kind != null && row.have != null && row.need != null;
       const left = counted ? Math.max(0, Number(row.need) - Number(row.have)) : row.toGo;
@@ -241,13 +262,18 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   }
 }
 
-/** Where someone is on a program, from the numbers an event or brand page gets. */
+/** What an event or brand page says about someone's card: the reward they have, or how far along they are. */
 export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
+  if (mine?.state === "ready") return { key: "ready" };
+  if (mine?.state === "held") return { key: "inUse" };
+  if (mine?.state === "not_today") return notNowWords(mine);
   // An older server sends only its own English line.
   if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
-  if (waitsForHandover(mine)) return { key: "inUse" };
+  if (isHeld(mine)) return { key: "inUse" };
   const left = mine.need - mine.have;
-  return left > 0 ? leftWords(mine.kind, left) : { key: "ready" };
+  if (left > 0) return leftWords(mine.kind, left);
+  // Enough isn't the same as usable: only a server that sends no state leaves it to the numbers.
+  return mine.state === undefined ? { key: "ready" } : null;
 }
 
 /** A host's title inside an English sentence: "for a free cocktail", not "for A free cocktail". */
@@ -263,10 +289,11 @@ export function rewardsReadyWords(n: number): LoyaltyWords | null {
 /**
  * What a guest loses if they stay away, and when. A program that ends sooner
  * says its own day in its own note, so it's left out here. Null when that's all.
+ * "Any visit keeps them going" is said only where it's true, and never why not.
  */
 export function quietWords(
   card: Pick<LoyaltyGuestCard, "quietEndsOn" | "programs">,
-): { key: "quietEnd" | "quietEndStamps" | "quietEndPoints"; on: string } | null {
+): { key: `${"quietEnd" | "lastsUntil"}${"" | "Stamps" | "Points"}`; on: string } | null {
   const on = card.quietEndsOn;
   if (on === null) return null;
   const kinds = new Set(
@@ -280,8 +307,16 @@ export function quietWords(
       .map((program) => program.kind),
   );
   if (kinds.size === 0) return null;
-  if (kinds.size > 1) return { key: "quietEnd", on };
-  return { key: kinds.has("visits") ? "quietEndStamps" : "quietEndPoints", on };
+  // One visit that counts on any program starts the year again for the whole card. So the promise
+  // stands while theirs still count on one of them, right up to that day. If not, only the day is said.
+  const visitKeeps = card.programs.some(
+    (program) =>
+      program.stage !== "closed" &&
+      program.canEarn !== false &&
+      (program.lastEarnOn === null || on <= program.lastEarnOn),
+  );
+  const what = kinds.size > 1 ? "" : kinds.has("visits") ? "Stamps" : "Points";
+  return { key: `${visitKeeps ? "quietEnd" : "lastsUntil"}${what}`, on };
 }
 
 /** The event a ticket can still earn for: paid or going, and not over yet. */
@@ -401,7 +436,8 @@ export function heroShade(color: string | null): number {
 }
 
 /**
- * The last day to use what's on a program that is ending, or null. A reward that
+ * The last day to use what's on a program that is ending, or null: with nothing
+ * to use now or held there is no day to say. A reward that
  * was put back can be good for longer than the program was: then it is that day.
  */
 export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram): string | null {
@@ -410,5 +446,8 @@ export function lastUseDay(card: LoyaltyGuestCard, program: LoyaltyGuestProgram)
     .filter((reward) => reward.programId === program.programId && (reward.state === "ready" || reward.state === "held"))
     .map((reward) => reward.endsOn)
     .sort();
-  return ends.length > 0 && ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
+  if (program.stage === "closed") return ends[0] ?? null;
+  if (ends.length > 0) return ends[0] > program.lastUseOn ? ends[0] : program.lastUseOn;
+  const enough = card.pointsChoices.some((one) => one.programId === program.programId && one.shortBy <= 0);
+  return enough ? program.lastUseOn : null;
 }

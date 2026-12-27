@@ -49,25 +49,23 @@ export function LazyHostOrderMoney(props: HostOrderMoneyProps): React.ReactEleme
   );
 }
 
-export function LazyBuyerOrderMoney({
-  children,
-  ...view
-}: Omit<OrderMoneyLinesViewProps, "buyer"> & { children: React.ReactNode }): React.ReactElement {
+// Both take the earlier display with their own props, which they don't read:
+// setting it apart would cost every web visitor's first download more.
+export function LazyBuyerOrderMoney(
+  props: Omit<OrderMoneyLinesViewProps, "buyer"> & { children: React.ReactNode },
+): React.ReactElement {
   return (
-    <KeepEarlier earlier={children}>
-      <Buyer {...view} buyer />
+    <KeepEarlier earlier={props.children}>
+      <Buyer {...props} buyer />
     </KeepEarlier>
   );
 }
 
 /** The shared guest screens' receipt (OrderMoneyReceiptSlot). */
-export function LazyOrderMoneyReceipt({
-  children,
-  ...receipt
-}: OrderMoneyReceiptProps & { children: React.ReactNode }): React.ReactElement {
+export function LazyOrderMoneyReceipt(props: OrderMoneyReceiptProps & { children: React.ReactNode }): React.ReactElement {
   return (
-    <KeepEarlier earlier={children}>
-      <Receipt {...receipt} />
+    <KeepEarlier earlier={props.children}>
+      <Receipt {...props} />
     </KeepEarlier>
   );
 }

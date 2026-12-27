@@ -26,6 +26,7 @@ export interface DoorLoyaltySlotProps {
   bottomInset?: number;
   /** Inside a sheet that already scrolls. */
   inSheet?: boolean;
+  scroller?: DoorLoyaltyCardProps["scroller"];
 }
 interface State {
   Card: React.ComponentType<DoorLoyaltyCardProps> | null;
@@ -70,7 +71,7 @@ export class DoorLoyaltySlot extends React.Component<DoorLoyaltySlotProps, State
   }
 
   render(): React.ReactNode {
-    const { checkIn, eventId, onClose, bottomInset = 0, inSheet = false } = this.props;
+    const { checkIn, eventId, onClose, bottomInset = 0, inSheet = false, scroller } = this.props;
     const { Card, failed } = this.state;
     if (checkIn === null) return null;
     if (Card === null) {
@@ -91,6 +92,7 @@ export class DoorLoyaltySlot extends React.Component<DoorLoyaltySlotProps, State
         onAnswer={this.answered}
         bottomInset={bottomInset}
         inSheet={inSheet}
+        scroller={scroller}
       />
     );
   }

@@ -35,13 +35,7 @@ export function useOrderMoney(input: {
     enabled: isAuthReady && input.ids.length > 0,
     staleTime: 15_000,
     retry: 1,
-    queryFn: async () => {
-      try {
-        return await (await loadService()).fetchOrderMoney(input.kind, input.ids, input.withItems);
-      } catch (error) {
-        console.warn("[order-money] money lines not available, showing the older display", error);
-        throw error;
-      }
-    },
+    // fetchOrderMoney logs its own failures, so that isn't in the first download.
+    queryFn: () => loadService().then((money) => money.fetchOrderMoney(input.kind, input.ids, input.withItems)),
   });
 }

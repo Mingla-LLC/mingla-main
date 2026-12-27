@@ -16,6 +16,7 @@ import type {
   MyLoyaltyCards,
 } from "@mingla/loyalty-contract";
 
+import { hasReward } from "../utils/loyaltyModel";
 import { supabase } from "./supabase";
 
 export class LoyaltyRefusedError extends Error {
@@ -98,7 +99,7 @@ export async function getLoyaltyCard(cardId: string): Promise<LoyaltyGuestCard> 
   }
 }
 
-/** Null when this brand (or this event) has nothing to say about loyalty. */
+/** Null when this brand (or this event) adds nothing for them and they have no reward waiting. */
 export async function getLoyaltyOffer(
   brandId: string,
   eventId: string | null,
@@ -108,7 +109,7 @@ export async function getLoyaltyOffer(
       p_brand_id: brandId,
       p_event_id: eventId,
     });
-    return offer !== null && offer.counts ? { ...offer, programs: known(offer.programs) } : null;
+    return offer !== null && (offer.counts || hasReward(offer.mine)) ? { ...offer, programs: known(offer.programs) } : null;
   } catch (error) {
     if (error instanceof LoyaltyMissingError || error instanceof LoyaltyRefusedError) return null;
     throw error;
