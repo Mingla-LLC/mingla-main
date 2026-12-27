@@ -90,6 +90,7 @@
   "blockTitle": "Blokir {{name}}?",
   "blockDescription": "Saat kamu memblokir seseorang:",
   "blockBulletFriendsList": "Mereka akan dihapus dari daftar temanmu",
+  "blockBulletPairing": "Jika kalian berpasangan, pasangan akan dilepas dan tanggal yang kalian simpan untuk satu sama lain akan dihapus",
   "blockBulletMessage": "Mereka tidak akan bisa mengirim pesan kepadamu",
   "blockBulletSearch": "Mereka tidak akan bisa menemukanmu di pencarian",
   "blockBulletCollaboration": "Sesi kolaborasi yang ada tidak terpengaruh",

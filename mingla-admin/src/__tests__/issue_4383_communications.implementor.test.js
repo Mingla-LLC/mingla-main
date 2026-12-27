@@ -376,7 +376,7 @@ describe("C-9 the screens and the server", () => {
   it("every issue_4383 RPC the migration grants to authenticated has one service call", () => {
     const sql = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20280608004383_issue_4383_communications_scheduling.sql"), "utf8");
     const granted = [...sql.matchAll(/GRANT EXECUTE ON FUNCTION public\.(issue_4383_[a-z_]+)\([^)]*\) TO authenticated;/g)].map((m) => m[1])
-      // [TEST-MOD #4931] admin_push_save_v1 replaced push_save, and announcements retired (20290321034931).
+      // [TEST-MOD #4931] admin_push_save_v1 replaced push_save, and announcements retired (20290325044931).
       .filter((name) => !["issue_4383_push_deep_link", "issue_4383_check_schedule", "issue_4383_push_save", "issue_4383_announcement_schedule", "issue_4383_announcement_unschedule"].includes(name));
     for (const name of granted) assert.match(SERVICE, new RegExp(`supabase\\.rpc\\("${name}"`), name);
   });

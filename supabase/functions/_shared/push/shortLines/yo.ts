@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Fi ìròyìn ránṣẹ́ sí ọ",
   "Shared a card with you": "Pín káàdì kan pẹ̀lú rẹ",
   "New messages in this chat": "Ìròyìn tuntun nínú ìjíròrò yìí",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Ìsanwó ìrìnàjò kan kò wọlé",
   "A trip booking is at risk": "Ìfipamọ́ ìrìnàjò kan wà nínú ewu",
   "Your share is in": "Ìpín rẹ ti wọlé",
+  "The brand has a new owner": "Ilé iṣẹ́ náà ní olówó tuntun",
   "Most uses are gone": "A ti lo èyí tó pọ̀ jù",
   "This discount has ended": "Ẹ̀dínwó yìí ti parí",
   "This discount needs attention": "Ẹ̀dínwó yìí nílò àbójútó",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Àkóónú ti ṣetán fún àyẹ̀wò",
   "Your morning summary": "Àkópọ̀ òwúrọ̀ rẹ",
 };
+export default lines;

@@ -23,7 +23,12 @@ import type { MultiDateEntry } from "../../../store/draftEventStore";
 import type { LiveEvent } from "../../../store/liveEventStore";
 import { deriveLiveStatus } from "../../../utils/eventLifecycle";
 import { doorSaleCandidates, isDoorSaleOpen } from "../doorSaleCandidates";
-import { DOOR_EVENT_CLOSED, doorPayCodeCreateErrorCopy } from "../doorPaymentOptions";
+import {
+  DOOR_EVENT_CLOSED,
+  doorPayCodeCreateErrorCopy,
+  doorPayCodeRefusalCopy,
+  doorPayNewCodeErrorCopy,
+} from "../doorPaymentOptions";
 import { DOOR_MODE_COPY } from "../doorModeCopy";
 import { createDoorTapIntent, DoorTapError } from "../../../services/terminal/doorTapEdge";
 import {
@@ -113,6 +118,43 @@ describe("#3281 bundle 5 — door_event_unavailable reads as the closed sentence
   test("C1: pay code", () => {
     expect(doorPayCodeCreateErrorCopy("door_event_unavailable")).toBe(DOOR_EVENT_CLOSED);
     expect(doorPayCodeCreateErrorCopy("invalid_lines")).toBe("Pick at least one ticket.");
+  });
+
+  // One list of refusal words for the sale sheet, Tap to Pay and "Show a new
+  // code". Every sentence is pinned whole, so a change to the list is a choice.
+  const NAMED: [string, string][] = [
+    ["door_ticket_capacity_exceeded", "Not enough tickets left for this sale."],
+    ["ticket_not_valid_on_chosen_days", "One of these tickets isn't valid on that date."],
+    ["door_access_denied", "Ask the brand owner to let you take payments."],
+    ["stripe_account_not_ready", "Card payments aren't set up for this brand yet. Take cash or manual instead."],
+    [
+      "door_tax_added_at_checkout",
+      "Card payments at the door aren't available for this event yet because tax is added at checkout. Take cash, or send guests to the event page.",
+    ],
+    ["invalid_lines", "Pick at least one ticket."],
+    ["door_event_unavailable", "This event is cancelled, so it can't take door sales."],
+  ];
+  const UNNAMED = ["network", "server_error", "request_failed", "not_found", "empty_response", "invalid_response", "unknown", ""];
+
+  test.each(NAMED)("C1a: making a code refused with %s says its own sentence", (code, sentence) => {
+    expect(doorPayCodeRefusalCopy(code)).toBe(sentence);
+    expect(doorPayCodeCreateErrorCopy(code)).toBe(sentence);
+  });
+
+  test.each(UNNAMED)("C1b: a failure the server didn't name (%p) says to check the connection", (code) => {
+    expect(doorPayCodeRefusalCopy(code)).toBeNull();
+    expect(doorPayCodeCreateErrorCopy(code)).toBe("Couldn't make a pay code. Check your connection and try again.");
+  });
+
+  test.each(NAMED.filter(([code]) => code !== "invalid_lines"))(
+    "C1c: Show a new code refused with %s says the same sentence",
+    (code, sentence) => {
+      expect(doorPayNewCodeErrorCopy(code)).toBe(sentence);
+    },
+  );
+
+  test.each([...UNNAMED, "invalid_lines", null])("C1d: Show a new code that failed with %p says to try again", (code) => {
+    expect(doorPayNewCodeErrorCopy(code)).toBe("Couldn't make a new code. Try again.");
   });
 
   test("C2: Tap to Pay — the edge code survives the client and the flow says the closed sentence", async () => {

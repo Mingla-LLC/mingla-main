@@ -7,6 +7,7 @@
 import React, { useMemo } from "react";
 import { StyleSheet, Text, type StyleProp, type TextStyle } from "react-native";
 
+import { balancedProps, prettyStyle } from "../ui/balancedText";
 import { hostChatTokens } from "./hostChatTokens";
 import { segmentChatText } from "./hostChatSegments";
 
@@ -35,7 +36,7 @@ export function HostChatText({
 }: HostChatTextProps): React.ReactElement {
   const tokens = useMemo(() => segmentChatText(text, mentionNames ?? []), [text, mentionNames]);
   return (
-    <Text style={[styles.text, style]} selectable={selectable} onLongPress={onLongPress} testID={testID}>
+    <Text lineBreakStrategyIOS={balancedProps.lineBreakStrategyIOS} style={[styles.text, prettyStyle, style]} selectable={selectable} onLongPress={onLongPress} testID={testID}>
       {tokens.map((token, index) => {
         if (token.type === "mention") {
           return (

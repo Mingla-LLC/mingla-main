@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4931-ADMIN-NO-STALE-ERROR | issue #4931 | On Admin's Push page an error never outlives its cause: the next message, an edit, or leaving takes it down.
 // Issue #4931 — two faults the independent test found on the Push page: errors
 // that stayed up after their cause was gone, and alerts that are off too faint
 // to read in light mode.

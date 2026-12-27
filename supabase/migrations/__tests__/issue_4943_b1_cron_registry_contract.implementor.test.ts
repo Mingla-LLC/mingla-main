@@ -61,7 +61,7 @@ const followUps = [
   // #5023: the 15-minute City report job, registered by the migration that schedules it.
   "20290320004023_issue_5023_city_report.sql",
   // #4931: three daily reminders now go from the minute runner, at a time the team picks; their jobs are retired.
-  "20290321024931_issue_4931_alert_times.sql",
+  "20290325034931_issue_4931_alert_times.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {

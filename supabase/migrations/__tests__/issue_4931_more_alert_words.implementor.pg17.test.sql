@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4931-WORDS-MOVED-UNCHANGED | issue #4931 | A database function that starts an alert hands over its outcome and details, and the message reads as it did when the function wrote the sentence itself.
 -- issue #4931: the words of gigs, referrals, Locals, reviews, Community, listings, the website builder and
--- Mingla's own work alerts (20290321104931). The list below is what the functions queued before their
+-- Mingla's own work alerts (20290325114931). The list below is what the functions queued before their
 -- words moved, recorded by firing each one on made-up rows with short, long and empty details
 -- (the team's alerts also cut a long line afterwards; those are left out here).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.

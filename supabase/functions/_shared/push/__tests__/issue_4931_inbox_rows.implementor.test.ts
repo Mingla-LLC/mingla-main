@@ -1,4 +1,6 @@
-// MINGLA-INVARIANT: I-4931-PUSH-HAS-ITS-ROW | issue #4931 | Every push has a saved notification that opens the same place; only the two payment kinds differ, because their link is private.
+// MINGLA-INVARIANT: I-4931-NO-PRIVATE-LINK-SAVED | issue #4931 | No saved notification holds a payment, receipt or sign-in link: whoever reads the row must not be able to pay, claim or sign in with it.
+// MINGLA-INVARIANT: I-4931-FLOOD-SAVED-NOT-PUSHED | issue #4931 | Past 10 of one kind in 5 minutes a notification is still saved but not pushed; past 60 neither happens.
+// I-4931-PUSH-HAS-ITS-ROW (#4931): Every push has a saved notification that opens the same place; only the two payment kinds differ, because their link is private.
 //
 // Runs the real functions against a small in-memory database.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";

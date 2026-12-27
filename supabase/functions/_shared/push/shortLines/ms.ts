@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Menghantar mesej kepada anda",
   "Shared a card with you": "Berkongsi kad dengan anda",
   "New messages in this chat": "Mesej baharu dalam sembang ini",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Bayaran perjalanan terlepas",
   "A trip booking is at risk": "Tempahan perjalanan berisiko",
   "Your share is in": "Bahagian anda sudah masuk",
+  "The brand has a new owner": "Jenama ada pemilik baharu",
   "Most uses are gone": "Hampir semua sudah digunakan",
   "This discount has ended": "Diskaun ini telah tamat",
   "This discount needs attention": "Diskaun ini perlu perhatian",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Kandungan sedia disemak",
   "Your morning summary": "Ringkasan pagi anda",
 };
+export default lines;

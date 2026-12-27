@@ -105,6 +105,8 @@ function makeDb(options: {
       if (name === "issue_4830_door_tap_hold") {
         return { data: { lines: [], held: false }, error: null };
       }
+      // #3281: the sale is still open (nothing was cancelled).
+      if (name === "issue_3281_door_sale_closed") return { data: null, error: null };
       return { data: null, error: { message: `unexpected rpc ${name}` } };
     },
   );

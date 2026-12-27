@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Đã gửi tin nhắn cho bạn",
   "Shared a card with you": "Đã chia sẻ một thẻ với bạn",
   "New messages in this chat": "Tin nhắn mới trong cuộc trò chuyện",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Lỡ một khoản trả chuyến đi",
   "A trip booking is at risk": "Một chuyến đi có nguy cơ mất chỗ",
   "Your share is in": "Phần của bạn đã đến",
+  "The brand has a new owner": "Thương hiệu có chủ mới",
   "Most uses are gone": "Đã dùng gần hết lượt",
   "This discount has ended": "Giảm giá này đã kết thúc",
   "This discount needs attention": "Giảm giá này cần bạn xem",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Nội dung sẵn sàng kiểm tra",
   "Your morning summary": "Tóm tắt buổi sáng của bạn",
 };
+export default lines;

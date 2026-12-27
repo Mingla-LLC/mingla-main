@@ -84,6 +84,7 @@ import { CoachMarkProvider, useCoachMarkContext } from "../src/contexts/CoachMar
 import { useCoachMark } from "../src/hooks/useCoachMark";
 import SpotlightOverlay from "../src/components/SpotlightOverlay";
 import { CustomPaywallScreen } from "../src/components/CustomPaywallScreen";
+import type { GatedFeature } from "../src/hooks/useFeatureGate";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCatIfIdentified } from "../src/services/revenueCatService";
 import {
   initializeOneSignal,
@@ -402,7 +403,12 @@ function AppContent() {
     setViewingTrip({ brandSlug: seed.brandSlug, tripSlug: seed.tripSlug, seed });
   }, []);
   const [isCreatingSession, setIsCreatingSession] = useState<boolean>(false);
-  const [showPaywall, setShowPaywall] = useState<boolean>(false);
+  const [paywall, setPaywall] = useState<{ open: boolean; feature?: GatedFeature }>({ open: false });
+  const showPaywall = paywall.open;
+  // The page keeps its heading while it closes.
+  const setShowPaywall = useCallback((open: boolean) => setPaywall((was) => (open ? { open } : { ...was, open })), []);
+  /** #4931 — the plan page the Friends screen opens at the free pair limit. */
+  const openPairingPlan = useCallback(() => setPaywall({ open: true, feature: 'pairing' }), []);
   const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending, requestVisitReview } = usePostExperienceCheck();
   // #4931 — "How was your visit?" opens the review box for that visit, or says why not.
   const openVisitReviewRef = useRef(async (_visit: { experienceId: string; calendarEntryId?: string }) => {});
@@ -1889,6 +1895,7 @@ function AppContent() {
       setShowAccountSettings(false);
       setShowShareModal(false);
     },
+    openPairingPlan,
     actions: {
       acceptFriend: acceptFriendRequest,
       declineFriend: declineFriendRequest,
@@ -1932,6 +1939,8 @@ function AppContent() {
       setCurrentPage('profile');
     });
   }, [setCurrentPage]);
+  // The list's window goes first here too.
+  const handleOpenPairingPlan = useCallback(() => runAfterClosingWindowsGone(openPairingPlan), [openPairingPlan]);
   const handleNotificationSettingsOpened = useCallback(() => setSettingsAtNotifications(false), []);
 
   // Helper function to refresh all sessions (active + pending)
@@ -3477,6 +3486,7 @@ function AppContent() {
                             isVisible={showPaywall}
                             surfaceId={PAYWALL_SURFACE_ID}
                             userId={user.id}
+                            feature={paywall.feature}
                             onClose={() => setShowPaywall(false)}
                           />
                         ) : null}
@@ -3512,6 +3522,7 @@ function AppContent() {
                                       refreshKey={preferencesRefreshKey}
                                       onNotificationNavigate={handleNotificationNavigate}
                                       onOpenNotificationSettings={handleOpenNotificationSettings}
+                                      onOpenPairingPlan={handleOpenPairingPlan}
                                       userId={user?.id}
                                       finishSetupRequired={profile.setup_deferred_at != null}
                                       onFinishSetup={beginFinishSetup}

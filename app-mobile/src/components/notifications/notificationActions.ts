@@ -68,14 +68,22 @@ export function settledAnswer(row: ServerNotification): { kind: Settled; accepte
   return { kind, accepted: row.data?.outcome === 'accepted', name: text(row.data?.name) };
 }
 
-/** The screen this row opens, or null when it has none of its own (Home does not count). */
+/** Messages the Mingla team writes in Admin. They carry their own button words. */
+const TEAM_WROTE: ReadonlySet<string> = new Set(['mingla_updates', 'custom_alert']);
+
+/** The button words the team typed, or null when they typed none. */
+export function savedButton(row: ServerNotification): string | null {
+  return TEAM_WROTE.has(row.type) ? text(row.data?.button) || null : null;
+}
+
+/** The screen this row opens, or null when it has none of its own. Home counts only when the team named a button for it. */
 export function destinationOf(
   row: ServerNotification,
   resolve: (data: Data) => Destination | null,
 ): Destination | null {
   if (settledAnswer(row)?.accepted === false) return null;
   const dest = resolve(tapData(row));
-  return dest && !(dest.kind === 'page' && dest.page === 'home') ? dest : null;
+  return dest && (savedButton(row) || !(dest.kind === 'page' && dest.page === 'home')) ? dest : null;
 }
 
 export type ButtonName =
@@ -168,8 +176,9 @@ export function fullText(row: ServerNotification): { body: string; reason: strin
 export function shortLine(row: ServerNotification): string | null {
   const { body } = fullText(row);
   // Counted in characters, not code units, so an emoji is one.
-  if (body && [...body].length <= SHORT_TEXT) return body;
-  return text(row.short_line) || null;
+  const line = body && [...body].length <= SHORT_TEXT ? body : text(row.short_line);
+  // Some kinds have the same words for both; they are said once.
+  return line && line !== text(row.title) ? line : null;
 }
 
 const PERSON = /^(friend_|pair_|paired_|direct_|birthday_|collaboration_|session_member_|board_message_mention|mention$|message$|group_join|plan_invite_settled|ticket_from_friend|ticket_claimed_by_friend)/;

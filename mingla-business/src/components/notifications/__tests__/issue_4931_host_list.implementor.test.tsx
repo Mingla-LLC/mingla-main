@@ -32,6 +32,9 @@ let mockUser: { id: string } | null = { id: "me" };
 let mockBrand: { id: string; displayName: string } | null = null;
 let mockParams: Record<string, string> = {};
 let mockNetwork = "online";
+let mockOS = "ios";
+/** Who is asked when Back is pressed, the newest last. */
+const mockBack: (() => boolean)[] = [];
 let mockItem: { found: boolean; brandId: string | null } | null = null;
 let mockMember: boolean | null = true;
 const mockPushed: string[] = [];
@@ -48,10 +51,12 @@ jest.mock("react-native", () => {
     renderSectionHeader: (a: { section: Section }) => React.ReactNode;
     keyExtractor: (item: unknown) => string;
     ListEmptyComponent?: React.ReactNode;
+    ListHeaderComponent?: React.ReactNode;
   };
   const SectionList = R.forwardRef((props: ListProps, ref: React.Ref<unknown>) => {
     R.useImperativeHandle(ref, () => ({ scrollToLocation: () => undefined, getScrollResponder: () => null }));
     return R.createElement("SectionList", props as object,
+      props.ListHeaderComponent,
       props.sections.length === 0 ? props.ListEmptyComponent : props.sections.map((section) =>
         R.createElement(R.Fragment, { key: section.key },
           props.renderSectionHeader({ section }),
@@ -60,7 +65,13 @@ jest.mock("react-native", () => {
   });
   return {
     ...actual,
-    Platform: { ...(actual.Platform as object), OS: "ios" },
+    Platform: { ...(actual.Platform as object), get OS() { return mockOS; } },
+    BackHandler: {
+      addEventListener: (_name: string, run: () => boolean) => {
+        mockBack.push(run);
+        return { remove: () => { mockBack.splice(mockBack.indexOf(run), 1); } };
+      },
+    },
     SectionList,
     RefreshControl: "RefreshControl",
     useWindowDimensions: () => ({ width: 375, height: 812, scale: 2, fontScale: 1 }),
@@ -79,7 +90,9 @@ jest.mock("expo-router", () => ({
     canGoBack: () => true,
   }),
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: () => undefined,
 }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 48, left: 0, right: 0 }) }));
 jest.mock("../../../services/supabase", () => ({ supabase: mockInbox.supabase }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true, user: mockUser }) }));
 jest.mock("../../../hooks/useCurrentBrand", () => ({ useCurrentBrand: () => mockBrand }));
@@ -115,6 +128,7 @@ jest.mock("../../../services/pushOpenDeps", () => ({
 }));
 
 import NotificationsRoute from "../../../../app/notifications";
+import { phoneLayout } from "../../../test/phoneLayout";
 import { brandScopedUnreadCount } from "../../../utils/brandEnquiryWaiting";
 import { businessNotificationKeys } from "../../../hooks/useBusinessNotifications";
 
@@ -179,7 +193,7 @@ const unreadOnBell = (): number =>
 
 const dispute = (over: Partial<FakeRow> = {}): FakeRow =>
   hostRow({ id: "dispute", type: "business.dispute_action_needed", title: "Reply to a dispute", short_line: "Due by 28 December",
-    brand_id: BRAND, data: { brandId: BRAND }, deep_link: `mingla-business://brand/${BRAND}/payments`, created_at: ago(600), ...over });
+    brand_id: BRAND, data: { brandId: BRAND, disputeId: "dp_1" }, deep_link: `mingla-business://brand/${BRAND}/payments`, created_at: ago(600), ...over });
 const sale = (id: string, minutes: number, over: Partial<FakeRow> = {}): FakeRow =>
   hostRow({ id, type: "business.order_paid", title: `Ada bought ticket ${id}`, brand_id: BRAND, created_at: ago(minutes),
     deep_link: `mingla-business://event/${EVENT}/orders/${ORDER}`,
@@ -207,17 +221,17 @@ afterEach(async () => {
 });
 
 describe("needs you", () => {
-  test("Respond is a real button on the closed row and opens the brand's payments", async () => {
+  test("Message Mingla is a real button on the closed dispute row and opens its conversation", async () => {
     mockInbox.seed([sale("new", 1), dispute()]);
     await open();
     expect(texts().filter((t) => t !== "Notifications")[0]).toBe("NEEDS YOU");
     expect(shown()).toEqual(["dispute", "new"]);
-    await press(buttons("Respond")[0]);
-    expect(mockPushed).toEqual([`/brand/${BRAND}/payments`]);
+    await press(buttons("Message Mingla")[0]);
+    expect(mockPushed).toEqual(["/support/dispute/dp_1"]);
     expect(mockInbox.row("dispute")?.read_at).not.toBeNull();
   });
 
-  test("a row that was opened keeps its place until the list is opened again", async () => {
+  test("where nothing can tell, a row that was opened keeps its place until the list is opened again", async () => {
     mockInbox.seed([sale("new", 1), dispute()]);
     await open();
     await tap("dispute");
@@ -634,6 +648,40 @@ describe("removing", () => {
   });
 });
 
+describe("Android's own keys", () => {
+  afterEach(() => { mockOS = "ios"; });
+
+  test("the list ends above the button bar, so no row shows through it", async () => {
+    mockOS = "android";
+    mockInbox.seed([sale("a", 1)]);
+    await open();
+    const page = await phoneLayout(tree as never, act as never, { width: 375, height: 700, fontScale: 1 });
+    const list = page.box("notifications-list");
+    expect(list.y + list.height).toBe(700 - 48);
+  });
+
+  test("Back with the menu open closes the menu and nothing else; the next Back is the screen's", async () => {
+    mockOS = "android";
+    mockInbox.seed([sale("a", 1)]);
+    await open();
+    expect(mockBack).toHaveLength(0);
+    await act(async () => {
+      for (const node of tree.root.findAll((n) => typeof n.type === "string" && typeof n.props.onLayout === "function")) {
+        (node.props.onLayout as (event: object) => void)({ nativeEvent: { layout: { x: 0, y: 0, width: 375, height: 60 } } });
+      }
+    });
+    await press(byId("notifications-more"));
+    expect(byId("notifications-menu")).toBeDefined();
+    let used = false;
+    await act(async () => { used = mockBack[mockBack.length - 1](); });
+    expect(used).toBe(true);
+    expect(byId("notifications-menu")).toBeUndefined();
+    expect(shown()).toEqual(["a"]);
+    expect(mockPushed).toEqual([]);
+    expect(mockBack).toHaveLength(0);
+  });
+});
+
 describe("states", () => {
   test("empty, failed with Try again, and offline with the rows already here", async () => {
     await open();
@@ -694,7 +742,7 @@ describe("states", () => {
     await press(byId("notifications-undo"));
     await press(buttons("Mark all notifications as read")[0]);
     expect(mockInbox.directWrites).toEqual([]);
-    const names = mockInbox.rpcCalls.map((c) => c.name).filter((n) => n.startsWith("inbox_"));
+    const names = mockInbox.rpcCalls.map((c) => c.name).filter((n) => n.startsWith("inbox_") && n !== "inbox_open_v1");
     expect(new Set(names)).toEqual(new Set(["inbox_read_v1", "inbox_remove_v1", "inbox_restore_v1"]));
     expect(mockInbox.rpcCalls.filter((c) => c.name.startsWith("inbox_")).every((c) => c.args.p_app === "host")).toBe(true);
   });

@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AccessibilityInfo,
   Animated,
+  BackHandler,
   Platform,
   Pressable,
   RefreshControl,
@@ -37,11 +38,11 @@ import { HapticFeedback } from "../../utils/hapticFeedback";
 import { Button } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
 import { IconChrome } from "../ui/IconChrome";
-import { FitHeader } from "../ui/FitHeader";
-import { balancedProps, balancedStyle, prettyStyle } from "../ui/balancedText";
+import { FitHeader, FitLine } from "../ui/FitHeader";
+import { LARGE_TEXT, balancedProps, balancedStyle, prettyStyle } from "../ui/balancedText";
 import { HostInboxRow, InboxButton } from "./HostInboxRow";
 import { buttonFor, isAnnouncement, stackTarget } from "./hostActions";
-import { GROUP_LABEL, NEEDS_YOU_KINDS, buildSections, type HostItem } from "./hostItems";
+import { GROUP_LABEL, NEEDS_YOU_KINDS, buildSections, unsure, type HostItem } from "./hostItems";
 import { nextRowTap } from "./rowTap";
 
 type Row = BusinessNotification;
@@ -54,7 +55,6 @@ const SNACK_MS = 6_000;
 /** After the row has grown. */
 const REVEAL_MS = 380;
 const REVEAL_MARGIN = 12;
-const LARGE_TEXT = 1.35;
 const REMOVE_WIDTH = 88;
 const REMOVE_AT = 70;
 
@@ -81,7 +81,7 @@ export interface BusinessNotificationsScreenProps {
   /** Where a link into the list points: "From Mingla", or one announcement in it. */
   arrival?: { update: string | null } | null;
   bottomInset?: number;
-  /** "Notifications are off", between the header and the list. */
+  /** "Notifications are off", above the first row. It scrolls with the list. */
   banner?: React.ReactNode;
   onBack: () => void;
   /** Opens a row's screen by the same rules as a push tap. */
@@ -168,7 +168,7 @@ export function BusinessNotificationsScreen({
   inbox, brandId, brandName, offline, arrival = null, bottomInset = 0, banner,
   onBack, onGo, onOpenTeam, onOpenSettings,
 }: BusinessNotificationsScreenProps): React.ReactElement {
-  const { query, rows, news, team, unreadCount, hasMore, loadMore, refresh, markRead } = inbox;
+  const { query, rows, news, team, waiting, waitingReady, unreadCount, hasMore, loadMore, refresh, markRead } = inbox;
   const { fontScale } = useWindowDimensions();
   const { isWideDesktop } = useResponsiveLayout();
   const reduceMotion = useReducedMotion();
@@ -185,15 +185,19 @@ export function BusinessNotificationsScreen({
     return () => clearInterval(clock);
   }, []);
 
-  // A row that needed the host keeps its place until the list is opened again.
+  // Where nothing can tell whether a row is dealt with, it keeps its place until the list is opened again.
   const kept = useRef(new Set<string>());
   const sections = useMemo<Section[]>(() => {
-    for (const row of rows) if (row.read_at === null && NEEDS_YOU_KINDS.has(row.type)) kept.current.add(row.id);
-    return buildSections({ rows, news, team, kept: kept.current, brandId, brandName, now })
+    // Before the first answer a row could still move to "Needs you", from under a finger.
+    if (!waitingReady && !offline) return [];
+    for (const row of rows) {
+      if (waiting.open.has(row.id)) kept.current.delete(row.id);
+      else if (row.read_at === null && !waiting.done.has(row.id) && NEEDS_YOU_KINDS.has(row.type) && !unsure(row, waiting)) kept.current.add(row.id);
+    }
+    return buildSections({ rows, news, team, waiting, kept: kept.current, brandId, brandName, now })
       .map(({ key, items }) => ({ key, title: GROUP_LABEL[key], data: items }));
-  }, [rows, news, team, brandId, brandName, now]);
+  }, [rows, news, team, waiting, waitingReady, offline, brandId, brandName, now]);
   const empty = sections.length === 0;
-  useEffect(() => setOpenId(null), [brandId]);
 
   // ── The message at the bottom ──
   const snackId = useRef(0);
@@ -229,7 +233,7 @@ export function BusinessNotificationsScreen({
   }, [afterRemoval, offline, removeRows, removeStack]);
   const clear = (): void => {
     setMenuTop(null);
-    const read = [...rows, ...news, ...team].some((row) => row.read_at !== null);
+    const read = [...rows, ...news, ...team].some((row) => row.read_at !== null && !waiting.open.has(row.id));
     if (!read && !hasMore) {
       say("Nothing read to clear");
       return;
@@ -274,13 +278,15 @@ export function BusinessNotificationsScreen({
   const frameRef = useRef<View>(null);
   const scrolled = useRef(0);
   const rowViews = useRef(new Map<string, View>());
-  /** `whole`: just enough to show the row's end. Otherwise its start goes to the top. */
+  /** `whole`: just enough to show all of the row, or as much as fits from its heading down. Otherwise its start goes to the top. */
   const reveal = useCallback((view: View | null | undefined, whole: boolean) => {
     frameRef.current?.measureInWindow?.((_x, top, _w, height) => {
       view?.measureInWindow?.((_x2, y, _w2, tall) => {
         const over = y + tall - (top + height - REVEAL_MARGIN);
-        const by = whole ? Math.min(over, y - top) : y - top - REVEAL_MARGIN;
-        if (whole && by <= 0) return;
+        // A long open row above it has just folded, so its heading can be above the list.
+        const above = y < top;
+        const by = whole && !above ? Math.min(over, y - top) : y - top - REVEAL_MARGIN;
+        if (whole && !above && by <= 0) return;
         listRef.current?.getScrollResponder()?.scrollTo({ y: scrolled.current + by, animated: !reduceMotion });
       });
     });
@@ -297,25 +303,40 @@ export function BusinessNotificationsScreen({
       else reveal(rowViews.current.get(openId), true);
     }, REVEAL_MS);
     return () => clearTimeout(timer);
-  }, [openId, reveal]);
+    // The brand can arrive after a row was opened, and its rows come in above.
+  }, [openId, brandId, reveal]);
 
   // ── Arriving from a link to a message from Mingla ──
   const { newsReady, findUpdate } = inbox;
   const arrivedAt = arrival === null ? null : `${arrival.update ?? ""}`;
   const handled = useRef<string | null>(null);
-  const waiting = useRef<string | null>(null);
+  const looking = useRef<string | null>(null);
   const sectionsRef = useRef(sections);
   sectionsRef.current = sections;
-  const showNews = useCallback((id: string | null) => {
-    setWantedId(id);
-    setOpenId("news");
+  const goToNews = useCallback(() => {
     const { current } = sectionsRef;
     const sectionIndex = current.findIndex((section) => section.data.some((item) => item.id === "news"));
     if (sectionIndex < 0) return;
     const itemIndex = current[sectionIndex].data.findIndex((item) => item.id === "news") + 1;
     listRef.current?.scrollToLocation?.({ sectionIndex, itemIndex, viewPosition: 0, animated: false });
   }, []);
-  const settled = !query.isLoading && newsReady;
+  const showNews = useCallback((id: string | null) => {
+    setWantedId(id);
+    setOpenId("news");
+    goToNews();
+  }, [goToNews]);
+  // Another brand has other rows, so what was open folds. The first brand to arrive is not another
+  // brand: when the app opens on a link, it can come after the link has opened its row.
+  const lastBrand = useRef<string | null>(null);
+  const openRef = useRef(openId);
+  openRef.current = openId;
+  useEffect(() => {
+    if (brandId === null || brandId === lastBrand.current) return;
+    if (lastBrand.current !== null) setOpenId(null);
+    else if (openRef.current === "news") goToNews();
+    lastBrand.current = brandId;
+  }, [brandId, goToNews]);
+  const settled = !query.isLoading && newsReady && waitingReady;
   useEffect(() => {
     if (arrivedAt === null || handled.current === arrivedAt || !settled) return;
     if (arrivedAt === "") {
@@ -330,8 +351,8 @@ export function BusinessNotificationsScreen({
       showNews(held.id);
       return;
     }
-    if (waiting.current === arrivedAt) return;
-    waiting.current = arrivedAt;
+    if (looking.current === arrivedAt) return;
+    looking.current = arrivedAt;
     void findUpdate(arrivedAt).then((found) => {
       // Found: it joins the "From Mingla" rows, and this effect runs again with it.
       if (found === "missing") {
@@ -353,8 +374,16 @@ export function BusinessNotificationsScreen({
     }
   };
 
-  // The menu closes on Escape, like every menu on web.
+  // The menu closes on Android's Back, and on Escape, like every menu on web.
   const menuOpen = menuTop !== null;
+  useEffect(() => {
+    if (Platform.OS !== "android" || !menuOpen) return undefined;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      setMenuTop(null);
+      return true;
+    });
+    return () => back.remove();
+  }, [menuOpen]);
   useEffect(() => {
     if (!isWeb || !menuOpen || typeof globalThis.addEventListener !== "function") return undefined;
     const onKey = (event: Event): void => {
@@ -398,8 +427,10 @@ export function BusinessNotificationsScreen({
     </View>
   );
 
-  const failed = query.isError && empty;
-  const body = query.isLoading && empty && !offline ? (
+  // Not knowing what waits is not "all caught up", and is said above the rows that did load.
+  const cannotTell = waitingReady && !waiting.known && !offline;
+  const failed = (query.isError || cannotTell) && empty;
+  const body = (query.isLoading || !waitingReady) && empty && !offline ? (
     <QuietRows />
   ) : empty && offline ? (
     <View style={styles.center} testID="notifications-offline-empty">
@@ -408,7 +439,7 @@ export function BusinessNotificationsScreen({
     </View>
   ) : failed ? (
     <View style={styles.center} testID="notifications-error">
-      <Text {...balancedProps} style={[styles.centerTitle, balancedStyle]}>{"Couldn't load your notifications"}</Text>
+      <FitLine text="Couldn't load your notifications" textStyle={styles.centerTitle} />
       <InboxButton label="Try again" onPress={() => void pull()} testID="notifications-try-again" />
     </View>
   ) : empty ? (
@@ -422,6 +453,27 @@ export function BusinessNotificationsScreen({
       </Text>
     </View>
   ) : null;
+
+  // Part of the page, so it scrolls with it: at the largest text it can be taller than the screen.
+  const above = (
+    <>
+      {banner}
+      {!empty && cannotTell ? (
+        <View style={styles.part} accessibilityLiveRegion="polite" testID="notifications-check-failed">
+          <FitLine text="Couldn't load your notifications" textStyle={styles.centerTitle} />
+          <InboxButton label="Try again" onPress={() => void pull()} testID="notifications-try-again" />
+        </View>
+      ) : null}
+      {!empty && (offline || (query.isError && !cannotTell)) ? (
+        <View style={styles.notice} accessibilityLiveRegion="polite" testID="notifications-offline">
+          <Icon name={offline ? "wifiOff" : "globe"} size={16} color={color.text2} />
+          <Text style={styles.noticeText}>
+            {offline ? "You're offline" : "Showing your latest saved notifications."}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
 
   return (
     <View style={styles.screen}>
@@ -465,26 +517,19 @@ export function BusinessNotificationsScreen({
           />
         </View>
 
-        {banner}
-        {!empty && (offline || query.isError) ? (
-          <View style={styles.notice} accessibilityLiveRegion="polite" testID="notifications-offline">
-            <Icon name={offline ? "wifiOff" : "globe"} size={16} color={color.text2} />
-            <Text style={styles.noticeText}>
-              {offline ? "You're offline" : "Showing your latest saved notifications."}
-            </Text>
-          </View>
-        ) : null}
-
-        <View ref={frameRef} collapsable={false} style={styles.frame}>
+        {/* Android's button bar is see-through: the list ends above it. */}
+        <View ref={frameRef} collapsable={false} style={[styles.frame, Platform.OS === "android" && { marginBottom: bottomInset }]}>
           <SectionList<HostItem, Section>
             ref={listRef}
             style={styles.list}
+            testID="notifications-list"
             sections={sections}
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
             renderSectionHeader={({ section }) => (
               <Text style={styles.sectionHeader} accessibilityRole="header">{section.title.toUpperCase()}</Text>
             )}
+            ListHeaderComponent={above}
             ListEmptyComponent={body}
             stickySectionHeadersEnabled={false}
             showsVerticalScrollIndicator={false}
@@ -593,6 +638,7 @@ const styles = StyleSheet.create({
   quietWords: { flex: 1, justifyContent: "center", gap: space[2] },
   quietBar: { height: 12, borderRadius: radius.xs, backgroundColor: color.fill.tile },
   center: { alignItems: "center", paddingHorizontal: space[7], paddingTop: 72, gap: space[3] },
+  part: { alignItems: "center", paddingHorizontal: space[7], paddingVertical: space[3], gap: space[3] },
   centerTitle: { fontSize: 17, lineHeight: 23, fontWeight: "600", color: color.text1, textAlign: "center" },
   centerText: { fontSize: 14, lineHeight: 20, color: color.text2, textAlign: "center" },
   emptyCircle: {

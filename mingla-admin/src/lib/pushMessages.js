@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4931-ADMIN-NO-STALE-ERROR | issue #4931 | On Admin's Push page an error never outlives its cause: the next message, an edit, or leaving takes it down.
+// I-4931-ADMIN-NO-STALE-ERROR (#4931): On Admin's Push page an error never outlives its cause: the next message, an edit, or leaving takes it down.
 //
 // Issue #4931 — what the Push page says after something was pressed. Admin's
 // errors stay until they are closed, and the shared message box can't know when

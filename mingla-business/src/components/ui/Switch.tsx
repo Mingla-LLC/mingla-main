@@ -51,16 +51,28 @@ export const Switch: React.FC<SwitchProps> = ({
   scheme = "dark",
 }) => {
   const palette = SWITCH_COLORS[scheme];
+  const flip = (): void => {
+    if (!disabled) onValueChange(!value);
+  };
   return (
     <Pressable
-      onPress={() => {
-        if (!disabled) onValueChange(!value);
+      onPress={flip}
+      // Web: Space flips it as it does a checkbox, and does not scroll. react-native-web
+      // presses on Space for a button only; Return already works.
+      // @ts-expect-error -- web only, so react-native's types leave it out.
+      onKeyDown={(event: React.KeyboardEvent) => {
+        if (event.key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) flip();
       }}
       disabled={disabled}
       hitSlop={{ top: 7, bottom: 7, left: 0, right: 0 }}
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
+      // react-native-web reads only the aria name of a switch's state.
+      aria-checked={value}
       testID={testID}
       style={[
         styles.track,
@@ -91,5 +103,3 @@ const styles = StyleSheet.create({
   knob: { width: KNOB, height: KNOB, borderRadius: radius.full },
   disabled: { opacity: 0.4 },
 });
-
-export default Switch;

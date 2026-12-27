@@ -42,6 +42,8 @@ interface HomePageProps {
   /** #4931 — a row of the notifications list, as the one notification resolver reads it. */
   onNotificationNavigate: (data: Record<string, unknown>) => void;
   onOpenNotificationSettings: () => void;
+  /** #4931 — the plan page the Friends screen opens at the free pair limit. */
+  onOpenPairingPlan: () => void;
   // New V2 props
   userId?: string;
   onFriendAccepted?: () => void;
@@ -67,6 +69,7 @@ function HomePage({
   isHighlightingHeader: _isHighlightingHeader, // ORCH-0589 v2: deprecated, see interface.
   onNotificationNavigate,
   onOpenNotificationSettings,
+  onOpenPairingPlan,
   userId,
   onFriendAccepted,
   finishSetupRequired = false,
@@ -107,6 +110,11 @@ function HomePage({
     setShowNotificationsModal(false);
     onOpenNotificationSettings();
   }, [onOpenNotificationSettings]);
+
+  const handleOpenPairingPlan = useCallback(() => {
+    setShowNotificationsModal(false);
+    onOpenPairingPlan();
+  }, [onOpenPairingPlan]);
 
   // ORCH-0635: coach marks re-wired post-ORCH-0589 glass chrome refresh.
   // Step 1: forwarded into SwipeableCards.cardContainer via coachDeckRef so the
@@ -185,6 +193,7 @@ function HomePage({
           inbox={inbox}
           onNavigate={onNotificationNavigate}
           onOpenSettings={handleOpenNotificationSettings}
+          onOpenPairingPlan={handleOpenPairingPlan}
         />
 
         {/* Friend Requests Modal - Opens on top of Notifications Modal */}

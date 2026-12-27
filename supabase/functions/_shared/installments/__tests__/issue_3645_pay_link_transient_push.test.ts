@@ -20,7 +20,7 @@ Deno.test("#3645 buyer pay-link push is transient and launches the exact URL", a
       body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
     });
     return Promise.resolve(
-      new Response(JSON.stringify({ success: true }), {
+      new Response(JSON.stringify({ success: true, pushSent: true }), {
         status: 200,
       }),
     );

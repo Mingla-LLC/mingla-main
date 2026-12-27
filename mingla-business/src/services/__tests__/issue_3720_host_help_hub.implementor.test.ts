@@ -4,7 +4,7 @@
  *
  * Pins:
  *   - Help & Support is support only (#4931)
- *   - communityService keeps the email choice and support availability
+ *   - communityEmailPrefService keeps the email choice, communityService support availability
  *   - Support still links Help Centre → usemingla.com/help
  *   - Support tab still shows Veronica + ticket start path
  *
@@ -30,11 +30,8 @@ jest.mock("../supabase", () => ({
   },
 }));
 
-import {
-  fetchSupportIsOnline,
-  getCommunityEmailPrefEnabled,
-  setCommunityEmailPref,
-} from "../communityService";
+import { getCommunityEmailPrefEnabled, setCommunityEmailPref } from "../communityEmailPrefService";
+import { fetchSupportIsOnline } from "../communityService";
 import { HELP_CENTRE_URL } from "../../constants/supportHostFacing";
 
 const ROOT = path.resolve(__dirname, "../../..");

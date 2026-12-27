@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Σου έστειλε μήνυμα",
   "Shared a card with you": "Μοιράστηκε μια κάρτα μαζί σου",
   "New messages in this chat": "Νέα μηνύματα στη συνομιλία",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Χάθηκε μια πληρωμή ταξιδιού",
   "A trip booking is at risk": "Μια κράτηση ταξιδιού κινδυνεύει",
   "Your share is in": "Ήρθε το μερίδιό σου",
+  "The brand has a new owner": "Η μάρκα έχει νέο ιδιοκτήτη",
   "Most uses are gone": "Οι περισσότερες χρήσεις τελείωσαν",
   "This discount has ended": "Αυτή η έκπτωση έληξε",
   "This discount needs attention": "Αυτή η έκπτωση θέλει προσοχή",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Περιεχόμενο έτοιμο για έλεγχο",
   "Your morning summary": "Η πρωινή σου σύνοψη",
 };
+export default lines;

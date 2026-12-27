@@ -8,6 +8,8 @@
  * FAILS-ON-REVERT: gate either caller's flag on status === "upcoming" again
  * and the past-bucketed event loses its pill.
  */
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { describe, expect, jest, test } from "@jest/globals";
 
@@ -34,6 +36,10 @@ jest.mock("../../../hooks/useEventOrders", () => ({
 }));
 jest.mock("../../ui/EventCoverMedia", () => ({ EventCoverMedia: (): null => null }));
 jest.mock("../../ui/Icon", () => ({ Icon: (): null => null }));
+jest.mock("../../ui/Sheet", () => ({ Sheet: (p: { children: React.ReactNode }) => p.children }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 jest.mock("../../offering/DraftSelectCheckbox", () => ({ DraftSelectCheckbox: (): null => null }));
 jest.mock("../../offering/DraftSelectOverlay", () => ({
   DraftSelectOverlay: (): null => null,
@@ -44,6 +50,7 @@ import type { MultiDateEntry } from "../../../store/draftEventStore";
 import type { LiveEvent } from "../../../store/liveEventStore";
 import { EventListCard } from "../EventListCard";
 import { EventDetailHeroStatusPill } from "../EventDetailHeroStatusPill";
+import { EventManageMenu } from "../EventManageMenu";
 import { deriveCardStatus } from "../../../../app/(tabs)/hub/eventCardStatus";
 import { deriveEventPhase } from "../../../utils/eventLifecycle";
 
@@ -122,5 +129,76 @@ describe("#3281 every date cancelled: the pills", () => {
       tree.update(<EventDetailHeroStatusPill status="past" cancelled noLiveDates />);
     });
     expect(textOf(tree)).toBe("Cancelled");
+  });
+});
+
+// issue #3281 (bundle 7e) — the same event with ONE date, that date cancelled.
+const oneCancelled = {
+  ...allCancelled,
+  whenMode: "single",
+  multiDates: null,
+  cancelledDays: ["2099-12-19"],
+} as LiveEvent;
+
+describe("#3281 the one date cancelled", () => {
+  test("the Hub list card says it in the singular", () => {
+    let tree!: Renderer;
+    act(() => {
+      tree = TestRenderer.create(
+        <EventListCard
+          event={oneCancelled}
+          kind="live"
+          brand={{ id: "b1", displayName: "Brand" } as never}
+          status={deriveCardStatus(oneCancelled)}
+          onOpen={() => {}}
+          onManageOpen={() => {}}
+        />,
+      );
+    });
+    expect(textOf(tree)).toContain("Date cancelled");
+  });
+
+  test("the manage menu still cancels the whole event (that refunds everyone); an ended one does not", () => {
+    const menu = (event: LiveEvent): string => {
+      const noop = (): void => {};
+      let tree!: Renderer;
+      act(() => {
+        tree = TestRenderer.create(
+          <EventManageMenu
+            visible
+            event={event}
+            status="past"
+            brand={{ id: "b1", displayName: "Brand" } as never}
+            onClose={noop}
+            onShare={noop}
+            onEdit={noop}
+            onViewPublic={noop}
+            onEndSales={noop}
+            onCancelEvent={noop}
+            onDeleteDraft={noop}
+            onDuplicate={noop}
+            onUnpublish={noop}
+            onOpenOrders={noop}
+            onTransitionalToast={noop}
+          />,
+        );
+      });
+      return textOf(tree);
+    };
+    expect(menu(oneCancelled)).toContain("Cancel event");
+    expect(menu(allCancelled)).toContain("Cancel event");
+    expect(menu({ ...oneCancelled, status: "ended" })).not.toContain("Cancel event");
+    expect(menu({ ...oneCancelled, status: "cancelled" })).not.toContain("Cancel event");
+  });
+
+  // The two pages are too heavy to mount here, so their wiring is read.
+  test.each(["event", "rsvp"])("the %s page tells the pill, and keeps its cancel action", (kind) => {
+    const page = fs
+      .readFileSync(path.join(__dirname, `../../../../app/${kind}/[id]/index.tsx`), "utf8")
+      .replace(/\s+/g, " ");
+    expect(page).toContain(
+      'noLiveDates={deriveEventPhase(event).noLiveDates} singleDate={event.whenMode === "single"} />',
+    );
+    expect(page).toContain('status === "upcoming" || deriveEventPhase(event).noLiveDates) &&');
   });
 });

@@ -306,7 +306,7 @@ export async function sendPushCampaign(
         idempotency_key: `campaign-push:${campaign.id}:${item.userId}`,
         requested_channel: "push",
       });
-      // MINGLA-INVARIANT: I-4931-BLAST-WAITS | issue #4931 | A push nobody could decide on is not failed: it stays queued with everyone after it, the campaign comes back for them, and each person gets it once.
+      // I-4931-BLAST-WAITS (#4931): A push nobody could decide on is not failed: it stays queued with everyone after it, the campaign comes back for them, and each person gets it once.
       if (!result.success && result.reason === "alert_settings_unavailable") {
         const { error: waitError } = await supabase.from("marketing_push_messages")
           .update({ failure_reason: result.reason, updated_at: new Date().toISOString() })

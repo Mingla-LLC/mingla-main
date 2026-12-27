@@ -9,6 +9,7 @@ import { router } from 'expo-router';
 import i18n from '../../i18n';
 import { toastManager } from '../../components/ui/Toast';
 import { runAfterClosingWindowsGone } from '../../store/nativeSurfaceStore';
+import { pairLimitOf } from '../../utils/pairLimit';
 import { mixpanelService } from '../mixpanelService';
 import { supabase } from '../supabase';
 import { onForegroundNotification, onNotificationClicked } from '../oneSignalService';
@@ -33,6 +34,15 @@ export interface PushTapOptions {
   /** Close the shell's own overlays (profile, trip, paywall, settings). */
   closeShell: () => void;
   actions: PushActionServices;
+  /** Accept hit this person's free pair limit: the plan page the Friends screen opens. */
+  openPairingPlan: () => void;
+}
+
+/** The words the Friends screen says when the other person's plan is full. */
+function pairWaits(name: unknown): string {
+  return i18n.t('connections:fs_friends_pair_waiting', {
+    name: typeof name === 'string' && name.trim() ? name.trim() : i18n.t('connections:af_this_friend'),
+  });
 }
 
 function markOpened(data: Record<string, unknown>): void {
@@ -60,10 +70,8 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
   const latest = useRef(options);
   latest.current = options;
 
-  const openNotification = useCallback((data: Record<string, unknown>): void => {
-    const dest = resolvePushDestination(data, { parseDeepLink, typeFallbackDestination });
-    if (!dest) return;
-    // Whatever is on top closes first, so the target is never hidden under it.
+  // Whatever is on top closes first, so the target is never hidden under it.
+  const clearTheWay = useCallback((then: () => void): void => {
     closeOnTop();
     try {
       if (router.canGoBack()) router.dismissAll();
@@ -71,7 +79,13 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
       console.warn('[push] could not close the open screens:', error);
     }
     latest.current.closeShell();
-    runAfterClosingWindowsGone(() => {
+    runAfterClosingWindowsGone(then);
+  }, []);
+
+  const openNotification = useCallback((data: Record<string, unknown>): void => {
+    const dest = resolvePushDestination(data, { parseDeepLink, typeFallbackDestination });
+    if (!dest) return;
+    clearTheWay(() => {
       const { handlers } = latest.current;
       executeDeepLink(dest, {
         ...handlers,
@@ -79,7 +93,7 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
         setDeepLinkParams: (params) => handlers.setDeepLinkParams?.({ ...params, fromPush: '1' }),
       });
     });
-  }, []);
+  }, [clearTheWay]);
 
   const act = useCallback(async (data: Record<string, unknown>, actionId: PushActionId | null): Promise<void> => {
     markOpened(data);
@@ -90,10 +104,19 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
         toastManager.success(i18n.t(`notifications:push.${result.kind}_${result.action}ed`));
         return;
       }
-      if (result.status === 'failed') toastManager.error(i18n.t('notifications:push.action_failed'));
+      if (result.status === 'failed') {
+        // A full plan: trying again can't work. The request stays waiting.
+        const limit = pairLimitOf(result.error, latest.current.userId);
+        if (limit === 'mine') {
+          clearTheWay(() => latest.current.openPairingPlan());
+          return;
+        }
+        if (limit === 'theirs') toastManager.info(pairWaits(data.senderName));
+        else toastManager.error(i18n.t('notifications:push.action_failed'));
+      }
     }
     openNotification(data);
-  }, [openNotification]);
+  }, [clearTheWay, openNotification]);
 
   useEffect(() => {
     startPushRegistration();

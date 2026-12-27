@@ -54,7 +54,8 @@ describe('#4931 the bell and the request lists', () => {
       refreshed.push(filters.queryKey.join('/'));
       return Promise.resolve();
     }) as never);
-    upsertNotificationsInCache(client, 'me', rowsOf(fakeRow({ id: 'a', type: 'new_message' })));
+    // The list has been read: live rows join a read list and never make one.
+    client.setQueryData(['notifications', 'me'], rowsOf(fakeRow({ id: 'a', type: 'new_message' })));
 
     let mounted!: import('react-test-renderer').ReactTestRenderer;
     await act(async () => {

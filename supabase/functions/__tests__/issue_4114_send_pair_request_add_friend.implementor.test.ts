@@ -469,6 +469,17 @@ test("#4114 A-2b D16 by phone: a Mingla user found by number, at the limit, stil
   });
 });
 
+test("#4931 R5-3 asking a friend to pair: the alert carries the asker's name, so the answer can say who", async () => {
+  await withHarness({ ng: true, us: true, fixtures: fx({ allowed: true, friends: true }) }, async () => {
+    const res = await pairRequest.handler(pairReq({ friendUserId: TARGET_ID }));
+    assertEquals(res.status, 200);
+    const alerts = captures.filter((c) => c.url.endsWith("/functions/v1/notify-dispatch")).map((c) => JSON.parse(c.body));
+    assertEquals(alerts.map((a) => a.type), ["pair_request_received"]);
+    assertEquals(alerts[0].data.senderName, "Ada");
+    assertStringIncludes(alerts[0].title, alerts[0].data.senderName);
+  });
+});
+
 test("#4114 A-3 at the limit, pairing with an existing friend is still refused", async () => {
   await withHarness({ ng: true, us: true, fixtures: fx({ allowed: false, friends: true }) }, async () => {
     const res = await pairRequest.handler(pairReq({ friendUserId: TARGET_ID }));
@@ -558,3 +569,23 @@ test("#4114 C-1 the link builder: one template, no half-formed friend_invite pay
   assertStringIncludes(FRIEND_INVITE_SMS_TEMPLATE, "{link}");
   assertEquals(buildFriendInviteSms("  ", "L"), "A friend added you as a friend on Mingla. Join to see each other's plans: L");
 });
+
+// #5040: after a removal or a block, Add is allowed again, so a block has to be
+// checked here. FAILS-ON-REVERT: drop refuseIfBlocked and both cases fail.
+for (const body of [{ friendUserId: TARGET_ID }, { phoneE164: "+12015550199" }]) {
+  test(`#5040 a block either way refuses the add by ${Object.keys(body)[0]}, and writes nothing`, async () => {
+    const base = fx({ allowed: true, targetOnMingla: true });
+    await withHarness({ ng: true, us: true, fixtures: { ...base, rpc: { ...base.rpc, has_block_between: true } } }, async () => {
+      const res = await pairRequest.handler(pairReq(body));
+      assertEquals(res.status, 403);
+      assert(!/block/i.test((await res.json()).error), "the answer does not say why");
+      const asked = captures.find((c) => c.url.includes("/rpc/has_block_between"));
+      assertEquals(JSON.parse(asked!.body), { user1: SENDER_ID, user2: TARGET_ID });
+      for (const table of ["friend_requests", "pair_requests", "pending_pair_invites"]) {
+        assertEquals(writesTo(table).length, 0, table);
+      }
+      assertEquals(providerCalls().length, 0);
+      assertEquals(captures.filter((c) => c.url.includes("notify-dispatch")).length, 0, "#4931 and tells nobody");
+    });
+  });
+}

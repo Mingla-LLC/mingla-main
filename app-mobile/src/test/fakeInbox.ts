@@ -46,8 +46,11 @@ export function createFakeInbox() {
   const directWrites: { table: string; verb: string; values?: unknown }[] = [];
   const rpcOverrides: Record<string, (args: Record<string, unknown>) => Promise<Outcome> | Outcome> = {};
   let reads = 0;
-  let readGate: Promise<void> | null = null;
-  let readError: string | null = null;
+  // The list and the From Mingla rows are read apart, so each can be slow or fail alone.
+  type Part = 'list' | 'news';
+  const gates: Record<Part, Promise<void> | null> = { list: null, news: null };
+  const errors: Record<Part, string | null> = { list: null, news: null };
+  const parts = (only?: Part): Part[] => (only ? [only] : ['list', 'news']);
 
   const like = (pattern: string, value: unknown): boolean =>
     new RegExp(`^${pattern.replace(/[.]/g, '\\.').replace(/%/g, '.*')}$`).test(String(value));
@@ -56,6 +59,7 @@ export function createFakeInbox() {
     const filters: Filter[] = [];
     let limit = Infinity;
     let verb = 'select';
+    let part: Part = 'list';
     let values: Record<string, unknown> = {};
     const run = async (): Promise<Outcome> => {
       if (table !== 'notifications') {
@@ -72,7 +76,9 @@ export function createFakeInbox() {
         return { data: hit, error: null };
       }
       reads += 1;
-      if (readError) return { data: null, error: { message: readError } };
+      const failure = errors[part];
+      const gate = gates[part];
+      if (failure && !gate) return { data: null, error: { message: failure } };
       const page = rows
         .filter((r) => filters.every((f) => f(r)))
         .sort((a, b) => (a.created_at === b.created_at
@@ -81,14 +87,15 @@ export function createFakeInbox() {
         .slice(0, limit)
         .map((r) => ({ ...r }));
       // The table is read first; the answer can arrive late.
-      if (readGate) await readGate;
-      return { data: page, error: null };
+      if (gate) await gate;
+      // A held read ends as the table was when it was let go.
+      return errors[part] ? { data: null, error: { message: errors[part] as string } } : { data: page, error: null };
     };
     const query = {
       select: () => query,
       update: (next: Record<string, unknown>) => { verb = 'update'; values = next; return query; },
       delete: () => { verb = 'delete'; return query; },
-      eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return query; },
+      eq: (c: string, v: unknown) => { if (c === 'stack') part = 'news'; filters.push((r) => r[c] === v); return query; },
       is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return query; },
       in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return query; },
       not: (c: string, _op: string, v: string) => { filters.push((r) => !like(v, r[c])); return query; },
@@ -149,6 +156,8 @@ export function createFakeInbox() {
       rpc: async (name: string, args: Record<string, unknown> = {}): Promise<Outcome> => {
         rpcCalls.push({ name, args });
         if (rpcOverrides[name]) return rpcOverrides[name](args);
+        // What the server says when an accept went through.
+        if (name === 'accept_friend_request_atomic') return { data: { success: true }, error: null };
         if (inbox[name]) return { data: inbox[name](args), error: null };
         return { data: null, error: null };
       },
@@ -169,11 +178,12 @@ export function createFakeInbox() {
     directWrites,
     rpcOverrides,
     reads: () => reads,
-    holdReads: () => {
+    holdReads: (only?: Part) => {
       let release: () => void = () => undefined;
-      readGate = new Promise<void>((done) => { release = done; });
-      return () => { readGate = null; release(); };
+      const gate = new Promise<void>((done) => { release = done; });
+      for (const p of parts(only)) gates[p] = gate;
+      return () => { for (const p of parts(only)) gates[p] = null; release(); };
     },
-    failReads: (message: string | null) => { readError = message; },
+    failReads: (message: string | null, only?: Part) => { for (const p of parts(only)) errors[p] = message; },
   };
 }

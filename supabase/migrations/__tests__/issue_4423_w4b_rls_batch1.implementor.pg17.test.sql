@@ -42,9 +42,10 @@ insert into w4b_expected (tablename, policyname, cmd, permissive, roles, qual, w
   ('conversation_presence', 'Users can upsert own presence', 'INSERT', 'PERMISSIVE', 'public', null, '(auth.uid() = user_id)'),
   ('conversations', 'conversations_brand_enquiry_read', 'SELECT', 'PERMISSIVE', 'authenticated', '((linked_entity_type = ''brand_enquiry''::text) AND issue_4111_enquiry_can_read(id, auth.uid()))', null),
   ('conversations', 'conversations_brand_group_read', 'SELECT', 'PERMISSIVE', 'authenticated', '((linked_entity_type = ''brand''::text) AND issue_3720_brand_group_can_access(id, auth.uid()))', null),
+  -- #4931: a payment dispute's ticket is only for those who may see the brand's payments.
   ('conversations', 'conversations_brand_support_read', 'SELECT', 'PERMISSIVE', 'authenticated', '((linked_entity_type = ''support''::text) AND (EXISTS ( SELECT 1
    FROM support_tickets ticket
-  WHERE ((ticket.conversation_id = conversations.id) AND (ticket.visibility = ''brand''::text) AND issue_4382_is_brand_member(ticket.brand_id, auth.uid())))))', null),
+  WHERE ((ticket.conversation_id = conversations.id) AND (ticket.visibility = ''brand''::text) AND issue_4382_is_brand_member(ticket.brand_id, auth.uid()) AND ((NOT ticket.money_only) OR support_sees_money_v1(ticket.brand_id))))))', null),
   ('conversations', 'conversations_brand_team_member_read', 'SELECT', 'PERMISSIVE', 'public', '((linked_entity_type = ANY (ARRAY[''trip''::text, ''event''::text])) AND (event_id IS NOT NULL) AND (EXISTS ( SELECT 1
    FROM (brand_team_members btm
      JOIN events e ON ((e.brand_id = btm.brand_id)))
@@ -71,9 +72,10 @@ insert into w4b_expected (tablename, policyname, cmd, permissive, roles, qual, w
   WHERE ((m.id = message_reads.message_id) AND (cp.user_id = auth.uid()))))', null),
   ('messages', 'messages_brand_enquiry_read', 'SELECT', 'PERMISSIVE', 'authenticated', '((deleted_at IS NULL) AND issue_4111_enquiry_can_read(conversation_id, auth.uid()))', null),
   ('messages', 'messages_brand_group_read', 'SELECT', 'PERMISSIVE', 'authenticated', '((deleted_at IS NULL) AND issue_3720_brand_group_can_access(conversation_id, auth.uid()))', null),
+  -- #4931: a payment dispute's ticket is only for those who may see the brand's payments.
   ('messages', 'messages_brand_support_read', 'SELECT', 'PERMISSIVE', 'authenticated', '((deleted_at IS NULL) AND (EXISTS ( SELECT 1
    FROM support_tickets ticket
-  WHERE ((ticket.conversation_id = messages.conversation_id) AND (ticket.visibility = ''brand''::text) AND issue_4382_is_brand_member(ticket.brand_id, auth.uid())))))', null),
+  WHERE ((ticket.conversation_id = messages.conversation_id) AND (ticket.visibility = ''brand''::text) AND issue_4382_is_brand_member(ticket.brand_id, auth.uid()) AND ((NOT ticket.money_only) OR support_sees_money_v1(ticket.brand_id))))))', null),
   ('messages', 'messages_brand_team_member_insert', 'INSERT', 'PERMISSIVE', 'public', null, '((sender_id = auth.uid()) AND is_conversation_brand_team_member(conversation_id, auth.uid()))'),
   ('messages', 'messages_brand_team_member_read', 'SELECT', 'PERMISSIVE', 'public', '((deleted_at IS NULL) AND is_conversation_brand_team_member(conversation_id, auth.uid()))', null),
   ('messages', 'messages_brand_team_member_update', 'UPDATE', 'PERMISSIVE', 'public', 'is_conversation_brand_team_member(conversation_id, auth.uid())', 'is_conversation_brand_team_member(conversation_id, auth.uid())'),

@@ -19,11 +19,11 @@ jest.mock("../../../store/currentBrandStore", () => ({
 import {
   defaultSupportMode,
   entryNeedsConversationState,
-  isOpenSupportStatus,
   notificationsLinkFor,
   resolveHelpSupportEntry,
   type HelpSupportRouteParams,
 } from "../helpSupportRoute";
+import { isOpenSupportStatus } from "../supportStatus";
 import {
   HELP_AND_SUPPORT_ROUTE,
   HELP_SUPPORT_NEW_CONVERSATION_ROUTE,

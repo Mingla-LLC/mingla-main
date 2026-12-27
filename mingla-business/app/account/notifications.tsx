@@ -58,7 +58,7 @@ import {
 } from "../../src/hooks/useNotificationTypePrefs";
 import { HOST_CHANNEL_GROUPS, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
-import { useCommunityEmailPref } from "../../src/hooks/useCommunity";
+import { useCommunityEmailPref } from "../../src/hooks/useCommunityEmailPref";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
 // This account/settings screen (reachable from the Settings hub) is the
@@ -668,9 +668,20 @@ const SimpleToggleRow: React.FC<SimpleToggleRowProps> = ({
 }) => (
   <Pressable
     onPress={() => onToggle(!value)}
+    // Web: the row is a switch too, so Space flips it as in Switch.tsx.
+    // @ts-expect-error -- web only, so react-native's types leave it out.
+    onKeyDown={(event: React.KeyboardEvent) => {
+      if (event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !disabled) onToggle(!value);
+    }}
     disabled={disabled}
     accessibilityRole="switch"
     accessibilityLabel={accessibilityLabel}
+    accessibilityState={{ checked: value, disabled }}
+    // react-native-web reads only the aria name of a switch's state.
+    aria-checked={value}
     style={styles.toggleRow}
   >
     <View style={styles.toggleCol}>

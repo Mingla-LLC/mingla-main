@@ -21,12 +21,12 @@ import {
 import { supabase } from "../services/supabase";
 import { useAuth } from "../context/AuthContext";
 import { notificationInBrandScope } from "../utils/brandEnquiryWaiting";
+import { brandKeys } from "./brandKeys";
 import {
   INBOX_PAGE,
   INBOX_READ_MAX,
   forgetInbox,
   ledgerOf,
-  patchRows,
   placeOf,
 } from "../utils/businessInbox";
 import { joinHostRealtime, withHostRealtime } from "../realtime/lazyRealtime";
@@ -104,6 +104,7 @@ function useBusinessNotificationsRealtime(
     // subscribe" rejection on StrictMode double-mount. Same pattern as
     // useBrandStripeStatus per ORCH-V3-runtime-1.
     const channelName = `business-notifications-${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let left = false;
     const channel = supabase
       .channel(channelName)
       .on(
@@ -138,7 +139,13 @@ function useBusinessNotificationsRealtime(
         (payload) => {
           // ORCH-1142: a row removed on another device leaves, and one restored comes back.
           const row = payload.new as BusinessNotification | null;
-          if (row !== null) patchRows(queryClient, userId, [row]);
+          if (row === null) return;
+          withHostRealtime(
+            (rt) => {
+              if (!left) rt.patchRows(queryClient, userId, [row]);
+            },
+            () => void queryClient.invalidateQueries({ queryKey: businessNotificationKeys.all(userId) }),
+          );
         },
       )
       .subscribe();
@@ -155,6 +162,7 @@ function useBusinessNotificationsRealtime(
     );
 
     return (): void => {
+      left = true;
       leaveLive();
       void supabase.removeChannel(channel);
     };
@@ -220,7 +228,8 @@ export function useBusinessNotifications(
   const enabled = isAuthReady && userId !== null;
   useBusinessNotificationsRealtime(userId, enabled);
 
-  return useQuery<readonly BusinessNotification[]>({
+  const queryClient = useQueryClient();
+  const query = useQuery<readonly BusinessNotification[]>({
     queryKey: enabled ? businessNotificationKeys.all(userId) : DISABLED_KEY,
     enabled,
     // #3720: an inbox INSERT can happen while Host is suspended or before the
@@ -238,7 +247,29 @@ export function useBusinessNotifications(
       return readList(userId);
     },
   });
+  // #4931 — taken off a brand that is still among the person's brands: read their brands again. The
+  // brand that is open follows that read (useCurrentBrandRecovery); the alert alone closes nothing.
+  const rows = query.data;
+  useEffect(() => {
+    if (!enabled || userId === null || !rows) return;
+    const key = brandKeys.list(userId);
+    const removals = rows.filter((n) => n.type === "business.role_removed" && !askedAbout.has(n.id));
+    if (removals.length === 0) return;
+    const mine = queryClient.getQueryData<readonly { id: string }[]>(key);
+    // Not read yet: the first read already leaves the brand out.
+    if (mine?.some((brand) => removals.some((n) => n.brand_id === brand.id))) {
+      void queryClient.invalidateQueries({ queryKey: key }).then(() => {
+        // The read failed: the next look at the list asks again.
+        if (queryClient.getQueryState(key)?.status === "error") for (const n of removals) askedAbout.delete(n.id);
+      });
+    }
+    for (const n of removals) askedAbout.add(n.id);
+  }, [enabled, userId, rows, queryClient]);
+  return query;
 }
+
+/** Removal alerts that have had their read: someone added back to a brand keeps the old alert. */
+const askedAbout = new Set<string>();
 
 export interface BusinessNotificationsInbox {
   readonly query: UseQueryResult<readonly BusinessNotification[]>;

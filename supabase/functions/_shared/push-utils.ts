@@ -75,7 +75,7 @@ export function resolveOneSignalApp(
 
 export interface PushPayload {
   targetUserId: string; // Supabase UUID — maps to OneSignal external_id
-  // MINGLA-INVARIANT: I-4931-PUSH-HAS-ITS-ROW | issue #4931 | A push cannot be sent without the id of its saved notification (saveInboxRow in push/inboxRow.ts); a sender without one does not compile, and sendPush refuses it.
+  // I-4931-PUSH-HAS-ITS-ROW (#4931): A push cannot be sent without the id of its saved notification (saveInboxRow in push/inboxRow.ts); a sender without one does not compile, and sendPush refuses it.
   rowId: string;
   title: string;
   body: string;

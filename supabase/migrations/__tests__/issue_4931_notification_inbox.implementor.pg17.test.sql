@@ -2,7 +2,7 @@
 -- MINGLA-INVARIANT: I-4931-ANSWERED-REQUEST-SETTLES | issue #4931 | An answered friend, pair or plan request becomes one settled, read row in the same transaction; only a withdrawn one goes.
 -- MINGLA-INVARIANT: I-4931-READ-MEANS-ONE-THING | issue #4931 | A row with read_at always has is_read.
 -- MINGLA-INVARIANT: I-4931-INBOX-OWN-ROWS-ONLY | issue #4931 | The inbox functions work only for the signed-in person, on their own rows of the app they name.
--- issue #4931: the bell keeps what it was sent (20290320204931_issue_4931_notification_inbox.sql).
+-- issue #4931: the bell keeps what it was sent (20290325004931_issue_4931_notification_inbox.sql).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- FAILS-ON-REVERT: without the migration I-1 to I-4 fail on rows that were changed or deleted.
 \set ON_ERROR_STOP on
@@ -161,7 +161,7 @@ SELECT pg_temp.ok(public.inbox_restore_v1('explorer', ARRAY[pg_temp.id(101)]) = 
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true), set_config('request.jwt.claim.sub', '', true);
 SELECT pg_temp.ok(pg_temp.refused($$SELECT public.inbox_read_v1('explorer')$$, '42501'), 'I-5 nobody signed in, nothing done');
 
--- ── I-7: a tapped push (20290321124931) ───────────────────────────────────────────────────────
+-- ── I-7: a tapped push (20290325134931) ───────────────────────────────────────────────────────
 SELECT pg_temp.ok(pg_temp.refused($$SELECT public.inbox_push_tapped_v1(pg_temp.id(103))$$, '42501'), 'I-7 nobody signed in, no tap recorded');
 SELECT pg_temp.be(3);
 SELECT pg_temp.ok(NOT public.inbox_push_tapped_v1(pg_temp.id(103)), 'I-7 a stranger cannot record a tap');

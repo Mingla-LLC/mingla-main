@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4931-NEWS-LANE-APART | issue #4931 | News and custom alerts are sent by a run of their own, ten people at a time, at the pace the database hands them out. It answers before it sends, because the database's web caller waits for a whole batch of answers before it makes the next call.
 // #4931: an alert the team built, from the queue to the phone and the list. And the news lane that
 // carries it: ten people at a time, at the database's pace, in a run of its own.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";

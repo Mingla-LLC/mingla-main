@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4931-DISPUTE-OPENS-MESSAGE-MINGLA | issue #4931 | Every host dispute alert, row or push, opens that dispute's conversation with Mingla.
 /**
  * #4931 — every Host push in the plan's table opens its exact item, and a
  * missing id never dead-ends. A tap switches brand first, or says plainly why
@@ -36,7 +37,12 @@ const rows: [string, Record<string, unknown>, string][] = [
   ["business.rsvp_approval_requested", { eventId: EVENT, guestId: ITEM }, `/rsvp/${EVENT}/guests?guest=${ITEM}`],
   ["business.installment_failed", { eventId: EVENT, orderId: ORDER }, `/trip/${EVENT}/money?order=${ORDER}`],
   ["business.payout_paid", { brandId: BRAND, releaseId: ITEM, payoutId: "po_1" }, `/brand/${BRAND}/payments/${ITEM}`],
-  ["business.dispute_opened", { brandId: BRAND, disputeId: "dp_1" }, `/brand/${BRAND}/payments`],
+  // The conversation with Mingla about it: Stripe's id, Paystack's number, and the link each alert carries.
+  ["business.dispute_opened", { brandId: BRAND, disputeId: "dp_1", deepLink: "mingla-business://payments" }, "/support/dispute/dp_1"],
+  ["business.dispute_action_needed", { brandId: BRAND, disputeId: "7001", deepLink: "mingla-business://payments" }, "/support/dispute/7001"],
+  ["business.dispute_due_soon", { disputeId: "dp_1", deepLink: `mingla-business://brand/${BRAND}/payments` }, "/support/dispute/dp_1"],
+  ["business.dispute_won", { disputeId: "dp_1", deepLink: `mingla-business://brand/${BRAND}/payments` }, "/support/dispute/dp_1"],
+  ["business.dispute_lost", { disputeId: "7001", deepLink: `mingla-business://brand/${BRAND}/payments` }, "/support/dispute/7001"],
   ["business.discount_limit_80", { brandId: BRAND, discountId: ITEM }, `/brand/${BRAND}/discounts?focus=${ITEM}`],
   ["business.claim_decision", { brandId: BRAND, deepLink: `mingla-business://brand/${BRAND}/listing?venue=${VENUE}` }, `/brand/${BRAND}/listing?venue=${VENUE}`],
   ["business.brand_guest_message", { conversationId: CONV, messageId: MSG }, `/messages/${CONV}?focusMessageId=${MSG}`],
@@ -56,6 +62,8 @@ const rows: [string, Record<string, unknown>, string][] = [
   ["business.brand_invite_pending", { invitationId: ITEM }, `/pending-brand-invite?invitationId=${ITEM}`],
   ["business.new_review", { venueId: VENUE }, `/venue/${VENUE}?module=reviews`],
   ["business.partner_transfer_completed", {}, "/partner/earnings"],
+  ["business.door_duty", { eventId: EVENT, eventKind: "event", deepLink: `mingla-business://event/${EVENT}` }, `/event/${EVENT}/scanner`],
+  ["business.door_duty", { eventId: EVENT, eventKind: "rsvp" }, `/rsvp/${EVENT}/scanner`],
 ];
 
 describe("resolvePushOpen", () => {
@@ -74,6 +82,15 @@ describe("resolvePushOpen", () => {
       ["brandId", "eventId", "orderId", "venueId", "conversationId", "releaseId", "discountId"].map((key) => [key, "../x?y=1"]),
     );
     expect(resolvePushOpen({ type, ...junk }).target).not.toContain("..");
+  });
+
+  // I-4931-DISPUTE-OPENS-MESSAGE-MINGLA (#4931): Every host dispute alert, row or push, opens that dispute's conversation with Mingla.
+  test("a dispute with no id, or one that is not an id, opens Message Mingla and switches no brand", () => {
+    for (const disputeId of [undefined, "", "../x", 7]) {
+      const plan = resolvePushOpen({ type: "business.dispute_opened", brandId: BRAND, disputeId } as never);
+      expect(plan.target).toBe("/account/support?tab=support&mode=person");
+      expect(plan.needsBrand).toBe(false);
+    }
   });
 
   test("old link shapes keep working, including the new creator and referral links", () => {
@@ -169,6 +186,13 @@ describe("openPushData", () => {
   test("floor staff still reach their venue's till", async () => {
     deps.isOnBrand = async () => false;
     await expect(openPushData({ type: "business.venue_order_ready", brandId: BRAND, venueId: VENUE }, deps)).resolves.toBe("opened");
+  });
+
+  test("door staff reach the scanner of their event, and nothing else of it", async () => {
+    deps.isOnBrand = async () => false;
+    await expect(openPushData({ type: "business.door_duty", brandId: BRAND, eventId: EVENT }, deps)).resolves.toBe("opened");
+    expect(log.at(-1)).toBe(`push /event/${EVENT}/scanner`);
+    await expect(openPushData({ ...paid, deepLink: undefined }, deps)).resolves.toBe("not_on_team");
   });
 
   test("a deleted item gets a plain message and Home", async () => {

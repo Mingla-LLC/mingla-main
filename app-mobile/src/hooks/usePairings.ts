@@ -20,7 +20,6 @@ import { customHolidayKeys } from "./useCustomHolidays";
 import { logAppsFlyerEvent } from "../services/appsFlyerService";
 import { mixpanelService } from "../services/mixpanelService";
 import { useAppStore } from "../store/appStore";
-import { trackedInvoke } from "../services/supabase";
 import { settleNotificationByEntity } from "./useNotifications";
 import { circleKeys } from "./queryKeys";
 
@@ -268,25 +267,11 @@ export function useAcceptPairRequest() {
         }
       }
     },
-    onSuccess: async (data, requestId) => {
+    onSuccess: async (_data, requestId) => {
       logAppsFlyerEvent('pair_request_accepted', {});
       mixpanelService.trackPairRequestAccepted({});
       mixpanelService.registerSuperProperties({ is_paired: true });
       mixpanelService.setUserProperties({ is_paired: true });
-      // Fire-and-forget notification to the sender
-      if (userId && data?.pairedWithUserId) {
-        try {
-          await trackedInvoke('send-pair-accepted-notification', {
-            body: {
-              accepterId: userId,
-              senderId: data.pairedWithUserId,
-              requestId,
-            },
-          });
-        } catch (err) {
-          console.warn('[usePairings] pair accepted notification failed:', err);
-        }
-      }
       // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
       if (userId) {
         settleNotificationByEntity(userId, queryClient, {

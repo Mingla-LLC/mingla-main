@@ -1,5 +1,5 @@
 -- issue #4931: the words of the alerts the database starts itself, before and after they moved into
--- push_alerts (20290321004931, 20290321014931). The list below was recorded by running each function's
+-- push_alerts (20290325014931, 20290325024931). The list below was recorded by running each function's
 -- own old expression on these details. The rows the functions really queue are checked by
 -- issue_4931_host_moments, issue_4931_guest_moments and issue_4931_chat_moments.
 -- Run after the full chain on PostgreSQL 17, as supabase_admin.
@@ -21,7 +21,7 @@ INSERT INTO said VALUES
   ('business.campaign_paused', 'paused', E'{"campaign": "\\"Detty\\""}', 'Your campaign is paused', '"Detty" is waiting while email from your brand is checked.'),
   ('business.campaign_paused', 'stopped', E'{"campaign": "\\"Detty\\""}', 'Your campaign was stopped', '"Detty" was stopped before it finished sending.'),
   ('business.daily_count', 'all', '{"brand": "Harmattan Club", "counts": "4 new followers, 2 form answers and 1 waitlist sign-up"}', 'New at Harmattan Club', '4 new followers, 2 form answers and 1 waitlist sign-up in the last day.'),
-  ('business.dispute_due_soon', 'all', '{"time": "Mon 28 Dec, 5:00 PM", "amount": "₦25,000"}', 'Dispute reply due soon', 'Reply about the ₦25,000 payment by Mon 28 Dec, 5:00 PM, or it may go back to the buyer.'),
+  ('business.dispute_due_soon', 'all', '{"time": "Mon 28 Dec, 5:00 PM", "amount": "₦25,000"}', 'Dispute reply due soon', 'Send us your proof for the ₦25,000 payment before Mon 28 Dec, 5:00 PM, or the money may go back to the buyer.'),
   ('business.dispute_lost', 'all', '{"amount": "₦25,000"}', 'You lost a dispute', 'The ₦25,000 payment goes back to the buyer.'),
   ('business.dispute_won', 'all', '{"amount": "₦25,000"}', 'You won a dispute', 'The ₦25,000 payment was decided in your favour.'),
   ('business.door_duty', 'all', '{"doors": "8:00 PM", "event": "Lantern Night", "today or tonight": "tonight"}', 'You''re on the door tonight', 'Lantern Night. Doors at 8:00 PM.'),

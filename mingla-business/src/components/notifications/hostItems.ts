@@ -37,6 +37,9 @@ export const NEEDS_YOU_KINDS: ReadonlySet<string> = new Set([
   "business.gig.video_ready",
 ]);
 
+/** Of those, the ones the server has no record to tell by: these go by whether they were read. */
+const UNTOLD_KINDS: ReadonlySet<string> = new Set(["business.door_tap_not_completed", "business.site_admin_requested"]);
+
 export type GroupKey = "needs" | "today" | "yesterday" | "week" | "earlier";
 export const GROUP_LABEL: Record<GroupKey, string> = {
   needs: "Needs you",
@@ -56,7 +59,7 @@ export interface HostItem {
   title: string;
   line: string | null;
   unread: boolean;
-  /** In the "Needs you" group: its button shows while the row is closed. */
+  /** In the "Needs you" group, or not known to be dealt with: its button shows while the row is closed. */
   needsYou?: boolean;
 }
 
@@ -133,19 +136,35 @@ function groupItem(kind: "news" | "team", rows: readonly Row[]): HostItem {
   };
 }
 
+/** Row ids: still waiting for the host, and dealt with before it was read. In neither: the server cannot tell. */
+export interface Waiting {
+  /** False while the server has not answered this person even once. Then the two lists say nothing. */
+  known: boolean;
+  open: ReadonlySet<string>;
+  done: ReadonlySet<string>;
+}
+
+/** It may still wait, and only the server can say. */
+export const unsure = (row: Row, waiting: Waiting): boolean =>
+  !waiting.known && NEEDS_YOU_KINDS.has(row.type) && !UNTOLD_KINDS.has(row.type);
+
 export function buildSections(input: {
   rows: readonly Row[];
   news: readonly Row[];
   team: readonly Row[];
-  /** Rows that needed the host when this visit began: opening one does not move it. */
+  /** What the server says of the thing behind a row. */
+  waiting: Waiting;
+  /** Rows it cannot tell about that were unread when this visit began: opening one does not move it. */
   kept: ReadonlySet<string>;
   brandName: string | null;
   brandId: string | null;
   now: Date;
 }): HostSection[] {
-  const { rows, kept, now } = input;
+  const { rows, waiting, kept, now } = input;
+  // Read is not done: a row leaves when its thing is dealt with. Only where nothing can tell does reading it do.
   const needs = (row: Row): boolean =>
-    NEEDS_YOU_KINDS.has(row.type) && (row.read_at === null || kept.has(row.id));
+    NEEDS_YOU_KINDS.has(row.type) && !unsure(row, waiting) &&
+    (waiting.open.has(row.id) || (!waiting.done.has(row.id) && (row.read_at === null || kept.has(row.id))));
 
   const repeats = new Map<string, Row[]>();
   for (const row of rows) {
@@ -160,7 +179,7 @@ export function buildSections(input: {
     const key = stackKey(row);
     const same = key ? repeats.get(key) ?? [] : [];
     if (key === null || same.length < STACK_FROM) {
-      items.push(oneRow(row));
+      items.push(unsure(row, waiting) ? { ...oneRow(row), needsYou: true } : oneRow(row));
     } else if (!stacked.has(key)) {
       stacked.add(key);
       const event = text(row.data?.eventTitle) || text(row.data?.event_title);

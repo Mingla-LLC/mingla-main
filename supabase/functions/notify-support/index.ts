@@ -14,7 +14,7 @@
  *                          everyone, push for the available roster and the
  *                          assignee). If that enqueue cannot run (no message id
  *                          from an older caller, or a database error), the old
- *                          push to the assignee + available roster
+ *                          push to the assignee + available roster, same kind
  *                          (issue_3988_support_alert_recipients) still goes out.
  *
  * All pushes are app:"business" via the `business.` prefix → notify-dispatch's
@@ -30,6 +30,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { dispatchNotification } from "../_shared/stripeEdgeAuth.ts";
 import { SUPPORT_HOST_FACING_AGENT } from "../_shared/supportHostFacing.ts";
 import { availableStaffIds } from "./alertRecipients.ts";
+import { readTicket } from "./readTicket.ts";
+import { alertBrandId, alertKind } from "./alertBrand.ts";
 import { enqueueReplyAlerts } from "./replyAlerts.ts";
 import { say } from "../_shared/push/words.ts";
 
@@ -83,22 +85,22 @@ serve(async (req) => {
     if (event === "new_ticket") {
       return json({ error: "new_ticket_owned_by_create_support_ticket" }, 409);
     }
+    // #4931: the queue run asks this before the first money ticket is made (dispute_ticket_gate).
+    if (event === "money_tickets") return json({ ok: true, money_tickets: "database" });
     if (!ticketId || event !== "message") {
       return json({ error: "bad_request" }, 400);
     }
 
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-    const { data: ticket, error: tErr } = await admin
-      .from("support_tickets")
-      .select("id, subject, requester_user_id, requester_segment, assigned_staff_id, brand_id, visibility")
-      .eq("id", ticketId)
-      .maybeSingle();
-    if (tErr) return json({ error: tErr.message }, 500);
+    const { ticket, error: tErr } = await readTicket(admin, ticketId);
+    if (tErr) {
+      console.error("[notify-support] nobody was told of this message: its ticket could not be read", { ticket_id: ticketId, error: tErr });
+      return json({ error: tErr }, 503);
+    }
     if (!ticket) return json({ error: "ticket_not_found" }, 404);
 
     const sender = body?.senderUserId ?? null;
     const recipients = new Set<string>();
-    const type = "business.support_message";
 
     // #4382 — an internal ticket tells no customer anything.
     if (body?.senderIsStaff === true && ticket.visibility === "internal") {
@@ -109,6 +111,12 @@ serve(async (req) => {
     // land in the Host app they may not have.
     if (body?.senderIsStaff === true && ticket.requester_segment === "explorer") {
       return json({ ok: true, event, ticket_id: ticketId, dispatched: 0, routed: "explorer.support_reply" });
+    }
+
+    // #4931: about the brand's money. money_ticket_reply_v1 put this alert in the queue together with the
+    // message, for those who may see the brand's payments. The queue tries it again and shows a failure.
+    if (body?.senderIsStaff === true && ticket.money_only === true) {
+      return json({ ok: true, event, ticket_id: ticketId, dispatched: 0, routed: "queue" });
     }
 
     if (body?.senderIsStaff === true) {
@@ -157,16 +165,17 @@ serve(async (req) => {
     const subject = typeof ticket.subject === "string"
       ? ticket.subject
       : "your request";
-    const said = body?.senderIsStaff === true
+    const type = alertKind(body?.senderIsStaff === true);
+    const said = type === "business.support_message"
       ? say(type, "staff", { name: supportSender, subject })
-      : say(type, "plain", { subject });
+      : say(type, "reply", { subject });
 
     let dispatched = 0;
     for (const userId of recipients) {
       try {
         await dispatchNotification({
           userId,
-          brandId: (ticket.brand_id as string | null) ?? null,
+          brandId: alertBrandId(ticket, body?.senderIsStaff === true),
           type,
           ...said,
           // IDs only — no message content in the payload (PII boundary).

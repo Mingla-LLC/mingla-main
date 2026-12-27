@@ -22,6 +22,10 @@ export const rpcs: Record<string, (args: Row) => unknown> = {};
 export const calls: { fn: string; args: Row }[] = [];
 /** Tables that cannot be written to right now. */
 export const broken = new Set<string>();
+/** Tables whose trigger leaves the new row out, without an error. */
+export const leftOut = new Set<string>();
+/** What a table's trigger changes on a new row. */
+export const rewritten: Record<string, (row: Row) => void> = {};
 let route: "mingla" | "provider" = "mingla";
 
 export function reset(options: { route?: "mingla" | "provider"; language?: string } = {}) {
@@ -29,6 +33,8 @@ export function reset(options: { route?: "mingla" | "provider"; language?: strin
   queued.length = oldProvider.length = calls.length = mails.length = 0;
   mail.down = mail.lost = false;
   broken.clear();
+  leftOut.clear();
+  for (const table of Object.keys(rewritten)) delete rewritten[table];
   for (const table of Object.keys(db)) delete db[table];
   for (const name of Object.keys(rpcs)) delete rpcs[name];
   db.profiles = [SENDER, ANNA, BEN].map((person) => ({ id: person, preferred_language: options.language ?? "en" }));
@@ -83,10 +89,12 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
     return json(found);
   }
   if (Array.isArray(body)) for (const more of body.slice(1)) rows.push({ id: crypto.randomUUID(), ...more });
+  if (leftOut.has(name)) return one ? json({ code: "PGRST116", message: "no rows" }, 406) : json([], 201);
   const row: Row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(Array.isArray(body) ? body[0] : body) };
   if (row.idempotency_key && rows.some((r) => r.idempotency_key === row.idempotency_key && (name !== "notification_deliveries" || (r.channel === row.channel && !r.notification_id)))) {
     return json({ code: "23505", message: "duplicate key" }, 409);
   }
+  rewritten[name]?.(row);
   rows.push(row);
   return json(one ? row : [row], 201);
 }
@@ -121,7 +129,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       }
       return json({ route: "mingla", message_id: crypto.randomUUID(), phones: 1 });
     }
-    return json(rpc === "can_send" || rpc === "is_admin_user" || rpc.startsWith("mark_") ? true : null);
+    return json(rpc === "can_send" || rpc === "is_admin_user" || rpc === "money_alert_theirs_v1" || rpc.startsWith("mark_") ? true : null);
   }
   if (url.pathname.startsWith("/rest/v1/")) return table(url.pathname.slice(9), request, url, body);
   if (url.hostname === "api.onesignal.com") {

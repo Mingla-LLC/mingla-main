@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4931-STOP-LEAVES-OUT | issue #4931 | Stopping a push leaves out everyone it has not reached, including someone it was failing for at that moment, and Retry never brings them back.
 -- MINGLA-INVARIANT: I-4931-EMAIL-ONLY-WHEN-ASKED | issue #4931 | A push reaches a host by email only when the team asked for it and the host has not said no to announcements or updates.
--- issue #4931: pushes on Admin's Push page (20290321034931, 20290321044931).
+-- issue #4931: pushes on Admin's Push page (20290325044931, 20290325054931).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 \set ON_ERROR_STOP on
 SET client_min_messages = notice;

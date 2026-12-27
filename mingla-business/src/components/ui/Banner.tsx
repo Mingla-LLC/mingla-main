@@ -26,7 +26,11 @@ export interface BannerProps {
   tone: BannerTone;
   title: string;
   body?: string;
+  /** #4931: draws the title and body, when plain text will not do. */
+  words?: React.ReactNode;
   action?: BannerAction;
+  /** #4931: the least room the words need, a width or "100%". With less beside it, the button goes under them. */
+  wordsNeed?: ViewStyle["flexBasis"];
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -38,7 +42,7 @@ export const BANNER_TONE_BAR: Record<BannerTone, string> = {
   info: color.info,
 };
 
-export const Banner: React.FC<BannerProps> = ({ tone, title, body, action, testID, style }) => (
+export const Banner: React.FC<BannerProps> = ({ tone, title, body, words, action, wordsNeed, testID, style }) => (
   <Material
     kind="pane"
     radius={radius.md}
@@ -50,22 +54,28 @@ export const Banner: React.FC<BannerProps> = ({ tone, title, body, action, testI
       style={styles.row}
     >
       <View style={[styles.bar, { backgroundColor: BANNER_TONE_BAR[tone] }]} />
-      <View style={styles.text}>
-        <Text style={styles.title}>{title}</Text>
-        {body !== undefined && body.length > 0 ? <Text style={styles.body}>{body}</Text> : null}
+      <View style={[styles.content, wordsNeed !== undefined && styles.contentWraps]}>
+        <View style={[styles.text, wordsNeed !== undefined && { flexBasis: wordsNeed }]}>
+          {words ?? (
+            <>
+              <Text style={styles.title}>{title}</Text>
+              {body !== undefined && body.length > 0 ? <Text style={styles.body}>{body}</Text> : null}
+            </>
+          )}
+        </View>
+        {action !== undefined ? (
+          <Pressable
+            onPress={action.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={action.label}
+            hitSlop={8}
+            style={[styles.action, wordsNeed !== undefined && styles.actionFits]}
+            testID={action.testID}
+          >
+            <Text style={styles.actionLabel}>{action.label}</Text>
+          </Pressable>
+        ) : null}
       </View>
-      {action !== undefined ? (
-        <Pressable
-          onPress={action.onPress}
-          accessibilityRole="button"
-          accessibilityLabel={action.label}
-          hitSlop={8}
-          style={styles.action}
-          testID={action.testID}
-        >
-          <Text style={styles.actionLabel}>{action.label}</Text>
-        </Pressable>
-      ) : null}
     </View>
   </Material>
 );
@@ -85,6 +95,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.full,
     borderBottomRightRadius: radius.full,
   },
+  content: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space[3] },
+  contentWraps: { flexWrap: "wrap" },
   text: { flex: 1, minWidth: 0, gap: space[1] },
   title: { ...type.row, color: color.text1 },
   body: { ...type.small, color: color.text2 },
@@ -96,6 +108,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.fill.tile,
     flexShrink: 0,
   },
+  actionFits: { maxWidth: "100%" },
   actionLabel: { ...type.btnSm, color: color.text1 },
 });
 

@@ -8,11 +8,11 @@
  *
  * It measures; it does not lean on the system's shrink-to-fit, which web lacks.
  */
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle } from "react-native";
 
 import { space } from "../../constants/designSystem";
-import { balancedProps, balancedStyle } from "./balancedText";
+import { LARGE_TEXT, balancedProps, balancedStyle } from "./balancedText";
 
 export interface TitleSizes {
   /** The room between the buttons. */
@@ -29,10 +29,73 @@ export interface TitleSizes {
 export function fitTitle(sizes: Partial<TitleSizes>, fontScale: number): { ownLine: boolean; cap: number | null } {
   const { slot, full, title, word } = sizes;
   // Not measured yet: large text starts on its own line, so it does not jump.
-  const ownLine = slot === undefined || title === undefined ? fontScale >= 1.35 : title > slot;
+  const ownLine = slot === undefined || title === undefined ? fontScale >= LARGE_TEXT : title > slot;
   if (!ownLine || !full || !word) return { ownLine, cap: null };
   const most = Math.floor((full / word) * 100) / 100;
   return { ownLine, cap: fontScale > most ? most : null };
+}
+
+/** What a text measures, unseen: what `fitTitle` works from. */
+function useFit(): { sizes: Partial<TitleSizes>; measure: (name: keyof TitleSizes) => (event: LayoutChangeEvent) => void } {
+  const [sizes, setSizes] = useState<Partial<TitleSizes>>({});
+  const measure = useCallback(
+    (name: keyof TitleSizes) => (event: LayoutChangeEvent) => {
+      const width = Math.ceil(event.nativeEvent.layout.width);
+      setSizes((now) => (now[name] === width ? now : { ...now, [name]: width }));
+    },
+    [],
+  );
+  return { sizes, measure };
+}
+
+function Ruler({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <View
+      style={styles.ruler}
+      pointerEvents="none"
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View style={styles.long}>{children}</View>
+    </View>
+  );
+}
+
+const oneWordALine = (text: string): string => text.split(/\s+/).join("\n");
+
+/** A line that wraps between words and never inside one: its size stops at the largest that shows its longest word whole. */
+export function FitLine({ text, textStyle, onWord }: {
+  text: string;
+  textStyle: TextStyle & { fontSize: number };
+  /** The width of its longest word, before the reader's text size. */
+  onWord?: (width: number) => void;
+}): React.ReactElement {
+  const { fontScale } = useWindowDimensions();
+  const { sizes, measure } = useFit();
+  const { cap } = fitTitle({ ...sizes, slot: 0, title: 1 }, fontScale);
+  const size = textStyle.fontSize * (cap ?? 1);
+  const { word } = sizes;
+  useEffect(() => {
+    if (word !== undefined) onWord?.(word);
+  }, [onWord, word]);
+  return (
+    <View style={styles.line} onLayout={measure("full")}>
+      <Text
+        key={cap === null ? "natural" : "capped"}
+        allowFontScaling={cap === null}
+        {...balancedProps}
+        style={[textStyle, balancedStyle, cap !== null && { fontSize: size, lineHeight: Math.ceil(size * 1.35) }]}
+      >
+        {text}
+      </Text>
+      <Ruler>
+        <Text style={[textStyle, styles.natural]} allowFontScaling={false} onLayout={measure("word")} testID="fit-title-word">
+          {oneWordALine(text)}
+        </Text>
+      </Ruler>
+    </View>
+  );
 }
 
 export interface FitHeaderProps {
@@ -45,14 +108,7 @@ export interface FitHeaderProps {
 
 export function FitHeader({ title, titleStyle, align = "left", left, right }: FitHeaderProps): React.ReactElement {
   const { fontScale } = useWindowDimensions();
-  const [sizes, setSizes] = useState<Partial<TitleSizes>>({});
-  const measure = useCallback(
-    (name: keyof TitleSizes) => (event: LayoutChangeEvent) => {
-      const width = Math.ceil(event.nativeEvent.layout.width);
-      setSizes((now) => (now[name] === width ? now : { ...now, [name]: width }));
-    },
-    [],
-  );
+  const { sizes, measure } = useFit();
   const { ownLine, cap } = fitTitle(sizes, fontScale);
   const size = titleStyle.fontSize * (cap ?? 1);
   const shown = (
@@ -81,20 +137,12 @@ export function FitHeader({ title, titleStyle, align = "left", left, right }: Fi
         {right}
       </View>
       {ownLine ? shown : null}
-      <View
-        style={styles.ruler}
-        pointerEvents="none"
-        aria-hidden
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        <View style={styles.long}>
-          <Text style={[titleStyle, styles.natural]} onLayout={measure("title")} testID="fit-title-line">{title}</Text>
-          <Text style={[titleStyle, styles.natural]} allowFontScaling={false} onLayout={measure("word")} testID="fit-title-word">
-            {title.split(/\s+/).join("\n")}
-          </Text>
-        </View>
-      </View>
+      <Ruler>
+        <Text style={[titleStyle, styles.natural]} onLayout={measure("title")} testID="fit-title-line">{title}</Text>
+        <Text style={[titleStyle, styles.natural]} allowFontScaling={false} onLayout={measure("word")} testID="fit-title-word">
+          {oneWordALine(title)}
+        </Text>
+      </Ruler>
     </View>
   );
 }
@@ -107,4 +155,5 @@ const styles = StyleSheet.create({
   ruler: { position: "absolute", top: 0, left: 0, width: 1, height: 0, overflow: "hidden", opacity: 0 },
   long: { width: 4000, alignItems: "flex-start" },
   natural: { flex: 0 },
+  line: { alignSelf: "stretch" },
 });

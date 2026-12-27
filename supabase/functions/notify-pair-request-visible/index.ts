@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { say } from "../_shared/push/words.ts";
+import { mayAlertEachOther } from "../_shared/blockedPair.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,7 +16,8 @@ function jsonResponse(body: object, status = 200) {
   });
 }
 
-serve(async (req) => {
+// Exported so a test can send a real request through it.
+export const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -72,6 +74,13 @@ serve(async (req) => {
       return jsonResponse({ error: "Pair request is not pending/visible" }, 400);
     }
 
+    // Issue #4931: a block either way sends nothing. The answer is the same whatever happened.
+    if (!(await mayAlertEachOther(
+      adminClient, pairRequest.sender_id, pairRequest.receiver_id, "notify-pair-request-visible",
+    ))) {
+      return jsonResponse({ success: true, pairRequestId: pairRequest.id });
+    }
+
     // ── Fetch sender's profile ────────────────────────────────────────────
     const { data: senderProfile } = await adminClient
       .from("profiles")
@@ -103,6 +112,7 @@ serve(async (req) => {
             type: "pair_request",
             requestId: pairRequest.id,
             senderId: pairRequest.sender_id,
+            senderName,
           },
           actorId: pairRequest.sender_id,
           relatedId: pairRequest.id,
@@ -128,11 +138,9 @@ serve(async (req) => {
       console.warn("[notify-pair-request-visible] notify-dispatch call failed:", err);
     }
 
-    return jsonResponse({
-      success: true,
-      pushSent,
-      pairRequestId: pairRequest.id,
-    });
+    console.log("[notify-pair-request-visible] processed, push sent:", pushSent);
+
+    return jsonResponse({ success: true, pairRequestId: pairRequest.id });
   } catch (err: unknown) {
     console.error("[notify-pair-request-visible] Error:", err);
     return jsonResponse(
@@ -140,4 +148,6 @@ serve(async (req) => {
       500
     );
   }
-});
+};
+
+serve(handler);

@@ -18,7 +18,8 @@ const base = {
   senderRole: null,
   senderId: "host-1",
   requesterId: "host-1",
-  requesterName: "Bisi Martins",
+  shared: false,
+  hostNames: { "host-1": "Bisi Martins" } as Record<string, string>,
   staffMode: true,
   agentLabel: "Mingla Support",
 };
@@ -28,8 +29,8 @@ describe("P-6 the host's own messages are not labelled You", () => {
     expect(supportMessageSenderLabel(base)).toBe("Bisi Martins");
   });
   it("says The host when the name is not known", () => {
-    expect(supportMessageSenderLabel({ ...base, requesterName: null })).toBe("The host");
-    expect(supportMessageSenderLabel({ ...base, requesterName: "  " })).toBe("The host");
+    expect(supportMessageSenderLabel({ ...base, hostNames: {} })).toBe("The host");
+    expect(supportMessageSenderLabel({ ...base, hostNames: { "host-1": "  " } })).toBe("The host");
   });
   it("a teammate with no saved name is A teammate, never You", () => {
     expect(supportMessageSenderLabel({ ...base, senderId: "staff-9" })).toBe("A teammate");

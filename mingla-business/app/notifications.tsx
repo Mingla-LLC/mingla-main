@@ -10,9 +10,9 @@
  * I-21: operator-side route. Never imported by anon-tolerant buyer routes.
  */
 
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BusinessNotificationsScreen } from "../src/components/notifications/BusinessNotificationsScreen";
@@ -61,6 +61,16 @@ export default function NotificationsRoute(): React.ReactElement {
       await openPushData(pushDataOf(row), { ...pushOpenDeps(router), closeOnTop: () => {}, stay: true });
     },
     [router],
+  );
+  // Back from a row's screen, the host may have dealt with it. Opening the list asks by itself.
+  const recheck = useRef(inbox.recheck);
+  recheck.current = inbox.recheck;
+  const opened = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (opened.current) recheck.current();
+      opened.current = true;
+    }, []),
   );
   const { teammate } = inbox;
   const handleOpenTeam = useCallback(

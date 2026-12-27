@@ -69,6 +69,13 @@ export interface InboxRowInput {
   meanwhile?: () => Promise<void>;
 }
 
+/** The database says on the row what is true of the dispute now, whatever date the alert came with. The push says the same. */
+const AS_ON_ROW = new Set(["business.dispute_action_needed", "business.dispute_due_soon"]);
+function onRow(kind: string, row: unknown, said: { title: string; body: string }): { title: string; body: string } {
+  const { title, body } = (row ?? {}) as { title?: unknown; body?: unknown };
+  return AS_ON_ROW.has(kind) && typeof title === "string" && typeof body === "string" ? { title, body } : said;
+}
+
 export type InboxRow =
   | {
     ok: true;
@@ -93,7 +100,7 @@ export type InboxRow =
     reason: "private_link" | "collision" | "unavailable" | "unread" | "stopped" | "off" | "refused" | "settings" | "queued";
   };
 
-/** An answered request keeps its key under a new kind (20290320204931), so asking twice is a repeat. */
+/** An answered request keeps its key under a new kind (20290325004931), so asking twice is a repeat. */
 const SETTLED: Record<string, string> = {
   friend_request_received: "friend_request_settled",
   pair_request_received: "pair_request_settled",
@@ -199,7 +206,7 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
   return set.needs_words === true ? refuse("words_not_given") : rule;
 }
 
-// MINGLA-INVARIANT: I-4931-NEVER-LOST-NEVER-GUESSED | issue #4931 | An alert whose settings cannot be read is neither sent on a guess nor dropped: it waits in the queue under its own key, or the caller hears that it did not go.
+// I-4931-NEVER-LOST-NEVER-GUESSED (#4931): An alert whose settings cannot be read is neither sent on a guess nor dropped: it waits in the queue under its own key, or the caller hears that it did not go.
 /** Save this notification, or find the one already saved for the same key. */
 export async function saveInboxRow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {
   const saved = await saveNow(client, input);
@@ -268,7 +275,7 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
         return { ok: false, reason: "unavailable" };
       }
     }
-    return { ok: true, id, created: false, title: text.title, body: text.body, ...text.sounds };
+    return { ok: true, id, created: false, ...onRow(kind, row, { title: text.title, body: text.body }), ...text.sounds };
   };
 
   if (input.mayInsert) {
@@ -298,7 +305,7 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
     idempotency_key: key,
     expires_at: input.expiresAt ?? null,
     ...(input.suppressed ? { in_app_suppressed_at: new Date().toISOString() } : {}),
-  }).select?.("id").single();
+  }).select?.(AS_ON_ROW.has(kind) ? "id, title, body" : "id").single();
   if (saved?.error && (saved.error as { code?: unknown }).code === "23505") {
     const other = await find();
     if (other === "failed") return { ok: false, reason: "unread" };
@@ -309,5 +316,5 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
     console.error("[inbox] not saved", { kind, code: String((saved?.error as { code?: unknown } | null)?.code ?? "no_id") });
     return { ok: false, reason: "unavailable" };
   }
-  return { ok: true, id, created: true, title: text.title, body: text.body, ...text.sounds };
+  return { ok: true, id, created: true, ...onRow(kind, saved.data, { title: text.title, body: text.body }), ...text.sounds };
 }

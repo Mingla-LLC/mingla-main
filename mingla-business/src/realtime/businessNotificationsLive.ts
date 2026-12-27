@@ -14,7 +14,8 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { postHogService } from "../services/postHogService";
-import { type InboxRow, ledgerOf, patchRows, placeOf, putIn, takeOut } from "../utils/businessInbox";
+import { type InboxRow, ledgerOf, placeOf, putIn, takeOut } from "../utils/businessInbox";
+import { arrived, gone, patchRows } from "../utils/businessInboxLive";
 import {
   NOTIFICATIONS_LIVE_FLAG,
   acquireNotificationsLive,
@@ -29,6 +30,7 @@ interface BusinessNotification extends InboxRow {
 }
 
 export { notePostgresNotification, stopNotificationsLive } from "./notificationsLive";
+export { patchRows };
 
 const SELECT_COLUMNS =
   "id, user_id, brand_id, type, title, body, deep_link, read_at, deleted_at, in_app_suppressed_at, created_at, data, short_line, picture_url, stack";
@@ -132,7 +134,7 @@ export function upsertBusinessNotifications(
   if (rows.length === 0) return [];
   const userId = String(listKey[1]);
   const ledger = ledgerOf<BusinessNotification>(userId);
-  const shown = rows.map((row) => ledger.arrived(row)).filter((row): row is BusinessNotification => row !== null);
+  const shown = rows.map((row) => arrived(ledger, row)).filter((row): row is BusinessNotification => row !== null);
   const held = new Set((queryClient.getQueryData<readonly BusinessNotification[]>(listKey) ?? []).map((n) => n.id));
   const list = shown.filter((row) => placeOf(row) === "list");
   // A live row can come before the first read; the read that follows keeps it.
@@ -178,7 +180,7 @@ export function joinBusinessNotificationsLive({
     // An update changes a row that is held, or brings back one restored on another device.
     patch: (rows) => patchRows(queryClient, userId, rows),
     remove: (ids) => {
-      for (const id of ids) ledgerOf(userId).gone(id);
+      for (const id of ids) gone(ledgerOf(userId), id);
       takeOut(queryClient, userId, ids);
     },
     resync: () => {

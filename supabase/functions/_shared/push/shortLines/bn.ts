@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "আপনাকে মেসেজ পাঠিয়েছে",
   "Shared a card with you": "আপনার সঙ্গে কার্ড শেয়ার করেছে",
   "New messages in this chat": "এই চ্যাটে নতুন মেসেজ",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "ট্রিপের একটি পেমেন্ট বাদ পড়েছে",
   "A trip booking is at risk": "একটি ট্রিপ বুকিং ঝুঁকিতে",
   "Your share is in": "আপনার অংশ এসেছে",
+  "The brand has a new owner": "ব্র্যান্ডের নতুন মালিক এসেছে",
   "Most uses are gone": "বেশিরভাগ ব্যবহার শেষ",
   "This discount has ended": "এই ছাড় শেষ",
   "This discount needs attention": "এই ছাড়ে নজর দিন",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "কনটেন্ট দেখার জন্য তৈরি",
   "Your morning summary": "আপনার সকালের সারাংশ",
 };
+export default lines;

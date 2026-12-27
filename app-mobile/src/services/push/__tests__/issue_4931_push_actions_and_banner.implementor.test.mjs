@@ -6,6 +6,7 @@ import { runPushAction, isPushActionId } from '../pushActions.ts';
 import {
   CHAT_FOCUS_TTL_MS, currentOpenChat, reportOpenChat, requestChatFocus, shouldSuppressBanner, takeChatFocus,
 } from '../chatAttention.ts';
+import { isFinalRefusal, pairLimitOf } from '../../../utils/pairLimit.ts';
 import { closeOnTop, subscribeCloseOnTop } from '../closeOnTop.ts';
 
 function services(fail = false) {
@@ -39,6 +40,20 @@ test('a failure or a missing id is reported so the request opens', async () => {
   assert.equal((await runPushAction('accept', { type: 'pair_request_received' }, services())).status, 'failed');
   assert.equal((await runPushAction('accept', { type: 'weekly_digest' }, services())).status, 'unsupported');
   assert.equal(isPushActionId('open'), false);
+});
+
+test('a failed Accept says why: whose plan is full, or a no that stays no', async () => {
+  const s = services();
+  const full = Object.assign(new Error('pairing_limit_reached'), { limitedUserId: null });
+  s.acceptPair = async () => { throw full; };
+  assert.equal((await runPushAction('accept', { type: 'pair_request_received', requestId: 'x' }, s)).error, full);
+  assert.equal(pairLimitOf(full, 'me'), 'mine');
+  assert.equal(pairLimitOf(Object.assign(new Error('pairing_limit_reached'), { limitedUserId: 'me' }), 'me'), 'mine');
+  assert.equal(pairLimitOf(Object.assign(new Error('pairing_limit_reached'), { limitedUserId: 'ada' }), 'me'), 'theirs');
+  assert.equal(pairLimitOf(new Error('network'), 'me'), null);
+  assert.equal(isFinalRefusal(Object.assign(new Error('gone'), { code: 'P0001' })), true);
+  assert.equal(isFinalRefusal(Object.assign(new Error('busy'), { code: '57014' })), false);
+  assert.equal(isFinalRefusal(new Error('network')), false);
 });
 
 test('the banner is suppressed only for a message in the chat being read', () => {

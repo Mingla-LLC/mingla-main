@@ -1,6 +1,7 @@
 -- MINGLA-INVARIANT: I-5023-CITY-SHARED | issue #5023 | A city has one report, one scan a week and one check per date, however many hosts open it.
 -- MINGLA-INVARIANT: I-5023-CITY-PUBLIC-ONLY | issue #5023 | A report shows another host's listing only when the public can already find it, and never a hidden address.
 -- MINGLA-INVARIANT: I-5023-CITY-SPEND-STOP | issue #5023 | Every paid attempt reserves its cost first; nothing starts past the monthly cap, and date checks cannot use the Mondays' money.
+-- MINGLA-INVARIANT: I-5023-CITY-PROVEN | issue #5023 | A report shows an outside event only when Ticketmaster lists it or an opened page shows it.
 -- MINGLA-INVARIANT: I-5023-CITY-BRAND-GATE | issue #5023 | Only a brand's own team reads its report, and only through the functions.
 -- issue #5023: City report (20290320004023_issue_5023_city_report.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
@@ -95,10 +96,10 @@ UPDATE public.city_report_jobs SET run_after = now() + interval '1 day' WHERE re
 INSERT INTO jobs SELECT public.city_report_claim();
 SELECT pg_temp.ok((SELECT j ->> 'city' = 'Lagos' AND jsonb_array_length(j -> 'searches') = 14 AND (j ->> 'attempt')::int = 1 AND (j ->> 'window_end')::date - (j ->> 'window_start')::date BETWEEN 20 AND 27 FROM jobs), 'the scan is 14 searches over four weeks');
 SELECT pg_temp.ok(public.city_report_claim() IS NULL, 'a second worker finds nothing to do');
-SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 31000, 'the cost is held before any search');
-CREATE FUNCTION pg_temp.web(p_title text, p_day date, p_extra jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$ SELECT jsonb_build_object('title', p_title, 'venue', 'Eko Hotel', 'category', 'concert', 'starts_on', p_day, 'start_time', '20:00', 'price', 'From ₦10,000', 'confidence', 'one_source', 'big', true, 'links', jsonb_build_array(jsonb_build_object('name', 'Tix Africa', 'url', 'https://tix.africa/' || md5(p_title)))) || p_extra $f$;
+SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 54000, 'the cost is held before any search');
+CREATE FUNCTION pg_temp.web(p_title text, p_day date, p_extra jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$ SELECT jsonb_build_object('title', p_title, 'venue', 'Eko Hotel', 'category', 'concert', 'starts_on', p_day, 'start_time', '20:00', 'price', 'From ₦10,000', 'confidence', 'one_source', 'big', true, 'proof', 'page', 'links', jsonb_build_array(jsonb_build_object('name', 'Tix Africa', 'url', 'https://tix.africa/' || md5(p_title)))) || p_extra $f$;
 SELECT pg_temp.ok(public.city_report_finish((j ->> 'id')::uuid, 1, jsonb_build_array(pg_temp.web('Afro Nation Lagos', d), pg_temp.web('Lagoon Sessions Live', d), pg_temp.web('Our Own Party!', d), pg_temp.web('Bad link', d, '{"links":[{"name":"X","url":"javascript:alert(1)"}]}'),
-  pg_temp.web('Long exhibition', d - 1, jsonb_build_object('ends_on', d + 5, 'category', 'arts', 'start_time', null)), pg_temp.web('Too far', far)), 14500, 12) = 4, 'good events are kept; bad links and wrong dates are not') FROM jobs, t;
+  pg_temp.web('Long exhibition', d - 1, jsonb_build_object('ends_on', d + 5, 'category', 'arts', 'start_time', null)), pg_temp.web('Too far', far), pg_temp.web('Only in a search', d, '{"proof":null}')), 14500, 12) = 4, 'good events are kept; bad links, wrong dates and unproven ones are not') FROM jobs, t;
 SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 14500, 'then the real cost replaces it');
 TRUNCATE got; INSERT INTO got SELECT public.city_report_read(pg_temp.u(11), pg_temp.u(101));
 SELECT pg_temp.ok((SELECT string_agg(i ->> 'title', ',' ORDER BY i ->> 'title') = 'Afro Nation Lagos,Brunch list,Island tasting,Lagoon Sessions,Long exhibition,Name only' FROM got, jsonb_array_elements(r #> '{dates,0,events}') i), 'an outside copy of a Mingla event, or of your own, is dropped');
@@ -107,7 +108,7 @@ SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM got, jsonb_array_elements(r #> '{dat
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.city_report_jobs WHERE state = 'done' AND candidates IS NOT NULL), 'search results are not kept');
 
 SELECT pg_temp.ok((SELECT r ->> 'state' = 'over' AND r -> 'dates' = '[]' FROM (SELECT public.city_report_read(pg_temp.u(11), pg_temp.u(117)) r) x), 'a past night with nothing around it just closes');
-INSERT INTO public.city_report_events (report_id, title, title_norm, category, starts_on, ends_on, start_time, confidence, links) SELECT l.id, 'Last month''s show', 'last month s show', 'concert', t.d - 30, t.d - 30, '20:00', 'confirmed', '[{"name":"Tix Africa","url":"https://tix.africa/last"}]' FROM lagos l, t;
+INSERT INTO public.city_report_events (report_id, title, title_norm, category, starts_on, ends_on, start_time, confidence, proof, links) SELECT l.id, 'Last month''s show', 'last month s show', 'concert', t.d - 30, t.d - 30, '20:00', 'confirmed', 'page', '[{"name":"Tix Africa","url":"https://tix.africa/last"}]' FROM lagos l, t;
 SELECT pg_temp.ok((SELECT r ->> 'state' = 'over' AND jsonb_array_length(r -> 'dates') = 1 AND r #>> '{dates,0,events,0,title}' = 'Last month''s show' AND r #>> '{dates,0,start_time}' = '21:00' FROM (SELECT public.city_report_read(pg_temp.u(11), pg_temp.u(117)) r) x), 'a past night keeps what was on');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.city_report_jobs j, t WHERE j.target_date < t.d - 20), 'and never pays to look back');
 DELETE FROM public.city_report_events WHERE title LIKE 'Last month%';
@@ -145,7 +146,7 @@ SELECT pg_temp.ok(public.city_report_claim() IS NULL OR (SELECT public.city_repo
 SELECT pg_temp.ok((SELECT r #>> '{dates,0,coverage}' = 'budget_limit' AND r ->> 'budget_resets_on' IS NOT NULL FROM (SELECT public.city_report_read(pg_temp.u(11), NULL, NULL, '{"city":"Lagos","country_code":"NG","lat":6.45,"lng":3.4}', ARRAY[(SELECT far + 40 FROM t)]) r) x), 'and the host is told when it resets');
 SELECT pg_temp.ok(pg_temp.denied('UPDATE public.city_report_settings SET monthly_cap_microusd = 10000001', '23514'), 'ten dollars is the most it can be');
 UPDATE public.city_report_settings SET monthly_cap_microusd = 10000000;
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 18000 FROM public.city_reports WHERE state = 'active') AND public.city_report_monday_money('2026-12-28 12:00+00') = 0, 'the remaining Mondays are kept back');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 22500 FROM public.city_reports WHERE state = 'active') AND public.city_report_monday_money('2026-12-28 12:00+00') = 0, 'the remaining Mondays are kept back');
 UPDATE public.city_report_settings SET monthly_cap_microusd = public.city_report_spent('2026-12-01') + public.city_report_monday_money('2026-12-01 12:00+00') + 7999;
 SELECT pg_temp.ok(NOT public.city_report_can_afford('date', '2026-12-01 12:00+00') AND public.city_report_can_afford('weekly', '2026-12-01 12:00+00'), 'a date check cannot take a Monday''s money');
 UPDATE public.city_report_settings SET monthly_cap_microusd = 10000000;
@@ -161,7 +162,7 @@ UPDATE public.city_report_jobs SET lease_until = now() - interval '1 minute' WHE
 SELECT public.city_report_tick();
 SELECT pg_temp.ok((SELECT state = 'queued' AND error = 'worker_stopped' FROM public.city_report_jobs WHERE report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham') ORDER BY week_start DESC LIMIT 1), 'a worker that died gives the job back');
 SELECT pg_temp.ok((SELECT string_agg(public.city_report_fail((j ->> 'id')::uuid, 3, 'x'), '') = 'failed' FROM (SELECT public.city_report_claim() j) x), 'the third failure stops until next week');
-SELECT pg_temp.ok((SELECT count(*) = 3 AND sum(COALESCE(actual_microusd, reserved_microusd)) = 65000 FROM public.city_report_spend s JOIN public.city_report_jobs j ON j.id = s.job_id WHERE j.report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham')), 'every try is on the books');
+SELECT pg_temp.ok((SELECT count(*) = 3 AND sum(COALESCE(actual_microusd, reserved_microusd)) = 111000 FROM public.city_report_spend s JOIN public.city_report_jobs j ON j.id = s.job_id WHERE j.report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham')), 'every try is on the books');
 
 -- 10. Next Monday, and cities nobody needs
 SELECT public.city_report_tick(now() + interval '7 days');
@@ -201,7 +202,7 @@ SELECT pg_temp.ok(public.city_report_claim() IS NULL, 'a scan for a week that ha
 SELECT public.city_report_tick();
 SELECT pg_temp.ok((SELECT bool_or(state = 'failed' AND error = 'too_late') FROM public.city_report_jobs WHERE report_id = (SELECT id FROM lagos)), 'it is closed instead');
 DELETE FROM public.city_report_jobs WHERE kind = 'weekly'; INSERT INTO public.city_report_jobs (report_id, kind, week_start) SELECT id, 'weekly', '2026-12-28' FROM lagos;
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-28 12:00+00') = 31000, 'a Monday scan still to run keeps its money on the Monday itself');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-28 12:00+00') = 54000, 'a Monday scan still to run keeps its money on the Monday itself');
 
 -- 13. One event, one row; two events, two rows
 CREATE FUNCTION pg_temp.same(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$ SELECT public.city_report_same(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) $f$;
@@ -209,6 +210,80 @@ SELECT pg_temp.ok(NOT pg_temp.same('New Year Eve Boat Party', 'Marina Jetty', NU
 SELECT pg_temp.ok(NOT pg_temp.same('Detty December Day 1', 'Eko Hotel', NULL, 'Detty December Day 2', 'Eko Hotel', NULL), 'day 1 is not day 2');
 SELECT pg_temp.ok(NOT pg_temp.same('Sunset Rooftop Session', NULL, '14:00', 'Sunset Rooftop Sessions', NULL, '22:00'), 'afternoon is not night');
 SELECT pg_temp.ok(pg_temp.same('Flytime Fest 2026', 'Eko Hotel', '19:00', 'Flytime Fest', 'Eko Hotel & Suites, Victoria Island', '20:00'), 'a year or a fuller address is still the same event');
+
+-- A longer name for the same night at the same place, as London and New York showed on 25 Dec 2026.
+SAVEPOINT names;
+CREATE FUNCTION pg_temp.one(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$
+  SELECT public.city_report_repeat(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) AND public.city_report_repeat(public.city_report_norm(b), vb, tb, public.city_report_norm(a), va, ta) $f$;
+SELECT pg_temp.ok(pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' is ' || b) FROM (VALUES
+  ('ABBA Voyage', 'ABBA Arena', '19:45', 'ABBA Voyage Saturday 2nd January 2027 Evening', 'ABBA Arena', '19:45'), ('Phish New Year''s Run', 'Madison Square Garden', NULL, 'Phish', 'Madison Square Garden, New York', NULL),
+  ('Live Music', 'Between the Bridges', '20:30', 'Live Music at Between the Bridges', 'Between the Bridges', '20:30'), ('Kathleen Madigan', 'The Parker', '19:30', 'KATHLEEN MADIGAN: FLYING CATS TOUR', 'Wells Hall at The Parker', '19:30'),
+  ('Predators at Hurricanes', 'Lenovo Center', '19:00', 'Carolina Hurricanes vs. Nashville Predators', 'Lenovo Center', '19:00'), ('FISHER', 'Echostage', NULL, 'Echostage New Year''s Week Run: FISHER', 'Echostage', '21:00'),
+  ('white girl wasted', NULL, NULL, 'white girl wasted with constance', NULL, NULL), ('Tig Notaro', 'DPAC', '20:00', 'Tig Notaro: Out Of Nowhere', 'Durham Performing Arts Center DPAC', '20:00')) x(a, va, ta, b, vb, tb);
+SELECT pg_temp.ok(NOT pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' is not ' || b) FROM (VALUES
+  ('ABBA Voyage', 'ABBA Arena', '19:45', 'ABBA Voyage Matinee', 'ABBA Arena', '15:00'), ('Live Music', NULL, '20:00', 'Live Music at Stanley''s', 'Stanley''s', '20:00'), ('Live Music', 'The Hanbury', '20:00', 'Live Music Night', 'Jazz Cafe', '20:00'),
+  ('Art', 'The Hall', '20:00', 'Artful Evening', 'The Hall', '20:00'), ('New Year''s Eve with Ocean', 'Goodnights', '21:30', 'New Year''s Eve with Katherine', 'Goodnights', '22:00'), ('West Ham v Swansea', 'London Stadium', '15:00', 'West Ham v Norwich', 'London Stadium', '15:00'),
+  ('Polar Bear Plunge', 'Golden Gardens', '10:00', 'Polar Bear Plunge Tacoma', 'Point Defiance Marina', '10:00'), ('Candlelight: Queen', 'St James', '18:00', 'Candlelight: Coldplay', 'St James', '18:30'), ('Hamilton', NULL, NULL, 'Hamilton Jazz Trio', 'Ronnie Scott''s', NULL)) x(a, va, ta, b, vb, tb);
+INSERT INTO public.city_report_jobs (id, report_id, kind, week_start, state, attempts) SELECT pg_temp.u(901), id, 'manual', (SELECT d FROM t), 'running', 1 FROM lagos;
+SELECT pg_temp.ok(public.city_report_finish(pg_temp.u(901), 1, jsonb_build_array(pg_temp.web('Asha Bell', d), pg_temp.web('Asha Bell Live in Concert', d, '{"links":[{"name":"Eventbrite","url":"https://www.eventbrite.com/e/asha"}]}')), 20000, 0) = 1, 'the two halves of a scan add one event, counted once') FROM t;
+SELECT pg_temp.ok((SELECT count(*) = 1 AND min(title) = 'Asha Bell' AND min(confidence) = 'confirmed' AND min(jsonb_array_length(links)) = 2 FROM public.city_report_events WHERE title LIKE 'Asha Bell%'), 'and two sites, one from each half, confirm it');
+ROLLBACK TO SAVEPOINT names;
+SELECT pg_temp.ok(NOT has_function_privilege('authenticated', 'public.city_report_repeat(text, text, time, text, text, time)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.city_report_finish(uuid, integer, jsonb, bigint, integer, jsonb, timestamptz, boolean)', 'EXECUTE'), 'only the scanner may use them');
+
+-- 13b. Seen at its source, or not shown
+SAVEPOINT proof;
+DELETE FROM public.city_report_events;
+CREATE FUNCTION pg_temp.scan(k int, p_events jsonb, p_at timestamptz DEFAULT now(), p_listed boolean DEFAULT false) RETURNS integer LANGUAGE plpgsql AS $f$
+BEGIN
+  UPDATE public.city_report_jobs SET state = 'done' WHERE report_id = (SELECT id FROM lagos);
+  INSERT INTO public.city_report_jobs (id, report_id, kind, week_start, state, attempts) SELECT pg_temp.u(k), id, 'manual', (SELECT d FROM t), 'running', 1 FROM lagos;
+  RETURN public.city_report_finish(pg_temp.u(k), 1, p_events, 20000, 0, '[]', p_at, p_listed);
+END $f$;
+CREATE FUNCTION pg_temp.tm(p_title text, p_day date, p_extra jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$ SELECT pg_temp.web(p_title, p_day, jsonb_build_object('proof', 'ticketmaster', 'confidence', 'confirmed', 'links', jsonb_build_array(jsonb_build_object('name', 'Ticketmaster', 'url', 'https://www.ticketmaster.com/' || md5(p_title || p_day)))) || p_extra) $f$;
+CREATE FUNCTION pg_temp.shown() RETURNS text LANGUAGE sql AS $f$ SELECT string_agg(title || ' ' || starts_on - (SELECT d FROM t) || CASE WHEN ends_on > starts_on THEN '>' || ends_on - (SELECT d FROM t) ELSE '' END, ', ' ORDER BY starts_on, title) FROM public.city_report_events WHERE proof IS NOT NULL $f$;
+INSERT INTO public.city_report_events (report_id, title, title_norm, category, starts_on, ends_on, start_time, confidence, links, first_seen_at) SELECT l.id, x.n, public.city_report_norm(x.n), 'concert', t.d, t.d, '20:00', 'one_source', '[{"name":"Tix Africa","url":"https://tix.africa/old"}]', now() - interval '20 days' FROM lagos l, t, unnest(ARRAY['Seattle Lights', 'Asha Bell']) x(n);
+SELECT pg_temp.ok(NOT public.city_report_night((SELECT id FROM lagos), d, pg_temp.u(11), NULL, now())::text ~ 'Seattle|Asha', 'what was saved from a search alone is not shown') FROM t;
+SELECT pg_temp.be(pg_temp.u(3));
+SELECT pg_temp.ok((SELECT (c ->> 'events')::int = 0 FROM jsonb_array_elements(public.admin_city_report_overview() -> 'cities') c WHERE c ->> 'name' = 'Lagos'), 'nor counted for Admin');
+SELECT pg_temp.be(pg_temp.u(1));
+SELECT pg_temp.ok(pg_temp.scan(910, jsonb_build_array(pg_temp.web('Asha Bell', d), pg_temp.tm('Tunde Cole', d + 1), pg_temp.tm('Tunde Cole', d + 2))) = 3 AND pg_temp.shown() = 'Asha Bell 0, Tunde Cole 1, Tunde Cole 2', 'a page or Ticketmaster proves an event, night by night') FROM t;
+SELECT pg_temp.ok((SELECT count(*) = 2 FROM public.city_report_events e, t WHERE e.starts_on = t.d) AND (SELECT count(*) = 1 FROM public.city_report_events WHERE title = 'Seattle Lights' AND proof IS NULL), 'a proven event takes its old row; the rest are kept, not deleted');
+-- Runs
+SELECT pg_temp.scan(911, jsonb_build_array(pg_temp.web('Winter Wonders', d + 1, jsonb_build_object('ends_on', d + 9, 'start_time', null)))) FROM t;
+SELECT pg_temp.scan(912, jsonb_build_array(pg_temp.web('Winter Wonders', d + 4, jsonb_build_object('ends_on', d + 9, 'start_time', null)), pg_temp.web('The Winter Wonders 2026', d + 6), pg_temp.tm('Winter Wonders', d + 7))) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%Winter Wonders 1>9%' AND pg_temp.shown() NOT LIKE '%The Winter%', 'a run found again from a later day is one run, and its nights are inside it');
+SELECT pg_temp.scan(913, jsonb_build_array(pg_temp.web('Tunde Cole', d, jsonb_build_object('ends_on', d + 3)))) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() = 'Asha Bell 0, Tunde Cole 0>3, Winter Wonders 1>9', 'nights saved before their run was known join it');
+-- Two events may share a name and a first day by the time a run is moved back.
+SELECT pg_temp.scan(914, jsonb_build_array(pg_temp.web('Night Fair', d + 5, jsonb_build_object('venue', 'Muri Okunola Park', 'ends_on', d + 9)), pg_temp.web('Night Fair', d + 2, '{"venue":"Freedom Park"}'), pg_temp.web('Night Fair Lagos', d + 2, jsonb_build_object('venue', 'Muri Okunola Park', 'ends_on', d + 9)))) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%Night Fair 2%Night Fair 5>9', 'and never break a save');
+-- What Ticketmaster stops listing
+SELECT pg_temp.scan(915, jsonb_build_array(pg_temp.tm('Moved Show', d + 11), pg_temp.tm('Kept Show', d + 11), pg_temp.web('Page Show', d + 11), pg_temp.tm('Off Show', d + 12)), now(), true) FROM t;
+SELECT pg_temp.scan(916, jsonb_build_array(pg_temp.tm('Kept Show', d + 11)), now() + interval '1 minute', false) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%Moved Show%', 'a scan that could not read Ticketmaster takes nothing away');
+SELECT pg_temp.scan(917, jsonb_build_array(pg_temp.tm('Kept Show', d + 11), pg_temp.tm('Off Show', d + 12), pg_temp.tm('Off Show', d + 12, '{"cancelled":true}')), now() + interval '2 minutes', true) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%Kept Show 11, Page Show 11' AND pg_temp.shown() NOT LIKE '%Moved%', 'one that could takes out what moved or was cancelled, and leaves what a page showed');
+SELECT pg_temp.scan(920, jsonb_build_array(pg_temp.tm('The Nutcracker', d + 13, '{"cancelled":true,"venue":"Kennedy Center"}'), pg_temp.tm('The Nutcracker', d + 13, '{"venue":"Warner Theatre"}'), pg_temp.web('Harbour Nights', d + 14, jsonb_build_object('ends_on', d + 18)),
+  pg_temp.web('Harbour Nights with Asha Bell', d + 15), pg_temp.tm('Harbour Nights', d + 16), pg_temp.tm('Harbour Nights', d + 17, '{"venue":"Warner Theatre"}'))) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%The Nutcracker 13, Harbour Nights 14>18, Harbour Nights with Asha Bell 15, Harbour Nights 17%' AND pg_temp.shown() NOT LIKE '%Harbour Nights 16%', 'a cancelled show takes out only its own place; a run takes in only its own nights');
+SELECT pg_temp.scan(921, jsonb_build_array(pg_temp.tm('The Nutcracker', d + 13, '{"cancelled":true,"venue":"Kennedy Center"}'))) FROM t;
+SELECT pg_temp.ok(pg_temp.shown() LIKE '%The Nutcracker 13%', 'also when the live one was saved by an earlier scan');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT pg_temp.scan(922, jsonb_build_array(pg_temp.web(''Old Way'', %L::date) - ''proof''))', d), '22023'), 'the scanner before this one cannot empty a report') FROM t;
+-- One date: the show at half past midnight is that evening's, and stays when the date is checked.
+UPDATE public.city_report_jobs SET state = 'done' WHERE report_id = (SELECT id FROM lagos);
+INSERT INTO public.city_report_jobs (id, report_id, kind, target_date, state, attempts) SELECT pg_temp.u(923), id, 'date', (SELECT far + 90 FROM t), 'running', 1 FROM lagos;
+SELECT pg_temp.ok(public.city_report_finish(pg_temp.u(923), 1, jsonb_build_array(pg_temp.tm('Late Set', far + 91, '{"start_time":"00:30"}'), pg_temp.tm('Next Evening', far + 91)), 2600, 2, NULL, now(), true) = 1, 'a date takes in only its own night') FROM t;
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.city_report_events WHERE title = 'Late Set' AND starts_on = far + 90 AND proof IS NOT NULL), 'a night ends at 3 AM') FROM t;
+SELECT public.city_report_hide_item(pg_temp.u(11), (SELECT id FROM lagos), 'w:' || id, true) FROM public.city_report_events WHERE title = 'Page Show';
+UPDATE public.city_report_events SET proof = NULL WHERE title = 'Page Show';
+SELECT pg_temp.ok(NOT (public.city_report_read(pg_temp.u(11), pg_temp.u(101)) -> 'hidden')::text LIKE '%Page Show%', 'nor is an unproven one listed among the hidden');
+-- The busiest city, 1,200 events twice over, inside the database's 8 seconds for one call.
+CREATE TEMP TABLE clock AS SELECT clock_timestamp() AS s;
+SELECT pg_temp.scan(918, (SELECT jsonb_agg(pg_temp.tm((ARRAY['Jazz','Comedy','Winter','Late','Sunday','Brooklyn','Live','Club'])[1 + g % 8] || ' ' || (ARRAY['Night','Quartet','Sessions','Party','Festival','Trio','Show'])[1 + g % 7] || ' with ' || left(md5((g % 400)::text), 6) || ' ' || left(md5(g::text), 5), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 1200) g), now(), true);
+SELECT pg_temp.scan(919, (SELECT jsonb_agg(pg_temp.web((ARRAY['Jazz','Comedy','Winter','Late'])[1 + g % 4] || ' Night with ' || left(md5((g % 400)::text), 6), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 150) g) || (SELECT jsonb_agg(pg_temp.tm((ARRAY['Jazz','Comedy','Winter','Late','Sunday','Brooklyn','Live','Club'])[1 + g % 8] || ' ' || (ARRAY['Night','Quartet','Sessions','Party','Festival','Trio','Show'])[1 + g % 7] || ' with ' || left(md5((g % 400)::text), 6) || ' ' || left(md5(g::text), 5), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 1200) g), now(), true);
+SELECT pg_temp.ok(clock_timestamp() - s < interval '8 seconds', 'a busy city saves in time: two scans in ' || (clock_timestamp() - s)) FROM clock;
+ROLLBACK TO SAVEPOINT proof;
 
 -- 14. Nights, not calendar days
 SELECT pg_temp.ok(public.city_report_first_night('2026-12-27 00:30+01', 'Africa/Lagos') = '2026-12-26' AND public.city_report_first_night('2026-12-26 22:00+01', 'Africa/Lagos') = '2026-12-26', 'half past midnight belongs to the evening before');
@@ -255,7 +330,7 @@ DELETE FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND ki
 SELECT public.city_report_tick();
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind <> 'date') AND (SELECT NOT is_on FROM public.city_reports WHERE id = pg_temp.id('Lagos')), 'nor does it get its Monday scan, or come back by itself');
 SELECT pg_temp.be(pg_temp.u(3));
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 18000 FROM public.city_reports WHERE state = 'active' AND is_on), 'no money is kept back for it');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 22500 FROM public.city_reports WHERE state = 'active' AND is_on), 'no money is kept back for it');
 SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_scan(%L)', pg_temp.id('Lagos')), '22023'), 'nor can it be scanned by hand');
 SELECT public.admin_city_report_undo(pg_temp.last());
 SELECT pg_temp.ok((pg_temp.city('Lagos') ->> 'is_on')::boolean AND EXISTS (SELECT 1 FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind = 'first' AND state = 'queued'), 'undo turns it back on, with a scan');

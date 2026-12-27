@@ -37,6 +37,7 @@ import type { IconName } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
 import { sheetFitHeight } from "../ui/sheetFitHeight";
 
+import { deriveEventPhase } from "../../utils/eventLifecycle";
 import type { EventCardStatus } from "./EventListCard";
 import { isRsvpManageTarget } from "./rsvpManageTarget";
 
@@ -290,8 +291,12 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
     // sales (cancel notifies buyers + refunds). For upcoming, it replaces
     // "Delete event" since live/upcoming rows have public footprints and
     // shouldn't be hard-deleted. #3645: RSVP copy matches the RSVP dashboard.
+    // issue #3281 (bundle 7e): every date cancelled reads as past, but the
+    // event is still on; cancelling it is what refunds everyone.
     if (
-      (status === "live" || status === "upcoming") &&
+      (status === "live" ||
+        status === "upcoming" ||
+        (status === "past" && deriveEventPhase(event as LiveEvent).noLiveDates)) &&
       canEditEvent &&
       canUseLifecycleActions
     ) {
@@ -402,6 +407,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
     return list;
   }, [
     isRsvp,
+    event,
     status,
     onClose,
     onEdit,

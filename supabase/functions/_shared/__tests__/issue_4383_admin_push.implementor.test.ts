@@ -27,7 +27,7 @@ import {
 } from "../../../../mingla-admin/src/lib/pushDestinations.js";
 
 const MIGRATION = new URL(
-  "../../../migrations/20290321034931_issue_4931_pushes.sql",
+  "../../../migrations/20290325044931_issue_4931_pushes.sql",
   import.meta.url,
 );
 

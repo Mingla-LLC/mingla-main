@@ -14,7 +14,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
@@ -23,15 +23,16 @@ import { SupportColumn } from "../../src/components/support/SupportColumn";
 import { hubCopy } from "../../src/components/support/helpSupportHubCopy";
 import {
   entryNeedsConversationState,
-  isOpenSupportStatus,
   notificationsLinkFor,
   resolveHelpSupportEntry,
   type HelpSupportEntry,
   type HelpSupportRouteParams,
   type SupportMode,
 } from "../../src/components/support/helpSupportRoute";
+import { isOpenSupportStatus } from "../../src/components/support/supportStatus";
 import { loadSupportScreens } from "../../src/components/support/LazySupportScreens";
 import { DesktopCanvas } from "../../src/components/ui/DesktopCanvas";
+import { HUGE_TEXT } from "../../src/components/ui/balancedText";
 import { FitHeader } from "../../src/components/ui/FitHeader";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { Toast } from "../../src/components/ui/Toast";
@@ -105,12 +106,27 @@ export default function SupportRoute(): React.ReactElement {
   const showToast = useCallback((message: string) => setToast({ visible: true, message }), []);
   const bottomInset = insets.bottom;
 
+  // #4420 — desktop keeps the page header too (close + title).
+  const header = (
+    <FitHeader
+      title={hubCopy("title")}
+      titleStyle={styles.chromeTitle}
+      align="center"
+      left={<IconChrome icon="close" onPress={handleBack} accessibilityLabel={hubCopy("close")} />}
+      right={<View style={styles.chromeRightSlot} />}
+    />
+  );
+  // #4931 R4-1 — at the largest text the header alone can take half a small
+  // phone, so it scrolls with the column instead of staying put.
+  const headerScrolls = useWindowDimensions().fontScale >= HUGE_TEXT && !isWideDesktop && entry !== null;
+
   const support = entry ? (
     <SupportColumn
       key={resolvedFor ?? "entry"}
       mode={mode}
       onModeChange={setMode}
       showTitle={isWideDesktop}
+      scrollingHeader={headerScrolls ? header : null}
       startNew={entry.startNew}
       onToast={showToast}
       bottomInset={bottomInset}
@@ -122,14 +138,7 @@ export default function SupportRoute(): React.ReactElement {
   return (
     <DesktopCanvas>
       <View style={[styles.host, { paddingTop: insets.top }]}>
-        {/* #4420 — desktop keeps the page header too (close + title). */}
-        <FitHeader
-          title={hubCopy("title")}
-          titleStyle={styles.chromeTitle}
-          align="center"
-          left={<IconChrome icon="close" onPress={handleBack} accessibilityLabel={hubCopy("close")} />}
-          right={<View style={styles.chromeRightSlot} />}
-        />
+        {headerScrolls ? null : header}
 
         {entry === null ? (
           <View style={styles.opening} accessibilityRole="progressbar" accessibilityLabel={hubCopy("opening")}>

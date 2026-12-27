@@ -26,12 +26,14 @@ import {
   supportCopy,
   supportImageMime,
   type HostCreateTicketInput,
+  type SupportDisputeProof,
   type SupportPickedImage,
   type SupportProductStage,
+  type SupportSpokenLine,
 } from "../components/support/supportRequestModel";
 
 const SUPPORT_TICKET_FIELDS =
-  "id,ticket_number,subject,topic,status,priority,conversation_id,brand_id,requester_user_id,requester_segment,origin,visibility,created_at,last_message_at,last_sender_kind,resolved_at,next_update_at,next_update_note";
+  "id,ticket_number,subject,topic,status,priority,conversation_id,brand_id,requester_user_id,requester_segment,origin,visibility,created_at,last_message_at,last_sender_kind,resolved_at,next_update_at,next_update_note,money_only,dispute_proof";
 
 /** A support ticket as the requester (or staff, through RLS) sees it. */
 export interface SupportTicket {
@@ -56,6 +58,12 @@ export interface SupportTicket {
   resolved_at: string | null;
   next_update_at: string | null;
   next_update_note: string | null;
+  /** #4931: about the brand's money (a payment dispute): the server shows it only to those who may see its payments. */
+  money_only?: boolean;
+  /** #4931: set on a payment dispute's request only. */
+  dispute_proof: SupportDisputeProof | null;
+  /** #4931: in My requests, what was said on a dispute that still needs an answer. */
+  dispute_messages?: SupportSpokenLine[];
 }
 
 /** The brands this person is an active (accepted, not removed) member of. */
@@ -88,7 +96,27 @@ export async function listOwnSupportTickets(userId: string): Promise<SupportTick
     .neq("visibility", "internal")
     .order("last_message_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return keepOwnTickets((data ?? []) as SupportTicket[], userId, brandIds);
+  return withDisputeMessages(keepOwnTickets((data ?? []) as SupportTicket[], userId, brandIds));
+}
+
+/**
+ * #4931: whether a dispute still waits for proof depends on when the host last
+ * wrote, so its messages come with it. Every other request needs no second read.
+ */
+async function withDisputeMessages(tickets: SupportTicket[]): Promise<SupportTicket[]> {
+  const asked = tickets.filter((ticket) => ticket.dispute_proof?.state === "needs_answer").map((ticket) => ticket.conversation_id);
+  if (asked.length === 0) return tickets;
+  const { data, error } = await supabase
+    .from("messages")
+    .select("conversation_id, sender_id, sender_role_snapshot, is_internal, created_at")
+    .in("conversation_id", asked)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  const said = (data ?? []) as (SupportSpokenLine & { conversation_id: string })[];
+  return tickets.map((ticket) => asked.includes(ticket.conversation_id)
+    ? { ...ticket, dispute_messages: said.filter((line) => line.conversation_id === ticket.conversation_id) }
+    : ticket);
 }
 
 /**

@@ -46,7 +46,7 @@ function PageList({ city, pages, knownSites, onChange }) {
     if (!wrong) { onChange([...pages, pageLink(value)]); setText(""); }
   };
   return (
-    <Section title="Pages to read" detail={`Public "what's on" lists. Each scan also finds up to 2 by itself.`}>
+    <Section title="Pages to read" detail={`Public "what's on" lists. An event only shows if a page like this, or Ticketmaster, lists it. Each scan also finds up to 6 by itself.`}>
       {pages.map((page) => (
         <Row key={page} title={shortLink(page)} detail={failure(page) ? pageReadWords(failure(page)) : city.pages.includes(page) ? "Read on every scan" : "Starts with the next scan"} fresh={!city.pages.includes(page)}>
           <Act icon={X} className="!w-11 shrink-0" aria-label={`Remove ${shortLink(page)}`} onClick={() => { setProblem(""); onChange(pages.filter((other) => other !== page)); }} />

@@ -177,7 +177,9 @@ test("settings that cannot be read: nothing goes out, it waits once, and the pay
     rpcs.push_alert_rule_v1 = down;
     const ill = await quick(happen);
     const same = (v: unknown) => JSON.stringify(v ?? null, (k, x) => k === "url" || k.endsWith("_at") ? "" : x);
-    assertEquals(same(ill), same(well), `${alert} ${outcome}`);
+    // The one difference: a pay link says its push has not gone yet.
+    const link = alert === "installment_pay_link" || alert === "installment_approval_required";
+    assertEquals(same(ill), same(link ? { ...well as Row, pushSent: false } : well), `${alert} ${outcome}`);
     assertEquals(steps(), wellSteps, `${alert} ${outcome}: the same steps in the same order`);
     assertEquals([rows().length, queued.length, oldProvider.length], [0, 0, 0], alert);
     const waiting = db.notification_outbox.map((o) => o.payload.legacy).filter((m) => m.type === alert);

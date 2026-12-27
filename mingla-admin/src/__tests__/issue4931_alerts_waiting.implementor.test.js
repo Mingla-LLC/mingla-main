@@ -33,6 +33,14 @@ describe("alerts that wait for their settings", () => {
     assert.equal(items[1].note, undefined);
     assert.match(attentionItems({ attention: [waiting(30, "2026-12-24T14:12:00Z")] }, null, NOW)[0].note, /^Since 24 Dec, 3:12 PM\. /);
   });
+  it("while emails and texts wait too, it says the same without the line that they are not held", () => {
+    const words = (count, emails_held) => attentionItems({ attention: [{ ...waiting(count), emails_held }] }, null, NOW)[0];
+    for (const n of [1, 30]) {
+      assert.equal(words(n, true).words, words(n, false).words);
+      assert.equal(words(n, true).note, words(n, false).note.replace("Emails and texts are not held. ", ""));
+      assert.doesNotMatch(words(n, true).note, /Emails and texts/);
+    }
+  });
   it("never says it did not go out, and never shows a code", () => {
     for (const n of [1, 30]) {
       const [item] = attentionItems({ attention: [waiting(n)] }, null, NOW);

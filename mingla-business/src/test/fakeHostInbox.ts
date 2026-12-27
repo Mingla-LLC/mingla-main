@@ -1,6 +1,6 @@
 /**
  * #4931 — an in-memory notifications table behind the Supabase calls the Host
- * list makes: its filters, the three inbox functions with the server's own rules,
+ * list makes: its filters, the inbox functions with the server's own rules,
  * and the live channel. Tests check what is on screen and left in the table.
  */
 export interface FakeRow extends Record<string, unknown> {
@@ -47,6 +47,8 @@ export function createFakeHostInbox() {
   const rpcOverrides: Record<string, (args: Args) => Promise<Outcome> | Outcome> = {};
   let readGate: Promise<void> | null = null;
   let readError: string | null = null;
+  /** Ids whose thing is still to be dealt with, and ids whose thing is dealt with. */
+  const waiting = { open: new Set<string>(), done: new Set<string>() };
 
   const valueAt = (row: FakeRow, column: string): unknown => {
     const inside = column.split("->>")[1];
@@ -94,6 +96,11 @@ export function createFakeHostInbox() {
           filters.push((r) => r.created_at < at || (r.created_at === at && id !== undefined && r.id < id));
           return query;
         }
+        const ids = /^read_at\.is\.null(?:,id\.in\.\(([^)]*)\))?$/.exec(text);
+        if (ids) {
+          filters.push((r) => !r.read_at || (ids[1] ?? "").split(",").includes(r.id));
+          return query;
+        }
         const kinds = [...text.matchAll(/type\.like\.([^,]+)/g)].map((m) => m[1]);
         const stacks = [...text.matchAll(/stack\.eq\.([^,]+)/g)].map((m) => m[1]);
         filters.push((r) => kinds.some((k) => like(k, r.type)) || stacks.includes(String(r.stack)));
@@ -122,7 +129,7 @@ export function createFakeHostInbox() {
   const inbox: Record<string, (args: Args) => string[]> = {
     inbox_read_v1: (args) => change((r) => !r.read_at && !r.deleted_at && picked(args, r), { read_at: "2026-12-24T12:00:00.000Z" }),
     inbox_remove_v1: (args) =>
-      change((r) => !r.deleted_at && picked(args, r) && (Array.isArray(args.p_ids) || Boolean(r.read_at)), { deleted_at: "2026-12-24T12:00:00.000Z" }),
+      change((r) => !r.deleted_at && picked(args, r) && (Array.isArray(args.p_ids) || (Boolean(r.read_at) && !waiting.open.has(r.id))), { deleted_at: "2026-12-24T12:00:00.000Z" }),
     inbox_restore_v1: (args) => change((r) => Boolean(r.deleted_at) && picked(args, r), { deleted_at: null }),
   };
 
@@ -140,6 +147,11 @@ export function createFakeHostInbox() {
       rpc: async (name: string, args: Args = {}): Promise<Outcome> => {
         rpcCalls.push({ name, args });
         if (rpcOverrides[name]) return rpcOverrides[name](args);
+        if (name === "inbox_open_v1") {
+          const said = (ids: Set<string>, more: Filter): string[] =>
+            tables.notifications.filter((r) => mine(r) && !r.deleted_at && ids.has(r.id) && more(r)).map((r) => r.id);
+          return { data: { open: said(waiting.open, () => true), done: said(waiting.done, (r) => !r.read_at) }, error: null };
+        }
         return { data: inbox[name] ? inbox[name](args) : null, error: null };
       },
       channel: () => channel,
@@ -150,6 +162,7 @@ export function createFakeHostInbox() {
     add: (row: FakeRow) => { tables.notifications = [row, ...tables.notifications]; },
     /** What the live channel sends. */
     live: (event: "INSERT" | "UPDATE", row: FakeRow) => handlers[event]?.({ new: row, old: row }),
+    waiting,
     rpcCalls,
     directWrites,
     rpcOverrides,

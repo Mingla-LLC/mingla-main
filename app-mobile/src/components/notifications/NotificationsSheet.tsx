@@ -27,10 +27,11 @@ import type { NotificationRemoval, ServerNotification, UseNotificationsReturn } 
 import { parseDeepLink, typeFallbackDestination, type Destination } from '../../services/deepLinkService';
 import { resolvePushDestination } from '../../services/push/pushTarget';
 import { needsYou } from '../../utils/notificationInbox';
+import { isFinalRefusal, pairLimitOf } from '../../utils/pairLimit';
 import { BaseBottomSheet } from '../ui/BaseBottomSheet';
 import { Icon, type IconName } from '../ui/Icon';
 import { goneItem } from './goneItem';
-import { MINGLA_ORANGE, NotificationRow, QUIET_TEXT, SOFT_TEXT, useRowTitle, type Answer } from './NotificationRow';
+import { MINGLA_ORANGE, NotificationRow, QUIET_TEXT, SOFT_TEXT, useRowTitle, type Answer, type FailedAnswer } from './NotificationRow';
 import {
   buttonName,
   destinationOf,
@@ -73,6 +74,8 @@ export interface NotificationsSheetProps {
   /** Opens a row's screen. Gets the data the way a push tap would. */
   onNavigate: (data: Record<string, unknown>) => void;
   onOpenSettings: () => void;
+  /** Accept hit this person's free pair limit: opens the plan page the Friends screen opens. */
+  onOpenPairingPlan: () => void;
 }
 
 function HeaderButton({ icon, label, onPress, testID, expanded }: {
@@ -97,9 +100,9 @@ function HeaderButton({ icon, label, onPress, testID, expanded }: {
 }
 
 export default function NotificationsSheet({
-  visible, onClose, inbox, onNavigate, onOpenSettings,
+  visible, onClose, inbox, onNavigate, onOpenSettings, onOpenPairingPlan,
 }: NotificationsSheetProps): React.ReactElement {
-  const { t } = useTranslation(['notifications', 'common']);
+  const { t } = useTranslation(['notifications', 'common', 'connections']);
   const insets = useSafeAreaInsets();
   const { height: windowHeight, fontScale } = useWindowDimensions();
   const large = fontScale >= LARGE_TEXT;
@@ -109,14 +112,14 @@ export default function NotificationsSheet({
 
   const { notifications: rows, news, isLoading, unreadCount, hasMore, loadMore, refresh } = inbox;
   const notifications = useMemo(() => [...rows, ...news], [rows, news]);
-  // Rows already here beat a failed refresh.
-  const isError = inbox.isError && notifications.length === 0 && !isOffline;
+  // Part of the list is missing. Offline has its own words.
+  const isError = inbox.isError && !isOffline;
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [menuTop, setMenuTop] = useState<number | null>(null);
   const [snack, setSnack] = useState<Snack | null>(null);
   const [answering, setAnswering] = useState<Record<string, Answer>>({});
-  const [failed, setFailed] = useState<Record<string, Answer>>({});
+  const [failed, setFailed] = useState<Record<string, FailedAnswer>>({});
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
 
@@ -181,7 +184,8 @@ export default function NotificationsSheet({
 
   const clearAllRead = useCallback(() => {
     setMenuTop(null);
-    if (!hasMore && !notifications.some((n) => n.is_read && !requestOf(n))) {
+    // With part of the list missing, only the server knows whether anything read is left.
+    if (!hasMore && !isLoading && !inbox.isError && !notifications.some((n) => n.is_read && !requestOf(n))) {
       say(t('notifications:removed.nothing'));
       return;
     }
@@ -189,7 +193,7 @@ export default function NotificationsSheet({
     afterRemoval(clearRead(), (count) => (
       count === 0 ? t('notifications:removed.nothing') : t('notifications:removed.count', { count })
     ));
-  }, [afterRemoval, clearRead, hasMore, notifications, say, t]);
+  }, [afterRemoval, clearRead, hasMore, inbox.isError, isLoading, notifications, say, t]);
 
   // ── Going to a row's screen ──
   const going = useRef(false);
@@ -267,7 +271,7 @@ export default function NotificationsSheet({
       pair: { accept: inbox.acceptPairRequest, decline: inbox.declinePairRequest },
       plan: { accept: inbox.acceptCollaborationInvite, decline: inbox.declineCollaborationInvite },
     }[request.kind][choice];
-    const without = (all: Record<string, Answer>): Record<string, Answer> => {
+    const without = <T,>(all: Record<string, T>): Record<string, T> => {
       const { [row.id]: _done, ...rest } = all;
       return rest;
     };
@@ -276,14 +280,24 @@ export default function NotificationsSheet({
     try {
       await send(request.id, row.id);
     } catch (error) {
+      const limit = pairLimitOf(error, row.user_id);
+      if (limit === 'mine') {
+        onOpenPairingPlan();
+        return;
+      }
+      if (limit === 'theirs') {
+        const name = typeof row.data?.senderName === 'string' ? row.data.senderName.trim() : '';
+        say(t('connections:fs_friends_pair_waiting', { name: name || t('connections:af_this_friend') }));
+        return;
+      }
       console.warn('[NotificationsSheet] answer failed:', error);
-      setFailed((all) => ({ ...all, [row.id]: choice }));
+      setFailed((all) => ({ ...all, [row.id]: { answer: choice, again: !isFinalRefusal(error) } }));
       AccessibilityInfo.announceForAccessibility(t('notifications:actions.failed'));
     } finally {
       locked.current.delete(row.id);
       setAnswering(without);
     }
-  }, [inbox, isOffline, t]);
+  }, [inbox, isOffline, onOpenPairingPlan, say, t]);
 
   // A settled row says its result aloud: the button that had the focus is gone.
   const wasWaiting = useRef(new Set<string>());
@@ -344,7 +358,7 @@ export default function NotificationsSheet({
     </Text>
   );
 
-  const renderSkeleton = (): React.ReactElement => (
+  const renderSkeleton = (count = 6): React.ReactElement => (
     <View
       style={styles.skeletonContainer}
       testID="notifications-loading"
@@ -352,7 +366,7 @@ export default function NotificationsSheet({
       accessibilityState={{ busy: true }}
       accessibilityLabel={t('common:loading')}
     >
-      {[0, 1, 2, 3, 4, 5].map((i) => (
+      {Array.from({ length: count }, (_, i) => (
         <View key={i} style={styles.skeletonRow}>
           <View style={styles.skeletonPicture} />
           <View style={styles.skeletonWords}>
@@ -364,27 +378,38 @@ export default function NotificationsSheet({
     </View>
   );
 
+  const retryButton = (
+    <Pressable
+      style={({ pressed }) => [styles.retryButton, (pressed || refreshing) && styles.dimmed]}
+      onPress={() => void pull()}
+      disabled={refreshing}
+      accessibilityRole="button"
+      accessibilityState={{ busy: refreshing, disabled: refreshing }}
+      testID="notifications-retry"
+    >
+      <Text style={styles.retryButtonText}>{t('notifications:errorState.tryAgain')}</Text>
+    </Pressable>
+  );
+  const failure = (style: object): React.ReactElement => (
+    <View style={style} testID="notifications-error">
+      <Text style={styles.centerTitle}>{t('notifications:errorState.title')}</Text>
+      {retryButton}
+    </View>
+  );
+
+  // ORCH-1336: nothing above the list may grow. Anything here that does would split
+  // the sheet with it and push the rows down.
   const renderBody = () => {
-    if (isLoading && notifications.length === 0) return renderSkeleton();
-
-    if (isError) {
-      return (
-        <View style={styles.centerState} testID="notifications-error">
-          <Text style={styles.centerTitle}>{t('notifications:errorState.title')}</Text>
-          <Pressable
-            style={({ pressed }) => [styles.retryButton, (pressed || refreshing) && styles.dimmed]}
-            onPress={() => void pull()}
-            disabled={refreshing}
-            accessibilityRole="button"
-            accessibilityState={{ busy: refreshing, disabled: refreshing }}
-          >
-            <Text style={styles.retryButtonText}>{t('notifications:errorState.tryAgain')}</Text>
-          </Pressable>
-        </View>
-      );
-    }
-
-    if (notifications.length === 0 && !isOffline) {
+    if (notifications.length === 0) {
+      if (isLoading) return renderSkeleton();
+      if (isError) return failure(styles.centerState);
+      if (isOffline) {
+        return (
+          <View style={styles.centerState} testID="notifications-offline-empty">
+            <Text style={styles.centerTitle}>{t('notifications:offline.banner')}</Text>
+          </View>
+        );
+      }
       return (
         <View style={styles.centerState} testID="notifications-empty">
           <View style={styles.emptyIconCircle}>
@@ -396,16 +421,9 @@ export default function NotificationsSheet({
       );
     }
 
-    if (notifications.length === 0) {
-      return (
-        <View style={styles.centerState} testID="notifications-offline-empty">
-          <Text style={styles.centerTitle}>{t('notifications:offline.banner')}</Text>
-        </View>
-      );
-    }
-
-    // ORCH-1336: online with rows, nothing may sit above the list. Anything here
-    // that grows would split the sheet with it and push the rows down.
+    // What loaded stays below; these say it is not all of it.
+    if (isError) return failure(styles.partState);
+    if (isLoading && !isOffline) return renderSkeleton(2);
     if (!(isOffline && notifications.length > 0)) {
       return null;
     }
@@ -417,10 +435,8 @@ export default function NotificationsSheet({
     );
   };
 
-  // Rows to show. Loading, error and empty draw their own words instead.
-  const isPopulated = !(isLoading && notifications.length === 0)
-    && !isError
-    && !(notifications.length === 0 && !isOffline);
+  // Rows to show. With none, the body draws its own words instead.
+  const isPopulated = notifications.length > 0;
 
   const moreRef = useRef<View>(null);
   const openMenu = (): void => {
@@ -517,10 +533,18 @@ export default function NotificationsSheet({
     </View>
   );
 
+  // Android's Back closes the menu first, then the list.
+  const closeMenu = (): boolean => {
+    if (menuTop === null) return false;
+    setMenuTop(null);
+    return true;
+  };
+
   return (
     <BaseBottomSheet
       visible={visible}
       onClose={onClose}
+      onBack={closeMenu}
       theme="dark"
       // ORCH-1064: its own window, above the bottom bar, so the list can scroll.
       wrapInRNModal={true}
@@ -612,6 +636,7 @@ const styles = StyleSheet.create({
   },
   offlineBannerText: { flexShrink: 1, fontSize: 14, lineHeight: 19, color: SOFT_TEXT },
   centerState: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 72, gap: 6 },
+  partState: { alignItems: 'center', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 },
   emptyIconCircle: {
     width: 56,
     height: 56,

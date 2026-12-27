@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4931-NO-PRIVATE-LINK-SAVED | issue #4931 | No saved notification holds a payment, receipt or sign-in link: whoever reads the row must not be able to pay, claim or sign in with it.
+// I-4931-NO-PRIVATE-LINK-SAVED (#4931): No saved notification holds a payment, receipt or sign-in link: whoever reads the row must not be able to pay, claim or sign in with it.
 const PRIVATE_FIELDS = [
   "email_cta", "till_receipt_url", "venue_sms_pay_url", "attention_url", "pay_url", "payUrl",
   "reservation_manage_url", "venue_visit_url", "venue_app_url",

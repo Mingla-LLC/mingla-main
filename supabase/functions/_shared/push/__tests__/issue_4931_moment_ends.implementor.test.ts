@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4931-NEWS-NEVER-EXPIRES | issue #4931 | Only a kind in this list may end: a reminder or an offer that is no use after a moment. News that something happened (booked, cancelled, sent in, approved, paid, refunded) is not here and goes however late. A time a sender adds to it is ignored. When in doubt a kind stays out: late is better than lost. issue_4931_moment_ends.implementor.test.ts holds the other kinds, so a new one has to be decided.
 // issue #4931: which alerts end. Every kind that can be sent is here once: with its end and why in momentEnds.ts, or
 // below as one that never ends. Decide a new kind by adding it to one of the two. When in doubt it never ends.
 // FAILS-ON-REVERT: news that carries a time is dropped again when momentEnd reads valid_until for every kind, and the

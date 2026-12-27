@@ -41,6 +41,7 @@ const storageFromMock = jest.fn((..._a: unknown[]) => ({ upload: uploadMock }));
 const calls: { method: string; args: unknown[] }[] = [];
 let listResult: { data: unknown; error: unknown } = { data: [], error: null };
 let memberResult: { data: unknown; error: unknown } = { data: [], error: null };
+let messageResult: { data: unknown; error: unknown } = { data: [], error: null };
 
 function chain(table = ""): Record<string, unknown> {
   const builder: Record<string, unknown> = {};
@@ -49,7 +50,7 @@ function chain(table = ""): Record<string, unknown> {
   if (table === "brand_team_members") {
     builder.then = (resolve: (value: unknown) => unknown) => resolve(memberResult);
   }
-  for (const method of ["select", "eq", "neq", "is", "not", "limit", "or"]) {
+  for (const method of ["select", "eq", "neq", "is", "not", "limit", "or", "in"]) {
     builder[method] = (...args: unknown[]) => {
       calls.push({ method, args });
       return builder;
@@ -57,7 +58,7 @@ function chain(table = ""): Record<string, unknown> {
   }
   builder.order = (...args: unknown[]) => {
     calls.push({ method: "order", args });
-    return Promise.resolve(listResult);
+    return Promise.resolve(table === "messages" ? messageResult : listResult);
   };
   return builder;
 }
@@ -294,6 +295,24 @@ describe("#4382 My requests = mine, or my brands' brand-team tickets", () => {
       { requester_user_id: ME, visibility: "brand", brand_id: OTHER_BRAND },
       { requester_user_id: null, visibility: "brand", brand_id: MY_BRAND },
     ]);
+  });
+
+  test("#4931: only a dispute that needs an answer brings its messages, each its own", async () => {
+    const row = (id: string, state: string | null) =>
+      ({ id, conversation_id: `c-${id}`, requester_user_id: ME, visibility: "person", brand_id: null, dispute_proof: state && { state } });
+    const said = (id: string) => ({ conversation_id: `c-${id}`, sender_id: ME, sender_role_snapshot: null, is_internal: false, created_at: id });
+    listResult = { data: [row("a", "needs_answer"), row("b", null), row("c", "won"), row("d", "needs_answer")], error: null };
+    messageResult = { data: [said("d"), said("a")], error: null };
+    const rows = await listOwnSupportTickets(ME);
+    expect(calls).toContainEqual({ method: "in", args: ["conversation_id", ["c-a", "c-d"]] });
+    expect(rows.map((r) => r.dispute_messages)).toEqual([[said("a")], undefined, undefined, [said("d")]]);
+
+    messageResult = { data: null, error: { message: "messages denied" } };
+    await expect(listOwnSupportTickets(ME)).rejects.toThrow("messages denied");
+    listResult = { data: [row("b", null)], error: null };
+    calls.length = 0;
+    await listOwnSupportTickets(ME);
+    expect(calls).not.toContainEqual({ method: "from", args: ["messages"] });
   });
 
   test("a failed membership read throws (no silent empty list)", async () => {

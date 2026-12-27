@@ -121,9 +121,11 @@ const PROBLEM = Object.freeze({
 /** Under the alerts that wait for their settings: since when, and what becomes of them. Nobody has to do anything. */
 function waitingNote(x, now) {
   const since = dayKey(x.at) === dayKey(now) ? clock(x.at) : sentWhen(x.at, LAGOS, now);
+  // Not true while whether a person may get them cannot be read.
+  const emails = x.emails_held ? "" : "Emails and texts are not held. ";
   const rest = Number(x.count) === 1
-    ? "It goes out by itself once the settings can be read. Emails and texts are not held. If its moment passes first, as with “Starts in 2 hours”, it is dropped."
-    : "They go out by themselves once the settings can be read. Emails and texts are not held. Any whose moment passes first, as with “Starts in 2 hours”, are dropped.";
+    ? `It goes out by itself once the settings can be read. ${emails}If its moment passes first, as with “Starts in 2 hours”, it is dropped.`
+    : `They go out by themselves once the settings can be read. ${emails}Any whose moment passes first, as with “Starts in 2 hours”, are dropped.`;
   return `${since ? `Since ${since}. ` : ""}${rest}`;
 }
 

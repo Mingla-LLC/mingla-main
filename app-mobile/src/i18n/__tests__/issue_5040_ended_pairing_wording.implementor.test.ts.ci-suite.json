@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/i18n/__tests__/issue_5040_ended_pairing_wording.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5040-ended-pairing-wording",
+  "profile": "deno-2-unit",
+  "permissions": [
+    "read"
+  ]
+}

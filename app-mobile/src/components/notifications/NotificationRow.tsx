@@ -28,6 +28,7 @@ import {
   kindIcon,
   pictureOf,
   requestOf,
+  savedButton,
   settledAnswer,
   shortLine,
   timeAgo,
@@ -52,10 +53,14 @@ const SIDE = 16;
 const TEXT_START = SIDE + PICTURE + GAP;
 const GROW_MS = 340;
 const GROW = Easing.bezier(0.22, 1, 0.36, 1);
+/** No word is left alone on the last line; where a system has no such setting, text wraps as usual. */
+const WRAPS = { lineBreakStrategyIOS: 'push-out', textBreakStrategy: 'balanced' } as const;
 const REMOVE_WIDTH = 88;
 const REMOVE_AT = 70;
 
 export type Answer = 'accept' | 'decline';
+/** An answer that did not go through, and whether sending it again can work. */
+export interface FailedAnswer { answer: Answer; again: boolean }
 
 export interface NotificationRowProps {
   item: BellItem;
@@ -69,7 +74,7 @@ export interface NotificationRowProps {
   /** The answer on its way, if any. */
   answering: Answer | null;
   /** The answer that did not go through, if any. */
-  failed: Answer | null;
+  failed: FailedAnswer | null;
   /** The opened row's button; null when the row has no screen of its own. */
   button: ButtonName | null;
   /** The same, for each message inside the From Mingla row. */
@@ -205,7 +210,7 @@ function RowButton({ label, primary, busy, disabled, wide, testID, onPress }: {
       ]}
     >
       {/* The words keep the button's size while the answer is on its way. */}
-      <Text style={[styles.buttonText, busy && styles.hidden]}>{label}</Text>
+      <Text {...WRAPS} style={[styles.buttonText, busy && styles.hidden]}>{label}</Text>
       {busy ? <ActivityIndicator style={StyleSheet.absoluteFill} size="small" color="#FFFFFF" /> : null}
     </Pressable>
   );
@@ -218,6 +223,8 @@ function NotificationRowView({
   const { t, i18n } = useTranslation(['notifications']);
   const { row, news } = item;
   const title = useRowTitle()(item);
+  // The team's own words first; otherwise the button is named after its screen.
+  const goLabel = (of: ServerNotification, name: ButtonName): string => savedButton(of) ?? t(`notifications:buttons.${name}`);
   const request = requestOf(row);
   const text = useMemo(() => fullText(row), [row]);
   const short = news ? t('notifications:news.line') : shortLine(row);
@@ -267,7 +274,7 @@ function NotificationRowView({
           { name: 'decline', label: t('notifications:actions.decline') },
         ]
       : []),
-    ...(button && !request ? [{ name: 'go', label: t(`notifications:buttons.${button}`) }] : []),
+    ...(button && !request ? [{ name: 'go', label: goLabel(row, button) }] : []),
     ...(open ? [{ name: 'fold', label: t('notifications:actions.fold') }] : []),
     ...(canRemove ? [{ name: 'remove', label: t('notifications:actions.remove') }] : []),
   ];
@@ -313,12 +320,12 @@ function NotificationRowView({
                 <Picture item={item} />
                 <View style={styles.words}>
                   <View style={large ? undefined : styles.titleLine}>
-                    <Text style={[styles.title, row.is_read && styles.titleRead, !large && styles.titleBeside]}>{title}</Text>
+                    <Text {...WRAPS} style={[styles.title, row.is_read && styles.titleRead, !large && styles.titleBeside]}>{title}</Text>
                     {when}
                   </View>
-                  {line ? <Text style={styles.line}>{line}</Text> : null}
+                  {line ? <Text {...WRAPS} style={styles.line}>{line}</Text> : null}
                   {open && text.reason && !news ? (
-                    <Text style={styles.reason} testID={`notification-reason-${row.id}`}>{text.reason}</Text>
+                    <Text {...WRAPS} style={styles.reason} testID={`notification-reason-${row.id}`}>{text.reason}</Text>
                   ) : null}
                 </View>
               </Pressable>
@@ -326,7 +333,7 @@ function NotificationRowView({
               {request ? (
                 <View style={styles.block}>
                   {failed ? (
-                    <Text style={styles.failed} accessibilityLiveRegion="polite">{t('notifications:actions.failed')}</Text>
+                    <Text {...WRAPS} style={styles.failed} accessibilityLiveRegion="polite">{t('notifications:actions.failed')}</Text>
                   ) : null}
                   <View style={[styles.buttons, large && styles.buttonsStacked]}>
                     {(['accept', 'decline'] as const).map((answer) => (
@@ -334,7 +341,7 @@ function NotificationRowView({
                         key={answer}
                         primary={answer === 'accept'}
                         wide={large}
-                        label={failed === answer
+                        label={failed?.again && failed.answer === answer
                           ? t('notifications:errorState.tryAgain')
                           : t(`notifications:actions.${answer === 'accept' && request.kind === 'plan' ? 'join' : answer}`)}
                         busy={answering === answer}
@@ -348,7 +355,7 @@ function NotificationRowView({
               ) : null}
 
               {open && !request ? (
-                <View style={styles.block} testID={`notification-opened-${item.id}`}>
+                <View style={[styles.block, large && styles.blockLarge]} testID={`notification-opened-${item.id}`}>
                   {hero && !heroFailed ? (
                     <ImageWithFallback
                       source={{ uri: hero }}
@@ -364,14 +371,14 @@ function NotificationRowView({
                         const kidText = fullText(kid);
                         return (
                           <View key={kid.id} style={styles.kid}>
-                            <Text style={styles.kidTitle}>{kid.title}</Text>
-                            {kidText.body ? <Text style={styles.kidText}>{kidText.body}</Text> : null}
+                            <Text {...WRAPS} style={styles.kidTitle}>{kid.title}</Text>
+                            {kidText.body ? <Text {...WRAPS} style={styles.kidText}>{kidText.body}</Text> : null}
                             {kidText.reason ? (
-                              <Text style={styles.reason} testID={`notification-reason-${kid.id}`}>{kidText.reason}</Text>
+                              <Text {...WRAPS} style={styles.reason} testID={`notification-reason-${kid.id}`}>{kidText.reason}</Text>
                             ) : null}
                             {kidButton ? (
                               <View style={styles.kidButton}>
-                                <RowButton label={t(`notifications:buttons.${kidButton}`)} onPress={() => onGo(kid)} testID={`notification-go-${kid.id}`} />
+                                <RowButton label={goLabel(kid, kidButton)} onPress={() => onGo(kid)} testID={`notification-go-${kid.id}`} />
                               </View>
                             ) : null}
                           </View>
@@ -384,7 +391,7 @@ function NotificationRowView({
                       {button && !news ? (
                         <RowButton
                           primary
-                          label={t(`notifications:buttons.${button}`)}
+                          label={goLabel(row, button)}
                           onPress={() => onGo(row)}
                           testID={`notification-go-${row.id}`}
                         />
@@ -498,9 +505,13 @@ const styles = StyleSheet.create({
   kidTitle: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: '#FFFFFF' },
   kidText: { fontSize: 13.5, lineHeight: 19, color: SOFT_TEXT },
   kidButton: { marginTop: 8, alignItems: 'flex-start' },
-  foot: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  footButton: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
-  fold: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginEnd: -12 },
+  // Large text: the whole width, so the button's words do not break.
+  blockLarge: { paddingStart: SIDE },
+  // The button keeps its own width; when the chevron does not fit beside it, it goes under it.
+  foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
+  // No flexShrink: the layout engine then counts it as 0 wide and never moves the chevron down.
+  footButton: { flexGrow: 1, maxWidth: '100%', alignItems: 'flex-start' },
+  fold: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginStart: 'auto', marginEnd: -12 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   buttonsStacked: { flexDirection: 'column' },
   button: {

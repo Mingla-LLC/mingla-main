@@ -4,13 +4,15 @@
  *   - The first tap opens a row in place and marks it read. It never removes it.
  *   - The button and the second tap open the screen the push would open.
  *   - Accept that fails keeps the request and offers Try again.
+ *   - A pair accepted at the free limit opens the plan page; the request waits.
+ *   - Android's Back with the menu open closes the menu, not the list.
  *   - Removing shows Undo; a failed removal brings the row back.
  *   - Nothing on the list is cut, and every control says what it is.
  *
  * Runs under app-mobile/jest.issue2774.render.cjs.
  */
 import React from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 
 import { createFakeInbox, fakeRow, type FakeRow } from '../../../test/fakeInbox';
 
@@ -68,8 +70,10 @@ jest.mock('react-native-gesture-handler', () => ({
 }));
 jest.mock('../../ui/Icon', () => ({ Icon: () => null }));
 jest.mock('../../../hooks/useA11yPreferences', () => ({ useA11yPreferences: () => ({ reduceMotion: true, reduceTransparency: false }) }));
+let mockBack: (() => boolean) | undefined;
 jest.mock('../../ui/BaseBottomSheet', () => ({
-  BaseBottomSheet: ({ header, children, overlay, scrollProps }: Record<string, any>) => {
+  BaseBottomSheet: ({ header, children, overlay, scrollProps, onBack }: Record<string, any>) => {
+    mockBack = onBack;
     const R = jest.requireActual('react');
     return R.createElement(R.Fragment, null, header, children,
       ...(scrollProps?.sections ?? []).map((section: any) => R.createElement(R.Fragment, { key: section.name },
@@ -104,10 +108,11 @@ const resolve = (data: Record<string, unknown>) => resolvePushDestination(data, 
 const navigate = jest.fn();
 const close = jest.fn();
 const settings = jest.fn();
+const planPage = jest.fn();
 
 function Host({ visible = true }: { visible?: boolean }): React.ReactElement {
   return (
-    <NotificationsSheet visible={visible} onClose={close} inbox={useNotifications('me')} onNavigate={navigate} onOpenSettings={settings} />
+    <NotificationsSheet visible={visible} onClose={close} inbox={useNotifications('me')} onNavigate={navigate} onOpenSettings={settings} onOpenPairingPlan={planPage} />
   );
 }
 
@@ -280,6 +285,47 @@ describe('#4931 answering from the list', () => {
     expect(texts()).toContain('You and Ada are connected');
   });
 
+  describe('a pair at the free limit', () => {
+    const ME = '11111111-1111-4111-8111-111111111111';
+    const pair = fakeRow({ id: 'p', type: 'pair_request_received', title: 'Ada wants to pair', related_id: 'req', actor_id: 'ada', data: { requestId: 'req', senderName: 'Ada' }, created_at: iso(3) });
+    const refuse = (message: string, code = 'P0001') => {
+      mockInbox.rpcOverrides.accept_pair_request_atomic = () => ({ data: null, error: { message, code } }) as never;
+    };
+    const waiting = (): void => {
+      expect(mockInbox.row('p')).toMatchObject({ type: 'pair_request_received', deleted_at: null });
+      expect(byId('notification-accept-p')!.props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+      expect(byId('notification-decline-p')).not.toBeNull();
+      expect(texts()).not.toContain('Try again');
+    };
+
+    it('this person’s limit opens the plan page and the request stays waiting', async () => {
+      await open([pair]);
+      refuse('pairing_limit_reached');
+      await press('notification-accept-p');
+      expect(planPage).toHaveBeenCalledTimes(1);
+      expect(texts()).not.toContain('That didn’t go through.');
+      waiting();
+    });
+
+    it('the other person’s limit is said, with no plan page', async () => {
+      await open([pair]);
+      refuse(`pairing_limit_reached: ${ME}`);
+      await press('notification-accept-p');
+      expect(planPage).not.toHaveBeenCalled();
+      expect(texts()).toContain('fs_friends_pair_waiting');
+      waiting();
+    });
+
+    it('a no that will stay no is not offered again', async () => {
+      await open([pair]);
+      refuse('request_not_found');
+      await press('notification-accept-p');
+      expect(planPage).not.toHaveBeenCalled();
+      expect(texts()).toContain('That didn’t go through.');
+      waiting();
+    });
+  });
+
   it('two fast taps on Accept send one answer, and both buttons are locked meanwhile', async () => {
     await open([request]);
     let done: () => void = () => undefined;
@@ -298,6 +344,22 @@ describe('#4931 answering from the list', () => {
     await open([request]);
     await press('notification-main-r');
     expect(resolve(navigate.mock.calls[0][0])).toEqual({ kind: 'profile', userId: 'ada' });
+  });
+});
+
+describe('#4931 Android’s Back', () => {
+  it('closes the open menu and nothing else; the next Back is the list’s', async () => {
+    await open([fakeRow({ id: 'a', title: 'Only row' })]);
+    expect(mockBack!()).toBe(false);
+    await press('notifications-more');
+    expect(byId('notifications-clear-read')).not.toBeNull();
+    let used = false;
+    await act(async () => { used = mockBack!(); });
+    expect(used).toBe(true);
+    expect(byId('notifications-clear-read')).toBeNull();
+    expect(texts()).toContain('Only row');
+    expect(close).not.toHaveBeenCalled();
+    expect(mockBack!()).toBe(false);
   });
 });
 
@@ -424,5 +486,145 @@ describe('#4931 what is on screen', () => {
     // Large text: buttons fill the row, one under the other.
     const accept = StyleSheet.flatten(byId('notification-accept-r')!.props.style({ pressed: false })) as Record<string, unknown>;
     expect(accept.alignSelf).toBe('stretch');
+  });
+});
+
+// The list and the From Mingla rows are two reads. Whatever one of them did, what is on screen must
+// say so when it is not the whole list (#4931, phone test E1: only "From Mingla" showed).
+describe('#4931 the button says what the team wrote', () => {
+  const WORDS = 'See every new event near you this weekend';
+  const alert = (data: Record<string, unknown>) => fakeRow({
+    id: 'c', type: 'custom_alert', title: 'Two days left', body: 'Come and see what is on.', data: { deepLink: 'mingla://home', ...data }, created_at: iso(3),
+  });
+
+  it.each([1, 3])('the saved words are on the button, whole, at text × %d, and a screen reader hears them', async (size) => {
+    mockFontScale = size;
+    await open([alert({ button: WORDS })]);
+    await press('notification-main-c');
+    const words = tree.root.findAllByType(Text).filter((n) => n.props.children === WORDS);
+    expect(words).toHaveLength(1);
+    expect(words[0].props.numberOfLines).toBeUndefined();
+    expect(words[0].props.lineBreakStrategyIOS).toBe('push-out');
+    const button = StyleSheet.flatten(byId('notification-go-c')!.props.style({ pressed: false })) as Record<string, unknown>;
+    expect(button.height).toBeUndefined();
+    const slop = byId('notification-go-c')!.props.hitSlop as { top: number; bottom: number };
+    expect(Number(button.minHeight) + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
+    expect(byId('notification-main-c')!.props.accessibilityActions).toContainEqual({ name: 'go', label: WORDS });
+    await press('notification-go-c');
+    expect(resolve(navigate.mock.calls[0][0])).toMatchObject({ kind: 'page', page: 'home' });
+  });
+
+  it('with none saved, today\'s words stay', async () => {
+    await open([alert({ deepLink: 'mingla://discover' })]);
+    await press('notification-main-c');
+    expect(texts()).toContain('Open Discover');
+  });
+
+  it('each message inside From Mingla has its own words', async () => {
+    await open([
+      fakeRow({ id: 'n1', type: 'mingla_updates', stack: 'mingla_news', title: 'New', data: { deepLink: 'mingla://home', button: WORDS }, created_at: iso(3) }),
+      fakeRow({ id: 'n2', type: 'mingla_updates', stack: 'mingla_news', title: 'Older', data: { deepLink: 'mingla://discover' }, created_at: iso(4) }),
+    ]);
+    const news = tree.root.findAll((n) => String(n.props.testID ?? '').startsWith('notification-main-'))[0].props.testID as string;
+    await press(news);
+    expect(texts()).toEqual(expect.arrayContaining([WORDS, 'Open Discover']));
+  });
+});
+
+describe('#4931 part of the list is never shown as all of it', () => {
+  const own = fakeRow({ id: 'own', title: 'My ticket', created_at: iso(3) });
+  const news = fakeRow({ id: 'n', type: 'mingla_updates', stack: 'mingla_news', title: 'News', created_at: iso(4) });
+  const FAILED = 'Couldn’t load your notifications';
+  const NEWS_ROW = 'From Mingla · \u20681 update\u2069';
+  const LIST = ['notifications', 'me'];
+  const NEWS = ['notifications-news', 'me'];
+
+  /** What one read has behind it: rows saved from before, and how this start's read goes. */
+  interface Part { saved?: FakeRow[]; read: 'ok' | 'empty' | 'slow' | 'fails' | 'no-network' }
+  const parts: Record<string, Part & { shows: 'rows' | 'nothing'; says: 'failed' | 'loading' | null }> = {
+    'read': { read: 'ok', shows: 'rows', says: null },
+    'read, none': { read: 'empty', shows: 'nothing', says: null },
+    'loading': { read: 'slow', shows: 'nothing', says: 'loading' },
+    'failed': { read: 'fails', shows: 'nothing', says: 'failed' },
+    'never asked (no network)': { read: 'no-network', shows: 'nothing', says: 'failed' },
+    'saved, failed': { saved: [own], read: 'fails', shows: 'rows', says: null },
+    'saved, refreshing': { saved: [own], read: 'slow', shows: 'rows', says: null },
+    'saved none, failed': { saved: [], read: 'fails', shows: 'nothing', says: 'failed' },
+  };
+  const combos = Object.keys(parts).flatMap((list) => Object.keys(parts).map((other) => [list, other]));
+
+  afterEach(() => onlineManager.setOnline(true));
+
+  async function start(listPart: Part, newsPart: Part): Promise<void> {
+    mockInbox.seed([...(listPart.read === 'empty' ? [] : [own]), ...(newsPart.read === 'empty' ? [] : [news])]);
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    for (const [key, part, only, row] of [[LIST, listPart, 'list', own], [NEWS, newsPart, 'news', news]] as const) {
+      if (part.saved) client.setQueryData(key, part.saved.map(() => row), { updatedAt: 1 });
+      if (part.read === 'fails') mockInbox.failReads('server down', only);
+      if (part.read === 'slow') mockInbox.holdReads(only);
+      // React Query holds a read back without failing it while it believes there is no network.
+      if (part.read !== 'no-network') client.setQueryDefaults(key, { networkMode: 'always' });
+      else onlineManager.setOnline(false);
+    }
+    await act(async () => { tree = TestRenderer.create(screen(), { createNodeMock: mockNode }); });
+    await flush();
+  }
+
+  it.each(combos)('list %s, From Mingla %s', async (listName, newsName) => {
+    const list = parts[listName];
+    const other = parts[newsName];
+    await start(list, other);
+    const shown = texts();
+    const rows = { list: list.shows === 'rows', news: other.shows === 'rows' };
+    const says = [list.says, other.says];
+    expect(shown.includes('My ticket')).toBe(rows.list);
+    expect(shown.includes(NEWS_ROW)).toBe(rows.news);
+    const loading = byId('notifications-loading') !== null;
+    const failed = shown.includes(FAILED);
+    const whole = !says.includes('failed') && !says.includes('loading');
+    // Missing something: say it failed, or else show it is still coming.
+    expect(failed).toBe(says.includes('failed') && (rows.list || rows.news || !says.includes('loading')));
+    expect(loading).toBe(says.includes('loading') && !failed);
+    expect(shown.includes('Try again')).toBe(failed);
+    expect(shown.includes('You’re all caught up')).toBe(whole && !rows.list && !rows.news);
+  });
+
+  it('the phone case: only From Mingla came back from the last start and the server is down', async () => {
+    mockInbox.seed([own, news]);
+    mockInbox.failReads('server down');
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    client.setQueryData(NEWS, [news], { updatedAt: 1 });
+    await act(async () => { tree = TestRenderer.create(screen(), { createNodeMock: mockNode }); });
+    await flush();
+    expect(texts()).toEqual(expect.arrayContaining([FAILED, 'Try again', NEWS_ROW]));
+    mockInbox.failReads(null);
+    await press('notifications-retry');
+    expect(texts()).toEqual(expect.arrayContaining(['My ticket', NEWS_ROW]));
+    expect(texts()).not.toContain(FAILED);
+  });
+
+  it('a live row after a failed read does not pass for the list; the list is read again', async () => {
+    mockInbox.failReads('server down', 'list');
+    await open([own, news]);
+    const arrived = fakeRow({ id: 'new', title: 'Just in', created_at: iso(1) });
+    mockInbox.seed([arrived, own, news]);
+    await act(async () => { mockInbox.live('INSERT', arrived); });
+    await flush();
+    expect(texts()).toContain(FAILED);
+    expect(texts()).not.toContain('Just in');
+    mockInbox.failReads(null);
+    await act(async () => { mockInbox.live('INSERT', arrived); });
+    await flush();
+    expect(texts()).toEqual(expect.arrayContaining(['Just in', 'My ticket']));
+    expect(texts()).not.toContain(FAILED);
+  });
+
+  it('offline keeps its own words over a part that failed', async () => {
+    mockInbox.failReads('offline', 'list');
+    await open([own, news]);
+    mockOnline = false;
+    await act(async () => { tree.update(screen()); });
+    expect(texts()).toContain('You’re offline');
+    expect(texts()).not.toContain(FAILED);
   });
 });

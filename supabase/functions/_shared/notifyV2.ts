@@ -875,10 +875,10 @@ export async function dispatchV2(
 
 type Deliveries = NonNullable<DispatchV2Result["deliveries"]>;
 
-// MINGLA-INVARIANT: I-4931-UNKNOWN-TEXT-NOT-TWICE | issue #4931 | A text that was handed over without an answer may have gone, and a text has no key that stops a second one. Its delivery stays failed with this reason, and nothing takes it up again: not a later try here, nor issue_3720_claim_notification_channel. An email has such a key, so it is tried again.
+// I-4931-UNKNOWN-TEXT-NOT-TWICE (#4931): A text that was handed over without an answer may have gone, and a text has no key that stops a second one. Its delivery stays failed with this reason, and nothing takes it up again: not a later try here, nor issue_3720_claim_notification_channel. An email has such a key, so it is tried again.
 const OUTCOME_UNKNOWN = "delivery_ambiguous";
 
-// MINGLA-INVARIANT: I-4931-EMAIL-NEVER-WAITS | issue #4931 | Alert settings decide about the bell and the push only. An email or a text goes at once whatever they say, and never twice however often its alert is tried.
+// I-4931-EMAIL-NEVER-WAITS (#4931): Alert settings decide about the bell and the push only. An email or a text goes at once whatever they say, and never twice however often its alert is tried.
 /** The email and the text of a message whose bell row and push wait, or are off. */
 async function emailAndTextNow(
   client: MinimalClient,

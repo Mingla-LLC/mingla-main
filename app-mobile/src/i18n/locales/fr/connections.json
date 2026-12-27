@@ -12,6 +12,7 @@
   "remove_friend_title": "Retirer l'ami",
   "remove_friend_body": "Êtes-vous sûr de vouloir retirer {{name}} de vos amis ?",
   "remove_friend_body_alt": "Êtes-vous sûr de vouloir retirer {{name}} comme ami ?",
+  "remove_friend_body_paired": "Êtes-vous sûr de vouloir retirer {{name}} comme ami ? Votre jumelage sera aussi annulé, et les dates enregistrées l'un pour l'autre seront supprimées.",
   "muted_title": "Ami mis en sourdine",
   "muted_body": "Vous ne recevrez plus de notifications de {{name}}.",
   "unmuted_title": "Ami réactivé",

@@ -284,13 +284,13 @@ function HostInboxRowView({
       </View>
 
       {askNow && action ? (
-        <View style={[styles.block, large ? null : styles.start]}>
+        <View style={[styles.block, large ? styles.blockLarge : styles.start]}>
           <InboxButton label={action.label} onPress={action.go} testID={`notification-go-${item.id}`} />
         </View>
       ) : null}
 
       {open ? (
-        <View style={styles.block} testID={`notification-opened-${item.id}`}>
+        <View style={[styles.block, large && styles.blockLarge]} testID={`notification-opened-${item.id}`}>
           {kind === "row" && row.picture_url !== null && !isPerson(row) && !heroGone ? (
             <Image
               source={{ uri: row.picture_url }}
@@ -420,6 +420,8 @@ const styles = StyleSheet.create({
   // Nothing seen, nothing tapped; the keyboard still reaches it, which shows it.
   untouchable: { opacity: 0, pointerEvents: "none" },
   block: { paddingTop: 2, paddingBottom: 14, paddingLeft: TEXT_START, paddingRight: SIDE },
+  // Large text: the whole width, so words do not break.
+  blockLarge: { paddingLeft: space[4] },
   start: { alignItems: "flex-start" },
   hero: { width: "100%", height: 112, borderRadius: 14, marginBottom: 10 },
   todo: { marginTop: space[2], marginBottom: space[2] },
@@ -429,8 +431,9 @@ const styles = StyleSheet.create({
   kidTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600", color: color.textStrong },
   kidButton: { marginTop: space[2] },
   // The button keeps its own width; when the icons do not fit beside it, they go under it.
+  // No flexShrink on it: the layout engine then counts it as 0 wide and never moves them.
   foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[2] },
-  footButton: { flexGrow: 1, flexShrink: 1, maxWidth: "100%" },
+  footButton: { flexGrow: 1, maxWidth: "100%" },
   footIcons: { flexDirection: "row", alignItems: "center", marginLeft: "auto" },
   fold: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -12 },
   button: {

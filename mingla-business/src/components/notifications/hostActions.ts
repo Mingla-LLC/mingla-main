@@ -28,8 +28,10 @@ const PLACES: readonly (readonly [RegExp, string])[] = [
   [/^\/event\/[^/]+\/orders/, "View orders"],
   [/^\/event\/[^/]+\/guests/, "See guests"],
   [/^\/event\/[^/]+\/door/, "Open door sales"],
+  [/^\/event\/[^/]+\/scanner/, "Scan tickets"],
   [/^\/event\//, "Open event"],
   [/^\/rsvp\/[^/]+\/guests/, "Review guests"],
+  [/^\/rsvp\/[^/]+\/scanner/, "Scan guests"],
   [/^\/rsvp\//, "Open RSVP"],
   [/^\/experience\//, "Open experience"],
   [/^\/trip\/[^/]+\/money/, "Open trip money"],
@@ -81,7 +83,7 @@ export function buttonFor(row: Row): string | null {
   if (/^\/(\(tabs\)\/home|notifications)/.test(target)) return null;
   // The account tab is what the link rules answer when they know no better place.
   if (/^\/\(tabs\)\/account/.test(target) && !/\(tabs\)\/account/.test(row.deep_link ?? "")) return null;
-  if (row.type.startsWith("business.dispute_")) return "Respond";
+  if (row.type.startsWith("business.dispute_")) return "Message Mingla";
   return PLACES.find(([place]) => place.test(target))?.[1] ?? "See details";
 }
 

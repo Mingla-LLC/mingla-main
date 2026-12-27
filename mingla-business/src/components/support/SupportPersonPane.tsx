@@ -22,7 +22,7 @@ import { useSupportTickets } from "../../hooks/useSupportTickets";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { isOpenSupportStatus } from "./helpSupportRoute";
+import { isOpenSupportStatus } from "./supportStatus";
 import { SupportThread } from "./SupportThread";
 import { SupportOnlineBanner, SupportTabPanel } from "./SupportTabPanel";
 import { supportCopy } from "./supportRequestModel";
@@ -37,6 +37,8 @@ export interface SupportPersonPaneProps {
   onDismissNotices: () => void;
   onToast: (message: string) => void;
   bottomInset: number;
+  /** The page around it scrolls (the largest text on a phone), so it does not scroll by itself. */
+  scrollsWithPage?: boolean;
 }
 
 type PaneView =
@@ -52,6 +54,7 @@ export const SupportPersonPane: React.FC<SupportPersonPaneProps> = ({
   onDismissNotices,
   onToast,
   bottomInset,
+  scrollsWithPage = false,
 }) => {
   const { user } = useAuth();
   const router = useRouter();
@@ -120,26 +123,33 @@ export const SupportPersonPane: React.FC<SupportPersonPaneProps> = ({
       />
     );
   } else {
-    body = (
+    const panel = (
+      <SupportTabPanel
+        key={resolved.kind}
+        onToast={onToast}
+        startNew={resolved.kind === "new"}
+        onOpenTicket={openTicket}
+        showOnlineBanner={false}
+        singleColumn
+      />
+    );
+    const room = [styles.scrollContent, { paddingBottom: bottomInset + space[7] }];
+    body = scrollsWithPage ? (
+      <View style={room}>{panel}</View>
+    ) : (
       <ScrollView
         key={resolved.kind}
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + space[7] }]}
+        contentContainerStyle={room}
         showsVerticalScrollIndicator={false}
       >
-        <SupportTabPanel
-          onToast={onToast}
-          startNew={resolved.kind === "new"}
-          onOpenTicket={openTicket}
-          showOnlineBanner={false}
-          singleColumn
-        />
+        {panel}
       </ScrollView>
     );
   }
 
   return (
-    <View style={styles.pane} testID="support-person-pane">
+    <View style={scrollsWithPage ? null : styles.pane} testID="support-person-pane">
       <View style={styles.top}>
         <SupportOnlineBanner />
         {notices.length > 0 ? (

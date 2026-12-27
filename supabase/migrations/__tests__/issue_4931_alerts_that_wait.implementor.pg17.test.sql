@@ -1,4 +1,6 @@
--- issue #4931: alerts that wait because their settings cannot be read (20290321134931): until when each is true, who
+-- MINGLA-INVARIANT: I-4931-NEWS-SAYS-NO-END | issue #4931 | valid_until is written by the maker of one reminder or offer, for that kind only, and never by a function that many kinds go through. Such a function knows the time an alert is about, which is not when it stops being true: a cancellation is about a time and stays news after it. Suite: issue_4931_alerts_that_wait, AW-8.
+-- MINGLA-INVARIANT: I-4931-WAITING-IS-SEEN | issue #4931 | Every place an alert waits in for unreadable settings is counted here: the queue, RSVP deliveries and a Blast's people. One in the queue that waits for can_send counts the same. Nothing here asks for either. emails_held: some of them are emails or texts.
+-- issue #4931: alerts that wait because their settings cannot be read (20290325144931): until when each is true, who
 -- goes first, RSVP news past 36 hours, and what Needs attention says while the settings themselves cannot be read.
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- FAILS-ON-REVERT: each edit of that migration has a line here, or in the suites of the host moments, custom alerts,
@@ -65,14 +67,34 @@ INSERT INTO public.notification_outbox (category_key, user_id, idempotency_key) 
 SAVEPOINT claimed;
 SELECT pg_temp.eq((SELECT count(*) || ' ' || count(*) FILTER (WHERE idempotency_key LIKE 'new:%') FROM public.claim_notification_outbox(25)), '25 5', 'AW-4 all five new ones are in the first 25');
 ROLLBACK TO claimed;
+-- The same for those that wait for can_send: 80 of them, due long before, and one new alert.
+INSERT INTO public.notification_outbox (category_key, user_id, idempotency_key, status, next_attempt_at, created_at, last_error, parked_at)
+  SELECT 'buyer_refund_issued', pg_temp.id('ben'), 'opt:' || n, 'retry_wait', now() - interval '2 hours', now() - interval '3 hours', 'notify-dispatch 200: email or text not tried: non_terminal_delivery', now() - make_interval(mins => 9) FROM generate_series(1, 80) n;
+SELECT pg_temp.eq((SELECT count(*) || ' ' || count(*) FILTER (WHERE idempotency_key LIKE 'new:%') FROM public.claim_notification_outbox(25)), '25 5', 'AW-4 nor does what waits for can_send');
+ROLLBACK TO claimed;
 
 -- AW-5 Needs attention, with the settings themselves unreadable
 CREATE OR REPLACE FUNCTION public.push_alert_rule_v1(p_kind text) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $f$ BEGIN RAISE EXCEPTION 'down' USING ERRCODE = '57014'; END $f$;
 SELECT pg_temp.eq(pg_temp.home()::text, NULL, 'AW-5 nothing for the first ten minutes');
 UPDATE public.notification_outbox SET parked_at = now() - interval '11 minutes' WHERE idempotency_key = 'aw:1';
-SELECT pg_temp.eq((pg_temp.home() - 'at')::text, '{"id": "alert_settings", "kind": "waiting", "count": 30, "title": "30 alerts are waiting because alert settings cannot be read", "detail": null, "problem": "settings_unread", "campaign_id": null}', 'AW-5 then how many');
+SELECT pg_temp.eq((pg_temp.home() - 'at')::text, '{"id": "alert_settings", "kind": "waiting", "count": 30, "title": "30 alerts are waiting because alert settings cannot be read", "detail": null, "problem": "settings_unread", "campaign_id": null, "emails_held": false}', 'AW-5 then how many');
 SELECT pg_temp.eq(((pg_temp.home()->>'at')::timestamptz = now() - interval '11 minutes')::text, 'true', 'AW-5 and since when');
 SELECT pg_temp.eq(public.admin_push_home_v1()->'attention'->0->>'kind', 'waiting', 'AW-5 before everything else');
+
+-- AW-5 one that waits only for can_send counts by the same rule: from ten minutes, in the same line. It says emails are held.
+SAVEPOINT opt_outs;
+DELETE FROM public.notification_outbox;
+INSERT INTO public.notification_outbox (category_key, user_id, idempotency_key, status, last_error, parked_at)
+  SELECT 'buyer_refund_issued', pg_temp.id('ben'), 'opt:' || n, 'retry_wait', 'notify-dispatch 200: email or text not tried: non_terminal_delivery', now() - interval '9 minutes' FROM generate_series(1, 2) n;
+SELECT pg_temp.eq(pg_temp.home()::text, NULL, 'AW-5 can_send: nothing for the first ten minutes');
+UPDATE public.notification_outbox SET parked_at = now() - interval '40 minutes' WHERE idempotency_key = 'opt:1';
+SELECT pg_temp.eq((pg_temp.home() - 'at')::text, '{"id": "alert_settings", "kind": "waiting", "count": 2, "title": "2 alerts are waiting because alert settings cannot be read", "detail": null, "problem": "settings_unread", "campaign_id": null, "emails_held": true}', 'AW-5 can_send: then how many');
+SELECT pg_temp.eq(((pg_temp.home()->>'at')::timestamptz = now() - interval '40 minutes')::text, 'true', 'AW-5 can_send: since when');
+UPDATE public.notification_outbox SET last_error = 'notify-dispatch 503: email or text not tried: alert_settings_unavailable' WHERE idempotency_key = 'opt:2';
+SELECT pg_temp.eq(pg_temp.home()->>'count', '2', 'AW-5 one that waits for both counts once');
+UPDATE public.notification_outbox SET status = 'failed';
+SELECT pg_temp.eq(pg_temp.home()::text, NULL, 'AW-5 can_send: gone when nothing waits');
+ROLLBACK TO opt_outs;
 
 -- AW-6 an RSVP delivery and a Blast's people count too, and 36 hours do not end the wait for settings
 INSERT INTO public.rsvp_notifications (id, event_id, template_key, idempotency_key) VALUES (pg_temp.id('note'), pg_temp.id('event'), 'rsvp_approved', 'aw-note');
@@ -99,9 +121,10 @@ SELECT pg_temp.eq('ok', 'ok', 'AW-7 a match alert can be counted as waiting');
 
 -- AW-8 who says an end: the maker of each reminder or offer, never a function that many kinds go through. The two that
 -- hand on what they are given (guest_moment_enqueue_v1) or know what the team asked (custom_alert_person_v1) are named.
+-- dispute_remind_key_v1 says none: it reads the end of a reminder that went before.
 -- A new one belongs here only when its kind is in ENDS (_shared/push/momentEnds.ts).
 SELECT pg_temp.eq((SELECT string_agg(proname::text, ', ' ORDER BY proname::text COLLATE "C") FROM pg_proc WHERE prosrc LIKE '%''valid_until''%' AND prosrc ~ 'notification_outbox|(guest|host)_moment|custom_alert'),
-  'custom_alert_person_v1, guest_moment_enqueue_v1, guest_moment_plan_reminders, guest_moment_stay_check_in, host_moment_run_disputes_v1, host_moment_run_event_day_v1, issue_3281_enqueue_meeting_point_due, issue_4490_enqueue_waitlist_message', 'AW-8 who says an end');
+  'custom_alert_person_v1, dispute_remind_key_v1, guest_moment_enqueue_v1, guest_moment_plan_reminders, guest_moment_stay_check_in, host_moment_run_disputes_v1, host_moment_run_event_day_v1, issue_3281_enqueue_meeting_point_due, issue_4490_enqueue_waitlist_message', 'AW-8 who says an end');
 INSERT INTO public.venue_waitlist (id, venue_id, brand_id, source, consumer_user_id, guest_name, party_size, status, desired_date, desired_from, desired_to, offered_slot_at, manage_token_hash)
   SELECT pg_temp.id('list'), pg_temp.id('venue'), pg_temp.id('brand'), 'guest', pg_temp.id('ben'), 'Ben', 2, 'waiting', '2031-06-10', '18:00', '20:00', '2031-06-10 18:00+00', decode(repeat('ab', 32), 'hex');
 DELETE FROM public.notification_outbox;

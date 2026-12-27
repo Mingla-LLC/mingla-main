@@ -16,7 +16,7 @@ export interface LaterMessage {
   newest?: boolean;
 }
 
-// MINGLA-INVARIANT: I-4931-QUEUED-IS-QUEUED | issue #4931 | True means this very message is in the queue. A newer message of the same chat takes the place of the one that waits, even while a run is sending that one: the run only finishes a row it still holds.
+// I-4931-QUEUED-IS-QUEUED (#4931): True means this very message is in the queue. A newer message of the same chat takes the place of the one that waits, even while a run is sending that one: the run only finishes a row it still holds.
 /** Puts the message in the queue, once per key. False when it could not be put there. */
 export async function sendLater(client: InboxClient, later: LaterMessage): Promise<boolean> {
   const own = later.key || `once:${crypto.randomUUID()}`;

@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "메시지를 보냈어요",
   "Shared a card with you": "카드를 공유했어요",
   "New messages in this chat": "이 채팅에 새 메시지가 있어요",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "여행 결제를 놓쳤어요",
   "A trip booking is at risk": "여행 예약이 위험해요",
   "Your share is in": "내 몫이 들어왔어요",
+  "The brand has a new owner": "브랜드 소유자가 바뀌었어요",
   "Most uses are gone": "거의 다 사용됐어요",
   "This discount has ended": "이 할인이 끝났어요",
   "This discount needs attention": "이 할인을 확인해 주세요",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "콘텐츠를 확인할 수 있어요",
   "Your morning summary": "오늘 아침 요약",
 };
+export default lines;

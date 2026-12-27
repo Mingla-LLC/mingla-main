@@ -24,7 +24,7 @@ export interface Said {
   words: SaidWords;
 }
 
-// MINGLA-INVARIANT: I-4931-ONE-PLACE-FOR-WORDS | issue #4931 | An alert's words live once, in the words table. A sender passes its details, never a finished sentence, and the original and the edited words are filled in by the same code.
+// I-4931-ONE-PLACE-FOR-WORDS (#4931): An alert's words live once, in the words table. A sender passes its details, never a finished sentence, and the original and the edited words are filled in by the same code.
 export function say<A extends keyof AlertWords & string, V extends OutcomeOf<A>>(
   alert: A,
   outcome: V,

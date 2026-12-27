@@ -102,6 +102,8 @@ module.exports = {
     "issue_3460_ari_composer_narrow_web_clearance\\.happy\\.test\\.ts$",
     // #4304 — First Home with Ari render proof; runs under jest.issue1890.render.cjs.
     "issue_4304_first_run_ari\\.implementor\\.test\\.ts$",
+    // #4931 — runs under jest.issue1890.render.cjs.
+    "issue_4931_ari_box_above_bar\\.implementor\\.test\\.tsx$",
     "issue_4523_host_datetime_field\\.test\\.tsx$", // #4523 — runs under jest.issue4523.cfg.cjs
     "issue_4523_datefield_month_nav\\.test\\.tsx$", // #4523 — runs under jest.issue4523.cfg.cjs (RN preset, react-test-renderer); never the default node config
     "issue_4523_form_date_question\\.test\\.tsx$", // #4523 — runs under jest.issue4523.cfg.cjs (RN preset, react-test-renderer); its birth-date web cases fail on the default node config

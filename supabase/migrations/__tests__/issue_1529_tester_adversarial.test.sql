@@ -460,6 +460,9 @@ DECLARE
     'guest_moment_enqueue_v1',
     -- #4931: a test of a custom alert goes to the person testing it, in-app and push only.
     'admin_custom_alert_test_v1',
+    -- #4931: the alerts about a payment dispute's ticket, to Mingla support and to the host about a
+    -- reply or a dispute that needs an answer again (in-app and push only, no contact); issue_4931_dispute_tickets.implementor.pg17 proves them.
+    'dispute_ticket_make_v1', 'dispute_support_alert_v1', 'dispute_host_alert_v1', 'money_ticket_reply_v1',
     -- #4931: the one writer behind the host moments (business.*, in-app and push only);
     -- issue_4931_host_moments.implementor.pg17 proves it.
     'host_moment_tell_v1'
@@ -524,7 +527,9 @@ DECLARE
     -- They only take waiting rows back; every row they write goes through host_moment_tell_v1.
     'host_moment_table_v1',
     'host_moment_account_deleted_v1',
-    'host_moment_told_v1'
+    'host_moment_told_v1',
+    -- #4931: the key of the last-day reminder. It reads whether the person was already reminded and writes nothing.
+    'dispute_remind_key_v1'
   ];
   v_unclassified text;
   v_missing_cc text;

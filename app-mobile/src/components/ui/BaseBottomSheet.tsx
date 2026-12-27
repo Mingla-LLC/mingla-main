@@ -313,6 +313,12 @@ interface BaseBottomSheetSheetProps extends BaseBottomSheetCommonProps {
    */
   overlay?: ReactNode;
   /**
+   * #4931 — Android's Back, asked before the sheet closes. Return true when it was
+   * used for something on top (an open menu), and the sheet stays. Swipes, the
+   * backdrop and close buttons don't ask.
+   */
+  onBack?: () => boolean;
+  /**
    * #4832 rework 7 (Seth's pick A) — the user's close (pan-down, backdrop,
    * Android back, and a caller's own close control through `instantCloseRef`)
    * removes this sheet's RN-Modal window at once, in a commit of this sheet
@@ -669,6 +675,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     backdropPressBehavior = 'close',
     // ORCH-1315: additive viewport-fixed overlay slot (default undefined → nothing).
     overlay,
+    onBack,
   } = props;
 
   const effectiveBackdropOpacity = useEffectiveBackdropOpacity(theme, backdropOpacity);
@@ -748,11 +755,11 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   useEffect(() => {
     if (wrapInRNModal || !visible) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
+      if (!onBack?.()) onClose();
       return true;
     });
     return () => sub.remove();
-  }, [wrapInRNModal, visible, onClose]);
+  }, [wrapInRNModal, visible, onClose, onBack]);
 
   // #4456 safety net: a modal-wrapped, dynamically sized sheet whose body
   // gorhom cannot measure never reaches an open snap point, while its RN Modal
@@ -1322,7 +1329,9 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
             visible={visible}
             transparent
             animationType="none"
-            onRequestClose={onClose}
+            onRequestClose={() => {
+              if (!onBack?.()) onClose();
+            }}
             onShow={onNativeShow}
             onDismiss={onNativeDismiss}
             statusBarTranslucent

@@ -2,7 +2,8 @@
  * #4420 — where Help & Support opens. #4931: it opens on support, always.
  * Updates from Mingla live in the notifications list.
  *
- * Pure: no React, no AsyncStorage, no expo import.
+ * Pure: no React, no AsyncStorage, no expo import. Only the Help & Support page
+ * loads it, which keeps it out of the web boot chunk (#4931).
  *
  * MINGLA-INVARIANT I-4420-HELP-ENTRY-NO-DEAD-LINK: every Help & Support
  * address, legacy ones included, opens Support or the notifications list.
@@ -34,13 +35,6 @@ export interface HelpSupportEntry {
   mode: SupportMode;
   /** Open "A person" on a new conversation (the closed thread's "Start a new request"). */
   startNew: boolean;
-}
-
-/** A conversation is open while the host can still write into it. */
-export const OPEN_SUPPORT_STATUSES: readonly string[] = ["new", "open", "pending"];
-
-export function isOpenSupportStatus(status: string | null | undefined): boolean {
-  return typeof status === "string" && OPEN_SUPPORT_STATUSES.includes(status);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -79,6 +79,8 @@ import {
   rederiveTillReceiptToken,
 } from "../_shared/venueTillReceiptToken.ts";
 import { momentEnd } from "../_shared/push/momentEnds.ts";
+import { moneyAlertTheirs } from "../_shared/push/moneyAlerts.ts";
+import { runDisputeTickets } from "../_shared/hostMoments.ts";
 import { TILL_RECEIPT_CATEGORY } from "../_shared/email/tillReceiptEmail.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
@@ -702,7 +704,7 @@ async function waitForSettings(admin: any, row: Record<string, unknown>, why: un
 const waitsForSettings = (line: string) => line.endsWith(`: ${SETTINGS_UNREAD}`);
 const waitsForOptOuts = (line: string) => line.includes(`: ${ADDRESS_UNTRIED}: `);
 
-// MINGLA-INVARIANT: I-4931-WAITING-DOES-NOT-FLOOD | issue #4931 | What waits for unreadable settings is asked for with one read per run, never sent on its way to find out, so the other alerts of that minute are not held up.
+// I-4931-WAITING-DOES-NOT-FLOOD (#4931): What waits for unreadable settings is asked for with one read per run, never sent on its way to find out, so the other alerts of that minute are not held up.
 /** Whether alert settings can be read again. After one failure the answer for this run is no. */
 // deno-lint-ignore no-explicit-any
 export const settingsReader = (admin: any) => reader(admin, "push_alert_rule_v1", { p_kind: "business.order_paid" });
@@ -726,6 +728,18 @@ function reader(admin: any, name: string, args: Record<string, unknown>): () => 
   };
 }
 
+/** They were taken off the brand, or off its money, while this waited: nothing goes. */
+// deno-lint-ignore no-explicit-any
+async function notTheirs(admin: any, id: string): Promise<GenericOutcome> {
+  await admin.from("notification_outbox").update({
+    status: "done",
+    processed_at: new Date().toISOString(),
+    next_attempt_at: null,
+    last_error: "not_theirs",
+  }).eq("id", id).eq("status", "processing");
+  return "done";
+}
+
 // deno-lint-ignore no-explicit-any
 export async function processGenericOutcome(
   admin: any,
@@ -736,7 +750,7 @@ export async function processGenericOutcome(
   optOutsRead = optOutsReader(admin),
 ): Promise<GenericOutcome> {
   const id = row.id as string;
-  // MINGLA-INVARIANT: I-4931-NOT-AFTER-ITS-MOMENT | issue #4931 | An alert that is only true for a while (momentEnds.ts) is never sent after its end. It is recorded as expired, not as sent.
+  // I-4931-NOT-AFTER-ITS-MOMENT (#4931): An alert that is only true for a while (momentEnds.ts) is never sent after its end. It is recorded as expired, not as sent.
   const end = momentEnd(row);
   if (end !== null && end <= Date.now()) {
     await admin.from("notification_outbox").update({
@@ -752,7 +766,7 @@ export async function processGenericOutcome(
     }
     return "done";
   }
-  // MINGLA-INVARIANT: I-4931-EMAIL-WAITS-FOR-OPT-OUTS-ONLY | issue #4931 | An email or text that could not go because can_send could not be read goes as soon as can_send answers, also while alert settings still cannot be read. It never goes without that answer.
+  // I-4931-EMAIL-WAITS-FOR-OPT-OUTS-ONLY (#4931): An email or text that could not go because can_send could not be read goes as soon as can_send answers, also while alert settings still cannot be read. It never goes without that answer.
   const line = String(row.last_error ?? "");
   if (
     (waitsForSettings(line) || waitsForOptOuts(line)) &&
@@ -776,6 +790,7 @@ export async function processGenericOutcome(
       return "failed";
     }
     try {
+      if (!(await moneyAlertTheirs(admin, row))) return await notTheirs(admin, id);
       // #4931: it may have waited in the queue. Cancelled since, or no longer going: say nothing.
       if (stored.type === "event_reminder_guest" || stored.type === "followed_brand_event") {
         const { data: stillTrue } = await admin.rpc("guest_moment_still_true_v1", {
@@ -849,6 +864,7 @@ export async function processGenericOutcome(
   let contact = (row.contact as string | null | undefined) ?? null;
   let reservationManageUrl: string | null = null;
   try {
+    if (!(await moneyAlertTheirs(admin, row))) return await notTheirs(admin, id);
     contact = await resolveIssue3720Contact(admin, row);
     // #4255 W4: names and excerpts for a team push, resolved from the ids
     // (the outbox row itself keeps ids only). A failed read retries the row.
@@ -1277,7 +1293,7 @@ export async function processSource(
 /** A run lasts a little past the minute, so the next one takes over without a gap. Two at once are safe: the database keeps the pace and hands each person to one of them. */
 export const NEWS_RUN_MS = 65_000;
 
-// MINGLA-INVARIANT: I-4931-NEWS-LANE-APART | issue #4931 | News and custom alerts are sent by a run of their own, ten people at a time, at the pace the database hands them out. It answers before it sends, because the database's web caller waits for a whole batch of answers before it makes the next call.
+// I-4931-NEWS-LANE-APART (#4931): News and custom alerts are sent by a run of their own, ten people at a time, at the pace the database hands them out. It answers before it sends, because the database's web caller waits for a whole batch of answers before it makes the next call.
 /** Send news and custom alerts until nobody is due, the lane is off or the time is up. */
 export async function runNewsLane(
   // deno-lint-ignore no-explicit-any
@@ -1376,7 +1392,10 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
     });
     generic.push(...(data ?? []));
   }
+  // #4931: beside the queue, so neither waits for the other or fails with it.
+  const disputeTickets = runDisputeTickets(admin, url, key);
   if (generic.length + source.length === 0) {
+    await disputeTickets;
     return json({ ok: true, processed: 0, failed: 0 });
   }
   let processed = 0;
@@ -1389,6 +1408,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
     if (outcome === "done") processed++;
     else failed++;
   }
+  await disputeTickets;
   return json({
     ok: true,
     processed,

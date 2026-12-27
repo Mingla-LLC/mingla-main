@@ -7,6 +7,7 @@
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from "react-native";
 
+import { balancedProps, balancedStyle } from "../ui/balancedText";
 import { hostChatTokens } from "./hostChatTokens";
 import { space } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
@@ -91,7 +92,7 @@ export function HostChatDayLabel({ label }: { label: string }): React.ReactEleme
 /** A centred system line ("Reopened automatically", "Dami took this over"). */
 export function HostChatSystemLine({ text }: { text: string }): React.ReactElement {
   return (
-    <Text style={styles.systemLine} accessibilityRole="text">
+    <Text {...balancedProps} style={[styles.systemLine, balancedStyle]} accessibilityRole="text">
       {text}
     </Text>
   );

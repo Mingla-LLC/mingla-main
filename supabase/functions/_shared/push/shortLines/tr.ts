@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Sana mesaj gönderdi",
   "Shared a card with you": "Seninle bir kart paylaştı",
   "New messages in this chat": "Bu sohbette yeni mesajlar var",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Bir gezi ödemesi kaçırıldı",
   "A trip booking is at risk": "Bir gezi rezervasyonu riskte",
   "Your share is in": "Payın geldi",
+  "The brand has a new owner": "Markanın yeni bir sahibi var",
   "Most uses are gone": "Kullanımların çoğu bitti",
   "This discount has ended": "Bu indirim sona erdi",
   "This discount needs attention": "Bu indirimle ilgilenmen gerekiyor",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "İçerik kontrole hazır",
   "Your morning summary": "Sabah özetin",
 };
+export default lines;

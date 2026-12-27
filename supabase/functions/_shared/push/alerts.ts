@@ -201,7 +201,7 @@ const SAMPLES_FOR: Record<string, Record<string, string>> = {
   "admin.report": { reason: "spam" },
   "admin.dispute": { date: "28 Dec" },
   "admin.morning_summary": { names: "Harmattan Club, Lantern Room" },
-  "business.dispute_action_needed": { date: "Dec 28" },
+  "business.dispute_action_needed": { date: "Dec 28", time: "Mon 28 Dec, 5:00 PM" },
   "business.installment_failed": { "on date": "on 2026-12-28" },
   "installment_pay_link": { event: "Lagos by boat" },
   "installment_approval_required": { event: "Lagos by boat" },

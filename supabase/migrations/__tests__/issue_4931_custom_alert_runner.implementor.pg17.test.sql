@@ -1,4 +1,12 @@
--- issue #4931: the alerts the team builds: save, find, wait, check again, one a day, send, pause (20290321084931).
+-- MINGLA-INVARIANT: I-4931-ONE-CUSTOM-ALERT-A-DAY | issue #4931 | Nobody gets two custom alerts within 24 hours. The runner takes a lock on the person and reads this index before it sends; the older start goes first and the other waits and is checked again.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-SENT-ONCE | issue #4931 | One line in custom_alert_people makes at most one message: its id is the outbox key, and it leaves the wait in the same transaction.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-NEVER-THE-PAST | issue #4931 | Only what started after the alert was switched on counts, however far back the runner looks.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-ONE-FAILURE-STAYS-SMALL | issue #4931 | Each alert is found and each person is sent in a block of their own. An alert that fails three runs in a row pauses and says why; the rest carry on.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-ONCE-EVER | issue #4931 | A line that remembers "once per person, ever" stays as long as its alert does.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-ONE-RULE | issue #4931 | The runner asks this for one person, the count for everyone. Neither has a rule of its own.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-COUNT-ANSWERS | issue #4931 | pgrst_pre_request gives this call 2.5 seconds, less than the 3 of every other Admin call. When they are up it answers with what it has and null for the rest, not with an error.
+-- MINGLA-INVARIANT: I-4931-CUSTOM-NOBODY-WAITS | issue #4931 | The tick runs after the pushes are committed, in a statement limited to 10 seconds. It starts nothing new after 8, so what the limit stops had 2 seconds at the least and counts as a failure of that alert. One that failed goes last.
+-- issue #4931: the alerts the team builds: save, find, wait, check again, one a day, send, pause (20290325094931).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 \set ON_ERROR_STOP on
 SET client_min_messages = notice;

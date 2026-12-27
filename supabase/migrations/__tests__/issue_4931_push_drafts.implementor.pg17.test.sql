@@ -1,4 +1,4 @@
--- issue #4931: test unsaved words, delete a draft, who is still waiting (20290321064931).
+-- issue #4931: test unsaved words, delete a draft, who is still waiting (20290325074931).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 \set ON_ERROR_STOP on
 SET client_min_messages = notice;

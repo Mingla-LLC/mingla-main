@@ -1081,7 +1081,7 @@ serve(async (req) => {
       (await pushRoute(resolveOneSignalApp(type), userId)) === "mingla";
 
     // ── Save the notification, or find the one already saved for this key ───
-    // MINGLA-INVARIANT: I-4931-FLOOD-SAVED-NOT-PUSHED | issue #4931 | Past 10 of one kind in 5 minutes a notification is still saved but not pushed; past 60 neither happens.
+    // I-4931-FLOOD-SAVED-NOT-PUSHED (#4931): Past 10 of one kind in 5 minutes a notification is still saved but not pushed; past 60 neither happens.
     let flooded = false;
     // It waits in the queue, or it could not even be put there. The email that came with it goes now either way.
     let waiting = false;

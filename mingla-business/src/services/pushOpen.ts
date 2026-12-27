@@ -37,8 +37,8 @@ export const PUSH_NOTICES = {
 export type PushOpenOutcome = "opened" | "other_person" | "missing" | "not_on_team";
 
 const HOME = "/(tabs)/home";
-/** Floor staff can work a venue without being on the brand's team. */
-const FLOOR_SCREEN = /^\/venue\/[^/?]+(\/till|\?module=orders)/;
+/** Floor and door staff can work a venue or an event without being on the brand's team. */
+const FLOOR_SCREEN = /^\/(venue\/[^/?]+(\/till|\?module=orders)|(event|rsvp)\/[^/?]+\/scanner$)/;
 
 export async function openPushData(data: BusinessPushData, deps: PushOpenDeps): Promise<PushOpenOutcome> {
   await deps.brandStoreReady();

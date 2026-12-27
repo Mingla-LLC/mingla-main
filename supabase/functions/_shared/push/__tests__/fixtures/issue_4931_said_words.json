@@ -346,6 +346,16 @@
   "body": "A Tap to Pay sale for Rooftop Sundown wasn't approved. No money was taken. Open door sales to take it again."
  },
  {
+  "alert": "business.door_tap_not_completed",
+  "outcome": "sale_closed",
+  "file": "door-tap-intent/index.ts",
+  "details": {
+   "event": "Rooftop Sundown"
+  },
+  "title": "Door payment not finished",
+  "body": "A Tap to Pay sale for Rooftop Sundown was stopped because it's no longer on sale. No money was taken."
+ },
+ {
   "alert": "business.door_tap_paid_unseen",
   "outcome": "all",
   "file": "door-tap-intent/index.ts",

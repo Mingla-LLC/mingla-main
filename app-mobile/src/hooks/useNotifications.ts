@@ -5,7 +5,7 @@
  * Uses React Query for fetching/caching and Supabase Realtime for live updates.
  */
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useIsRestoring, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '../services/supabase';
 import * as Haptics from 'expo-haptics';
 import { mixpanelService } from '../services/mixpanelService';
@@ -81,7 +81,9 @@ export interface UseNotificationsReturn {
   /** The latest "From Mingla" rows. They never count. */
   news: ServerNotification[];
   unreadCount: number;
+  /** Part of the list is not here yet: the rows that stand alone, From Mingla, or both. */
   isLoading: boolean;
+  /** Part of the list could not be loaded, so what is here is not all of it. */
   isError: boolean;
 
   // Mutations
@@ -216,6 +218,21 @@ export function settleNotificationByEntity(
     .filter((n) => n.type === opts.type && n.related_id === opts.relatedId)
     .map((n) => n.id);
   return settleRows(queryClient, userId, ids);
+}
+
+// ── Is it all here? ──────────────────────────────────────────────────────────
+
+type ListPart = 'ready' | 'loading' | 'failed';
+
+/**
+ * One of the two reads, each judged on its own so the other's rows never stand in for it. Rows
+ * already on screen beat a failed refresh; an empty answer counts only when a read gave it.
+ */
+function partOf(rows: number, held: boolean, failed: boolean, coming: boolean): ListPart {
+  if (rows > 0) return 'ready';
+  if (held) return failed ? 'failed' : 'ready';
+  // Never read, and nothing is on its way: it failed, or the read is held back for want of a network.
+  return coming ? 'loading' : 'failed';
 }
 
 // ── Fetch functions ──────────────────────────────────────────────────────────
@@ -396,11 +413,17 @@ export function upsertNotificationsInCache(
   const shown = rows.map((row) => book.arrived(row)).filter((row): row is ServerNotification => row !== null);
   const list = shown.filter((row) => placeOf(row) === 'list');
   const held = new Set((queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? []).map((n) => n.id));
-  // A live row can come before the first read; the read that follows keeps it.
-  if (list.length > 0) {
-    queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old = []) => old);
-  }
   putIn(queryClient, userId, shown);
+  // A list nobody has read is never made out of live rows: it would pass for the whole of it, and
+  // would wipe a failed read's words. It is read instead; a read already on its way keeps the row.
+  for (const [queryKey, place] of [
+    [notificationKeys.all(userId), 'list'],
+    [notificationKeys.news(userId), 'news'],
+  ] as const) {
+    if (queryClient.getQueryData(queryKey) === undefined && shown.some((row) => placeOf(row) === place)) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  }
   return list.filter((row) => !held.has(row.id)).map((row) => row.id);
 }
 
@@ -458,8 +481,8 @@ export function useNotifications(
   const {
     data: cached,
     dataUpdatedAt,
-    isLoading,
-    isError,
+    isError: listFailed,
+    fetchStatus: listFetch,
     refetch,
   } = useQuery<ServerNotification[]>({
     queryKey: notificationKeys.all(userId ?? ''),
@@ -468,7 +491,12 @@ export function useNotifications(
     staleTime: 30_000, // 30 seconds
     refetchOnWindowFocus: false,
   });
-  const { data: cachedNews, refetch: refetchNews } = useQuery<ServerNotification[]>({
+  const {
+    data: cachedNews,
+    isError: newsFailed,
+    fetchStatus: newsFetch,
+    refetch: refetchNews,
+  } = useQuery<ServerNotification[]>({
     queryKey: notificationKeys.news(userId ?? ''),
     queryFn: () => readNews(userId!),
     enabled: !!userId,
@@ -479,6 +507,15 @@ export function useNotifications(
   // A cache saved by an older version can still hold Host rows.
   const notifications = useMemo(() => (cached ?? []).filter((n) => placeOf(n) === 'list'), [cached]);
   const news = useMemo(() => (cachedNews ?? []).filter((n) => placeOf(n) === 'news'), [cachedNews]);
+
+  // Saved rows are still being brought back: nothing has been asked yet.
+  const restoring = useIsRestoring();
+  const parts: ListPart[] = !userId ? [] : [
+    partOf(notifications.length, cached !== undefined, listFailed, restoring || listFetch === 'fetching'),
+    partOf(news.length, cachedNews !== undefined, newsFailed, restoring || newsFetch === 'fetching'),
+  ];
+  const isLoading = parts.includes('loading');
+  const isError = parts.includes('failed');
 
   // Logout clears everything, including what this phone still remembers about the list.
   useEffect(() => {
@@ -572,10 +609,11 @@ export function useNotifications(
       book.reading(marked);
       changeLists(queryClient, userId, (rows) => rows.map((n) => (marked.includes(n.id) ? asRead(n) : n)));
 
-      const list = queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? [];
+      const list = queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId));
       // Note: OneSignal RN SDK v5 doesn't expose setBadgeCount for non-zero values.
       // Badge increments via push payload; clearAll resets to 0 when all are read.
-      if (!list.some((n) => !n.is_read && placeOf(n) === 'list')) clearNotificationBadge();
+      // A list that did not load may hold unread rows: only reading everything clears the badge then.
+      if (ids === null || list?.some((n) => !n.is_read && placeOf(n) === 'list') === false) clearNotificationBadge();
 
       const { error } = await supabase.rpc('inbox_read_v1', { p_app: 'explorer', p_ids: ids });
       book.readDone(marked, !error);
@@ -730,9 +768,8 @@ export function useNotifications(
 
   const acceptFriendRequestAction = useCallback(
     (requestId: string, notificationId: string) => answer(notificationId, async () => {
-      // Use atomic RPC — creates bidirectional friends rows, triggers pair visibility, etc.
-      const { error } = await supabase.rpc('accept_friend_request_atomic', { p_request_id: requestId });
-      if (error) throw error;
+      const { acceptFriendRequest } = await import('../services/friendsService');
+      await acceptFriendRequest(requestId);
       // Invalidate friends + pairings cache (RPC may reveal hidden pair requests)
       queryClient.invalidateQueries({ queryKey: ['friends'] });
       queryClient.invalidateQueries({ queryKey: ['pairings'] });
@@ -757,21 +794,11 @@ export function useNotifications(
   );
 
   const acceptPairRequestAction = useCallback(
-    (requestId: string, notificationId: string) => answer(notificationId, async (uid) => {
+    (requestId: string, notificationId: string) => answer(notificationId, async () => {
       const { acceptPairRequest: acceptPairSvc } = await import('../services/pairingService');
-      const result = await acceptPairSvc(requestId);
+      await acceptPairSvc(requestId);
       queryClient.invalidateQueries({ queryKey: ['pairings'] });
       queryClient.invalidateQueries({ queryKey: circleKeys.all });
-      // Fire-and-forget notification to the sender
-      const senderId = result?.pairedWithUserId
-        || heldRows(queryClient, uid).find((n) => n.id === notificationId)?.actor_id;
-      if (senderId) {
-        void import('../services/supabase')
-          .then(({ trackedInvoke }) => trackedInvoke('send-pair-accepted-notification', {
-            body: { accepterId: uid, senderId, requestId },
-          }))
-          .catch((err) => console.warn('[useNotifications] pair accepted notification failed:', err));
-      }
       mixpanelService.trackPairRequestAccepted({ sender_name: '' });
     }),
     [answer, queryClient]

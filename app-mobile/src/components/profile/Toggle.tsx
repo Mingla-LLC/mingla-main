@@ -11,10 +11,12 @@ import * as Haptics from 'expo-haptics';
 interface ToggleProps {
   value: boolean;
   onToggle: () => void;
+  /** What the switch turns on or off, as its row says it. Read out by screen readers. */
+  label: string;
   disabled?: boolean;
 }
 
-export const Toggle: React.FC<ToggleProps> = ({ value, onToggle, disabled }) => {
+export const Toggle: React.FC<ToggleProps> = ({ value, onToggle, label, disabled }) => {
   const thumbAnim = useRef(new Animated.Value(value ? 20 : 0)).current;
 
   useEffect(() => {
@@ -41,6 +43,9 @@ export const Toggle: React.FC<ToggleProps> = ({ value, onToggle, disabled }) => 
       onPress={handlePress}
       activeOpacity={0.8}
       disabled={disabled}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled: disabled === true }}
       style={[styles.track, trackStyle, disabled && styles.disabled]}
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
     >

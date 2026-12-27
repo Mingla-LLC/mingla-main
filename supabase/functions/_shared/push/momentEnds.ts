@@ -16,7 +16,7 @@ const pickedBy = (data: Data) => Date.parse(String(data.month ?? "")) + 7 * DAY;
 
 type End = [end: (data: Data, made: number) => unknown, why: string];
 
-// MINGLA-INVARIANT: I-4931-NEWS-NEVER-EXPIRES | issue #4931 | Only a kind in this list may end: a reminder or an offer that is no use after a moment. News that something happened (booked, cancelled, sent in, approved, paid, refunded) is not here and goes however late. A time a sender adds to it is ignored. When in doubt a kind stays out: late is better than lost. issue_4931_moment_ends.implementor.test.ts holds the other kinds, so a new one has to be decided.
+// I-4931-NEWS-NEVER-EXPIRES (#4931): Only a kind in this list may end: a reminder or an offer that is no use after a moment. News that something happened (booked, cancelled, sent in, approved, paid, refunded) is not here and goes however late. A time a sender adds to it is ignored. When in doubt a kind stays out: late is better than lost. issue_4931_moment_ends.implementor.test.ts holds the other kinds, so a new one has to be decided.
 const ENDS: Record<string, End> = {
   // Before a start
   buyer_event_reminder: [at("reserved_for"), "The event has begun"],

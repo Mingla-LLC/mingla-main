@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Ți-a trimis un mesaj",
   "Shared a card with you": "A distribuit un card cu tine",
   "New messages in this chat": "Mesaje noi în acest chat",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "O plată de excursie lipsește",
   "A trip booking is at risk": "O rezervare de excursie e în pericol",
   "Your share is in": "A sosit partea ta",
+  "The brand has a new owner": "Brandul are un proprietar nou",
   "Most uses are gone": "Aproape toate utilizările s-au dus",
   "This discount has ended": "Reducerea s-a încheiat",
   "This discount needs attention": "Reducerea are nevoie de atenție",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Conținut gata de verificat",
   "Your morning summary": "Rezumatul tău de dimineață",
 };
+export default lines;

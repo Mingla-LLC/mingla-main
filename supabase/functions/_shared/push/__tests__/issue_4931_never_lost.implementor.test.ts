@@ -1,3 +1,10 @@
+// MINGLA-INVARIANT: I-4931-UNKNOWN-TEXT-NOT-TWICE | issue #4931 | A text that was handed over without an answer may have gone, and a text has no key that stops a second one. Its delivery stays failed with this reason, and nothing takes it up again: not a later try here, nor issue_3720_claim_notification_channel. An email has such a key, so it is tried again.
+// MINGLA-INVARIANT: I-4931-EMAIL-NEVER-WAITS | issue #4931 | Alert settings decide about the bell and the push only. An email or a text goes at once whatever they say, and never twice however often its alert is tried.
+// MINGLA-INVARIANT: I-4931-NEVER-LOST-NEVER-GUESSED | issue #4931 | An alert whose settings cannot be read is neither sent on a guess nor dropped: it waits in the queue under its own key, or the caller hears that it did not go.
+// MINGLA-INVARIANT: I-4931-QUEUED-IS-QUEUED | issue #4931 | True means this very message is in the queue. A newer message of the same chat takes the place of the one that waits, even while a run is sending that one: the run only finishes a row it still holds.
+// MINGLA-INVARIANT: I-4931-WAITING-DOES-NOT-FLOOD | issue #4931 | What waits for unreadable settings is asked for with one read per run, never sent on its way to find out, so the other alerts of that minute are not held up.
+// MINGLA-INVARIANT: I-4931-NOT-AFTER-ITS-MOMENT | issue #4931 | An alert that is only true for a while (momentEnds.ts) is never sent after its end. It is recorded as expired, not as sent.
+// MINGLA-INVARIANT: I-4931-EMAIL-WAITS-FOR-OPT-OUTS-ONLY | issue #4931 | An email or text that could not go because can_send could not be read goes as soon as can_send answers, also while alert settings still cannot be read. It never goes without that answer.
 // #4931: an alert whose settings cannot be read is not guessed at and not dropped. It waits in the
 // queue under its own key and goes once when they can be read, payment alerts above all.
 // FAILS-ON-REVERT: without the queue in saveInboxRow every test here loses the message; without
@@ -378,6 +385,8 @@ test("an email or text goes as soon as opt-outs can be read, whatever the settin
     rpcs.can_send = down;
     for (let run = 0; run < 4; run++) await drain();
     assertEquals([mails.length, rows().length, waiting()[0].status], [0, 1, "retry_wait"]);
+    // The words the database knows it by: counted in Admin, and last in the queue (20290325144931).
+    assert(/: email or text not tried: /.test(waiting()[0].last_error), waiting()[0].last_error);
     delete rpcs.can_send;
     await drain();
     assertEquals([mails.length, rows().length, queued.length, waiting()[0].status], [1, 1, 1, "done"]);

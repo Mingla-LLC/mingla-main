@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Сообщение для вас",
   "Shared a card with you": "С вами поделились карточкой",
   "New messages in this chat": "Новые сообщения в этом чате",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Платёж за поездку пропущен",
   "A trip booking is at risk": "Бронь поездки под угрозой",
   "Your share is in": "Ваша доля пришла",
+  "The brand has a new owner": "У бренда новый владелец",
   "Most uses are gone": "Скидка почти израсходована",
   "This discount has ended": "Эта скидка закончилась",
   "This discount needs attention": "Скидка требует внимания",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Материал готов к проверке",
   "Your morning summary": "Ваша утренняя сводка",
 };
+export default lines;

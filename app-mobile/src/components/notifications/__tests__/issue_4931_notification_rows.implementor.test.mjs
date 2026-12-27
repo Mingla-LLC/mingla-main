@@ -31,6 +31,27 @@ test('the line under the title is whole or absent', () => {
   assert.equal(line({ body: '🎉'.repeat(32) }), '🎉'.repeat(32));
 });
 
+test('the same words are not said twice', () => {
+  const same = 'The Mingla team replied';
+  assert.equal(actions.shortLine(row({ title: same, body: 'a'.repeat(40), short_line: same })), null);
+  assert.equal(actions.shortLine(row({ title: same, body: same })), null);
+  assert.equal(actions.shortLine(row({ title: same, body: 'a'.repeat(40), short_line: 'About your refund' })), 'About your refund');
+});
+
+test('the button words saved with a team message are used, and only there', () => {
+  for (const type of ['mingla_updates', 'custom_alert']) {
+    assert.equal(actions.savedButton(row({ type, data: { button: ' See the new events near you ' } })), 'See the new events near you');
+    for (const data of [{}, { button: '' }, { button: '  ' }, { button: 7 }, null]) assert.equal(actions.savedButton(row({ type, data })), null);
+  }
+  assert.equal(actions.savedButton(row({ data: { button: 'Tap me' } })), null);
+});
+
+test('Home is a destination when the team named a button for it', () => {
+  const home = () => ({ kind: 'page', page: 'home' });
+  assert.deepEqual(actions.destinationOf(row({ type: 'custom_alert', data: { button: 'Explore' } }), home), home());
+  assert.equal(actions.destinationOf(row({ type: 'custom_alert' }), home), null);
+});
+
 test('Home alone is no destination, and neither is a declined request', () => {
   const home = () => ({ kind: 'page', page: 'home' });
   const session = () => ({ kind: 'session', sessionId: 's' });

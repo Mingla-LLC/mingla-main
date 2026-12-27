@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4931-BLAST-WAITS | issue #4931 | A push nobody could decide on is not failed: it stays queued with everyone after it, the campaign comes back for them, and each person gets it once.
 // #3682 wave 2 (B) — push as a campaign channel, through the shared notify
 // pipeline with a stubbed provider. Preview returns counts only; confirm seals
 // the server-built quote and sends now; every push names the brand, carries a
@@ -182,7 +183,7 @@ Deno.test("#3682 a provider failure is recorded, not retried as sent", async () 
   if ("candidates" in publicPushQuote(quote)) throw new Error("public quote kept candidates");
 });
 
-// #4931 — MINGLA-INVARIANT: I-4931-BLAST-WAITS. FAILS-ON-REVERT: sendPushCampaign used to mark each
+// #4931 — I-4931-BLAST-WAITS. FAILS-ON-REVERT: sendPushCampaign used to mark each
 // person failed when alert settings could not be read, and the campaign ended as sent or failed.
 Deno.test("#4931 a Blast whose alert settings cannot be read waits, goes once to each person, and counts truly", async () => {
   const CAT = "36829500-0000-4000-8000-000000000005";

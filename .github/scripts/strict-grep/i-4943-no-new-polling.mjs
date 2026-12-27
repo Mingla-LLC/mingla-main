@@ -49,14 +49,14 @@ export const ALLOWED = [
     kind: "focusRefetch",
     count: 1,
     reason: "#4931: the news, team and older rows are read again when the host comes back to the app, as the main list is.",
-    stops: "One read for each return, and none once the notifications screen closes.",
+    stops: "At most one read of each list per return, and none within 30 seconds of the last. The screen can stay open under another one.",
   },
   {
-    file: "mingla-business/src/hooks/useHostInbox.ts",
-    kind: "staleZero",
+    file: "mingla-business/src/hooks/useBrands.ts",
+    kind: "focusRefetch",
     count: 1,
-    reason: "#4931: the same three lists; opening the screen shows today's rows, not kept ones.",
-    stops: "One read for each opening or return, and none once the notifications screen closes.",
+    reason: "#4931: someone taken off a brand while the app was away stops seeing its sales and guests when they come back.",
+    stops: "One read of the person's brands per return, and none within 30 seconds of the last.",
   },
 ];
 

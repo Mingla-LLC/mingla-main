@@ -670,6 +670,7 @@ async function notifyWaitingForBank(
       type: copy.type,
       title: copy.title,
       body: copy.body,
+      words: copy.words,
       data: {
         releaseId: row.release_id,
         provider: row.provider,

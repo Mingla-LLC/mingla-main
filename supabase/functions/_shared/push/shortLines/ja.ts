@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "メッセージが届きました",
   "Shared a card with you": "カードを共有しました",
   "New messages in this chat": "このチャットに新着メッセージ",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "旅行の支払いがありませんでした",
   "A trip booking is at risk": "旅行の予約が危うくなっています",
   "Your share is in": "あなたの取り分が届きました",
+  "The brand has a new owner": "ブランドのオーナーが変わりました",
   "Most uses are gone": "ほとんど使われました",
   "This discount has ended": "この割引は終了しました",
   "This discount needs attention": "この割引の確認が必要です",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "コンテンツを確認できます",
   "Your morning summary": "今朝のまとめ",
 };
+export default lines;

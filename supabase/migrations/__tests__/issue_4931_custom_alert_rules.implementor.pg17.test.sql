@@ -1,5 +1,6 @@
+-- MINGLA-INVARIANT: I-4931-CUSTOM-LISTS | issue #4931 | The one list of starts, conditions and details. Every name in it has its function, and the runner calls nothing that is not in it.
 -- issue #4931: every start and every condition of a custom alert, with someone who fits and someone who
--- does not (20290321074931).
+-- does not (20290325084931).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 \set ON_ERROR_STOP on
 SET client_min_messages = notice;

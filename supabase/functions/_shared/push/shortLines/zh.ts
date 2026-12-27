@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "给你发了一条消息",
   "Shared a card with you": "和你分享了一张卡片",
   "New messages in this chat": "这个聊天有新消息",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "一笔旅行款项没付",
   "A trip booking is at risk": "一个旅行预订有风险",
   "Your share is in": "你的份额到了",
+  "The brand has a new owner": "品牌有了新的所有者",
   "Most uses are gone": "大部分次数已用完",
   "This discount has ended": "这个折扣已结束",
   "This discount needs attention": "这个折扣需要处理",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "内容可以检查了",
   "Your morning summary": "你的早间摘要",
 };
+export default lines;

@@ -69,3 +69,38 @@ export async function runHostMoments(client: unknown): Promise<void> {
     console.error(`[host-moments] these parts failed: ${failed.join(", ")}`);
   }
 }
+
+/** True when the notify-support that is live leaves replies on money tickets to the database. An older one answers 400. */
+async function leavesMoneyReplies(url: string, key: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/functions/v1/notify-support`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "money_tickets" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const said = await res.json().catch(() => null) as { money_tickets?: unknown } | null;
+    return res.ok && said?.money_tickets === "database";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each payment dispute's one support ticket and Work card, on the minutely queue run: not part of any
+ * payment. What fails is kept and tried again by the database. Never throws.
+ */
+export async function runDisputeTickets(client: unknown, url: string, key: string): Promise<void> {
+  let answer = await ask(client, "dispute_ticket_sweep_v1", {});
+  if ((answer as { waiting?: unknown } | null)?.waiting === true) {
+    if (!(await leavesMoneyReplies(url, key))) {
+      console.warn("[dispute-tickets] waiting: the notify-support that is live would tell the whole team about them");
+      return;
+    }
+    answer = await ask(client, "dispute_ticket_sweep_v1", { p_replies_ready: true });
+  }
+  const failed = (answer as { failed?: unknown } | null)?.failed;
+  if (Array.isArray(failed) && failed.length > 0) {
+    console.error(`[dispute-tickets] not complete, will try again: ${failed.join(", ")}`);
+  }
+}

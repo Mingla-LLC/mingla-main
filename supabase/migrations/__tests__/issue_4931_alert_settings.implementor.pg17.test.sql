@@ -1,8 +1,9 @@
+-- MINGLA-INVARIANT: I-4931-TIMER-HANDOVER | issue #4931 | On the day a daily alert moves here it still goes once. This migration can be open while its old job starts, and only the job log knows. So the first run asks the log, never in the minute the old job may be starting.
 -- MINGLA-INVARIANT: I-4931-ONE-PLACE-FOR-WORDS | issue #4931 | An alert's original words live in push_alerts, loaded from _shared/push/alerts. The team's words are checked when saved, so a detail that does not exist can never reach a phone.
 -- MINGLA-INVARIANT: I-4931-ALWAYS-ON-ALERTS | issue #4931 | An alert about someone's money, dispute or ticket cannot be switched off or kept in the bell only, whoever asks the database.
 -- MINGLA-INVARIANT: I-4931-NOTHING-FROM-BEFORE-THE-SWITCH | issue #4931 | What happened while an alert was off is never announced after it is switched on again.
 -- MINGLA-INVARIANT: I-4931-ALERT-TIMERS-ONCE-A-DAY | issue #4931 | Each Lagos-time alert goes once a day from the minute runner, one that fails never holds up another, and the schedule shows the senders' own times and people.
--- issue #4931: Admin's Automatic and Schedule tabs (20290321004931, 20290321024931, 20290321044931).
+-- issue #4931: Admin's Automatic and Schedule tabs (20290325014931, 20290325034931, 20290325054931).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 \set ON_ERROR_STOP on
 SET client_min_messages = notice;
@@ -66,9 +67,9 @@ SELECT pg_temp.ok((SELECT count(*) = (SELECT count(*) FROM public.push_alerts) A
   AND bool_and((a->'words' = 'null') = (a->'words_fixed' <> 'null')) FROM jsonb_array_elements(public.admin_push_alerts_v1()->'alerts') a), 'S-2 every alert is on the page, with words or the reason there are none');
 SELECT pg_temp.ok((SELECT bool_and(a->'groups' ? g) FROM (SELECT public.admin_push_alerts_v1() AS a) x, (SELECT DISTINCT grp AS g FROM public.push_alerts) y), 'S-2 every group has its place');
 SELECT pg_temp.ok((SELECT a->'sent_30d' = 'null' AND a->'phone' = 'null' AND a->'opened_30d' = 'null' FROM pg_temp.alert('business.order_paid') a), 'S-2 nothing recorded is null, not zero');
-INSERT INTO public.notifications (user_id, type, title, body, is_read, created_at) VALUES
-  (pg_temp.u('owner'), 'business.order_paid', 'a', 'b', true, now()), (pg_temp.u('owner'), 'business.order_paid', 'a', 'b', false, now()),
-  (pg_temp.u('owner'), 'business.dispute_lost', 'a', 'b', false, now() - interval '40 days');
+INSERT INTO public.notifications (user_id, brand_id, type, title, body, is_read, created_at) VALUES
+  (pg_temp.u('owner'), :'b', 'business.order_paid', 'a', 'b', true, now()), (pg_temp.u('owner'), :'b', 'business.order_paid', 'a', 'b', false, now()),
+  (pg_temp.u('owner'), :'b', 'business.dispute_lost', 'a', 'b', false, now() - interval '40 days');
 SELECT pg_temp.ok((SELECT a->>'sent_30d' = '2' AND a->>'opened_30d' = '1' AND a->'phone' = 'null' FROM pg_temp.alert('business.order_paid') a), 'S-2 the bell counts, and phones stay unknown until one is recorded');
 SELECT pg_temp.ok((SELECT a->>'sent_30d' = '0' AND a->>'opened_30d' = '0' FROM pg_temp.alert('business.dispute_lost') a), 'S-2 an old one is a real zero');
 

@@ -90,6 +90,7 @@
   "blockTitle": "屏蔽 {{name}}？",
   "blockDescription": "屏蔽某人后：",
   "blockBulletFriendsList": "对方将从你的好友列表中移除",
+  "blockBulletPairing": "如果你们已配对，配对会解除，为彼此保存的日期将被删除",
   "blockBulletMessage": "对方将无法给你发消息",
   "blockBulletSearch": "对方将无法在搜索中找到你",
   "blockBulletCollaboration": "现有协作会话不受影响",

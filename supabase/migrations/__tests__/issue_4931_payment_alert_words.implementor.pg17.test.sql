@@ -1,8 +1,8 @@
 -- MINGLA-INVARIANT: I-4931-REFUND-NOTICE-NEVER-HELD-BACK | issue #4931 | A refund message we cannot match to one of our sentences goes out as it was written, also when the others were edited.
--- issue #4931: the words of the payment alerts can be edited on Admin's Push page (20290321144931).
+-- issue #4931: the words of the payment alerts can be edited on Admin's Push page (20290325154931).
 -- What their senders said before and say now is compared in issue_4931_payment_alert_words.implementor.test.ts.
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
--- FAILS-ON-REVERT: with the list of 20290321104931 loaded again, PW-1 fails.
+-- FAILS-ON-REVERT: with the list of 20290325114931 loaded again, PW-1 fails.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL statement_timeout = '110s';
@@ -13,7 +13,7 @@ CREATE TEMP TABLE pay (alert text, sentences integer);
 INSERT INTO pay VALUES
   ('business.payout_paid', 2), ('payee.payout_account_needs_attention', NULL), ('payee.payout_account_needed', 2), ('stripe.payout_failed', 15), ('stripe.bank_verification_failed', 1),
   ('stripe.payout_release_blocked_kyc', 1), ('business.account_status_changed', 2), ('stripe.account_deauthorized', 1), ('stripe.detach_completed', 1), ('stripe.partner_detach_completed', 1),
-  ('business.dispute_opened', 2), ('business.dispute_action_needed', 2), ('business.installment_failed', 2), ('business.installment_at_risk', 1), ('business.partner_first_split', 2),
+  ('business.dispute_opened', 2), ('business.dispute_action_needed', 11), ('business.installment_failed', 2), ('business.installment_at_risk', 1), ('business.partner_first_split', 2),
   ('installment_pay_link', 1), ('installment_approval_required', 1), ('source_refund_buyer_state', 18), ('source_refund_brand_state', 18);
 SELECT pg_temp.ok((SELECT count(*) FROM pay p JOIN public.push_alerts a ON a.id = p.alert AND a.fixed_reason IS NULL
   WHERE p.sentences IS NULL OR p.sentences = (SELECT count(*) FROM jsonb_array_elements(a.originals) w WHERE w ? 'title')) = 19, 'PW-1 every payment alert has its sentences on the page');

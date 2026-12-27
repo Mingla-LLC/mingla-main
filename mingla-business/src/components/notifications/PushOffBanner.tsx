@@ -3,11 +3,13 @@
  * state. Shown on Home, Chats and Notifications; hidden on web, when push is
  * working, and for 7 days after "Not now".
  */
-import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { Banner } from "../ui/Banner";
+import { FitLine } from "../ui/FitHeader";
+import { LARGE_TEXT } from "../ui/balancedText";
 import { useAuth } from "../../context/AuthContext";
 import { usePushHealth, type PushHealthState } from "../../hooks/usePushHealth";
 
@@ -43,6 +45,9 @@ export interface PushOffBannerProps {
 export const PushOffBanner: React.FC<PushOffBannerProps> = ({ testID = "push-off-banner" }) => {
   const { user } = useAuth();
   const health = usePushHealth(user?.id ?? null);
+  const { fontScale } = useWindowDimensions();
+  // The title's longest word: with less room than that beside the button, the button goes under.
+  const [word, setWord] = useState(0);
   const label = pushOffActionLabel(health.state);
   if (label === null || health.dismissed) return null;
   return (
@@ -50,7 +55,13 @@ export const PushOffBanner: React.FC<PushOffBannerProps> = ({ testID = "push-off
       <Banner
         tone="warning"
         title={PUSH_OFF_TITLE}
-        body={PUSH_OFF_BODY}
+        words={
+          <>
+            <FitLine text={PUSH_OFF_TITLE} textStyle={styles.title} onWord={setWord} />
+            <FitLine text={PUSH_OFF_BODY} textStyle={styles.body} />
+          </>
+        }
+        wordsNeed={fontScale >= LARGE_TEXT ? "100%" : Math.ceil(word * fontScale)}
         action={{
           label: health.busy ? "Working…" : label,
           onPress: () => void health.act(),
@@ -65,7 +76,7 @@ export const PushOffBanner: React.FC<PushOffBannerProps> = ({ testID = "push-off
         style={styles.dismiss}
         testID={`${testID}-dismiss`}
       >
-        <Text style={styles.dismissLabel} numberOfLines={1}>Not now</Text>
+        <Text style={styles.dismissLabel}>Not now</Text>
       </Pressable>
     </View>
   );
@@ -77,6 +88,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[4],
     paddingTop: space[2],
   },
+  title: { ...type.row, color: color.text1 },
+  body: { ...type.small, color: color.text2 },
   dismiss: {
     alignSelf: "flex-end",
     minHeight: 32,

@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Zitere gị ozi",
   "Shared a card with you": "Kesara gị kaadị",
   "New messages in this chat": "Ozi ọhụrụ na nkata a",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Akwụghị ụgwọ njem",
   "A trip booking is at risk": "Ndoputa njem nọ n’ihe egwu",
   "Your share is in": "Òkè gị abatala",
+  "The brand has a new owner": "Ika ahụ nwere onye nwe ọhụrụ",
   "Most uses are gone": "E jirila ọtụtụ n’ime ya",
   "This discount has ended": "Mbelata ọnụ ahịa a agwụla",
   "This discount needs attention": "Mbelata a chọrọ nlebara anya",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Ọdịnaya dịla njikere nlele",
   "Your morning summary": "Nchịkọta ụtụtụ gị",
 };
+export default lines;

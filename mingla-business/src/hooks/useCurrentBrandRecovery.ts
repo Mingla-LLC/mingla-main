@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
 import { setCreatorDefaultBrand } from "../services/creatorAccount";
@@ -6,6 +7,7 @@ import { useCurrentBrandStore } from "../store/currentBrandStore";
 import { isPersistedBrandId } from "../utils/brandId";
 import { resolveCurrentBrandId } from "../utils/currentBrandResolver";
 import type { ResolveCurrentBrandResult } from "../utils/currentBrandResolver";
+import { brandRoleKeys } from "./useCurrentBrandRole";
 import { useBrands } from "./useBrands";
 import { useCreatorAccount } from "./useCreatorAccount";
 import {
@@ -153,6 +155,7 @@ export const useCurrentBrandRecovery = (
   const setCurrentBrandId = useCurrentBrandStore((s) => s.setCurrentBrandId);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const appliedKeyRef = useRef<string | null>(null);
+  const queryClient = useQueryClient();
 
   const brands = useMemo(
     () => brandsQuery.data ?? [],
@@ -163,8 +166,10 @@ export const useCurrentBrandRecovery = (
     [brands],
   );
   const defaultBrandId = creatorAccount.data?.default_brand_id ?? null;
+  // #4931 — the list is read again on every return to the app. One that fails leaves the brands
+  // already read in use: only a list that was never read is an error.
   const hasQueryError = hasCurrentBrandRecoveryQueryError(
-    brandsQuery.isError,
+    brandsQuery.isError && brandsQuery.data === undefined,
     creatorAccount.isError,
   );
   const dataReady =
@@ -195,7 +200,7 @@ export const useCurrentBrandRecovery = (
       resolution?.reason ?? "null",
     ].join("::");
 
-    runBrandRecoveryWrite({
+    const wrote = runBrandRecoveryWrite({
       authoritative,
       isAuthReady,
       userId,
@@ -206,7 +211,13 @@ export const useCurrentBrandRecovery = (
       setCurrentBrandId,
       setErrorMessage,
     });
+    // #4931 — moved off a brand this person is no longer on: a screen of it that is still open asks
+    // for its role again now, instead of keeping the one it had.
+    if (wrote && currentBrandId !== null) {
+      void queryClient.resetQueries({ queryKey: brandRoleKeys.allForBrand(currentBrandId) });
+    }
   }, [
+    queryClient,
     authoritative,
     userId,
     isAuthReady,

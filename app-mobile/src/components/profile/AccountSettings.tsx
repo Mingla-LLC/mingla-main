@@ -911,6 +911,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       <ActivityIndicator size="small" color="#eb7825" />
                     ) : (
                       <Toggle
+                        label={FRIENDS_REACH_LABEL}
                         value={friendsReachOn}
                         onToggle={handleToggleFriendsReach}
                         disabled={!friendsReachOn && !friendsReach.controlsLive}
@@ -932,7 +933,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       : t('settings:privacy.show_activity_off')}
                   </Text>
                 </View>
-                <Toggle value={showActivity} onToggle={handleToggleShowActivity} />
+                <Toggle label={t('settings:privacy.show_activity')} value={showActivity} onToggle={handleToggleShowActivity} />
               </View>
 
               <View style={styles.rowDivider} />
@@ -944,7 +945,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowLabel}>{t('settings:privacy.analytics')}</Text>
                   <Text style={styles.rowHint}>{t('settings:privacy.analytics_hint')}</Text>
                 </View>
-                <Toggle value={!analyticsOptOut} onToggle={handleToggleAnalytics} />
+                <Toggle label={t('settings:privacy.analytics')} value={!analyticsOptOut} onToggle={handleToggleAnalytics} />
               </View>
 
               <View style={styles.rowDivider} />
@@ -956,6 +957,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:privacy.notifications_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:privacy.notifications')}
                   value={notificationsEnabled}
                   onToggle={() => onNotificationsToggle?.(!notificationsEnabled)}
                 />
@@ -976,6 +978,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:notifications.push_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:notifications.push_notifications')}
                   value={notifPrefs.push_enabled ?? true}
                   onToggle={() => updateNotifPref('push_enabled', !notifPrefs.push_enabled)}
                 />
@@ -990,6 +993,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                     <Text style={styles.rowHint}>{t(hint)}</Text>
                   </View>
                   <Toggle
+                    label={t(label)}
                     value={notifPrefs[column] ?? true}
                     onToggle={() => updateNotifPref(column, !(notifPrefs[column] ?? true))}
                   />
@@ -1003,6 +1007,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:notifications.friends_going_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:notifications.friends_going')}
                   value={notifPrefs.friends_going ?? true}
                   onToggle={() => updateNotifPref('friends_going', !(notifPrefs.friends_going ?? true))}
                 />

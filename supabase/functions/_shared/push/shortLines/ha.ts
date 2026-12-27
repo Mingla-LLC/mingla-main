@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Ya aiko maka saƙo",
   "Shared a card with you": "An raba kati da kai",
   "New messages in this chat": "Sabbin saƙonni a wannan hira",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "An rasa biyan tafiya",
   "A trip booking is at risk": "Ajiyar tafiya tana cikin haɗari",
   "Your share is in": "Rabonka ya shigo",
+  "The brand has a new owner": "Alamar tana da sabon mai ita",
   "Most uses are gone": "An yi amfani da mafi yawa",
   "This discount has ended": "Wannan rangwamen ya ƙare",
   "This discount needs attention": "Wannan rangwamen yana son kulawa",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Abun ciki ya shirya don dubawa",
   "Your morning summary": "Taƙaitaccen bayanin safiyarka",
 };
+export default lines;

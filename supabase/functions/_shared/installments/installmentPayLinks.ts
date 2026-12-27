@@ -133,7 +133,7 @@ export const defaultSendBuyerPush: SendBuyerPush = async (input) => {
         oneSignalIdempotencyKey,
       }),
     });
-    return res.ok;
+    return (await res.json()).pushSent === true;
   } catch (err) {
     console.error("[installment-notify] buyer push failed", {
       type: input.type,

@@ -1,5 +1,5 @@
 // Machine-translated; not checked by a native speaker.
-export default {
+const lines = {
   "Sent you a message": "Hat dir geschrieben",
   "Shared a card with you": "Hat eine Karte mit dir geteilt",
   "New messages in this chat": "Neue Nachrichten in diesem Chat",
@@ -140,6 +140,7 @@ export default {
   "A trip payment was missed": "Eine Reisezahlung fehlt",
   "A trip booking is at risk": "Eine Reisebuchung ist in Gefahr",
   "Your share is in": "Dein Anteil ist da",
+  "The brand has a new owner": "Die Marke hat neue Eigentümer",
   "Most uses are gone": "Fast alles eingelöst",
   "This discount has ended": "Dieser Rabatt ist beendet",
   "This discount needs attention": "Dieser Rabatt braucht dich",
@@ -212,3 +213,4 @@ export default {
   "Content is ready to check": "Inhalt ist bereit zur Prüfung",
   "Your morning summary": "Deine Morgenübersicht",
 };
+export default lines;

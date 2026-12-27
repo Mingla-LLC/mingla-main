@@ -972,7 +972,7 @@ BEGIN
   -- PG17 full replay; dropping exactly that index measures
   -- 95 / a5a1884814ba611abd4b105ed9a80e66 again. The fingerprinted functions
   -- are unchanged by #4912 (function_mismatch=<NULL>).
-  -- [TEST-MOD-APPROVED #4931] 20290321044931_issue_4931_push_page adds
+  -- [TEST-MOD-APPROVED #4931] 20290325054931_issue_4931_push_page adds
   -- brands_created_at_4931_idx (btree on created_at) and
   -- orders_confirmed_at_4931_idx (partial, confirmed_at IS NOT NULL); custom
   -- alerts look up new brands and new tickets by time every minute.

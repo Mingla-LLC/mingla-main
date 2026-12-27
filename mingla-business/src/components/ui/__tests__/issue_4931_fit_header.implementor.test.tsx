@@ -11,7 +11,7 @@ jest.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 320, height: 640, scale: 2, fontScale: mockFontScale }),
 }));
 
-import { FitHeader, fitTitle } from "../FitHeader";
+import { FitHeader, FitLine, fitTitle } from "../FitHeader";
 
 interface Node {
   type: unknown;
@@ -86,5 +86,37 @@ describe("FitHeader", () => {
     expect(fitTitle({ slot: 100, full: 288, title: 400, word: 120 }, 3.1)).toEqual({ ownLine: true, cap: 2.4 });
     expect(fitTitle({}, 1)).toEqual({ ownLine: false, cap: null });
     expect(fitTitle({}, 2)).toEqual({ ownLine: true, cap: null });
+  });
+});
+
+describe("FitLine", () => {
+  const TEXT = "Couldn't load your notifications";
+  /** The line on a 375 wide phone, inside its 32 point margins. */
+  const line = (fontScale: number) => {
+    mockFontScale = fontScale;
+    let tree!: { root: Node };
+    act(() => { tree = create(<FitLine text={TEXT} textStyle={{ fontSize: PLAIN, lineHeight: 23 }} />); });
+    const send = (node: Node, width: number): void =>
+      act(() => (node.props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { width } } }));
+    send(tree.root.findAll((n) => n.type === "View" && n.props.onLayout !== undefined)[0], 311);
+    send(tree.root.findAll((n) => n.type === "Text" && n.props.testID === "fit-title-word")[0], "notifications".length * PLAIN * LETTER);
+    const shown = tree.root.findAll((n) => n.type === "Text" && n.props.testID === undefined);
+    expect(shown).toHaveLength(1);
+    const style = Object.assign({}, ...[shown[0].props.style].flat(9).filter(Boolean)) as { fontSize: number; lineHeight: number };
+    const size = shown[0].props.allowFontScaling === false ? style.fontSize : style.fontSize * fontScale;
+    return { size, style, words: shown[0].props.children };
+  };
+
+  test("at the largest text no word is broken, and the words are the same", () => {
+    const { size, style, words } = line(3.1);
+    expect("notifications".length * size * LETTER).toBeLessThanOrEqual(311);
+    expect(size).toBeGreaterThan(PLAIN * 2);
+    expect(style.lineHeight).toBeGreaterThan(size * 1.2);
+    expect(words).toBe(TEXT);
+  });
+
+  test("text that fits is left at the reader's own size", () => {
+    expect(line(1).size).toBe(PLAIN);
+    expect(line(2).size).toBe(PLAIN * 2);
   });
 });

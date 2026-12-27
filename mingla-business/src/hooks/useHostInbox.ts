@@ -14,7 +14,8 @@ import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-q
 import { useAuth } from "../context/AuthContext";
 import { clearNotificationBadge } from "../services/oneSignalService";
 import { supabase } from "../services/supabase";
-import { notificationInBrandScope } from "../utils/brandEnquiryWaiting";
+import { brandKeys } from "./brandKeys";
+import { PERSON_KINDS, notificationInBrandScope, sentToThePerson } from "../utils/brandEnquiryWaiting";
 import {
   GROUP_LIMIT,
   INBOX_PAGE,
@@ -30,7 +31,8 @@ import {
   takeOut,
   type InboxPart,
 } from "../utils/businessInbox";
-import { NEEDS_YOU_KINDS } from "../components/notifications/hostItems";
+import { back, readDone, reading, removalDone, removing } from "../utils/businessInboxWrites";
+import { NEEDS_YOU_KINDS, unsure, type Waiting } from "../components/notifications/hostItems";
 import {
   NOTIFICATION_COLUMNS,
   fetchBusinessNotifications,
@@ -64,6 +66,12 @@ export interface HostInbox {
   readonly team: readonly Row[];
   /** On the team, not only on the support rota. */
   readonly teammate: boolean;
+  /** Which "Needs you" rows still wait, by the state of the thing itself. */
+  readonly waiting: Waiting;
+  /** False until that has been asked once, answered or not. Then the rows do not move under a finger. */
+  readonly waitingReady: boolean;
+  /** Asks again: the host may just have dealt with one. */
+  readonly recheck: () => void;
   readonly unreadCount: number;
   readonly hasMore: boolean;
   readonly loadMore: () => Promise<void>;
@@ -72,7 +80,7 @@ export interface HostInbox {
   /** Every row of the brand in view, loaded or not. */
   readonly markAllRead: () => Promise<void>;
   readonly remove: (rows: readonly Row[]) => HostRemoval;
-  /** Every read row of the brand in view, loaded or not. */
+  /** Every read row of the brand in view, loaded or not, but none that still waits for the host. */
   readonly clearRead: () => HostRemoval;
   /** Brings the "From Mingla" row an old announcement link names into `news`. */
   readonly findUpdate: (announcementId: string) => Promise<"found" | "missing" | "failed">;
@@ -146,8 +154,20 @@ async function fetchTeam(userId: string): Promise<Row[]> {
     .slice(0, GROUP_LIMIT);
 }
 
-/** Rows older than the loaded list that still need the host. */
-async function fetchOlderNeedsYou(userId: string, before: string): Promise<Row[]> {
+const NOT_KNOWN: Waiting = { known: false, open: new Set(), done: new Set() };
+
+/** The server decides, from the payout, the guest list, the dispute and so on (`inbox_still_open_v1`). */
+async function fetchWaiting(): Promise<{ open: string[]; done: string[] }> {
+  const { data, error } = await supabase.rpc("inbox_open_v1", { p_app: "host" });
+  if (error) throw error;
+  const { open, done } = (data ?? {}) as { open?: string[]; done?: string[] };
+  // An empty list is an answer; no list is not.
+  if (!Array.isArray(open) || !Array.isArray(done)) throw new Error("inbox_open_v1 gave no lists");
+  return { open, done };
+}
+
+/** Rows older than the loaded list that still need the host: unread, or read and still waiting. */
+async function fetchOlderNeedsYou(userId: string, before: string, open: readonly string[]): Promise<Row[]> {
   const { data, error } = await supabase
     .from("notifications")
     .select(NOTIFICATION_COLUMNS)
@@ -155,7 +175,7 @@ async function fetchOlderNeedsYou(userId: string, before: string): Promise<Row[]
     .or("type.like.stripe.%,type.like.business.%")
     .in("type", [...NEEDS_YOU_KINDS])
     .is("stack", null)
-    .is("read_at", null)
+    .or(open.length > 0 ? `read_at.is.null,id.in.(${open.join(",")})` : "read_at.is.null")
     .is("deleted_at", null)
     .is("in_app_suppressed_at", null)
     .lt("created_at", before)
@@ -166,16 +186,16 @@ async function fetchOlderNeedsYou(userId: string, before: string): Promise<Row[]
   return data ?? [];
 }
 
-/** Ids of rows that are not all loaded. */
-async function fetchIds(
+/** Rows that are not all loaded. `toThePerson`: the ones that show on every brand, whichever brand they name. */
+async function fetchAll(
   userId: string,
-  only: { stack: "mingla_news" | "mingla_team" } | { brandless: true; read: boolean },
-): Promise<string[]> {
-  const ids: string[] = [];
+  only: { stack: "mingla_news" | "mingla_team" } | { brandless: true; read: boolean } | { toThePerson: true; read: boolean },
+): Promise<Pick<Row, "id" | "type" | "data">[]> {
+  const rows: Pick<Row, "id" | "type" | "data">[] = [];
   for (;;) {
     let read = supabase
       .from("notifications")
-      .select("id")
+      .select("id, type, data")
       .eq("user_id", userId)
       .or("type.like.stripe.%,type.like.business.%,type.like.admin.%")
       .is("deleted_at", null)
@@ -183,16 +203,31 @@ async function fetchIds(
       .limit(INBOX_READ_MAX);
     if ("stack" in only) read = read.eq("stack", only.stack);
     else {
-      read = read.is("brand_id", null);
+      read = "toThePerson" in only ? read.in("type", [...PERSON_KINDS]) : read.is("brand_id", null);
       read = only.read ? read.not("read_at", "is", null) : read.is("read_at", null);
     }
-    if (ids.length > 0) read = read.lt("id", ids[ids.length - 1]);
+    if (rows.length > 0) read = read.lt("id", rows[rows.length - 1].id);
     const { data, error } = await read;
     if (error) throw error;
-    const page = ((data ?? []) as { id: string }[]).map((r) => r.id);
-    ids.push(...page);
-    if (page.length < INBOX_READ_MAX) return ids;
+    const page = (data ?? []) as Pick<Row, "id" | "type" | "data">[];
+    rows.push(...page);
+    if (page.length < INBOX_READ_MAX) return "toThePerson" in only ? rows.filter(sentToThePerson) : rows;
   }
+}
+const fetchIds = async (...of: Parameters<typeof fetchAll>): Promise<string[]> => (await fetchAll(...of)).map((r) => r.id);
+
+/** The event a "You're on the door" row opens. */
+const doorEventOf = (row: Row): string | null => {
+  const id = row.type === "business.door_duty" ? row.data?.eventId ?? row.data?.event_id : null;
+  return typeof id === "string" ? id : null;
+};
+
+/** Which of these events this person can open. */
+async function fetchOpenEvents(ids: readonly string[]): Promise<string[]> {
+  // orch-strict-grep-allow events-type-filter — by id, any kind of event can have a door
+  const { data, error } = await supabase.from("events").select("id").in("id", [...ids]).is("deleted_at", null);
+  if (error) throw error;
+  return ((data ?? []) as { id: string }[]).map((event) => event.id);
 }
 
 const NOTHING: HostRemoval = { count: 0, settled: Promise.resolve({ ok: true, count: 0 }), undo: async () => true };
@@ -216,7 +251,8 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   const teammate = badge.data?.staff === true;
   const staff = enabled && (teammate || support.isStaff);
 
-  const live = { staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always" } as const;
+  // Opening always reads. A return to the app reads again, at most once in 30 seconds.
+  const live = { staleTime: 30_000, refetchOnMount: "always", refetchOnWindowFocus: true } as const;
   const newsQuery = useQuery<readonly Row[]>({
     ...live,
     queryKey: inboxKey(me, "news"),
@@ -230,25 +266,78 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
     queryFn: () => readPart(me, "team", () => fetchTeam(me)),
   });
 
-  const [hasMore, setHasMore] = useState(false);
+  // Known from the first render when the list was open before: only a read that is on then counts as opening.
+  const [hasMore, setHasMore] = useState(() => userId !== null && ledgerOf(userId).window?.complete === false);
   useEffect(() => {
     if (userId !== null) setHasMore(ledgerOf(userId).window?.complete === false);
   }, [userId, dataUpdatedAt]);
+  // Under the list's key, so whatever refreshes the list asks this again, and one person's answer is
+  // never another's. A failure keeps the last answer; with none, the screen says so.
+  const waitingQuery = useQuery({
+    ...live,
+    queryKey: [...inboxKey(me), "open"],
+    enabled,
+    retry: false,
+    queryFn: fetchWaiting,
+  });
+  const answer = waitingQuery.data;
+  const waiting = useMemo<Waiting>(
+    () => (answer ? { known: true, open: new Set(answer.open), done: new Set(answer.done) } : NOT_KNOWN),
+    [answer],
+  );
+  const waitingReady = waitingQuery.isFetched || (enabled && waitingQuery.fetchStatus === "paused");
+  const { refetch: askAgain } = waitingQuery;
+  // The first time it failed: ask again as soon as anything else in the list has been read.
+  const lastRead = Math.max(dataUpdatedAt, newsQuery.dataUpdatedAt);
+  const askFailedAt = answer === undefined ? waitingQuery.errorUpdatedAt : 0;
+  useEffect(() => {
+    if (enabled && askFailedAt > 0 && lastRead > askFailedAt) void askAgain();
+  }, [enabled, askFailedAt, lastRead, askAgain]);
+  const recheck = useCallback(() => {
+    if (enabled) void askAgain();
+  }, [enabled, askAgain]);
   const needsQuery = useQuery<readonly Row[]>({
     ...live,
     queryKey: inboxKey(me, "needs"),
-    enabled: enabled && hasMore,
+    // After the first answer, which can name rows for it to read.
+    enabled: enabled && hasMore && waitingReady,
     queryFn: () => {
       const oldest = ledgerOf<Row>(me).window?.oldest;
-      return oldest ? readPart(me, "needs", () => fetchOlderNeedsYou(me, oldest.created_at)) : [];
+      if (!oldest) return [];
+      const listed = new Set((queryClient.getQueryData<readonly Row[]>(inboxKey(me)) ?? []).map((n) => n.id));
+      const open = (answer?.open ?? []).filter((id) => !listed.has(id)).slice(0, INBOX_PAGE);
+      return readPart(me, "needs", () => fetchOlderNeedsYou(me, oldest.created_at, open));
     },
   });
+  // The answer can name an older row that has not been read from the table yet.
+  const { refetch: readOlder } = needsQuery;
+  useEffect(() => {
+    if (!enabled || !hasMore || !answer) return;
+    const held = new Set(heldRows<Row>(queryClient, me).map((n) => n.id));
+    if (answer.open.some((id) => !held.has(id))) void readOlder();
+  }, [enabled, hasMore, answer, queryClient, me, readOlder]);
 
   const inScope = useCallback((n: Row) => notificationInBrandScope(n, brandId), [brandId]);
   const needs = needsQuery.data;
-  const rows = useMemo(
+  const listed = useMemo(
     () => mergeRows(needs ?? [], query.data ?? []).filter((n) => placeOf(n) === "list" && inScope(n)),
     [query.data, needs, inScope],
+  );
+  // Door staff who are not on the team cannot read an event that is not public: that row gets no button.
+  const doorEvents = [...new Set(listed.map(doorEventOf).filter((id): id is string => id !== null))].sort();
+  const { data: openEvents } = useQuery({
+    queryKey: [...inboxKey(me), "door", ...doorEvents],
+    enabled: enabled && doorEvents.length > 0,
+    staleTime: 30_000,
+    queryFn: () => fetchOpenEvents(doorEvents),
+  });
+  const rows = useMemo(
+    () =>
+      listed.map((n) => {
+        const event = openEvents ? doorEventOf(n) : null;
+        return event === null || openEvents?.includes(event) ? n : { ...n, deep_link: null, data: null };
+      }),
+    [listed, openEvents],
   );
   // A link can name one older than the latest few.
   const [linked, setLinked] = useState<Row | null>(null);
@@ -298,24 +387,30 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
     async (ids: readonly string[] | null): Promise<void> => {
       if (userId === null) return;
       const ledger = ledgerOf<Row>(userId);
-      const marked = [...heldRows<Row>(queryClient, userId), ...(linked ? [linked] : [])]
-        .filter((n) => n.read_at === null && (ids === null ? inScope(n) : ids.includes(n.id)))
-        .map((n) => n.id);
+      const unread = [...heldRows<Row>(queryClient, userId), ...(linked ? [linked] : [])]
+        .filter((n) => n.read_at === null && (ids === null ? inScope(n) : ids.includes(n.id)));
+      const marked = unread.map((n) => n.id);
       if (ids !== null && marked.length === 0) return;
-      ledger.reading(marked);
+      reading(ledger, marked);
       changeInbox<Row>(queryClient, userId, (held) => held.map((n) => (marked.includes(n.id) ? asRead(n) : n)));
       setLinked((row) => (row && marked.includes(row.id) ? asRead(row) : row));
       const list = queryClient.getQueryData<readonly Row[]>(inboxKey(userId)) ?? [];
       if (list.every((n) => n.read_at !== null)) clearNotificationBadge();
       try {
         const all = ids === null && brandId === null ? await fetchIds(userId, { brandless: true, read: false }) : ids;
+        // They show on every brand, so what the server does for one brand's rows leaves them out.
+        const theirs = ids === null ? await fetchIds(userId, { toThePerson: true, read: false }) : [];
         const { error } = await supabase.rpc("inbox_read_v1", { p_app: "host", p_ids: all, p_brand: brandId });
         if (error) throw error;
-        ledger.readDone(marked, true);
+        if (theirs.length > 0) {
+          const more = await supabase.rpc("inbox_read_v1", { p_app: "host", p_ids: theirs, p_brand: brandId });
+          if (more.error) throw more.error;
+        }
+        readDone(ledger, marked, true);
       } catch (error) {
         // Not worth alarming a host: the rows simply turn unread again.
         console.warn("[useHostInbox] mark read failed:", error);
-        ledger.readDone(marked, false);
+        readDone(ledger, marked, false);
         changeInbox<Row>(queryClient, userId, (held) =>
           held.map((n) => (marked.includes(n.id) ? { ...n, read_at: null } : n)),
         );
@@ -329,11 +424,16 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   // ── Remove, and Undo ──
 
   const take = useCallback(
-    (gone: readonly Row[], serverIds: () => Promise<readonly string[] | null>): HostRemoval => {
+    (
+      gone: readonly Row[],
+      serverIds: () => Promise<readonly string[] | null>,
+      /** Asked for before anything is removed, and removed as well. */
+      alsoIds?: () => Promise<readonly string[]>,
+    ): HostRemoval => {
       if (userId === null) return NOTHING;
       const ledger = ledgerOf<Row>(userId);
       const ids = gone.map((r) => r.id);
-      ledger.removing(ids);
+      removing(ledger, ids);
       takeOut(queryClient, userId, ids);
       const list = queryClient.getQueryData<readonly Row[]>(inboxKey(userId)) ?? [];
       if (list.every((n) => n.read_at !== null)) clearNotificationBadge();
@@ -341,19 +441,32 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
       let removed: string[] = [];
       const settled = (async (): Promise<{ ok: boolean; count: number }> => {
         try {
+          const named = await serverIds();
+          const also = (await alsoIds?.()) ?? [];
           const { data, error } = await supabase.rpc("inbox_remove_v1", {
             p_app: "host",
-            p_ids: await serverIds(),
+            p_ids: named,
             p_brand: brandId,
           });
           if (error) throw error;
           removed = (data ?? []) as string[];
-          ledger.removalDone([...new Set([...ids, ...removed])]);
+          if (also.length > 0) {
+            const more = await supabase.rpc("inbox_remove_v1", { p_app: "host", p_ids: also, p_brand: brandId });
+            if (more.error) throw more.error;
+            removed = [...new Set([...removed, ...((more.data ?? []) as string[])])];
+          }
+          // Clearing every read row, the server leaves one that waits for the host again. Read it back.
+          const left = alsoIds !== undefined ? gone.filter((r) => !removed.includes(r.id)) : [];
+          removalDone(ledger, [...new Set([...ids, ...removed])]);
           takeOut(queryClient, userId, removed);
+          if (left.length > 0) {
+            back(ledger, left);
+            void reload();
+          }
           return { ok: true, count: removed.length };
         } catch (error) {
           console.warn("[useHostInbox] remove failed:", error);
-          ledger.back(gone);
+          back(ledger, gone);
           putIn(queryClient, userId, gone);
           // It may have gone through all the same: show what the table says.
           void reload();
@@ -369,9 +482,9 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
           console.warn("[useHostInbox] undo failed:", error.message);
           return false;
         }
-        const back = new Set((data ?? []) as string[]);
-        const mine = gone.filter((r) => back.has(r.id));
-        ledger.back(mine);
+        const restored = new Set((data ?? []) as string[]);
+        const mine = gone.filter((r) => restored.has(r.id));
+        back(ledger, mine);
         putIn(queryClient, userId, mine);
         void reload();
         return true;
@@ -387,9 +500,18 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   );
   const clearRead = useCallback(
     () =>
-      take([...rows, ...news, ...team].filter((n) => n.read_at !== null), async () =>
-        brandId === null ? fetchIds(me, { brandless: true, read: true }) : null),
-    [take, rows, news, team, brandId, me],
+      take(
+        [...rows, ...news, ...team].filter((n) => n.read_at !== null && !waiting.open.has(n.id) && !unsure(n, waiting)),
+        // With no brand picked, no other row in view is one the server can call waiting.
+        async () => (brandId === null ? fetchIds(me, { brandless: true, read: true }) : null),
+        // Named one by one, the server would remove an invitation that still waits: ask it first.
+        async () => {
+          const theirs = await fetchAll(me, { toThePerson: true, read: true });
+          const open = theirs.some((r) => NEEDS_YOU_KINDS.has(r.type)) ? (await fetchWaiting()).open : [];
+          return theirs.map((r) => r.id).filter((id) => !open.includes(id));
+        },
+      ),
+    [take, rows, news, team, waiting, brandId, me],
   );
   const removeStack = useCallback(
     (stack: "news" | "team") => {
@@ -433,16 +555,23 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   }, [hasMore, rows.length, size, loadMore]);
 
   const refresh = useCallback(async () => {
-    await Promise.all([refetch(), enabled ? newsQuery.refetch() : null, staff ? teamQuery.refetch() : null]);
-  }, [refetch, enabled, staff, newsQuery, teamQuery]);
+    await Promise.all([
+      refetch(), enabled ? askAgain() : null, enabled ? newsQuery.refetch() : null, staff ? teamQuery.refetch() : null,
+      // Whose rows may show: someone taken off a brand leaves it here too.
+      enabled ? queryClient.invalidateQueries({ queryKey: brandKeys.list(me) }) : null,
+    ]);
+  }, [refetch, askAgain, enabled, staff, newsQuery, teamQuery, queryClient, me]);
 
   return {
     query,
     rows,
     news,
-    newsReady: !enabled || newsQuery.isFetched,
+    newsReady: enabled && newsQuery.isFetched,
     team,
     teammate,
+    waiting,
+    waitingReady,
+    recheck,
     unreadCount,
     hasMore,
     loadMore,

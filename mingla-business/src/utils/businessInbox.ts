@@ -7,7 +7,8 @@
  * shows. Without this, a refresh brings a removed row back or loses a new one.
  *
  * On the web boot path (the bell reads the list): keep it small. Buttons, stacks
- * and every write live with the notifications screen.
+ * and every write live with the notifications screen (businessInboxWrites), and what
+ * the server sends live with the realtime chunk (businessInboxLive).
  */
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -59,11 +60,12 @@ export function asRead<Row extends InboxRow>(row: Row): Row {
 interface Change { tick: number; pending: boolean; confirmed?: boolean }
 
 export class InboxLedger<Row extends InboxRow> {
-  private tick = 0;
   private open: number[] = [];
-  private removed = new Map<string, Change>();
-  private read = new Map<string, Change>();
-  private live = new Map<string, { tick: number; row: Row }>();
+  /** The rest is written by businessInboxWrites (this device) and businessInboxLive (the server). */
+  tick = 0;
+  readonly removed = new Map<string, Change>();
+  readonly read = new Map<string, Change>();
+  readonly live = new Map<string, { tick: number; row: Row }>();
   /** How far the list has loaded without a gap. Null until the first read. */
   window: { size: number; oldest: Cursor | null; complete: boolean } | null = null;
 
@@ -85,62 +87,6 @@ export class InboxLedger<Row extends InboxRow> {
       for (const [id, e] of book) if (!e.pending && e.tick <= old) book.delete(id);
     }
     for (const [id, e] of this.live) if (e.tick <= old) this.live.delete(id);
-  }
-
-  // This device's own changes.
-  removing(ids: readonly string[]): void {
-    for (const id of ids) this.removed.set(id, { tick: ++this.tick, pending: true });
-  }
-
-  removalDone(ids: readonly string[]): void {
-    for (const id of ids) {
-      this.removed.set(id, { tick: ++this.tick, pending: false, confirmed: this.removed.get(id)?.confirmed });
-    }
-  }
-
-  /** The removal failed or was undone: these rows are back. */
-  back(rows: readonly Row[]): void {
-    for (const row of rows) {
-      this.removed.delete(row.id);
-      this.live.set(row.id, { tick: ++this.tick, row });
-    }
-  }
-
-  reading(ids: readonly string[]): void {
-    for (const id of ids) this.read.set(id, { tick: ++this.tick, pending: true });
-  }
-
-  readDone(ids: readonly string[], ok: boolean): void {
-    for (const id of ids) {
-      if (ok) this.read.set(id, { tick: ++this.tick, pending: false });
-      else this.read.delete(id);
-    }
-  }
-
-  /**
-   * A row as the server sent it, live. Null when it must not show: it is gone, or
-   * it is an echo from before this device removed it.
-   */
-  arrived(row: Row): Row | null {
-    if (placeOf(row) === "hidden") {
-      this.gone(row.id);
-      return null;
-    }
-    const removal = this.removed.get(row.id);
-    if (removal) {
-      if (removal.pending || !removal.confirmed) return null;
-      // The removal reached us first, so this is newer: restored, or a new message on a shared row.
-      this.removed.delete(row.id);
-    }
-    const shown = this.read.get(row.id)?.pending ? asRead(row) : row;
-    this.live.set(row.id, { tick: ++this.tick, row: shown });
-    return shown;
-  }
-
-  /** Deleted, removed elsewhere, or hidden. */
-  gone(id: string): void {
-    this.live.delete(id);
-    this.removed.set(id, { tick: ++this.tick, pending: this.removed.get(id)?.pending ?? false, confirmed: true });
   }
 
   /** `rows` was read from the table after `start()` returned `since`. */
@@ -214,23 +160,4 @@ export function putIn<Row extends InboxRow>(queryClient: QueryClient, userId: st
     const next = mergeRows(held.filter((n) => !byId.has(n.id)), rows.filter((r) => placeOf(r) === part));
     return part === "list" ? next : next.slice(0, GROUP_LIMIT);
   });
-}
-
-/**
- * Rows the server changed. One that left comes back when it was restored on another
- * device or got a new message, but only within the part of the list that has loaded.
- */
-export function patchRows<Row extends InboxRow>(queryClient: QueryClient, userId: string, rows: readonly Row[]): void {
-  const ledger = ledgerOf<Row>(userId);
-  const held = new Set(heldRows<Row>(queryClient, userId).map((n) => n.id));
-  const { window } = ledger;
-  // A team row that is not held may be about an unsent message: only the team read can tell.
-  const loaded = (row: Row): boolean =>
-    held.has(row.id) ||
-    placeOf(row) === "news" ||
-    (placeOf(row) === "list" && window !== null &&
-      (window.complete || window.oldest === null || newestFirst(row, window.oldest) <= 0));
-  const shown = rows.map((row) => ledger.arrived(row)).filter((row): row is Row => row !== null && loaded(row));
-  takeOut(queryClient, userId, rows.filter((row) => placeOf(row) === "hidden").map((row) => row.id));
-  putIn(queryClient, userId, shown);
 }

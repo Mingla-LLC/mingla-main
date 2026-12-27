@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// MINGLA-INVARIANT: I-4931-APPS-NEVER-WRITE-THE-TABLE | issue #4931 | App code changes notifications only through inbox_read_v1, inbox_remove_v1, inbox_restore_v1 and inbox_push_tapped_v1, which touch only the person's own rows. "Clear all" in Explorer once deleted Host rows.
 /**
  * I-PROPOSED-W strict-grep gate — notifications table reads must filter by app-type prefix.
  *
@@ -43,7 +44,7 @@
  *   anything else — Mingla consumer only
  *
  * DIRECT WRITES (#4931):
- *   MINGLA-INVARIANT: I-4931-APPS-NEVER-WRITE-THE-TABLE | issue #4931 | App code changes notifications only through inbox_read_v1, inbox_remove_v1, inbox_restore_v1 and inbox_push_tapped_v1, which touch only the person's own rows. "Clear all" in Explorer once deleted Host rows.
+ *   I-4931-APPS-NEVER-WRITE-THE-TABLE (#4931): App code changes notifications only through inbox_read_v1, inbox_remove_v1, inbox_restore_v1 and inbox_push_tapped_v1, which touch only the person's own rows. "Clear all" in Explorer once deleted Host rows.
  *   DIRECT_WRITES lists the calls that were there before those functions
  *   existed. It only gets shorter: remove a call and lower its number here.
  *
@@ -263,7 +264,7 @@ try {
   for (const file of new Set([...Object.keys(directWrites), ...Object.keys(DIRECT_WRITES)])) {
     const [found, allowed] = [directWrites[file] ?? 0, DIRECT_WRITES[file] ?? 0];
     if (found === allowed) continue;
-    console.error(`ERROR: I-4931 ${file} changes public.notifications directly ${found} times, ${allowed} listed.`);
+    console.error(`ERROR: I-4931-APPS-NEVER-WRITE-THE-TABLE ${file} changes public.notifications directly ${found} times, ${allowed} listed.`);
     console.error(
       found > allowed
         ? "  Use inbox_read_v1, inbox_remove_v1 or inbox_restore_v1."

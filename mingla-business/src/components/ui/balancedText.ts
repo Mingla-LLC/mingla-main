@@ -5,6 +5,11 @@
  */
 import { Platform, type TextProps, type TextStyle } from "react-native";
 
+/** From this text size on, things that sit side by side go under each other. */
+export const LARGE_TEXT = 1.35;
+/** From this text size on (the phone's accessibility sizes), a page's fixed top can fill a small phone, so it scrolls. */
+export const HUGE_TEXT = 1.7;
+
 // `text-wrap` is a browser style React Native has no name for.
 const webWrap = (value: "balance" | "pretty"): TextStyle | null =>
   Platform.OS === "web" ? ({ textWrap: value } as TextStyle) : null;

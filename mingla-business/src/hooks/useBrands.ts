@@ -237,6 +237,8 @@ export const useBrands = (
     // during a refetch window (matches useCreatorAccount). A cold-bootstrap
     // captive/offline-flap can't pause the read into a permanent spinner.
     networkMode: "always",
+    // #4931 — someone taken off a brand while the app was away learns it on the way back.
+    refetchOnWindowFocus: true,
     // ORCH-1254 [reviewer setSession brands-load race] — bounded self-heal for
     // the transient token-not-attached window. Retry ONLY
     // BrandsAuthSessionNotAttachedError (scoped predicate) so a momentary

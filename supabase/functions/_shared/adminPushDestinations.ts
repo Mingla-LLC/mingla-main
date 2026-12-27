@@ -14,7 +14,7 @@
 //   mingla://saved               needs an entity
 //
 // Restated (and tested to agree) in:
-//   supabase/migrations/20290321034931_issue_4931_pushes.sql
+//   supabase/migrations/20290325044931_issue_4931_pushes.sql
 //     (the CHECK constraints and issue_4383_push_deep_link)
 //   mingla-admin/src/lib/pushDestinations.js (labels for the composer)
 //

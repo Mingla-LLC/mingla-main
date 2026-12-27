@@ -1,5 +1,9 @@
--- issue #4931: the news lane, its switch and its pace (20290321054931).
+-- MINGLA-INVARIANT: I-4931-MASTER-SWITCH | issue #4931 | With Explorer's main push switch off, news and custom alerts are saved in the person's list and never pushed. The Host app has no main switch, only one for each kind.
+-- MINGLA-INVARIANT: I-4931-NEWS-LANE-HANDOVER | issue #4931 | Exactly one path may take a news row at any moment, read in the statement that takes it, so switching the lane on or off halfway sends nobody two and misses nobody.
+-- MINGLA-INVARIANT: I-4931-NEWS-PACE | issue #4931 | The news lane never hands out more people a minute than push_settings.pace, however many servers ask.
+-- issue #4931: the news lane, its switch and its pace (20290325064931).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
+-- FAILS-ON-REVERT: NL-0 fails with "UPDATE requires a WHERE clause" without the WHERE on next_free_at.
 \set ON_ERROR_STOP on
 SET client_min_messages = notice;
 BEGIN;
@@ -24,6 +28,22 @@ CREATE FUNCTION pg_temp.put(k text, kind text, n integer, due interval, st text 
 CREATE FUNCTION pg_temp.claim_old() RETURNS bigint LANGUAGE plpgsql AS $f$ DECLARE v bigint; BEGIN
   SET LOCAL ROLE postgres; SELECT count(*) INTO v FROM public.claim_notification_outbox(25); RESET ROLE; RETURN v; END $f$;
 CREATE FUNCTION pg_temp.free() RETURNS void LANGUAGE sql AS $f$ UPDATE public.push_settings SET next_free_at = clock_timestamp() - interval '1 second' $f$;
+
+-- NL-0 as the queue run calls it in production: every API session has safeupdate loaded, which refuses an UPDATE or
+-- DELETE without WHERE. It looks at a statement once, so this comes before any other call of the function.
+SAVEPOINT as_the_api;
+LOAD 'safeupdate';
+SELECT pg_temp.eq(pg_temp.err('UPDATE public.push_settings SET pace = 12'), '21000 UPDATE requires a WHERE clause', 'NL-0 the guard is there');
+SELECT pg_temp.put('news', 'mingla_updates', 1, '-1 minute'), pg_temp.put('mine', 'custom_alert', 1, '-1 minute') \g /dev/null
+UPDATE public.push_settings SET lane_on = true WHERE id;
+SET LOCAL ROLE service_role;
+SELECT public.claim_notification_news_v1(10) AS c \gset
+RESET ROLE;
+SELECT pg_temp.eq((SELECT string_agg(r->>'idempotency_key', ',' ORDER BY r->>'idempotency_key') FROM jsonb_array_elements(:'c'::jsonb->'rows') r), 'mine:1,news:1', 'NL-0 one custom alert and one news item are handed out');
+SELECT pg_temp.ok((SELECT next_free_at > now() + interval '9 seconds' FROM public.push_settings), 'NL-0 and the next one waits its turn');
+ROLLBACK TO SAVEPOINT as_the_api;
+-- The rest of this file sets its rows up with statements of its own that have no WHERE.
+SET LOCAL safeupdate.enabled = off;
 
 -- NL-1 it ships off, and off means the old path does everything
 SELECT pg_temp.eq((SELECT lane_on || ' ' || pace FROM public.push_settings), 'false 12', 'NL-1 off, at 12 a minute');

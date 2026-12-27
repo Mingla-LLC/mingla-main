@@ -518,13 +518,13 @@ test("A-5 a non-literal cron.unschedule is NOT modelled — frozen as a tripwire
     assert.equal(calls.length, 2, "W6d must have exactly its two sweep unschedules");
     for (const c of calls) assert.match(c, new RegExp(`jobname\\s*=\\s*'${job}'`, "i"), `W6d may only unschedule ${job}`);
   }
-  // [TEST-MOD-APPROVED #4931] +1 → 37: 20290321024931 takes three daily jobs off their own
+  // [TEST-MOD-APPROVED #4931] +1 → 37: 20290325034931 takes three daily jobs off their own
   // timers and gives them to push_timers_tick_v1, which the every-minute
   // issue_4383_communications_due job runs, so the Push page can move their time. Not a
   // permanent kill: proven here that only those three go, that the tick still starts each
   // one, that the minute job runs the tick, and that all of it is one transaction.
   {
-    const file = "supabase/migrations/20290321024931_issue_4931_alert_times.sql";
+    const file = "supabase/migrations/20290325034931_issue_4931_alert_times.sql";
     const sql = stripSqlComments(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
     const removals = sql.match(/cron\.unschedule\([^;]*;/gi) ?? [];
     assert.equal(removals.length, 1, `${file} must have exactly one unschedule`);
