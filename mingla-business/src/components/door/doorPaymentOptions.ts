@@ -122,9 +122,10 @@ export const DOOR_CARD_TAX_REFUSAL =
 export const DOOR_EVENT_CLOSED = "This event is cancelled, so it can't take door sales.";
 
 /**
- * The words for each refusal the server names when it won't make a pay code,
- * or null when it named none (no connection, a server error). One list, so the
- * door's sale sheet, Tap to Pay and "Show a new code" can't drift apart.
+ * The words for the refusals the server names when it won't make a pay code,
+ * or null for anything else (no connection, a server error, a code with no
+ * sentence here yet). One list, so the door's sale sheet, Tap to Pay and
+ * "Show a new code" can't drift apart.
  */
 export const doorPayCodeRefusalCopy = (code: string): string | null => {
   switch (code) {
@@ -154,10 +155,13 @@ export const doorPayCodeCreateErrorCopy = (code: string): string =>
 /**
  * issue #3281 — "Show a new code" on an ended code: a refusal the server named
  * (the event was cancelled, the tickets sold out) says so instead of "Try again",
- * which could never work.
+ * which could never work. `invalid_lines` keeps "Try again": this screen resends
+ * the old code's tickets and has no picker, and the server also answers it for
+ * a quote that failed for no reason of the host's.
  */
 export const doorPayNewCodeErrorCopy = (code: string | null): string =>
-  (code === null ? null : doorPayCodeRefusalCopy(code)) ?? "Couldn't make a new code. Try again.";
+  (code === null || code === "invalid_lines" ? null : doorPayCodeRefusalCopy(code)) ??
+  "Couldn't make a new code. Try again.";
 
 export const DOOR_PAY_CODE_BUYER_NOTE = "They type their own details on their phone.";
 

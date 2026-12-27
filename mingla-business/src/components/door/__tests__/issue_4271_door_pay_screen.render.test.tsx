@@ -380,12 +380,65 @@ describe("#4271 host Scan to pay screen", () => {
       DoorPayCodeError: new (code: string, status: number | null) => Error;
     };
     mockRow = row("expired");
-    for (const failure of [new DoorPayCodeError("network", null), new DoorPayCodeError("server_error", 500), new Error("boom")]) {
+    const failures = [
+      new DoorPayCodeError("network", null),
+      new DoorPayCodeError("server_error", 500),
+      new DoorPayCodeError("not_found", 404),
+      // No ticket picker here, and the server also answers this for a failed quote.
+      new DoorPayCodeError("invalid_lines", 400),
+      new Error("boom"),
+    ];
+    for (const failure of failures) {
       mockMutateAsync.mockRejectedValue(failure);
       const tree = mount();
       await pressByLabel(tree, "Show a new code");
       expect(screenText(tree)).toContain("Couldn't make a new code. Try again.");
+      expect(screenText(tree)).not.toContain("Pick at least one ticket.");
     }
+  });
+
+  test("Show a new code without permission says who to ask", async () => {
+    const { DoorPayCodeError } = jest.requireMock("../../../services/doorPayCodeService") as {
+      DoorPayCodeError: new (code: string, status: number) => Error;
+    };
+    mockRow = row("expired");
+    mockMutateAsync.mockRejectedValue(new DoorPayCodeError("door_access_denied", 400));
+    const tree = mount();
+    await pressByLabel(tree, "Show a new code");
+    expect(screenText(tree)).toContain("Ask the brand owner to let you take payments.");
+  });
+
+  test("Show a new code for a ticket that needs its date again reopens the sale, with no error", async () => {
+    const { DoorPayCodeError } = jest.requireMock("../../../services/doorPayCodeService") as {
+      DoorPayCodeError: new (code: string, status: number) => Error;
+    };
+    mockRow = row("expired");
+    mockMutateAsync.mockRejectedValue(new DoorPayCodeError("ticket_not_valid_on_chosen_days", 400));
+    const tree = mount();
+    await pressByLabel(tree, "Show a new code");
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(String(mockReplace.mock.calls[0][0])).toContain("/door/sell?");
+    expect(screenText(tree)).not.toContain("isn't valid on that date");
+    expect(screenText(tree)).not.toContain("Try again.");
+  });
+
+  test("a refusal on screen is cleared when Show a new code is pressed again", async () => {
+    const { DoorPayCodeError } = jest.requireMock("../../../services/doorPayCodeService") as {
+      DoorPayCodeError: new (code: string, status: number) => Error;
+    };
+    mockRow = row("expired");
+    mockMutateAsync.mockRejectedValueOnce(new DoorPayCodeError("door_event_unavailable", 400));
+    const tree = mount();
+    await pressByLabel(tree, "Show a new code");
+    expect(screenText(tree)).toContain("This event is cancelled");
+    mockMutateAsync.mockImplementation(() => new Promise(() => undefined));
+    const button = tree.root.findAll(
+      (n) => typeof n.props.onPress === "function" && textOf(n) === "Show a new code",
+    )[0];
+    await act(async () => {
+      void button.props.onPress();
+    });
+    expect(screenText(tree)).not.toContain("This event is cancelled");
   });
 });
 
