@@ -61,6 +61,7 @@ import {
   type DoorPayHostAction,
   type DoorPayLatePaymentRead,
 } from "./doorPayCodeState";
+import { doorPayNewCodeErrorCopy } from "./doorPaymentOptions";
 import { Button } from "../ui/Button";
 import { IconChrome } from "../ui/IconChrome";
 import { Icon } from "../ui/Icon";
@@ -309,7 +310,7 @@ export const DoorPayCodeScreen = (): React.ReactElement => {
         void closeThenOpenSheet("pay_code");
         return;
       }
-      setActionError("Couldn't make a new code. Try again.");
+      setActionError(doorPayNewCodeErrorCopy(error instanceof DoorPayCodeError ? error.code : null));
     }
   }, [closeThenOpenSheet, codeQuery, createCode, eventId, router, row]);
 
