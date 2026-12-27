@@ -629,6 +629,10 @@ const renderPublicEventPage = (
       // close-callback contract.
       case "../../lib/secureId":
         return { newUuid: () => "00000000-0000-4000-8000-000000000000" };
+      // Harness registration only (#5022) — a row's layout, returned real.
+      // Outside the close-callback contract.
+      case "@mingla/offering-rendering/WordRow":
+        return jest.requireActual("@mingla/offering-rendering/WordRow");
       default:
         throw new Error(`Unexpected PublicEventPage dependency: ${request}`);
     }

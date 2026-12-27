@@ -7,7 +7,7 @@
 
 import React from "react";
 
-import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -130,8 +130,14 @@ const text = (node: TestInstance): string =>
 const mount = async (el: React.ReactElement): Promise<Renderer> => {
   let r!: Renderer;
   await act(async () => { r = TestRenderer.create(el); });
+  mounted.push(r);
   return r;
 };
+// A drawn list asks again every minute, so each one is taken down.
+const mounted: Renderer[] = [];
+afterEach(async () => {
+  await act(async () => { mounted.splice(0).forEach((r) => r.unmount()); });
+});
 const baseProps = { eventId: EVENT_ID, onBack: jest.fn(), onOpenOrder: jest.fn(), onExport: jest.fn() };
 // A Pressable shows up twice (composite + host node); keep one per testID.
 const chipsOf = (r: Renderer): TestInstance[] => {
@@ -151,7 +157,13 @@ beforeEach(() => {
   mockRosterCalls.length = 0;
 });
 
+const windowAt = (width: number, fontScale: number): void => {
+  const native = jest.requireActual("react-native") as typeof import("react-native");
+  jest.spyOn(native, "useWindowDimensions").mockReturnValue({ width, height: 800, scale: 2, fontScale });
+};
+
 describe.each([360, 375])("issue #4931 guest list at %i wide", (width) => {
+  beforeEach(() => windowAt(width, 1));
   test(`row is 64-72pt, one-line name and meta, no Pill or chevron (${width})`, async () => {
     const r = await mount(<GuestRosterExperience {...baseProps} />);
     const rows = r.root.findAll((n) => typeof n.props.accessibilityLabel === "string" && String(n.props.accessibilityLabel).startsWith("Ada Guest, ") && typeof n.props.onPress === "function");
@@ -177,6 +189,16 @@ describe.each([360, 375])("issue #4931 guest list at %i wide", (width) => {
     const meta = r.root.findAll((n) => n.type === "Text" && text(n).startsWith("Couldn't send"));
     expect(meta[0].props.numberOfLines).toBe(1);
   });
+});
+
+// #5022 — one line each is for ordinary text; larger text wraps instead of being cut.
+test("at larger text a long name and its line wrap, never cut", async () => {
+  windowAt(375, 2);
+  const r = await mount(<GuestRosterExperience {...baseProps} />);
+  for (const words of ["Maximilian Okonkwo-Hartmann", "Couldn't send"]) {
+    const [line] = r.root.findAll((n) => n.type === "Text" && text(n).startsWith(words));
+    expect(line.props.numberOfLines).toBeUndefined();
+  }
 });
 
 describe("issue #4931 guest list behaviour", () => {

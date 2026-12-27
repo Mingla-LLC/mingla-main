@@ -108,7 +108,7 @@ describe("VenueOrderPadSheet server sale lines", () => {
     const copy = texts.map(textOf);
     expect(copy).toContain("Lunch sale");
     expect(copy).toContain("Nothing to charge — mark as paid");
-    expect(texts.some((node) => (node.props.style as { textDecorationLine?: string } | undefined)?.textDecorationLine === "line-through")).toBe(true);
+    expect(texts.some((node) => JSON.stringify(node.props.style ?? null).includes('"textDecorationLine":"line-through"'))).toBe(true);
 
     const inputs = renderer.root.findAll((node) => node.type === TextInput);
     const inputCopy = inputs.map((node) => `${node.props.placeholder ?? ""} ${node.props.accessibilityLabel ?? ""}`.toLowerCase());

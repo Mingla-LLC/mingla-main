@@ -20,6 +20,8 @@ module.exports = {
     "^react$": path.join(modules, "react"),
     "^react/(.*)$": path.join(modules, "react", "$1"),
     "^react-native$": path.join(modules, "react-native"),
+    // #5022 — the shared row lives in packages/, which has no node_modules of its own.
+    "^@babel/runtime/(.*)$": path.join(modules, "@babel/runtime", "$1"),
     "^react-test-renderer$": path.join(modules, "react-test-renderer"),
   },
   haste: { defaultPlatform: "ios", platforms: ["ios", "android", "native"] },

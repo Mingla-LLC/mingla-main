@@ -603,12 +603,12 @@ export const PaymentAccountCloseWarning: React.FC = () => (
  * #3645 — host-facing copy never names a payment provider.
  */
 export const PaymentAccountPreviewRow: React.FC<{ hasAccount: boolean }> = ({ hasAccount }) => (
-  <WordRow style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-payment-account-row">
+  <View style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-payment-account-row">
     <Text style={styles.previewLabel}>Payment account</Text>
     <Text style={[styles.previewValue, styles.previewValueWrap]}>
       {hasAccount ? BRAND_DELETE_COPY.delete.closedOnDelete : BRAND_DELETE_COPY.delete.none}
     </Text>
-  </WordRow>
+  </View>
 );
 
 /**
@@ -617,12 +617,12 @@ export const PaymentAccountPreviewRow: React.FC<{ hasAccount: boolean }> = ({ ha
  * layout as the payment account row.
  */
 export const BankPayoutsPreviewRow: React.FC<{ hasBankPayouts: boolean }> = ({ hasBankPayouts }) => (
-  <WordRow style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-bank-payouts-row">
+  <View style={[styles.previewRow, styles.previewRowStacked]} testID="brand-delete-bank-payouts-row">
     <Text style={styles.previewLabel}>{BRAND_DELETE_COPY.delete.bankPayouts}</Text>
     <Text style={[styles.previewValue, styles.previewValueWrap]}>
       {hasBankPayouts ? BRAND_DELETE_COPY.delete.bankPayoutsSwitchedOff : BRAND_DELETE_COPY.delete.none}
     </Text>
-  </WordRow>
+  </View>
 );
 
 const styles = StyleSheet.create({

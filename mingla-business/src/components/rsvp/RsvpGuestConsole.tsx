@@ -28,6 +28,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { FocusAnchor, FocusRow, useFocusRow } from "../ui/FocusRow";
@@ -239,6 +240,8 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventTitle, focusGuestId = null }) => {
   const insets = useSafeAreaInsets();
   const [watch, setWatch] = useState<ListWatch>({}); // #5022
+  // #4931: one line each. #5022: at larger text they wrap, so a name is never cut.
+  const lines = useWindowDimensions().fontScale > 1.2 ? undefined : 1;
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
   const setStatus = useSetRsvpStatus(eventId);
@@ -546,7 +549,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         >
           <GuestAvatar guest={g} size={40} />
           <View style={styles.guestInfo}>
-            <Text style={styles.guestName}>
+            <Text style={styles.guestName} numberOfLines={lines} ellipsizeMode="tail">
               {g.displayName}
               {g.plusCount > 0 ? <Text style={styles.plusChip}>  +{g.plusCount}</Text> : null}
             </Text>
@@ -554,7 +557,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               {rosterAnswers !== null ? (
                 <View style={[styles.answerDot, { backgroundColor: rosterAnswers.byRsvp.has(g.id) ? color.success : color.warning }]} testID={`rsvp-answer-dot-${g.id}`} />
               ) : null}
-              <Text style={styles.guestContact}>
+              <Text style={styles.guestContact} numberOfLines={lines} ellipsizeMode="tail">
                 {[
                   rosterAnswers !== null ? (rosterAnswers.byRsvp.has(g.id) ? "Answered" : "Not answered") : null,
                   g.source === "app" ? "On Mingla" : "Web RSVP",
@@ -583,7 +586,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
       </View>
       </FocusRow>
     ),
-    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
+    [focus, contributionByRsvp, eventId, handleSelectGuest, lines, rosterAnswers],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -929,6 +932,7 @@ const styles = StyleSheet.create({
     gap: space[1],
     paddingRight: space[3],
     paddingVertical: space[2],
+    flexShrink: 0,
     marginLeft: "auto",
   },
   // ORCH-1334 — the tappable body is its OWN press target (Constitution #1: the

@@ -188,7 +188,8 @@ export function badRows(source) {
     if (isTag(node)) {
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       const rows = stylesOf(node).filter((one) => /flexDirection: "row"/.test(styles.get(one) ?? ""));
-      const isRow = rows.length > 0 || /flexDirection: "row"/.test(styleOf(node));
+      const stacked = stylesOf(node).some((one) => /flexDirection: "column"/.test(styles.get(one) ?? ""));
+      const isRow = !stacked && rows.length > 0 || /flexDirection: "row"/.test(styleOf(node));
       const row = rows[0] ?? "inline style";
       if (nameOf(node) === "WordRow") {
         if (/numberOfLines=\{\d/.test(node.getText())) bad.push({ line, row, problem: "cuts its words" });
@@ -216,6 +217,7 @@ function selfTest() {
     ["words cut inside a WordRow", row("WordRow", " numberOfLines={1}"), 1],
     ["a WordRow", row("WordRow"), 0],
     ["a name that opens something, beside whatever it was given", `const A = () => <View style={styles.row}><Pressable><View><Text>{name}</Text></View></Pressable><View>{trailing}</View></View>; ${styles}`, 1],
+    ["a row whose second style stacks it", `const A = () => <View style={[styles.row, styles.stacked]}><Text>{name}</Text><Text>{amount}</Text></View>; ${styles.replace("name:", 'stacked: { flexDirection: "column" }, name:')}`, 0],
     ["words beside an icon only", `const A = () => <View style={styles.row}><Icon name="a" /><Text>{name}</Text></View>; ${styles}`, 0],
   ];
   const failures = cases.filter(([, source, expected]) => badRows(source).length !== expected);

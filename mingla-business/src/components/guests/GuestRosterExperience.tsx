@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -254,6 +255,8 @@ const CheckInCircle: React.FC<{ row: GuestRosterRow; busy: boolean; onCheckIn?: 
 };
 
 const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null; checkInBusy?: boolean; onCheckIn?: (row: GuestRosterRow) => void; onOpenLoyalty: (row: GuestRosterRow) => void; setWatch: SetListWatch }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag, checkInBusy = false, onCheckIn, onOpenLoyalty, setWatch }) => {
+  // #4931: one line each. #5022: at larger text they wrap, so a name is never cut.
+  const lines = useWindowDimensions().fontScale > 1.2 ? undefined : 1;
   const bookedLine = rosterBookedLine(row, timeZone);
   const invitationLabel = rosterInvitationLabel(row.invitationStatus);
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
@@ -273,12 +276,12 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
       <Avatar row={row} />
       <View style={styles.rowMain}>
         <WordRow style={styles.rowTitleLine}>
-          <Text style={styles.rowName}>{row.displayName}</Text>
+          <Text style={styles.rowName} numberOfLines={lines} ellipsizeMode="tail">{row.displayName}</Text>
           <Text style={styles.rowTime}>{relativeTime(row.latestActivityAt)}</Text>
         </WordRow>
         <View style={styles.metaLine}>
           <View style={[styles.statusDot, { backgroundColor: DOT_COLOR[rosterStatusDot(row.primaryStatus)] }]} />
-          <Text style={styles.rowMeta} numberOfLines={1} ellipsizeMode="tail" testID={bookedLine !== null ? "guest-roster-booked-start" : undefined}>
+          <Text style={styles.rowMeta} numberOfLines={lines} ellipsizeMode="tail" testID={bookedLine !== null ? "guest-roster-booked-start" : undefined}>
             {metaParts.join(" · ")}
           </Text>
         </View>
