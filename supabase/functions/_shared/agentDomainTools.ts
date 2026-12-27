@@ -3784,37 +3784,46 @@ const createReferralOffer = writeTool(
   ["brand_id", "name", "audience", "scope_kind", "reward_kind", "currency"],
   async (args, client, userId) => {
     await requireBrand(args, client, userId);
-    return await invokeFn(client, "referral-offer-upsert", {
-      action: "create",
-      payload: {
-        brandId: args.brand_id,
-        name: args.name,
-        audience: args.audience,
-        scopeKind: args.scope_kind,
-        rewardKind: args.reward_kind,
-        shareBps: args.share_bps,
-        perkText: args.perk_text,
-        perkThreshold: args.perk_threshold,
-        budgetMinor: args.budget_minor,
-        currency: args.currency,
-        startsAt: args.starts_at ?? new Date().toISOString(),
-        endsAt: args.ends_at,
-        status: "active",
-        source: "ari",
-        listings: Array.isArray(args.listings)
-          ? args.listings.map((value) => {
-            const row = value as Record<string, unknown>;
-            return { listingKind: row.listing_kind, listingId: row.listing_id };
-          })
-          : [],
-        tiers: Array.isArray(args.tiers)
-          ? args.tiers.map((value) => {
-            const row = value as Record<string, unknown>;
-            return { minSales: row.min_sales, shareBps: row.share_bps };
-          })
-          : [],
+    return await invokeFn(
+      client,
+      "referral-offer-upsert",
+      {
+        action: "create",
+        payload: {
+          brandId: args.brand_id,
+          name: args.name,
+          audience: args.audience,
+          scopeKind: args.scope_kind,
+          rewardKind: args.reward_kind,
+          shareBps: args.share_bps,
+          perkText: args.perk_text,
+          perkThreshold: args.perk_threshold,
+          budgetMinor: args.budget_minor,
+          currency: args.currency,
+          startsAt: args.starts_at ?? new Date().toISOString(),
+          endsAt: args.ends_at,
+          status: "active",
+          source: "ari",
+          listings: Array.isArray(args.listings)
+            ? args.listings.map((value) => {
+              const row = value as Record<string, unknown>;
+              return {
+                listingKind: row.listing_kind,
+                listingId: row.listing_id,
+              };
+            })
+            : [],
+          tiers: Array.isArray(args.tiers)
+            ? args.tiers.map((value) => {
+              const row = value as Record<string, unknown>;
+              return { minSales: row.min_sales, shareBps: row.share_bps };
+            })
+            : [],
+        },
       },
-    }, undefined, { refusals: REFERRAL_OFFER_ARI_REFUSALS });
+      undefined,
+      { refusals: REFERRAL_OFFER_ARI_REFUSALS },
+    );
   },
 );
 
