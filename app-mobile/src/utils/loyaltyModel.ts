@@ -289,10 +289,11 @@ export function rewardsReadyWords(n: number): LoyaltyWords | null {
 /**
  * What a guest loses if they stay away, and when. A program that ends sooner
  * says its own day in its own note, so it's left out here. Null when that's all.
+ * "Any visit keeps them going" is said only where it's true, and never why not.
  */
 export function quietWords(
   card: Pick<LoyaltyGuestCard, "quietEndsOn" | "programs">,
-): { key: "quietEnd" | "quietEndStamps" | "quietEndPoints"; on: string } | null {
+): { key: `${"quietEnd" | "lastsUntil"}${"" | "Stamps" | "Points"}`; on: string } | null {
   const on = card.quietEndsOn;
   if (on === null) return null;
   const kinds = new Set(
@@ -306,8 +307,16 @@ export function quietWords(
       .map((program) => program.kind),
   );
   if (kinds.size === 0) return null;
-  if (kinds.size > 1) return { key: "quietEnd", on };
-  return { key: kinds.has("visits") ? "quietEndStamps" : "quietEndPoints", on };
+  // One visit that counts on any program starts the year again for the whole card. So the promise
+  // stands while theirs still count on one of them, right up to that day. If not, only the day is said.
+  const visitKeeps = card.programs.some(
+    (program) =>
+      program.stage !== "closed" &&
+      program.canEarn !== false &&
+      (program.lastEarnOn === null || on <= program.lastEarnOn),
+  );
+  const what = kinds.size > 1 ? "" : kinds.has("visits") ? "Stamps" : "Points";
+  return { key: `${visitKeeps ? "quietEnd" : "lastsUntil"}${what}`, on };
 }
 
 /** The event a ticket can still earn for: paid or going, and not over yet. */

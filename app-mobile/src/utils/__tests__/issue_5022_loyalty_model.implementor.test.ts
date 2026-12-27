@@ -73,8 +73,24 @@ describe("how long stamps and points last", () => {
   });
   it("still says it when staying away ends them before the program does", () => {
     expect(says([program("visits", closing)], "2027-02-01")).toBe("quietEndStamps");
-    expect(says([program("points", closing)], "2027-05-01")).toBe("quietEndPoints");
+    expect(says([program("points", closing)], "2027-03-24")).toBe("quietEndPoints");
     expect(says([program("visits", closing)], "2027-05-01")).toBeNull();
+  });
+  // FAILS ON REVERT: "Any visit before then keeps them going" to someone whose visits add nothing.
+  it("says a visit keeps them going only where one would", () => {
+    const no = { canEarn: false };
+    const yes = { canEarn: true };
+    expect(says([program("visits", no), program("points", no)])).toBe("lastsUntil");
+    expect(says([program("visits", no)])).toBe("lastsUntilStamps");
+    expect(says([program("points", no)])).toBe("lastsUntilPoints");
+    // A visit that counts on one keeps the whole card, even one they have nothing on yet.
+    expect(says([program("visits", no), program("points", yes)])).toBe("quietEnd");
+    expect(says([program("visits", no), program("points", { ...yes, have: 0 })])).toBe("quietEndStamps");
+    // Not once that one has closed.
+    expect(says([program("visits", no), program("points", { stage: "closed" })])).toBe("lastsUntilStamps");
+    // Nor when visits stop counting before the day comes: one after that would add nothing.
+    expect(says([program("points", { ...closing, ...yes })], "2027-05-01")).toBe("lastsUntilPoints");
+    expect(says([program("points", { ...closing, ...yes }), program("visits", yes)], "2027-05-01")).toBe("quietEnd");
   });
 });
 

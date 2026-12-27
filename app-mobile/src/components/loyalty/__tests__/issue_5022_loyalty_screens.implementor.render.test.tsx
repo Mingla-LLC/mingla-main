@@ -834,6 +834,20 @@ describe("a reward that can't be used now", () => {
     expect(words.includes("Keep going for these")).toBe(says);
   });
 
+  // FAILS ON REVERT: tell someone whose visits add nothing that one keeps their card going.
+  it.each([
+    ["neither", false, false, false],
+    ["points", false, true, true],
+    ["both", true, true, true],
+  ] as const)("says a visit keeps the card going only where one counts: %s", async (_what, visits, points, says) => {
+    const card = (answers.loyalty_card as any).card;
+    card.programs[0].canEarn = visits;
+    card.programs[1].canEarn = points;
+    const words = text(await show(<LoyaltyCardScreen />));
+    expect(words).toContain("Your stamps and points last until Dec 14, 2027.");
+    expect(words.includes("Any visit before then keeps them going.")).toBe(says);
+  });
+
   // FAILS ON REVERT: "Use your rewards by Mar 11" to someone with nothing to use.
   it.each<[string, (card: any) => void, boolean]>([
     ["nothing", (card) => { card.pointsChoices = [{ ...card.pointsChoices[0], canUse: false, shortBy: 40 }]; }, false],
