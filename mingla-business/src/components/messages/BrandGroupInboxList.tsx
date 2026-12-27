@@ -21,6 +21,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 
 import { brandGroupChat } from "../../constants/brandGroupChatTokens";
@@ -40,7 +41,9 @@ import {
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useBusinessMediaTranslation } from "../../i18n";
 import { Button } from "../ui/Button";
+import { FitLine } from "../ui/FitHeader";
 import { Icon } from "../ui/Icon";
+import { LARGE_TEXT } from "../ui/balancedText";
 import { BrandGroupTile } from "./BrandGroupTile";
 
 const TILE = 48;
@@ -59,6 +62,8 @@ export function BrandGroupInboxRow({
   now?: Date;
 }): React.ReactElement {
   const { t } = useBusinessMediaTranslation();
+  // The name goes over the time and wraps; side by side it would be cut.
+  const large = useWindowDimensions().fontScale >= LARGE_TEXT;
   const unread = row.teamUnread + row.guestUnread > 0;
   const time = brandGroupInboxTime(row.lastAt, now);
   const preview = brandInboxRowPreview(row, viewerId, t);
@@ -86,8 +91,10 @@ export function BrandGroupInboxRow({
     >
       <BrandGroupTile name={row.brandName} photoUrl={row.photoUrl} seed={row.brandId} size={TILE} />
       <View style={styles.rowCopy}>
-        <View style={styles.rowLine}>
-          <Text style={[styles.name, unread && styles.nameUnread]} numberOfLines={1}>{row.brandName}</Text>
+        <View style={large ? styles.rowLineLarge : styles.rowLine}>
+          {large ? (
+            <FitLine text={row.brandName} textStyle={unread ? { ...styles.nameLarge, ...styles.nameUnread } : styles.nameLarge} />
+          ) : <Text style={[styles.name, unread && styles.nameUnread]} numberOfLines={1}>{row.brandName}</Text>}
           {time ? <Text style={[styles.time, unread && styles.timeUnread]}>{time}</Text> : null}
         </View>
         <View style={styles.rowLine}>
@@ -168,6 +175,7 @@ export function BrandGroupInboxList({
   isStaff,
   selectedBrandId,
   onOpen,
+  lead,
   header,
   scrollable = true,
 }: {
@@ -183,6 +191,8 @@ export function BrandGroupInboxList({
   /** #4420: rows are brands, so the selection is a brand id. */
   selectedBrandId?: string | null;
   onOpen: (row: BrandInboxRow) => void;
+  /** Above everything, and scrolls with it (#4931: "Notifications are off"). */
+  lead?: React.ReactNode;
   /** Support inbox row and customer enquiries, above the groups. */
   header?: React.ReactNode;
   scrollable?: boolean;
@@ -222,6 +232,7 @@ export function BrandGroupInboxList({
 
   const body = (
     <>
+      {lead}
       <View style={styles.searchWrap}>
         <Icon name="search" size={16} color={brandGroupChat.textMuted} />
         <TextInput
@@ -310,6 +321,8 @@ const styles = StyleSheet.create({
   rowSelected: { backgroundColor: brandGroupChat.accentSoft },
   rowCopy: { flex: 1, minWidth: 0, gap: 3 },
   rowLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  rowLineLarge: { gap: 2 },
+  nameLarge: { color: brandGroupChat.textPrimary, fontSize: 16, fontWeight: "600" },
   name: { flex: 1, minWidth: 0, color: brandGroupChat.textPrimary, fontSize: 16, fontWeight: "600" },
   nameUnread: { fontWeight: "800" },
   time: { color: brandGroupChat.textMuted, fontSize: 12, fontVariant: ["tabular-nums"] },
@@ -317,10 +330,10 @@ const styles = StyleSheet.create({
   preview: { flex: 1, minWidth: 0, color: brandGroupChat.textSoft, fontSize: 14 },
   previewUnread: { color: brandGroupChat.textPrimary, fontWeight: "600" },
   muteIcon: { width: 16, alignItems: "center" },
-  badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
+  badge: { minWidth: 20, minHeight: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
   badgeText: { color: color.ink, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
   // #4420: guests unread, the blue megaphone count.
-  badgeGuests: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.status },
+  badgeGuests: { minWidth: 20, minHeight: 20, paddingHorizontal: 6, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.status },
   badgeGuestsText: { color: color.infoText, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
   sideTag: { color: brandGroupChat.textSoft, fontWeight: "600" },
   sideTagGuests: { color: color.infoText, fontWeight: "600" },

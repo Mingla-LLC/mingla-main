@@ -35,6 +35,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useCloseOnPushTap } from "../../utils/closeOverlaysBus";
 import {
   Dimensions,
   Modal,
@@ -312,6 +313,8 @@ const SheetNative: React.FC<SheetProps> = ({
   presentation,
   onDismissed,
 }) => {
+  // #4931 — a tapped push closes this sheet, unless closing is held or guarded.
+  useCloseOnPushTap(visible && !dismissDisabled && !dismissGuard, onRequestClose ?? onClose);
   const competition = presentation === "competition";
   const screenHeight = Dimensions.get("window").height;
   const { width: windowWidth } = useWindowDimensions();

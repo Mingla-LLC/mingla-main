@@ -1,5 +1,5 @@
 /**
- * useNotificationTypePrefs — per-type push/in-app preference persistence
+ * useNotificationTypePrefs — per-type push preference persistence
  * (META-ORCH-1074 Sub-C §5.C.4 / §8).
  *
  * Reads + writes `public.business_notification_type_preferences` (channel × type × opt_in,
@@ -13,9 +13,9 @@
  * auth.uid()) — the authenticated business client writes its own rows.
  * PostgREST upsert: https://supabase.com/docs/reference/javascript/upsert
  *
- * Channels handled here: `push` + `in_app`. The 4 coarse master toggles keep
- * their existing Zustand wiring; a master OFF writes opt_in=false for all its
- * children's push+in_app rows so the backend honors the master too.
+ * Only `push` is written (#4931): what happened always stays in the
+ * notifications list, so there is no in-app switch. A master OFF writes
+ * opt_in=false for all its children's push rows, so the backend honors it too.
  */
 
 import { useCallback, useMemo } from "react";
@@ -31,7 +31,7 @@ import type { BusinessNotificationType } from "../constants/businessNotification
 import { businessNotificationDefaultOptIn } from "../constants/businessNotificationPreferenceDefaults";
 import { useAuth } from "../context/AuthContext";
 
-export type PrefChannel = "push" | "in_app";
+export type PrefChannel = "push";
 
 export interface NotificationPrefRow {
   channel: string;
@@ -189,10 +189,7 @@ export function useNotificationTypePrefs(userId: string | null): PrefsState {
       optIn: boolean,
     ): Promise<void> => {
       if (userId === null) return;
-      const patches = types.flatMap((type) => [
-        { type, channel: "push" as const, opt_in: optIn },
-        { type, channel: "in_app" as const, opt_in: optIn },
-      ]);
+      const patches = types.map((type) => ({ type, channel: "push" as const, opt_in: optIn }));
       const prev = optimisticPatch(patches);
       try {
         await upsertMutation.mutateAsync(patches);
@@ -207,4 +204,79 @@ export function useNotificationTypePrefs(userId: string | null): PrefsState {
   );
 
   return { isOn, query, setPref, setMany };
+}
+
+// ── #4931: `notification_channel_prefs`, the switches the sender checks ──
+// No row means on.
+
+export interface ChannelPrefRow {
+  category_key: string;
+  channel: string;
+  enabled: boolean;
+}
+
+export function useNotificationChannelPrefs(userId: string | null): {
+  /** Is the push for any of these kinds on? */
+  isOn: (kinds: readonly string[]) => boolean;
+  unavailable: boolean;
+  isError: boolean;
+  set: (kinds: readonly string[], enabled: boolean) => Promise<void>;
+} {
+  const queryClient = useQueryClient();
+  const { isAuthReady } = useAuth();
+  const queryKey = useMemo(() => ["notification-channel-prefs", userId] as const, [userId]);
+  const query = useQuery<readonly ChannelPrefRow[]>({
+    queryKey,
+    enabled: isAuthReady && userId !== null,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("notification_channel_prefs")
+        .select("category_key, channel, enabled")
+        .eq("user_id", userId as string)
+        .returns<ChannelPrefRow[]>();
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const off = useMemo(
+    () => new Set((query.data ?? []).filter((row) => !row.enabled).map((row) => `${row.channel}:${row.category_key}`)),
+    [query.data],
+  );
+  // A switch covering several kinds reads on while any of them is on.
+  const isOn = useCallback(
+    (kinds: readonly string[]): boolean => kinds.some((kind) => !off.has(`push:${kind}`)),
+    [off],
+  );
+
+  const set = useCallback(
+    async (kinds: readonly string[], enabled: boolean): Promise<void> => {
+      if (userId === null) return;
+      const previous = queryClient.getQueryData<readonly ChannelPrefRow[]>(queryKey) ?? [];
+      const rows = kinds.map((category_key) => ({ category_key, channel: "push", enabled }));
+      const written = new Set(rows.map((row) => `${row.channel}:${row.category_key}`));
+      queryClient.setQueryData<readonly ChannelPrefRow[]>(queryKey, [
+        ...previous.filter((row) => !written.has(`${row.channel}:${row.category_key}`)),
+        ...rows,
+      ]);
+      const updated_at = new Date().toISOString();
+      const { error } = await supabase
+        .from("notification_channel_prefs")
+        .upsert(rows.map((row) => ({ ...row, user_id: userId, updated_at })), { onConflict: "user_id,category_key,channel" });
+      if (error) {
+        queryClient.setQueryData(queryKey, previous);
+        throw error;
+      }
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    [queryClient, queryKey, userId],
+  );
+
+  return {
+    isOn,
+    unavailable: query.data === undefined,
+    isError: query.isError,
+    set,
+  };
 }

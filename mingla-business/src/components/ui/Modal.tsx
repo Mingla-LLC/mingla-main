@@ -24,6 +24,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useCloseOnPushTap } from "../../utils/closeOverlaysBus";
 import {
   Modal as RNModal,
   Platform,
@@ -107,6 +108,7 @@ const ModalNative: React.FC<ModalProps> = ({
   testID,
   style,
 }) => {
+  useCloseOnPushTap(visible, onClose); // #4931 — a tapped push clears the screen
   // Lazy-mount: keep the Modal out of the View tree when not visible to
   // prevent inline-render leaks (Sub-phase E.4 / ORCH-BIZ-0a-E12). Stay
   // mounted long enough for the close animation to finish, then unmount.

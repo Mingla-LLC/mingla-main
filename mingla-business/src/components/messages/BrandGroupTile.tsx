@@ -37,7 +37,7 @@ export function BrandGroupTile({
   return (
     <View style={[styles.tile, frame, { backgroundColor: top }]} accessibilityElementsHidden>
       <View style={[styles.shade, { backgroundColor: bottom, height: size * 0.62 }]} />
-      <Text style={[styles.initial, { fontSize: Math.round(size * 0.42) }]}>
+      <Text allowFontScaling={false} style={[styles.initial, { fontSize: Math.round(size * 0.42) }]}>
         {name.trim().charAt(0).toUpperCase() || "M"}
       </Text>
     </View>

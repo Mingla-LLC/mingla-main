@@ -13,7 +13,7 @@
  *   - Marketing (existing, creator_accounts-backed) — unchanged
  *
  * Master-with-children rows expand to reveal per-type child rows, each with a
- * Push + In-app toggle persisting to `business_notification_type_preferences` (so
+ * push toggle (#4931: the list itself has no switch) persisting to `business_notification_type_preferences` (so
  * notify-dispatch honors them — NOT only Zustand). Master OFF disables +
  * writes opt_in=false for every child (SUB-C_DESIGN §8.1). The two NEW masters
  * (Payments & trust, Audience & content) are derived ON when any child is on.
@@ -53,10 +53,12 @@ import {
   type NotificationPrefs,
 } from "../../src/store/notificationPrefsStore";
 import {
+  useNotificationChannelPrefs,
   useNotificationTypePrefs,
-  type PrefChannel,
 } from "../../src/hooks/useNotificationTypePrefs";
+import { HOST_CHANNEL_GROUPS, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
+import { useCommunityEmailPref } from "../../src/hooks/useCommunityEmailPref";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
 // This account/settings screen (reachable from the Settings hub) is the
@@ -73,6 +75,7 @@ import { teamChatKey } from "../../src/hooks/useBusinessNotifications";
 import { GlassCard } from "../../src/components/ui/GlassCard";
 import { Switch } from "../../src/components/ui/Switch";
 import { Icon } from "../../src/components/ui/Icon";
+import { FitHeader } from "../../src/components/ui/FitHeader";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { Toast } from "../../src/components/ui/Toast";
 
@@ -82,7 +85,8 @@ const LazyTeamNotificationPrefs = React.lazy(async () => ({
   default: (await import("../messages/[conversationId]")).TeamNotificationPrefs,
 }));
 
-export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
+/** Whether this person is Mingla staff; false until the server says so. */
+function useMinglaStaff(userId: string | null): boolean {
   const badge = useQuery({
     queryKey: teamChatKey(userId ?? "signed-out", "badge"),
     // The staff check is the top bar's small lazy chunk (teamBadge.tsx).
@@ -90,7 +94,12 @@ export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): Rea
     enabled: userId !== null,
     staleTime: 30 * 1000,
   });
-  if (userId === null || badge.data?.staff !== true) return null;
+  return userId !== null && badge.data?.staff === true;
+}
+
+export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
+  const staff = useMinglaStaff(userId);
+  if (userId === null || !staff) return null;
   return (
     <React.Suspense fallback={null}>
       <LazyTeamNotificationPrefs userId={userId} />
@@ -100,22 +109,21 @@ export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): Rea
 
 // ── Master + child config (SUB-C_DESIGN §8.2) ────────────────────────────────
 
-interface ChildType {
-  readonly type: BusinessNotificationType;
+interface CardRow<T extends string> {
+  readonly type: T;
   readonly label: string;
   readonly description?: string;
 }
+type ChildType = CardRow<BusinessNotificationType>;
 
 const ORDER_CHILDREN: readonly ChildType[] = [
   { type: "business.order_paid", label: "New sale" },
   { type: "business.event_sold_out", label: "Sold out" },
   { type: "business.low_inventory", label: "Almost gone" },
   { type: "business.refund_processed", label: "Refunds" },
-  {
-    type: "business.cancel_refunds_released",
-    label: "Cancel refunds released",
-    description: "When Mingla releases held refunds after a cancelled listing",
-  },
+  { type: "business.discount_limit_80", label: "Discount nearly used up" },
+  { type: "business.discount_ended", label: "Discount ended" },
+  { type: "business.discount_needs_attention", label: "Discount needs attention" },
 ];
 
 const PAYMENTS_CHILDREN: readonly ChildType[] = [
@@ -124,12 +132,16 @@ const PAYMENTS_CHILDREN: readonly ChildType[] = [
   { type: "business.dispute_opened", label: "Disputes opened" },
   { type: "business.dispute_action_needed", label: "Evidence due" },
   { type: "business.payout_paid", label: "Payouts" },
+  { type: "business.payout_failed", label: "Payout failed" },
+  { type: "business.payout_waiting_for_bank", label: "Payout waiting for your bank" },
+  { type: "business.payouts_paused", label: "Payouts paused" },
+  { type: "business.payouts_resumed", label: "Payouts resumed" },
   { type: "business.account_status_changed", label: "Account status", description: "When payments are paused or restored" },
 ];
 
 const AUDIENCE_CHILDREN: readonly ChildType[] = [
   { type: "business.new_review", label: "New reviews" },
-  // #4238 W6b — Host ad notices (push + in-app; the server sends them in each person's language).
+  // #4238 W6b — Host ad notices (push; the server sends them in each person's language).
   { type: "business.ad_live", label: "Ad is live", description: "When an app approves your ad" },
   { type: "business.ad_rejected", label: "Ad not approved", description: "When an app turns down your ad" },
   { type: "business.ad_part_rejected", label: "Some videos not approved", description: "When an app turns down part of your ad" },
@@ -158,6 +170,8 @@ export default function NotificationsRoute(): React.ReactElement {
     (s) => s.hydrateMarketingFromBackend,
   );
   const typePrefs = useNotificationTypePrefs(userId);
+  const channelPrefs = useNotificationChannelPrefs(userId);
+  const staff = useMinglaStaff(userId);
 
   // META-ORCH-1187 — analytics opt-out. Toggle ON = sharing usage data
   // (analyticsOptOut=false). Flipping OFF calls postHogService.optOut() so
@@ -232,6 +246,23 @@ export default function NotificationsRoute(): React.ReactElement {
     }
   }, [typePrefs.query.errorUpdatedAt, typePrefs.query.isError, showToast]);
 
+  useEffect(() => {
+    if (channelPrefs.isError) {
+      showToast("Couldn't load notification settings. Reopen this screen to try again.");
+    }
+  }, [channelPrefs.isError, showToast]);
+
+  const saveChannel = useCallback(
+    async (kinds: readonly string[], value: boolean): Promise<void> => {
+      try {
+        await channelPrefs.set(kinds, value);
+      } catch {
+        showToast("Couldn't save. Tap to try again.");
+      }
+    },
+    [channelPrefs, showToast],
+  );
+
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) {
       router.back();
@@ -244,7 +275,7 @@ export default function NotificationsRoute(): React.ReactElement {
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  // Zustand master toggle (Order / Scanner / Brand team / Marketing).
+  // Zustand master toggle (Order / Brand team / Marketing).
   const handleZustandToggle = useCallback(
     async (key: keyof NotificationPrefs, value: boolean): Promise<void> => {
       setPref(key, value);
@@ -261,7 +292,7 @@ export default function NotificationsRoute(): React.ReactElement {
   );
 
   // A master with children gates them: master OFF writes opt_in=false for
-  // every child (push + in_app) so the backend honors the master too.
+  // every child's push so the backend honors the master too.
   const handleMasterWithChildren = useCallback(
     async (
       zustandKey: keyof NotificationPrefs | null,
@@ -287,11 +318,10 @@ export default function NotificationsRoute(): React.ReactElement {
   const handleChildToggle = useCallback(
     async (
       type: BusinessNotificationType,
-      channel: PrefChannel,
       value: boolean,
     ): Promise<void> => {
       try {
-        await typePrefs.setPref(type, channel, value);
+        await typePrefs.setPref(type, "push", value);
       } catch {
         showToast("Couldn't save. Tap to try again.");
       }
@@ -299,11 +329,19 @@ export default function NotificationsRoute(): React.ReactElement {
     [typePrefs, showToast],
   );
 
-  // Derived master-ON for the two NEW masters: ON when ANY child push/in-app on.
-  const anyChildOn = (children: readonly ChildType[]): boolean =>
-    children.some(
-      (c) => typePrefs.isOn(c.type, "push") || typePrefs.isOn(c.type, "in_app"),
-    );
+  // Derived master-ON for the two NEW masters: ON when ANY child push is on.
+  const pushOn = (type: BusinessNotificationType): boolean => typePrefs.isOn(type, "push");
+  const anyChildOn = (children: readonly ChildType[]): boolean => children.some((c) => pushOn(c.type));
+
+  // #4931 — "News from Mingla": on your phone, and by email.
+  const newsEmail = useCommunityEmailPref();
+  const handleNewsEmail = async (value: boolean): Promise<void> => {
+    try {
+      await newsEmail.setEnabled(value);
+    } catch {
+      showToast("Couldn't save. Tap to try again.");
+    }
+  };
 
   const paymentsMasterOn = anyChildOn(PAYMENTS_CHILDREN);
   const audienceMasterOn = anyChildOn(AUDIENCE_CHILDREN);
@@ -318,16 +356,13 @@ export default function NotificationsRoute(): React.ReactElement {
         { paddingTop: insets.top, backgroundColor: color.canvas },
       ]}
     >
-      <View style={styles.chromeRow}>
-        <IconChrome
-          icon="close"
-          size={36}
-          onPress={handleBack}
-          accessibilityLabel="Back"
-        />
-        <Text style={styles.chromeTitle}>Notifications</Text>
-        <View style={styles.chromeRightSlot} />
-      </View>
+      <FitHeader
+        title="Notifications"
+        titleStyle={styles.chromeTitle}
+        align="center"
+        left={<IconChrome icon="close" size={36} onPress={handleBack} accessibilityLabel="Back" />}
+        right={<View style={styles.chromeRightSlot} />}
+      />
 
       <ScrollView
         style={styles.scroll}
@@ -343,7 +378,7 @@ export default function NotificationsRoute(): React.ReactElement {
         {/* Order activity (master ON gates 4 children) */}
         <MasterCard
           label="Order activity"
-          description="Sales, sold-out, low inventory, and refunds"
+          description="Sales, sold-out, low inventory, refunds and discounts"
           masterOn={prefs.orderActivity}
           expanded={!!expanded.order}
           onToggleExpand={() => toggleExpand("order")}
@@ -351,7 +386,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren("orderActivity", ORDER_CHILDREN, v)
           }
           children_={ORDER_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -367,7 +402,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren(null, PAYMENTS_CHILDREN, v)
           }
           children_={PAYMENTS_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -383,7 +418,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren(null, AUDIENCE_CHILDREN, v)
           }
           children_={AUDIENCE_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -409,19 +444,49 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren("brandTeam", TEAM_CHILDREN, v)
           }
           children_={TEAM_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
 
-        {/* Scanner activity (existing, no v1 children) */}
-        <GlassCard variant="elevated" radius="md" padding={space[4]}>
-          <SimpleToggleRow
-            label="Scanner activity"
-            description="When scanners check in guests at the door"
-            value={prefs.scannerActivity}
-            onToggle={(v) => void handleZustandToggle("scannerActivity", v)}
+        {/* #4931 — a switch for every other kind the sender checks. */}
+        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((group) => (
+          <MasterCard
+            key={group.id}
+            label={group.label}
+            description={group.description}
+            masterOn={group.rows.some((row) => channelPrefs.isOn(row.kinds))}
+            expanded={!!expanded[group.id]}
+            onToggleExpand={() => toggleExpand(group.id)}
+            onToggleMaster={(value) => void saveChannel(group.rows.flatMap((row) => row.kinds), value)}
+            children_={group.rows.map((row) => ({ type: row.id, label: row.label, description: row.description }))}
+            isOn={(id) => channelPrefs.isOn(group.rows.find((row) => row.id === id)?.kinds ?? [])}
+            onChild={(id, value) => void saveChannel(group.rows.find((row) => row.id === id)?.kinds ?? [], value)}
+            preferencesDisabled={channelPrefs.unavailable}
           />
+        ))}
+
+        <GlassCard variant="elevated" radius="md" padding={space[4]}>
+          <Text style={styles.toggleLabel} accessibilityRole="header">News from Mingla</Text>
+          <SimpleToggleRow
+            label="On your phone"
+            description="A push when there's news"
+            accessibilityLabel="News from Mingla on your phone"
+            value={channelPrefs.isOn(NEWS_KINDS)}
+            disabled={channelPrefs.unavailable}
+            onToggle={(value) => void saveChannel(NEWS_KINDS, value)}
+          />
+          <SimpleToggleRow
+            label="By email"
+            description="The same news in your inbox"
+            accessibilityLabel="News from Mingla by email"
+            value={newsEmail.enabled}
+            disabled={newsEmail.isLoading || newsEmail.isSaving}
+            onToggle={(value) => void handleNewsEmail(value)}
+          />
+          <Text style={styles.toggleDescription}>
+            Updates always stay in your notifications, so you can read them later.
+          </Text>
         </GlassCard>
 
         {/* Marketing (existing, creator_accounts-backed) */}
@@ -460,24 +525,20 @@ export default function NotificationsRoute(): React.ReactElement {
 
 // ── Master card with expandable children ─────────────────────────────────────
 
-interface MasterCardProps {
+interface MasterCardProps<T extends string> {
   label: string;
   description: string;
   masterOn: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
   onToggleMaster: (value: boolean) => void;
-  children_: readonly ChildType[];
-  isOn: (type: BusinessNotificationType, channel: PrefChannel) => boolean;
-  onChild: (
-    type: BusinessNotificationType,
-    channel: PrefChannel,
-    value: boolean,
-  ) => void;
+  children_: readonly CardRow<T>[];
+  isOn: (type: T) => boolean;
+  onChild: (type: T, value: boolean) => void;
   preferencesDisabled: boolean;
 }
 
-const MasterCard: React.FC<MasterCardProps> = ({
+function MasterCard<T extends string>({
   label,
   description,
   masterOn,
@@ -488,7 +549,8 @@ const MasterCard: React.FC<MasterCardProps> = ({
   isOn,
   onChild,
   preferencesDisabled,
-}) => (
+}: MasterCardProps<T>): React.ReactElement {
+  return (
   <GlassCard variant="elevated" radius="md" padding={space[4]}>
     <View style={styles.masterRow}>
       <Pressable
@@ -498,9 +560,7 @@ const MasterCard: React.FC<MasterCardProps> = ({
         style={styles.masterText}
       >
         <Text style={styles.toggleLabel}>{label}</Text>
-        <Text style={styles.toggleDescription} numberOfLines={2}>
-          {description}
-        </Text>
+        <Text style={styles.toggleDescription}>{description}</Text>
       </Pressable>
       <Pressable
         onPress={onToggleExpand}
@@ -540,25 +600,16 @@ const MasterCard: React.FC<MasterCardProps> = ({
             <View style={styles.childTextCol}>
               <Text style={styles.childLabel}>{child.label}</Text>
               {child.description !== undefined ? (
-                <Text style={styles.childDescription} numberOfLines={1}>
-                  {child.description}
-                </Text>
+                <Text style={styles.childDescription}>{child.description}</Text>
               ) : null}
             </View>
             <View style={styles.childToggles}>
               <ChannelToggle
                 label="PUSH"
-                value={isOn(child.type, "push")}
+                value={isOn(child.type)}
                 disabled={!masterOn || preferencesDisabled}
-                onToggle={(v) => onChild(child.type, "push", v)}
+                onToggle={(v) => onChild(child.type, v)}
                 a11y={`${child.label} push`}
-              />
-              <ChannelToggle
-                label="IN-APP"
-                value={isOn(child.type, "in_app")}
-                disabled={!masterOn || preferencesDisabled}
-                onToggle={(v) => onChild(child.type, "in_app", v)}
-                a11y={`${child.label} in-app`}
               />
             </View>
           </View>
@@ -566,7 +617,8 @@ const MasterCard: React.FC<MasterCardProps> = ({
       </View>
     ) : null}
   </GlassCard>
-);
+  );
+}
 
 interface ChannelToggleProps {
   label: string;
@@ -594,11 +646,13 @@ const ChannelToggle: React.FC<ChannelToggleProps> = ({
   </View>
 );
 
-// ── Simple single-toggle row (Scanner / Marketing) ───────────────────────────
+// ── Simple single-toggle row (Brand group / Marketing) ───────────────────────────
 
 interface SimpleToggleRowProps {
   label: string;
   description: string;
+  /** Said by a screen reader when the label alone is not enough. */
+  accessibilityLabel?: string;
   value: boolean;
   disabled?: boolean;
   onToggle: (value: boolean) => void;
@@ -607,28 +661,38 @@ interface SimpleToggleRowProps {
 const SimpleToggleRow: React.FC<SimpleToggleRowProps> = ({
   label,
   description,
+  accessibilityLabel = label,
   value,
   disabled = false,
   onToggle,
 }) => (
   <Pressable
     onPress={() => onToggle(!value)}
+    // Web: the row is a switch too, so Space flips it as in Switch.tsx.
+    // @ts-expect-error -- web only, so react-native's types leave it out.
+    onKeyDown={(event: React.KeyboardEvent) => {
+      if (event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !disabled) onToggle(!value);
+    }}
     disabled={disabled}
     accessibilityRole="switch"
-    accessibilityLabel={label}
+    accessibilityLabel={accessibilityLabel}
+    accessibilityState={{ checked: value, disabled }}
+    // react-native-web reads only the aria name of a switch's state.
+    aria-checked={value}
     style={styles.toggleRow}
   >
     <View style={styles.toggleCol}>
       <Text style={styles.toggleLabel}>{label}</Text>
-      <Text style={styles.toggleDescription} numberOfLines={2}>
-        {description}
-      </Text>
+      <Text style={styles.toggleDescription}>{description}</Text>
     </View>
     <Switch
       value={value}
       onValueChange={onToggle}
       disabled={disabled}
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
     />
   </Pressable>
 );
@@ -637,21 +701,11 @@ const styles = StyleSheet.create({
   host: {
     flex: 1,
   },
-  chromeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: space[4],
-    paddingTop: space[2],
-    paddingBottom: space[2],
-    gap: space[2],
-  },
   chromeTitle: {
-    flex: 1,
     fontSize: 17,
     fontWeight: "600",
     color: color.text1,
     letterSpacing: -0.2,
-    textAlign: "center",
   },
   chromeRightSlot: {
     width: 36,

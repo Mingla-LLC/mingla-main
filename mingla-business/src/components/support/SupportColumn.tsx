@@ -21,11 +21,13 @@ import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { color, radius, space } from "../../constants/designSystem";
+import { color, space } from "../../constants/designSystem";
 import { HELP_CENTRE_URL } from "../../constants/supportHostFacing";
 import { useAuth } from "../../context/AuthContext";
 import { supportTicketKeys } from "../../hooks/supportTicketKeys";
 import { useCurrentBrandStore } from "../../store/currentBrandStore";
+import { ScrollView } from "../../wrappers/SmartScrollView";
+import { useKeyboardIsVisible } from "../../wrappers/useKeyboardIsVisible";
 import { HomeAriOrb } from "../home/HomeAriOrb";
 import { Icon } from "../ui/Icon";
 import { openHelpCentre } from "./helpCentreLauncher";
@@ -51,6 +53,8 @@ export interface SupportColumnProps {
   onModeChange: (mode: SupportMode) => void;
   /** Desktop shows the column title; on a phone the tab already names it. */
   showTitle: boolean;
+  /** At the largest text: the page's own header, which then scrolls with everything above the chat. */
+  scrollingHeader?: React.ReactNode;
   startNew: boolean;
   onToast: (message: string) => void;
   bottomInset: number;
@@ -60,11 +64,13 @@ export const SupportColumn: React.FC<SupportColumnProps> = ({
   mode,
   onModeChange,
   showTitle,
+  scrollingHeader = null,
   startNew,
   onToast,
   bottomInset,
 }) => {
   const { user } = useAuth();
+  const keyboardUp = useKeyboardIsVisible();
   const queryClient = useQueryClient();
   const currentBrandId = useCurrentBrandStore((state) => state.currentBrandId);
   // Each side mounts on first use and then stays mounted, so switching back
@@ -139,116 +145,159 @@ export const SupportColumn: React.FC<SupportColumnProps> = ({
     }
   }, []);
 
+  const switcher = (
+    <View style={styles.header}>
+      {showTitle ? <Text style={styles.title} accessibilityRole="header">{hubCopy("support.title")}</Text> : null}
+      <View style={styles.switch} accessibilityRole="radiogroup" accessibilityLabel={hubCopy("support.switch_label")}>
+        {(["ari", "person"] as const).map((option) => {
+          const selected = option === mode;
+          return (
+            <Pressable
+              key={option}
+              onPress={() => select(option)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected, checked: selected }}
+              // A radio's state is "checked"; react-native-web reads aria-checked (#4420 rework 2).
+              aria-checked={selected}
+              // #4420 rework 3 (G6): Space selects, arrows move (web keyboard).
+              // #4420 rework 5 (H2): roving tabindex, focus follows the arrows.
+              ref={(node: unknown) => {
+                optionRefs.current[option] = node as { focus?: () => void } | null;
+              }}
+              {...({
+                onKeyDown: (event: SegmentKeyEvent) =>
+                  handleSegmentKeyDown(event, SUPPORT_MODES, option, select, focusOption),
+                tabIndex: rovingTabIndex(selected),
+              } as object)}
+              accessibilityLabel={hubCopy(`support.${option}`)}
+              testID={`support-mode-${option}`}
+              style={({ pressed }) => [styles.segment, selected && styles.segmentOn, pressed && !selected && styles.pressed]}
+            >
+              {option === "ari" ? <HomeAriOrb size={18} still testID="support-mode-ari-orb" /> : null}
+              <Text style={[styles.segmentText, selected && styles.segmentTextOn]}>{hubCopy(`support.${option}`)}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  const aboveAri = (
+    <>
+      <View style={styles.ariBar}>
+        <Pressable
+          onPress={() => void handleTalkToPerson()}
+          disabled={handover.status === "running"}
+          accessibilityRole="button"
+          accessibilityLabel={hubCopy("support.talk_to_person")}
+          accessibilityHint={hubCopy("support.talk_to_person_hint")}
+          accessibilityState={{ busy: handover.status === "running" }}
+          testID="support-talk-to-person"
+          style={({ pressed }) => [styles.talkButton, pressed && styles.pressed]}
+        >
+          {handover.status === "running" ? (
+            <ActivityIndicator size="small" color={color.ink} />
+          ) : (
+            <Icon name="chat" size={16} color={color.ink} />
+          )}
+          <Text style={styles.talkText}>
+            {handover.status === "running" ? hubCopy("support.handing_over") : hubCopy("support.talk_to_person")}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => void handleBrowseVideos()}
+          accessibilityRole="link"
+          accessibilityLabel={hubCopy("support.browse_videos")}
+          testID="support-browse-videos"
+          hitSlop={8}
+          style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+        >
+          <Text style={styles.linkText}>{hubCopy("support.browse_videos")}</Text>
+        </Pressable>
+      </View>
+      {handover.status === "error" ? (
+        <View style={styles.errorRow} accessibilityRole="alert">
+          <Text style={styles.errorText}>{handover.message}</Text>
+          <Pressable
+            onPress={() => void handleTalkToPerson()}
+            accessibilityRole="button"
+            accessibilityLabel={hubCopy("support.retry")}
+            style={styles.errorAction}
+          >
+            <Text style={styles.errorActionText}>{hubCopy("support.retry")}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setHandover({ status: "idle" })}
+            accessibilityRole="button"
+            accessibilityLabel={hubCopy("support.dismiss")}
+            style={styles.errorAction}
+          >
+            <Text style={styles.errorActionText}>{hubCopy("support.dismiss")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {helpCentreError ? (
+        <Text style={styles.errorText} accessibilityRole="alert">{hubCopy("support.browse_failed")}</Text>
+      ) : null}
+    </>
+  );
+  const ariChat = (
+    <View style={styles.sideBody}>
+      <LazySupportAriChat embedded withoutTabBar onConversationChange={handleConversationChange} />
+    </View>
+  );
+  const personPane = (
+    <LazySupportPersonPane
+      startNew={startNew}
+      focusTicketId={focusTicketId}
+      notices={notices}
+      onDismissNotices={() => setNotices([])}
+      onToast={onToast}
+      bottomInset={bottomInset}
+      {...(scrollingHeader !== null ? { scrollsWithPage: true } : null)}
+    />
+  );
+
+  // #4931 R4-1 — the largest text on a phone. A person: one page that scrolls
+  // from the header to the last request. Ari: the chat scrolls by itself, so
+  // what is above it scrolls in a part of the screen of its own, and gives the
+  // chat its room while the host types.
+  if (scrollingHeader !== null) {
+    return (
+      <View style={styles.column} testID="help-support-column">
+        <ScrollView
+          style={mode === "person" ? styles.page : keyboardUp ? styles.hidden : styles.aboveChat}
+          contentContainerStyle={styles.pageContent}
+          testID="support-page-scroll"
+        >
+          {scrollingHeader}
+          {switcher}
+          {visited.ari ? <View style={mode !== "ari" && styles.hidden}>{aboveAri}</View> : null}
+          {visited.person ? (
+            <View style={mode !== "person" && styles.hidden} testID="support-person-side">{personPane}</View>
+          ) : null}
+        </ScrollView>
+        {visited.ari ? (
+          <View style={[styles.side, mode !== "ari" && styles.hidden]} testID="support-ari-side">{ariChat}</View>
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.column} testID="help-support-column">
-      <View style={styles.header}>
-        {showTitle ? <Text style={styles.title} accessibilityRole="header">{hubCopy("tabs.support")}</Text> : null}
-        <View style={styles.switch} accessibilityRole="radiogroup" accessibilityLabel={hubCopy("support.switch_label")}>
-          {(["ari", "person"] as const).map((option) => {
-            const selected = option === mode;
-            return (
-              <Pressable
-                key={option}
-                onPress={() => select(option)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected, checked: selected }}
-                // A radio's state is "checked"; react-native-web reads aria-checked (#4420 rework 2).
-                aria-checked={selected}
-                // #4420 rework 3 (G6): Space selects, arrows move (web keyboard).
-                // #4420 rework 5 (H2): roving tabindex, focus follows the arrows.
-                ref={(node: unknown) => {
-                  optionRefs.current[option] = node as { focus?: () => void } | null;
-                }}
-                {...({
-                  onKeyDown: (event: SegmentKeyEvent) =>
-                    handleSegmentKeyDown(event, SUPPORT_MODES, option, select, focusOption),
-                  tabIndex: rovingTabIndex(selected),
-                } as object)}
-                accessibilityLabel={hubCopy(`support.${option}`)}
-                testID={`support-mode-${option}`}
-                style={({ pressed }) => [styles.segment, selected && styles.segmentOn, pressed && !selected && styles.pressed]}
-              >
-                {option === "ari" ? <HomeAriOrb size={18} still testID="support-mode-ari-orb" /> : null}
-                <Text style={[styles.segmentText, selected && styles.segmentTextOn]}>{hubCopy(`support.${option}`)}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      {switcher}
 
       {visited.ari ? (
         <View style={[styles.side, mode !== "ari" && styles.hidden]} testID="support-ari-side">
-          <View style={styles.ariBar}>
-            <Pressable
-              onPress={() => void handleTalkToPerson()}
-              disabled={handover.status === "running"}
-              accessibilityRole="button"
-              accessibilityLabel={hubCopy("support.talk_to_person")}
-              accessibilityHint={hubCopy("support.talk_to_person_hint")}
-              accessibilityState={{ busy: handover.status === "running" }}
-              testID="support-talk-to-person"
-              style={({ pressed }) => [styles.talkButton, pressed && styles.pressed]}
-            >
-              {handover.status === "running" ? (
-                <ActivityIndicator size="small" color={color.ink} />
-              ) : (
-                <Icon name="chat" size={16} color={color.ink} />
-              )}
-              <Text style={styles.talkText}>
-                {handover.status === "running" ? hubCopy("support.handing_over") : hubCopy("support.talk_to_person")}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void handleBrowseVideos()}
-              accessibilityRole="link"
-              accessibilityLabel={hubCopy("support.browse_videos")}
-              testID="support-browse-videos"
-              hitSlop={8}
-              style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-            >
-              <Text style={styles.linkText}>{hubCopy("support.browse_videos")}</Text>
-            </Pressable>
-          </View>
-          {handover.status === "error" ? (
-            <View style={styles.errorRow} accessibilityRole="alert">
-              <Text style={styles.errorText}>{handover.message}</Text>
-              <Pressable
-                onPress={() => void handleTalkToPerson()}
-                accessibilityRole="button"
-                accessibilityLabel={hubCopy("support.retry")}
-                style={styles.errorAction}
-              >
-                <Text style={styles.errorActionText}>{hubCopy("support.retry")}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setHandover({ status: "idle" })}
-                accessibilityRole="button"
-                accessibilityLabel={hubCopy("support.dismiss")}
-                style={styles.errorAction}
-              >
-                <Text style={styles.errorActionText}>{hubCopy("support.dismiss")}</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          {helpCentreError ? (
-            <Text style={styles.errorText} accessibilityRole="alert">{hubCopy("support.browse_failed")}</Text>
-          ) : null}
-          <View style={styles.sideBody}>
-            <LazySupportAriChat embedded withoutTabBar onConversationChange={handleConversationChange} />
-          </View>
+          {aboveAri}
+          {ariChat}
         </View>
       ) : null}
 
       {visited.person ? (
         <View style={[styles.side, mode !== "person" && styles.hidden]} testID="support-person-side">
-          <LazySupportPersonPane
-            startNew={startNew}
-            focusTicketId={focusTicketId}
-            notices={notices}
-            onDismissNotices={() => setNotices([])}
-            onToast={onToast}
-            bottomInset={bottomInset}
-          />
+          {personPane}
         </View>
       ) : null}
     </View>
@@ -282,6 +331,9 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   side: { flex: 1, minHeight: 0 },
   hidden: { display: "none" },
+  page: { flex: 1 },
+  pageContent: { flexGrow: 1 },
+  aboveChat: { flexGrow: 0, flexShrink: 0, maxHeight: "40%" },
   sideBody: { flex: 1, minHeight: 0 },
   ariBar: {
     flexDirection: "row",
@@ -292,17 +344,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[4],
     paddingBottom: space[2],
   },
+  // At large text the words wrap inside the button; they never run off the screen.
   talkButton: {
-    minHeight: 40,
+    minHeight: 44,
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: space[1],
     paddingHorizontal: space[4],
-    borderRadius: radius.full,
+    paddingVertical: space[1],
+    borderRadius: 22,
     backgroundColor: color.paper,
   },
-  talkText: { fontSize: 13, fontWeight: "700", color: color.ink },
-  link: { minHeight: 40, justifyContent: "center" },
+  talkText: { flexShrink: 1, fontSize: 13, fontWeight: "700", color: color.ink },
+  link: { minHeight: 44, maxWidth: "100%", justifyContent: "center" },
   linkText: { fontSize: 13, fontWeight: "600", color: color.text1, textDecorationLine: "underline" },
   errorRow: {
     flexDirection: "row",
