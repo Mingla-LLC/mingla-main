@@ -12,6 +12,7 @@ import { formatMoneyCents } from "./stripeEdgeAuth.ts";
 // finance. business.* routes to the business OneSignal app automatically.
 import { notifyBrandRoles } from "./businessNotifyTriggers.ts";
 import { resolveAlertRecipientValue } from "./secretBundle.ts";
+import { say } from "./push/words.ts";
 
 export interface StripeDisputeWebhookEvent {
   id: string;
@@ -443,8 +444,7 @@ export async function handleChargeDispute(
           brandId,
           roles: ["brand_owner", "finance_manager"],
           type: "business.dispute_opened",
-          title: "Dispute opened",
-          body: `A ${amountStr} charge is disputed. Tap to review.`,
+          ...say("business.dispute_opened", "stripe", { amount: amountStr }),
           data: {
             disputeId,
             orderId,
@@ -464,8 +464,7 @@ export async function handleChargeDispute(
             brandId,
             roles: ["brand_owner", "finance_manager"],
             type: "business.dispute_action_needed",
-            title: "Evidence due soon",
-            body: `Submit evidence by ${dueBy} to contest a ${amountStr} dispute.`,
+            ...say("business.dispute_action_needed", "stripe", { date: dueBy, amount: amountStr }),
             data: {
               disputeId,
               orderId,

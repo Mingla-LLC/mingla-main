@@ -21,7 +21,7 @@ import {
   sendSupportMessage,
 } from "./supportService";
 import { hostSupportClientMeta } from "../components/support/supportClientMeta";
-import { isOpenSupportStatus } from "../components/support/helpSupportRoute";
+import { isOpenSupportStatus } from "../components/support/supportStatus";
 import { createSupportRequestId, supportCopy } from "../components/support/supportRequestModel";
 import {
   HandoverError,

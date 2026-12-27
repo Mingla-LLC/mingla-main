@@ -201,6 +201,7 @@ const AUTH_SCOPED_HOOK_FILES = [
   "useBrandPaystack.ts",
   "useBrandTaxRegistration.ts",
   "useBusinessNotifications.ts",
+  "useHostInbox.ts", // #4931: From Mingla, Mingla team and older rows
   "useNotificationTypePrefs.ts",
   "useMinglaToSAcceptance.ts",
   "useAriPreferences.ts",
@@ -372,6 +373,7 @@ const AUTH_SCOPED_HOOK_FILES = [
   // support-presence reads are host/auth.uid()-scoped. Every query in the
   // hook folds isAuthReady into enabled before reaching those services.
   "useCommunity.ts",
+  "useCommunityEmailPref.ts",
   // ── #2101 [named-buyer checkout] — MANDATORY registry entry (this gate's own
   //    ORCH-1202 completeness clause requires every new query hook to declare
   //    itself). The file owns TWO queries and BOTH fold isAuthReady into

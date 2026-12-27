@@ -10,6 +10,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
+import { mayAlertEachOther } from "../_shared/blockedPair.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,7 +25,8 @@ interface PairAcceptedPayload {
   requestId?: string;
 }
 
-serve(async (req) => {
+// Exported so a test can send a real request through it.
+export const handler = async (req: Request): Promise<Response> => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -91,6 +94,17 @@ serve(async (req) => {
       );
     }
 
+    // Issue #4931: a block either way sends nothing. The answer is the same whatever happened.
+    if (!(await mayAlertEachOther(supabase, accepterId, senderId, "send-pair-accepted-notification"))) {
+      return new Response(
+        JSON.stringify({ success: true }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+
     // Get accepter's profile for display name
     const { data: accepterProfile } = await supabase
       .from("profiles")
@@ -117,8 +131,7 @@ serve(async (req) => {
         body: JSON.stringify({
           userId: senderId,
           type: "pair_request_accepted",
-          title: `${accepterName} accepted your pair request`,
-          body: "You're now paired — explore together!",
+          ...say("pair_request_accepted", "all", { name: accepterName }),
           data: {
             deepLink: "mingla://discover",
             type: "pair_accepted",
@@ -149,7 +162,7 @@ serve(async (req) => {
     console.log("Pair accepted notification processed, push sent:", pushSent);
 
     return new Response(
-      JSON.stringify({ success: true, method: pushSent ? "push" : "push_skipped" }),
+      JSON.stringify({ success: true }),
       {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -165,4 +178,6 @@ serve(async (req) => {
       }
     );
   }
-});
+};
+
+serve(handler);

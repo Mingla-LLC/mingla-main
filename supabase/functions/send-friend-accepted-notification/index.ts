@@ -5,6 +5,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { acceptedNotificationCopy, parseAcceptedSource } from "./acceptedCopy.ts";
+import { mayAlertEachOther } from "../_shared/blockedPair.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -21,7 +22,8 @@ interface FriendAcceptedPayload {
   source?: string;
 }
 
-serve(async (req) => {
+// Exported so a test can send a real request through it.
+export const handler = async (req: Request): Promise<Response> => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -90,6 +92,17 @@ serve(async (req) => {
       );
     }
 
+    // Issue #4931: a block either way sends nothing. The answer is the same whatever happened.
+    if (!(await mayAlertEachOther(supabase, accepterId, senderId, "send-friend-accepted-notification"))) {
+      return new Response(
+        JSON.stringify({ success: true }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+
     // Get accepter's profile for display name
     const { data: accepterProfile } = await supabase
       .from("profiles")
@@ -120,6 +133,7 @@ serve(async (req) => {
           type: "friend_request_accepted",
           title: copy.title,
           body: copy.body,
+          words: copy.words,
           data: {
             deepLink: `mingla://connections?userId=${accepterId}`,
             type: copy.dataType,
@@ -150,7 +164,7 @@ serve(async (req) => {
     console.log("Friend accepted notification processed, push sent:", pushSent);
 
     return new Response(
-      JSON.stringify({ success: true, method: pushSent ? "push" : "push_skipped" }),
+      JSON.stringify({ success: true }),
       {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -166,4 +180,6 @@ serve(async (req) => {
       }
     );
   }
-});
+};
+
+serve(handler);

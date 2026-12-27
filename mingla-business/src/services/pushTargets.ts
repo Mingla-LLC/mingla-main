@@ -14,6 +14,7 @@ import {
   resolveBusinessNavTarget,
   type BusinessPushData,
 } from "./businessNotificationRouting";
+import { HELP_SUPPORT_PERSON_ROUTE } from "../constants/supportHostFacing";
 
 export interface PushItemCheck {
   table: "events" | "venue_listings";
@@ -101,6 +102,13 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
     if (!brandId) return null;
     const releaseId = idOf(data, "releaseId");
     return releaseId ? `/brand/${brandId}/payments/${releaseId}` : `/brand/${brandId}/payments`;
+  }
+
+  // #4931: a dispute opens its one conversation with Mingla. The id is the processor's own, not a UUID.
+  // Without it, Message Mingla itself opens.
+  if (type.startsWith("business.dispute_")) {
+    const dispute = data.disputeId ?? data.dispute_id;
+    return typeof dispute === "string" && /^[\w-]{1,120}$/.test(dispute) ? `/support/dispute/${dispute}` : HELP_SUPPORT_PERSON_ROUTE;
   }
 
   switch (type) {
@@ -195,6 +203,10 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
       return invite ? `/pending-brand-invite?invitationId=${invite}` : null;
     }
 
+    // Someone who only works the door cannot open the event's own page.
+    case "business.door_duty":
+      return eventId ? `/${kind === "rsvp" ? "rsvp" : "event"}/${eventId}/scanner` : null;
+
     case "business.partner_first_split":
     case "business.partner_transfer_completed":
       return "/partner/earnings";
@@ -217,7 +229,7 @@ function programLinkTarget(link: Link): string | null {
   return root;
 }
 
-export const OUTSIDE_BRANDS = /^\/(support|team|pending-brand-invite|partner|\(tabs\)\/(home|account)|messages$)/;
+export const OUTSIDE_BRANDS = /^\/(support|account|notifications|team|pending-brand-invite|partner|\(tabs\)\/(home|account)|messages$)/;
 
 /** The person our sender addressed this push to; older pushes name nobody. */
 export function pushRecipientId(data: BusinessPushData): string | null {

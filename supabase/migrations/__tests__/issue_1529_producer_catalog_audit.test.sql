@@ -159,8 +159,7 @@ $ratchet$;
 --       issue_1389_enqueue_stay_event       → explicit NULL on the email legs;
 --                                             mingla_e164_country over the
 --                                             NORMALISED handset on the SMS legs
---       issue_4383_publish_announcement_internal → explicit NULL (no SMS channel;
---                                             community_publish_announcement calls it)
+--       admin_push_alert_test_v1            → explicit NULL (#4931 test of an alert: bell + push)
 --       issue_4383_notify_roadmap_internal  → explicit NULL (no SMS channel;
 --                                             community_notify_roadmap_change calls it)
 --       issue_4383_fire_push_internal       → explicit NULL (#4383 Admin push: bell + push)
@@ -242,7 +241,7 @@ DECLARE
     'issue_1389_enqueue_stay_event',
     -- #4383: the public publish / notify RPCs are now an admin gate in front
     -- of these internals, which hold the INSERTs; plus the Admin push fan-out.
-    'issue_4383_publish_announcement_internal',
+    'admin_push_alert_test_v1',
     'issue_4383_notify_roadmap_internal',
     'issue_4383_fire_push_internal',
     'issue_4383_push_test_to_me',
@@ -348,6 +347,11 @@ DECLARE
     -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
     -- issue_4931_guest_moments.implementor.pg17 proves it.
     'guest_moment_enqueue_v1',
+    -- #4931: a test of a custom alert goes to the person testing it, in-app and push only.
+    'admin_custom_alert_test_v1',
+    -- #4931: the alerts about a payment dispute's ticket, to Mingla support and to the host about a
+    -- reply or a dispute that needs an answer again (in-app and push only, no contact); issue_4931_dispute_tickets.implementor.pg17 proves them.
+    'dispute_ticket_make_v1', 'dispute_support_alert_v1', 'dispute_host_alert_v1', 'money_ticket_reply_v1',
     -- #4931: the one writer behind the host moments (business.*, in-app and push only);
     -- issue_4931_host_moments.implementor.pg17 proves it.
     'host_moment_tell_v1'
@@ -450,7 +454,7 @@ DECLARE
     'issue_1389_enqueue_stay_event',
     -- #4383: the public publish / notify RPCs are now an admin gate in front
     -- of these internals, which hold the INSERTs; plus the Admin push fan-out.
-    'issue_4383_publish_announcement_internal',
+    'admin_push_alert_test_v1',
     'issue_4383_notify_roadmap_internal',
     'issue_4383_fire_push_internal',
     'issue_4383_push_test_to_me',

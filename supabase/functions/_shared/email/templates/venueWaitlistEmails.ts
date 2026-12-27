@@ -1,4 +1,5 @@
 import { venueAppLinkDisplay } from "./venueBookingEmails.ts";
+import { optional, type SaidWords, say } from "../../push/words.ts";
 // ===========================================================================
 // #4490 P5 — the guest waitlist messages:
 //   venue_waitlist_joined · venue_table_opened · venue_waitlist_ready
@@ -51,7 +52,7 @@ export function waitlistDate(date: string): string {
 }
 
 export interface VenueWaitlistMessage {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 }
@@ -77,10 +78,7 @@ export function renderVenueWaitlistMessage(
     const body =
       `A table opened at ${venue}${on}${at}${forParty}. Book it on the venue's page before someone else does. You can leave the waitlist from your waitlist page.`;
     return {
-      push: {
-        title: `A table opened at ${venue}`,
-        body: `${day}${at}. Book it now.`,
-      },
+      push: say("venue_table_opened", "all", { venue, date: day, "at time": optional(at) }),
       email: { subject: `A table opened at ${venue}${on}`, body },
       sms: `${venue}: a table opened${on}${at}. Book it on the venue's page.`,
     };
@@ -89,10 +87,7 @@ export function renderVenueWaitlistMessage(
     const body =
       `Your table at ${venue} is ready${forParty}. Please come to the host stand. If you can't make it, leave the waitlist from your waitlist page so the next guest can sit.`;
     return {
-      push: {
-        title: `Your table at ${venue} is ready`,
-        body: "Please come to the host stand.",
-      },
+      push: say("venue_waitlist_ready", "all", { venue }),
       email: { subject: `Your table at ${venue} is ready`, body },
       sms: `${venue}: your table is ready. Please come to the host stand.`,
     };

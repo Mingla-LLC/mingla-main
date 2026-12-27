@@ -79,6 +79,8 @@ import {
   getKycRemediationForRequirements,
   mapPayoutFailureCode,
 } from "./stripeKycRemediation.ts";
+import { type SaidWords, say } from "./push/words.ts";
+import { stripePayoutFailedWords } from "./push/moneyWords.ts";
 // ORCH-0808 — AppsFlyer S2S poster for revenue + milestone events.
 import {
   claimBrandMilestone,
@@ -467,6 +469,7 @@ async function notifyBrandManagers(
     type: string;
     title: string;
     body: string;
+    words?: SaidWords;
     data?: Record<string, unknown>;
     relatedId?: string | null;
     relatedType?: string | null;
@@ -489,6 +492,7 @@ async function notifyBrandManagers(
       type: input.type,
       title: input.title,
       body: input.body,
+      words: input.words,
       data: input.data,
       relatedId: input.relatedId,
       relatedType: input.relatedType,
@@ -592,17 +596,10 @@ async function syncAccount(
           .eq("id", brandId)
           .maybeSingle();
         const brandName = (brandRow?.name as string | null) ?? "Your account";
-        const title = status === "restricted"
-          ? "Payments paused"
-          : "Payments back on";
-        const body = status === "restricted"
-          ? `${brandName}: Stripe paused payments. Tap to resolve.`
-          : `${brandName} can accept payments again.`;
         await notifyBrandManagers(supabase, {
           brandId,
           type: "business.account_status_changed",
-          title,
-          body,
+          ...say("business.account_status_changed", status === "restricted" ? "paused" : "back", { brand: `${brandName}` }),
           data: {
             stripeAccountId,
             status,
@@ -742,9 +739,7 @@ async function handleExternalAccount(
       await notifyBrandManagers(supabase, {
         brandId,
         type: "stripe.bank_verification_failed",
-        title: "Bank verification failed",
-        body:
-          "Stripe could not verify the payout bank account. Re-verify it from Payments.",
+        ...say("stripe.bank_verification_failed", "all", {}),
         data: {
           stripe_account_id: stripeAccountId,
           external_account_id: externalId,
@@ -893,8 +888,7 @@ async function handlePayout(
     await notifyBrandManagers(supabase, {
       brandId,
       type: "stripe.payout_failed",
-      title: "Stripe payout failed",
-      body: remediation,
+      ...stripePayoutFailedWords(failureCode),
       data: {
         stripe_payout_id: payoutId,
         release_id: releaseId,
@@ -956,10 +950,7 @@ async function handlePayout(
     await notifyBrandManagers(supabase, {
       brandId,
       type: "business.payout_paid",
-      title: "You got paid",
-      body: `${
-        formatMoneyCents(payoutAmountCents, payoutCurrency)
-      } is on its way to your bank.`,
+      ...say("business.payout_paid", "stripe", { amount: formatMoneyCents(payoutAmountCents, payoutCurrency) }),
       data: {
         payoutId,
         releaseId,
@@ -1035,9 +1026,7 @@ async function handleDeauthorized(
   await notifyBrandManagers(supabase, {
     brandId,
     type: "stripe.account_deauthorized",
-    title: "Stripe was disconnected",
-    body:
-      "Stripe notified us that this brand's payout account was disconnected.",
+    ...say("stripe.account_deauthorized", "all", {}),
     data: { stripe_account_id: stripeAccountId },
     relatedId: stripeAccountId,
     relatedType: "stripe_connect_account",

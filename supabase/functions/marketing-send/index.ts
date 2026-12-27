@@ -1009,11 +1009,11 @@ export async function handlePushCampaignAction(
   dispatchSummary.skipped_after_confirm = Math.max(
     0,
     quote.reachableCount -
-      (dispatchSummary.delivered + dispatchSummary.recipient_failed),
+      (dispatchSummary.delivered + dispatchSummary.deferred + dispatchSummary.recipient_failed),
   );
   return jsonResponse({
     ...result,
-    resultState: "complete",
+    resultState: dispatchSummary.deferred > 0 ? "deferred" : "complete",
     dispatch: dispatchSummary,
   });
 }
@@ -1492,7 +1492,8 @@ interface DispatchOutcome {
   budget_paused?: boolean;
   /**
    * #4273 — the pass could not run at all (a sealed SMS send whose price table
-   * could not be read) and touched no recipient: re-park the campaign for a
+   * could not be read) and touched no recipient, or (#4931) alert settings could
+   * not be read and the `deferred` people still wait: re-park the campaign for a
    * later pass instead of finalizing it as reaching nobody.
    */
   retry_later?: boolean;
@@ -1569,6 +1570,8 @@ export function eventChatEventId(
 
 /** #4273 — how long a sealed SMS send waits before retrying an unreadable price table. */
 export const SMS_PRICE_RETRY_MS = 10 * 60 * 1000;
+/** #4931 — a push that waits for alert settings asks again with the next cron pass. */
+export const ALERT_SETTINGS_RETRY_MS = 60 * 1000;
 /**
  * #4273 tester retest 3 — a sealed SMS send stops waiting for the price table
  * this long after its own scheduled time: it fails (and the Book failure
@@ -1673,24 +1676,27 @@ export async function processClaimedCampaigns(
       }
       const outcome = await dispatcher(supabase, campaign, options);
       if (outcome.retry_later === true) {
-        // #4273 — nothing was attempted: back to scheduled, no finalize.
+        // #4273 — people are still owed this message: back to scheduled, no finalize.
+        const wait = campaign.channel === "push" ? ALERT_SETTINGS_RETRY_MS : SMS_PRICE_RETRY_MS;
         const { error: retryErr } = await supabase
           .from("marketing_campaigns")
           .update({
             status: "scheduled",
-            scheduled_for: new Date(Date.now() + SMS_PRICE_RETRY_MS)
-              .toISOString(),
+            scheduled_for: new Date(Date.now() + wait).toISOString(),
             updated_at: new Date().toISOString(),
           })
           .eq("id", campaign.id);
         if (retryErr) throw new Error(`retry_park:${retryErr.message}`);
+        deliveredTotal += outcome.delivered;
+        deferredTotal += outcome.deferred;
+        recipientFailedTotal += outcome.failed;
         results.push({
           campaign_id: campaign.id,
           status: "succeeded",
-          delivered: 0,
-          deferred: 0,
-          failed: 0,
-          preview_skipped: 0,
+          delivered: outcome.delivered,
+          deferred: outcome.deferred,
+          failed: outcome.failed,
+          preview_skipped: outcome.preview_skipped,
         });
         succeeded += 1;
         continue;

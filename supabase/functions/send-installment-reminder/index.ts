@@ -13,12 +13,14 @@ import {
 import { renderInstallmentReminderEmail } from "../_shared/email/installmentReminderEmail.ts";
 import { balanceLinkUrlForOrder } from "../_shared/installments/balanceLinks.ts";
 import { sendInstallmentPayLink } from "../_shared/installments/installmentPayLinks.ts";
+import { type Said, say } from "../_shared/push/words.ts";
 
 interface SendReminderBody {
   orderId?: unknown;
 }
 
-type DeliveryState = "sent" | "failed" | "skipped";
+/** `waiting`: alert settings could not be read, so the push comes from the queue (#4931). */
+type DeliveryState = "sent" | "waiting" | "failed" | "skipped";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -94,8 +96,7 @@ async function sendPush(input: {
   brandId: string;
   orderId: string;
   reminderId: string;
-  title: string;
-  body: string;
+  said: Said;
 }): Promise<DeliveryState> {
   if (input.userId === null) return "skipped";
   const url = Deno.env.get("SUPABASE_URL");
@@ -111,8 +112,7 @@ async function sendPush(input: {
       body: JSON.stringify({
         userId: input.userId,
         type: "installment_reminder",
-        title: input.title,
-        body: input.body,
+        ...input.said,
         data: { orderId: input.orderId },
         brandId: input.brandId,
         relatedId: input.orderId,
@@ -126,6 +126,7 @@ async function sendPush(input: {
       string,
       unknown
     >;
+    if (payload.reason === "queued") return "waiting";
     return payload.pushSent === true ? "sent" : "skipped";
   } catch (err) {
     console.warn(
@@ -314,8 +315,7 @@ serve(async (req: Request) => {
     brandId,
     orderId: body.orderId,
     reminderId,
-    title: "Installment reminder",
-    body: `${amount} for ${eventTitle} is due ${dueAt}.`,
+    said: say("installment_reminder", "all", { amount, event: eventTitle, date: dueAt }),
   });
 
   await admin

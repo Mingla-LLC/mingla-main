@@ -14,6 +14,7 @@ import {
   kycRemindersSuppressed,
   requirementsHasDue,
 } from "../_shared/stripeKycReminderSchedule.ts";
+import { type SaidWords, say } from "../_shared/push/words.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -23,6 +24,7 @@ async function notifyBrand(
     type: string;
     title: string;
     body: string;
+    words: SaidWords;
     idempotencyKey: string;
     data?: Record<string, unknown>;
     emailTo?: string | null;
@@ -47,6 +49,7 @@ async function notifyBrand(
       type: input.type,
       title: input.title,
       body: input.body,
+      words: input.words,
       data: input.data,
       relatedId: input.brandId,
       relatedType: "brand",
@@ -63,6 +66,7 @@ async function notifyBrand(
       type: input.type,
       title: input.title,
       body: input.body,
+      words: input.words,
       data: input.data,
       relatedId: input.brandId,
       relatedType: "brand",
@@ -139,14 +143,15 @@ serve(async (req) => {
         account.updated_at < cutoff &&
         requirementsHasDue(account.requirements)
       ) {
-        const body = remediation.messages.length > 0
-          ? `Stripe still needs you to ${remediation.messages.slice(0, 3).join(", ")}.`
-          : "Stripe still needs information before payouts can be enabled.";
+        const said = remediation.messages.length > 0
+          ? say("stripe.kyc_stall_reminder", "steps", {
+            "missing steps": remediation.messages.slice(0, 3).join(", "),
+          })
+          : say("stripe.kyc_stall_reminder", "plain", {});
         sent += await notifyBrand({
           brandId,
           type: "stripe.kyc_stall_reminder",
-          title: "Finish Stripe verification",
-          body,
+          ...said,
           emailTo: emailTo || null,
           idempotencyKey: `stripe.kyc_stall_reminder:${brandId}`,
           data: { stripe_account_id: account.stripe_account_id, remediation },
@@ -173,8 +178,10 @@ serve(async (req) => {
         sent += await notifyBrand({
           brandId,
           type: `stripe.deadline_warning_${tier}d`,
-          title: `Stripe deadline approaching for ${brandName}`,
-          body: `Stripe needs information within ${tier} day${tier === 1 ? "" : "s"} to avoid payout restrictions.`,
+          ...say("stripe.deadline_warning_7d", "all", {
+            brand: brandName,
+            days: `${tier} day${tier === 1 ? "" : "s"}`,
+          }),
           emailTo: emailTo || null,
           idempotencyKey: `stripe.deadline_warning:${brandId}:${tier}:${deadlineDate}`,
           data: {

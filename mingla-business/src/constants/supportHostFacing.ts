@@ -26,14 +26,16 @@ export const HELP_SUPPORT_PERSON_ROUTE = "/account/support?tab=support&mode=pers
 /** #4734 D15 — Ask Ari, from Mingla Support in Messages. */
 export const HELP_SUPPORT_ARI_ROUTE = "/account/support?tab=support&mode=ari" as const;
 
-/** #4734 D15 — News from Mingla, from Mingla Support in Messages. */
-export const HELP_SUPPORT_NEWS_ROUTE = "/account/support?tab=announcements" as const;
-
 /** #4420 — a closed conversation's "Start a new request". */
 export const HELP_SUPPORT_NEW_CONVERSATION_ROUTE =
   "/account/support?tab=support&mode=person&new=1" as const;
 
-/** #4420 — an announcement push or link: that announcement, opened in place. */
-export function helpSupportAnnouncementRoute(announcementId: string): string {
-  return `/account/support?tab=announcements&announcementId=${encodeURIComponent(announcementId)}`;
-}
+/** #4931 — updates from Mingla live in the notifications list; so do links to the retired Community. */
+export const NOTIFICATIONS_ROUTE = "/notifications" as const;
+
+/** #4931 — the list with "From Mingla" open. */
+export const NOTIFICATIONS_NEWS_ROUTE = "/notifications?open=news" as const;
+
+/** #4931 — an old announcement link: the list with that message open. */
+export const notificationsUpdateRoute = (announcementId: string): string =>
+  `/notifications?update=${encodeURIComponent(announcementId)}`;

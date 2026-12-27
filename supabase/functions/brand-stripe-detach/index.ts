@@ -17,6 +17,7 @@ import {
   requireUserId,
   serviceRoleClient,
 } from "../_shared/stripeEdgeAuth.ts";
+import { say } from "../_shared/push/words.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -149,8 +150,7 @@ serve(async (req) => {
       userId: managerId,
       brandId,
       type: "stripe.detach_completed",
-      title: "Stripe disconnected",
-      body: "Stripe payouts have been disconnected for this brand.",
+      ...say("stripe.detach_completed", "all", {}),
       relatedId: stripeAccountId,
       relatedType: "stripe_connect_account",
       idempotencyKey: `stripe.detach_completed:${stripeAccountId}:${managerId}`,

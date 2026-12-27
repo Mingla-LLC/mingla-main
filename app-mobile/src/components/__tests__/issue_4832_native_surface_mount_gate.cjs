@@ -290,6 +290,8 @@ const NAVIGATION_CALL_RE = /^\s*(?:void\s+)?(?:on(?:View|Open|Navigate|Go|Back|M
 
 /** file | setter | normalized call → reason */
 const CLOSE_THEN_NAVIGATE_ALLOWLIST = [
+  { file: "src/components/HomePage.tsx", setter: "setShowNotificationsModal", call: "onOpenNotificationSettings();", reason: "Deferred by the parent (#4931): app/index.tsx handleOpenNotificationSettings runs in runAfterClosingWindowsGone, so the page only changes once the notifications window has really gone." },
+  { file: "src/components/HomePage.tsx", setter: "setShowNotificationsModal", call: "onOpenPairingPlan();", reason: "Deferred by the parent (#4931): app/index.tsx handleOpenPairingPlan runs in runAfterClosingWindowsGone, so the page only changes once the notifications window has really gone." },
   { file: "app/index.tsx", setter: "setShowPaywall", call: "setCurrentPage(\"home\");", reason: "The host survives: app/index.tsx owns the paywall (retained outside the page chain) and setCurrentPage only swaps the tab below it." },
   { file: "app/index.tsx", setter: "setShowPreferences", call: "setCurrentPage(\"home\");", reason: "The host survives: app/index.tsx owns Preferences (retained until dismissed) and setCurrentPage only swaps the tab below it." },
   { file: "app/index.tsx", setter: "setShowCollabPreferences", call: "setCurrentPage(\"home\");", reason: "The host survives: app/index.tsx owns collab Preferences (retained until dismissed) and setCurrentPage only swaps the tab below it." },

@@ -34,6 +34,7 @@ import {
 } from "./stripeEdgeAuth.ts";
 import { notifyBrandRoles } from "./businessNotifyTriggers.ts";
 import { isMissingTillPaymentColumn } from "./tillMigrationCompat.ts";
+import { type Said, say } from "./push/words.ts";
 
 /**
  * Callers hold the UNPINNED service client from `_shared/ticketCheckout.ts`
@@ -197,9 +198,7 @@ export function unackedMinutes(seconds: number): number {
 
 export type EscalationRung = 1 | 2 | 3;
 
-export interface EscalationCopy {
-  title: string;
-  body: string;
+export interface EscalationCopy extends Said {
   roles: readonly string[];
 }
 
@@ -220,28 +219,17 @@ export function escalationCopy(
   destination: string,
   minutes: number,
 ): EscalationCopy {
-  const mins = `${minutes} min`;
+  const details = { place: destination, minutes: String(minutes) };
   if (rung === 1) {
-    return {
-      title: `Order waiting · ${destination}`,
-      body: `${mins} and nobody has picked it up yet. Tap to acknowledge.`,
-      roles: ROLES_VENUE_ORDER,
-    };
+    return { ...say("business.venue_order_unacknowledged", "first", details), roles: ROLES_VENUE_ORDER };
   }
   if (rung === 2) {
     return {
-      title: `Nobody has seen this order · ${destination}`,
-      body:
-        `${mins} unacknowledged. The guest has been told, and they can cancel for a full refund.`,
+      ...say("business.venue_order_unacknowledged", "second", details),
       roles: ROLES_VENUE_ORDER_ESCALATION,
     };
   }
-  return {
-    title: `Last alert · ${destination}`,
-    body:
-      `${mins} unacknowledged. This is the final nudge — the order is still in your queue.`,
-    roles: ROLES_VENUE_ORDER_FINAL,
-  };
+  return { ...say("business.venue_order_unacknowledged", "last", details), roles: ROLES_VENUE_ORDER_FINAL };
 }
 
 export interface VenueOrderPlacedInput {
@@ -283,8 +271,7 @@ export async function fireVenueOrderPlaced(
     await dispatchToEach(recipients, {
       brandId: input.brandId,
       type: "business.venue_order_placed",
-      title: `New order · ${destination}`,
-      body: `${amount} · ${items}. Tap to say you've got it.`,
+      ...say("business.venue_order_placed", "all", { place: destination, amount, items }),
       data: {
         orderId: input.orderId,
         venueId: input.venueId,
@@ -403,9 +390,9 @@ export function tillRoundEscalationCopy(
   minutes: number,
 ): EscalationCopy {
   const base = escalationCopy(rung, destination, minutes);
-  const mins = `${minutes} min`;
-  if (rung === 1) return { ...base, body: `${mins} and the kitchen hasn't accepted it yet.` };
-  if (rung === 2) return { ...base, body: `${mins} and nobody has accepted it. Print the ticket or call the kitchen.` };
+  const details = { place: destination, minutes: String(minutes) };
+  if (rung === 1) return { ...base, ...say("business.venue_order_unacknowledged", "till_first", details) };
+  if (rung === 2) return { ...base, ...say("business.venue_order_unacknowledged", "till_second", details) };
   return base;
 }
 
@@ -447,6 +434,7 @@ export async function fireVenueOrderEscalation(
     type: "business.venue_order_unacknowledged",
     title: copy.title,
     body: copy.body,
+    words: copy.words,
     data: {
       orderId: input.orderId,
       venueId: input.venueId,
@@ -491,12 +479,13 @@ export function soldOutEscalationCopy(
   destination: string,
   itemNames: string | null,
   minutes: number,
-): { title: string; body: string } {
+): Said {
   const what = itemNames && itemNames.trim() ? itemNames.trim() : "An item";
-  return {
-    title: `Sold out after payment · ${destination}`,
-    body: `${what} sold out after the guest paid, ${minutes} min ago. Swap it or refund it.`,
-  };
+  return say("business.venue_order_unacknowledged", "sold_out", {
+    place: destination,
+    item: what,
+    minutes: String(minutes),
+  });
 }
 
 /**
@@ -520,6 +509,7 @@ export async function fireVenueOrderSoldOutEscalation(
     type: "business.venue_order_unacknowledged",
     title: copy.title,
     body: copy.body,
+    words: copy.words,
     data: {
       orderId: input.orderId,
       venueId: input.venueId,
@@ -553,8 +543,7 @@ export async function fireTillLatePayment(
       userId: row.taken_by_user_id,
       brandId: String(sale?.brand_id ?? ""),
       type: "business.venue_till_paid_late",
-      title: "A cancelled payment was paid",
-      body: "Refund it or keep it as payment",
+      ...say("business.venue_till_paid_late", "all", {}),
       data: { venueId, paymentId },
       relatedId: paymentId,
       relatedType: "venue_till_payment",
@@ -579,10 +568,10 @@ export interface VenueOrderReadyInput {
 }
 
 /** "Ready · Table 6" / "Kitchen: 3 items to take out." (spec 08 §11 T5). */
-export function venueOrderReadyCopy(input: VenueOrderReadyInput): { title: string; body: string } {
+export function venueOrderReadyCopy(input: VenueOrderReadyInput): Said {
   const station = input.station === "bar" ? "Bar" : "Kitchen";
   const items = input.itemCount === 1 ? "1 item" : `${input.itemCount} items`;
-  return { title: `Ready · ${input.destination}`, body: `${station}: ${items} to take out.` };
+  return say("business.venue_order_ready", "all", { place: input.destination, station, items });
 }
 
 /**
@@ -616,6 +605,7 @@ export async function fireVenueOrderReady(
       type: "business.venue_order_ready",
       title: copy.title,
       body: copy.body,
+      words: copy.words,
       data: {
         orderId: input.orderId,
         venueId: String(order.venue_id),

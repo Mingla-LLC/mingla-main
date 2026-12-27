@@ -201,10 +201,13 @@ export const IconChrome = forwardRef<View, IconChromeProps>(function IconChrome(
         </View>
       </GlassChrome>
       {showBadge ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeLabel} numberOfLines={1}>
-            {badgeLabel}
-          </Text>
+        <View style={styles.badgeSpot} pointerEvents="none">
+          <View style={styles.badge}>
+            {/* #4931 S-5 — the pill grows with the number, up to where it would cover the icon. */}
+            <Text style={styles.badgeLabel} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+              {badgeLabel}
+            </Text>
+          </View>
         </View>
       ) : null}
     </Animated.View>
@@ -213,7 +216,7 @@ export const IconChrome = forwardRef<View, IconChromeProps>(function IconChrome(
   if (!interactive) {
     return (
       <View testID={testID} style={style}>
-        {renderInteractive({ pressed: false, hovered: false })}
+        {renderInteractive({ pressed: false })}
       </View>
     );
   }
@@ -245,12 +248,11 @@ const styles = themedStyles(() => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Wider than the icon, or "99+" would be shortened to fit it.
+  badgeSpot: { position: "absolute", top: -4, right: -4, left: -24, alignItems: "flex-end" },
   badge: {
-    position: "absolute",
-    top: -4,
-    right: -4,
     minWidth: BADGE_SIZE,
-    height: BADGE_SIZE,
+    minHeight: BADGE_SIZE,
     borderRadius: BADGE_SIZE / 2,
     backgroundColor: color.badge,
     borderWidth: 2,

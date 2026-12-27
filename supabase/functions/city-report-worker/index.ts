@@ -37,6 +37,39 @@ async function serper(path: "search" | "resolve", body: unknown, timeoutMs: numb
   }
 }
 
+/** Ticketmaster allows five questions a second for the whole company, and a daily number that Explorer needs too. */
+const TICKETMASTER_GAP_MS = 400;
+const TICKETMASTER_DAILY = 2_500;
+let ticketmasterNext = 0;
+
+async function askTicketmaster(params: Record<string, string>, mayAsk: () => Promise<boolean>): Promise<unknown> {
+  const key = Deno.env.get("TICKETMASTER_API_KEY");
+  if (!key) throw new Error("ticketmaster_no_key");
+  for (let attempt = 0;; attempt++) {
+    const at = Math.max(Date.now(), ticketmasterNext);
+    ticketmasterNext = at + TICKETMASTER_GAP_MS;
+    await new Promise((done) => setTimeout(done, at - Date.now()));
+    if (!(await mayAsk())) throw new Error("ticketmaster_daily_limit");
+    const started = Date.now();
+    let status: number | undefined;
+    try {
+      const response = await fetch(`https://app.ticketmaster.com/discovery/v2/events.json?${new URLSearchParams({ ...params, apikey: key })}`, { signal: AbortSignal.timeout(15_000) });
+      status = response.status;
+      if (!response.ok) await response.body?.cancel();
+      else {
+        const answer = await response.json();
+        void recordApiCall("ticketmaster", true, Date.now() - started, status);
+        return answer;
+      }
+    } catch {
+      // Never the error's own words: they can hold the address, and the address holds the key.
+    }
+    void recordApiCall("ticketmaster", false, Date.now() - started, status);
+    if (attempt || (status !== undefined && status !== 429 && status < 500)) throw new Error(`ticketmaster_${status ?? "unreachable"}`);
+    await new Promise((done) => setTimeout(done, 1_500));
+  }
+}
+
 const isRedirect = (hit: SearchHit) => /^https:\/\/(www\.)?google\.[a-z.]+\/(goto|url)\?/.test(hit.link ?? "");
 
 async function resolveLinks(hits: SearchHit[]): Promise<SearchHit[]> {
@@ -95,6 +128,11 @@ export function liveDeps(): CityReportDeps {
     },
     resolve: resolveLinks,
     readPage: (link) => readCityPage(link),
+    ticketmaster: (params) =>
+      askTicketmaster(params, async () => {
+        const { data, error } = await db.rpc("discover_v2_claim_tm_budget", { p_utc_day: new Date().toISOString().slice(0, 10), p_limit: TICKETMASTER_DAILY });
+        return !error && data === true;
+      }),
     async ask(params) {
       const call = () => timed(async () => answerOf(await claude().messages.create({ ...params, stream: false }) as Anthropic.Message));
       try {

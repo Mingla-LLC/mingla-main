@@ -134,7 +134,7 @@ function run() {
     CollabSessionChatBanners: "app-mobile/src/components/chat/CollabSessionChatBanners.tsx",
     TicketCartSheet: "app-mobile/src/components/expandedCard/TicketCartSheet.tsx",
     ConsumerEventDetailScreen: "app-mobile/src/screens/Event/ConsumerEventDetailScreen.tsx",
-    NotificationsSheet: "app-mobile/src/components/NotificationsSheet.tsx",
+    NotificationsSheet: "app-mobile/src/components/notifications/NotificationsSheet.tsx",
     ExpandedCardModal: "app-mobile/src/components/ExpandedCardModal.tsx",
   };
   for (const [name, rel] of Object.entries(SHEETS)) {

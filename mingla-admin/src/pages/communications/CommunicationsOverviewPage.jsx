@@ -26,7 +26,6 @@ import {
   listCommunicationsFailures,
   listScheduledCommunications,
   retryPushDelivery,
-  unscheduleAnnouncement,
   unscheduleRoadmapCard,
 } from "../../services/communicationsService";
 import { callEdgeFunction } from "../../services/adminSendEmailService";
@@ -34,7 +33,6 @@ import { callEdgeFunction } from "../../services/adminSendEmailService";
 // How each kind is called off from here (the same call its own screen uses).
 const CANCEL = {
   push: (item) => cancelPush(item.id),
-  announcement: (item) => unscheduleAnnouncement(item.id),
   roadmap_card: (item) => unscheduleRoadmapCard(item.id),
   roadmap_notice: (item) => cancelRoadmapNotice(item.id),
   email: (item) => callEdgeFunction({ action: "cancel_campaign", campaignId: item.id }),
@@ -142,7 +140,7 @@ export function CommunicationsOverviewPage() {
         action={<Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => void loadComing()}>Refresh</Button>}>
         {coming.state === "loading" ? <div className="flex justify-center py-8"><Spinner /></div>
           : coming.state === "error" ? <LoadError title="Couldn't load what is scheduled" message={communicationsErrorMessage(coming.error)} onRetry={() => void loadComing()} />
-          : coming.rows.length === 0 ? <p className="text-sm text-[var(--color-text-secondary)]">Nothing scheduled. Push, announcements, roadmap notices, emails and blog posts you schedule show here.</p>
+          : coming.rows.length === 0 ? <p className="text-sm text-[var(--color-text-secondary)]">Nothing scheduled. Pushes, roadmap notices, emails and blog posts you schedule show here.</p>
           : <ul className="divide-y divide-[var(--gray-100)]">{coming.rows.map((item) => (
             <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-start gap-3 py-3">
               <Badge variant={COMMUNICATIONS_KINDS[item.kind]?.tone || "default"}>{COMMUNICATIONS_KINDS[item.kind]?.label || item.kind}</Badge>

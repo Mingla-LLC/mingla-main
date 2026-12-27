@@ -101,3 +101,65 @@ Deno.test("#4931 cancel notices: the drift guard pins every re-emit before anyth
     );
   }
 });
+
+/**
+ * `supabase start` applies every migration on ONE connection, so whatever a
+ * file leaves in the session is still there for the next file. Returns what a
+ * #4931 migration would leave behind.
+ */
+function sessionLeftovers(raw: string): string[] {
+  const sql = raw.replace(/--[^\n]*/g, "");
+  // Statements only: function bodies and quoted words are blanked out.
+  const statements = sql
+    .replace(/(\$\w*\$)[\s\S]*?\1/g, "''")
+    .replace(/'(?:[^']|'')*'/g, "''");
+  const left: string[] = [];
+  for (const [, name, args] of statements.matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+pg_temp\.(\w+)\(([^)]*)\)/gi)) {
+    const types = args.split(",").map((a) => a.replace(/\bVARIADIC\b/i, "").trim().split(/\s+/).pop()).join(", ");
+    const last = statements.slice(statements.lastIndexOf(`pg_temp.${name}(`));
+    const before = statements.slice(0, statements.length - last.length);
+    if (!/DROP\s+FUNCTION\s+$/i.test(before) || !last.startsWith(`pg_temp.${name}(${types});`)) {
+      left.push(`pg_temp.${name}(${types}) is not dropped after its last use`);
+    }
+  }
+  if (/\bCREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?\b/i.test(statements)) left.push("a temporary table, view or sequence");
+  if (/(?:^|;)\s*SET\s+(?!LOCAL\b|CONSTRAINTS\b)/i.test(statements)) left.push("SET without LOCAL");
+  if (/(?:^|;)\s*(?:PREPARE|LISTEN|LOAD)\b|\bWITH\s+HOLD\b/i.test(statements)) left.push("a prepared statement, listener or held cursor");
+  if (/\bset_config\s*\([^;]*?,\s*false\s*\)/i.test(sql)) left.push("set_config(..., false)");
+  if (/\bpg_(?:try_)?advisory_lock/i.test(sql)) left.push("a session advisory lock");
+  return left;
+}
+
+// Already in production, so it stays as it is. The first later file that uses
+// the same helper name clears it before it creates its own.
+const LIVE_LEFTOVER = "20290318004931_issue_4931_no_quiet_hours.sql";
+const CLEARS_IT = "20290325024931_issue_4931_database_alert_words.sql";
+
+Deno.test("#4931 migrations leave nothing behind in the session they ran in", () => {
+  const mine = files().filter((f) => f.includes("_issue_4931_"));
+  assert(mine.length >= 22, "the #4931 migrations are here");
+  const left = mine.flatMap((f) => sessionLeftovers(Deno.readTextFileSync(`${DIR}/${f}`)).map((l) => `${f}: ${l}`));
+  assertEquals(left, [`${LIVE_LEFTOVER}: pg_temp.issue_4931_edit() is not dropped after its last use`]);
+  const next = mine.find((f) => f > LIVE_LEFTOVER && Deno.readTextFileSync(`${DIR}/${f}`).includes("FUNCTION pg_temp.issue_4931_edit()"));
+  assertEquals(next, CLEARS_IT);
+  const clears = Deno.readTextFileSync(`${DIR}/${CLEARS_IT}`);
+  const drop = clears.indexOf("\nDROP FUNCTION IF EXISTS pg_temp.issue_4931_edit();\n");
+  assert(drop > 0 && drop < clears.indexOf("CREATE FUNCTION pg_temp.issue_4931_edit()"), `${CLEARS_IT} clears what ${LIVE_LEFTOVER} left`);
+});
+
+Deno.test("#4931 the session check sees each kind of leftover", () => {
+  const helper = "CREATE FUNCTION pg_temp.h(a text, VARIADIC b text[]) RETURNS void LANGUAGE sql AS $x$ SELECT 1; $x$;\n";
+  assertEquals(sessionLeftovers(`${helper}SELECT pg_temp.h('a;', 'b');\nDROP FUNCTION pg_temp.h(text, text[]);`), []);
+  for (
+    const sql of [
+      `${helper}SELECT pg_temp.h('a', 'b');`,
+      `${helper}DROP FUNCTION pg_temp.h(text, text[]);\nSELECT pg_temp.h('a', 'b');`,
+      `${helper}DROP FUNCTION pg_temp.h(text);`,
+      `${helper}-- DROP FUNCTION pg_temp.h(text, text[]);`,
+      "CREATE TEMP TABLE t (a int);",
+      "BEGIN; SET lock_timeout = '5s'; COMMIT;",
+      "DO $x$ BEGIN PERFORM set_config('a.b', 'on', false); END $x$;",
+      "SELECT pg_advisory_lock(1);",
+    ]
+  ) assertEquals(sessionLeftovers(sql).length, 1, sql);
+});

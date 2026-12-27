@@ -330,7 +330,7 @@ DECLARE
     'issue_1389_enqueue_stay_event',
     -- #4383: the public publish / notify RPCs are now an admin gate in front
     -- of these internals, which hold the INSERTs; plus the Admin push fan-out.
-    'issue_4383_publish_announcement_internal',
+    'admin_push_alert_test_v1',
     'issue_4383_notify_roadmap_internal',
     'issue_4383_fire_push_internal',
     'issue_4383_push_test_to_me',
@@ -458,6 +458,11 @@ DECLARE
     -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
     -- issue_4931_guest_moments.implementor.pg17 proves it.
     'guest_moment_enqueue_v1',
+    -- #4931: a test of a custom alert goes to the person testing it, in-app and push only.
+    'admin_custom_alert_test_v1',
+    -- #4931: the alerts about a payment dispute's ticket, to Mingla support and to the host about a
+    -- reply or a dispute that needs an answer again (in-app and push only, no contact); issue_4931_dispute_tickets.implementor.pg17 proves them.
+    'dispute_ticket_make_v1', 'dispute_support_alert_v1', 'dispute_host_alert_v1', 'money_ticket_reply_v1',
     -- #4931: the one writer behind the host moments (business.*, in-app and push only);
     -- issue_4931_host_moments.implementor.pg17 proves it.
     'host_moment_tell_v1'
@@ -487,6 +492,11 @@ DECLARE
     -- #3720: re-queues a failed announcement by UPDATE only; never inserts
     -- (the writes_outbox check below proves it).
     'issue_3720_admin_retry_announcement',
+    -- #4931: takes waiting news from the queue to send it, by UPDATE only.
+    'claim_notification_news_v1',
+    -- #4931: the push schedule reads what is still queued; Stop marks queued rows as done.
+    'admin_push_schedule_v1',
+    'push_leave_out_v1',
     -- #2079/#1221: resolves who a source-refund status notice goes to. It READS
     -- one notification_outbox row to reach the refund behind a delivery and
     -- never inserts, which the writes_outbox check below independently proves —
@@ -517,7 +527,9 @@ DECLARE
     -- They only take waiting rows back; every row they write goes through host_moment_tell_v1.
     'host_moment_table_v1',
     'host_moment_account_deleted_v1',
-    'host_moment_told_v1'
+    'host_moment_told_v1',
+    -- #4931: the key of the last-day reminder. It reads whether the person was already reminded and writes nothing.
+    'dispute_remind_key_v1'
   ];
   v_unclassified text;
   v_missing_cc text;

@@ -17,8 +17,6 @@ export interface ChannelKindGroup {
   readonly label: string;
   readonly description: string;
   readonly rows: readonly ChannelKindRow[];
-  /** Kept somewhere other than the bell, so there is only a push to switch. */
-  readonly pushOnly?: boolean;
 }
 
 const b = (...names: string[]): string[] => names.map((name) => `business.${name}`);
@@ -98,26 +96,27 @@ export const HOST_CHANNEL_GROUPS: readonly ChannelKindGroup[] = [
   {
     id: "mingla",
     label: "Team, website & Mingla",
-    description: "Your role, your site, support chats and news from us",
+    description: "Your role, your site and support chats",
     rows: [
       { id: "roles", label: "Your team role", description: "Changed, or removed from a team", kinds: b("role_changed", "role_removed") },
       { id: "invite_declined", label: "Team invite declined", kinds: b("invite_declined") },
       { id: "removed", label: "Event or listing removed by Mingla", kinds: b("event_removed", "listing_removed") },
       { id: "website", label: "Website", kinds: b("website_request_ready", "site_admin_requested", "site_domain", "site_start_requested", "site_plan_reminder") },
       { id: "support", label: "Support replies", kinds: b("support_ticket_reply", "support_status_changed", "support_product_update") },
-      { id: "news", label: "News from Mingla", kinds: b("community_announcement", "mingla_update") },
     ],
   },
 ];
 
+/** "News from Mingla": its own card, with a push switch and an email switch. */
+export const NEWS_KINDS: readonly string[] = b("community_announcement", "mingla_update");
+
 const a = (...names: string[]): string[] => names.map((name) => `admin.${name}`);
 
-/** Mingla staff only. These live in Mingla team > Mentions, never in the bell. */
+/** Mingla staff only. In the list they are the "Mingla team" row. */
 export const STAFF_CHANNEL_GROUP: ChannelKindGroup = {
   id: "staff",
   label: "Mingla staff alerts",
   description: "Work, support, reports and money",
-  pushOnly: true,
   rows: [
     { id: "staff_cards", label: "Work card messages", kinds: a("card_message") },
     { id: "staff_chats", label: "WhatsApp, texts and creator replies", kinds: a("whatsapp_message", "text_reply", "creator_reply") },

@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { optional, say } from "../_shared/push/words.ts";
+import { endOfToday } from "../_shared/push/momentEnds.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -120,10 +122,14 @@ serve(async (req) => {
         return callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
           userId: entry.user_id,
           type: "calendar_reminder_tomorrow",
-          title: `Tomorrow: ${experienceName}`,
-          body: `Don't forget — ${experienceName} is tomorrow${timeClause}.`,
+          ...say("calendar_reminder_tomorrow", "own", { plan: experienceName, "at time": optional(timeClause) }),
           data: { deepLink: `mingla://calendar/${entry.id}` },
           idempotencyKey: `cal_tomorrow:${entry.id}`,
+          // "Tomorrow" is true until the day ends, or the plan starts (#4931).
+          valid_until: new Date(Math.min(
+            Date.parse(endOfToday(userTz || "America/New_York", now)),
+            Date.parse(entry.scheduled_at),
+          )).toISOString(),
           pushOverrides: {
             androidChannelId: "reminders",
           },
@@ -160,10 +166,10 @@ serve(async (req) => {
         return callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
           userId: entry.user_id,
           type: "calendar_reminder_today",
-          title: `Today: ${experienceName}`,
-          body: `Enjoy your experience${timeClause}!`,
+          ...say("calendar_reminder_today", "own", { plan: experienceName, "at time": optional(timeClause) }),
           data: { deepLink: `mingla://calendar/${entry.id}` },
           idempotencyKey: `cal_today:${entry.id}`,
+          valid_until: entry.scheduled_at,
           pushOverrides: {
             androidChannelId: "reminders",
           },
@@ -232,8 +238,7 @@ serve(async (req) => {
         return callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
           userId: entry.user_id,
           type: "visit_feedback_prompt",
-          title: `How was ${experienceName}?`,
-          body: "Leave a quick review — it helps your future recommendations.",
+          ...say("visit_feedback_prompt", "own", { plan: experienceName }),
           data: { deepLink: `mingla://review/${experienceId}` },
           idempotencyKey: `feedback_prompt:${entry.id}`,
           pushOverrides: {

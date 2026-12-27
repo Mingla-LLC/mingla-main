@@ -21,19 +21,22 @@ import {
   ADMIN_PUSH_CATEGORY,
   ADMIN_PUSH_DESTINATIONS,
   adminPushDeepLinkValid,
+  lockScreenText,
 } from "../adminPushDestinations.ts";
 
 const NEAR_MISSES: Record<string, string[]> = {
   "mingla_updates": [
     "mingla://Home", "MINGLA://home", "mingla://home/", "mingla://home?x=1", "mingla://home#top",
     " mingla://home", "mingla://home ", "mingla:///home", "mingla://discover/", "mingla://likes?tab=saved",
-    "mingla://connections", "mingla://chats", "mingla://saved", "mingla://profile", "mingla://explore",
+    "mingla://connections", "mingla://chats", "mingla://saved", "mingla://profile/", "mingla://likes?tab=calendar&x=1", "mingla://explore",
     "https://usemingla.com/home", "javascript:alert(1)", "mingla-business://community", "mingla-business://(tabs)/home",
   ],
   "business.mingla_update": [
     "mingla-business://Community", "mingla-business://community/", "mingla-business://community?tab=x",
     "mingla-business://community/announcement/1", "mingla-business://home", "mingla-business://(tabs)/home/",
     "mingla-business://(tabs)/Home", " mingla-business://community", "mingla-business://(tabs)/account",
+    "mingla-business://brand/<brand>/website", "mingla-business://brand/../website", "mingla-business://brand//payments",
+    "mingla-business://brand/00000000-0000-4000-8000-000000000002/team", "mingla-business://brand/00000000-0000-4000-8000-000000000002/x/website",
     "mingla://home", "mingla://discover", "mingla://likes", "https://host.usemingla.com",
   ],
 };
@@ -124,7 +127,8 @@ Deno.test("N3 hostile payloads render within limits and never throw", () => {
       const r = renderCategoryMessage(category, payload);
       assert(typeof r.push.title === "string" && r.push.title.length > 0, `${category} title for ${JSON.stringify(payload).slice(0, 40)}`);
       assert(r.push.title.length <= 65, `${category} title <= 65 (${r.push.title.length})`);
-      assert(typeof r.push.body === "string" && r.push.body.length <= 178, `${category} body <= 178`);
+      // #4931: the list keeps the whole message; the lock screen gets at most 178 characters of it.
+      assert(typeof r.push.body === "string" && lockScreenText(r.push.body).length <= 178, `${category} lock screen <= 178`);
       assert(!r.push.body.includes("javascript:"), `${category} no link target leaks into the body`);
       assertEquals(r.email, { subject: "", body: "" });
       assertEquals(r.sms, "");
@@ -149,6 +153,6 @@ Deno.test("N3 the provider bag never carries typed copy, whatever else rides in 
 Deno.test("N4 the destination table is frozen", () => {
   assertThrows(() => (ADMIN_PUSH_DESTINATIONS as unknown as unknown[]).push({ app: "explorer", value: "connections", label: "Chats", deepLink: "mingla://connections", isDefault: false }));
   assertThrows(() => { (ADMIN_PUSH_DESTINATIONS[0] as unknown as { deepLink: string }).deepLink = "mingla://connections"; });
-  assertEquals(ADMIN_PUSH_DESTINATIONS.length, 5);
+  assertEquals(ADMIN_PUSH_DESTINATIONS.length, 12);
   assertEquals(adminPushDeepLinkValid("mingla_updates", "mingla://connections"), false);
 });

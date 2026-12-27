@@ -50,13 +50,11 @@ BEGIN
     ) THEN
     RAISE EXCEPTION 'weekly reminder sweep is not service-only';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM cron.job
-    WHERE jobname = 'brand-site-plan-reminders'
-      AND schedule = '37 14 * * *'
-      AND command = 'SELECT public.brand_site_plan_reminder_sweep();'
-  ) THEN
-    RAISE EXCEPTION 'weekly reminder sweep is not scheduled';
+  -- #4931: the minute runner calls the sweep now, at the time the team picks. Its own job is gone.
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'brand-site-plan-reminders')
+     OR NOT EXISTS (SELECT 1 FROM public.push_alerts WHERE id = 'business.site_plan_reminder' AND send_time = '15:37' AND time_zone = 'Africa/Lagos')
+     OR strpos(pg_get_functiondef('public.push_timers_tick_v1(timestamptz)'::regprocedure), 'public.brand_site_plan_reminder_sweep()') = 0 THEN
+    RAISE EXCEPTION 'weekly reminder sweep is not timed';
   END IF;
 
   v_count := public.brand_site_plan_reminder_sweep();

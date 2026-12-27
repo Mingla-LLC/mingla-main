@@ -4,7 +4,7 @@ import {
   assertStringIncludes,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
-  newSaleHostBody,
+  newSaleHostWords,
   storedHostNetCents,
 } from "../businessNotifyTriggers.ts";
 
@@ -40,14 +40,14 @@ Deno.test("#3645 new-sale copy uses stored host net without inventing a rate", (
 });
 
 Deno.test("#3645 adversarial: missing stored net never labels gross as what the host gets", () => {
-  const body = newSaleHostBody("Jazz night", null, "ngn");
+  const body = newSaleHostWords("Jazz night", null, "ngn").body;
   assertStringIncludes(body, "sale paid");
   assertFalse(body.includes("₦627"));
   assertFalse(body.includes("you'll get"));
 });
 
 Deno.test("#3645 happy: stored net is the only amount in the new-sale promise", () => {
-  const body = newSaleHostBody("Jazz night", 61_800, "ngn");
+  const body = newSaleHostWords("Jazz night", 61_800, "ngn").body;
   assertStringIncludes(body, "you'll get");
   assertStringIncludes(body, "618.00");
   assertStringIncludes(body, "paid out about a day from now");

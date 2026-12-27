@@ -20,6 +20,7 @@ import {
   dispatchNotification,
   getBrandTeamUserIdsByRolesOrThrow,
 } from "./stripeEdgeAuth.ts";
+import { type Said, type SaidWords, say } from "./push/words.ts";
 
 export const CANCEL_REFUNDS_RELEASED_TYPE =
   "business.cancel_refunds_released" as const;
@@ -40,6 +41,7 @@ export type CancelRefundReleaseNotifyDeps = {
       type: string;
       title: string;
       body: string;
+      words?: SaidWords;
       data?: Record<string, unknown>;
       relatedId?: string | null;
       relatedType?: string | null;
@@ -51,17 +53,14 @@ export type CancelRefundReleaseNotifyDeps = {
 };
 
 /** Organiser-safe copy — no provider names, no refund timing promise. */
-export function cancelRefundsReleasedCopy(offeringTitle: string): {
+export function cancelRefundsReleasedCopy(offeringTitle: string): Said & {
   type: typeof CANCEL_REFUNDS_RELEASED_TYPE;
-  title: string;
-  body: string;
 } {
   const title =
     offeringTitle.trim().length > 0 ? offeringTitle.trim() : "Your listing";
   return {
     type: CANCEL_REFUNDS_RELEASED_TYPE,
-    title: "Refunds are on their way",
-    body: `${title}: Mingla has released the held refunds. Buyers are being refunded.`,
+    ...say(CANCEL_REFUNDS_RELEASED_TYPE, "all", { event: title }),
   };
 }
 
@@ -110,6 +109,7 @@ export async function notifyBrandManagers(
     type: string;
     title: string;
     body: string;
+    words?: SaidWords;
     data?: Record<string, unknown>;
     relatedId?: string | null;
     relatedType?: string | null;
@@ -130,6 +130,7 @@ export async function notifyBrandManagers(
       type: input.type,
       title: input.title,
       body: input.body,
+      words: input.words,
       data: input.data,
       relatedId: input.relatedId,
       relatedType: input.relatedType,
@@ -174,6 +175,7 @@ export async function notifyCancelRefundsReleased(
     type: copy.type,
     title: copy.title,
     body: copy.body,
+    words: copy.words,
     data: { eventId: row.id, brandId: row.brand_id },
     relatedId: row.id,
     relatedType: "event",

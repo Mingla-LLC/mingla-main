@@ -1,6 +1,7 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -134,12 +135,9 @@ serve(async (req) => {
     const isAccepted = response === "accepted";
 
     // Build notification copy
-    const title = isAccepted
-      ? `${invitedName} is in!`
-      : `${invitedName} can't make it`;
-    const body = isAccepted
-      ? `They joined "${sessionName}." Time to plan.`
-      : `They passed on "${sessionName}." Invite someone else?`;
+    const said = isAccepted
+      ? say("collaboration_invite_accepted", "all", { name: invitedName, plan: sessionName })
+      : say("collaboration_invite_declined", "all", { name: invitedName, plan: sessionName });
 
     // Send notification via notify-dispatch
     // (handles preference checks, quiet hours, rate limiting)
@@ -154,8 +152,7 @@ serve(async (req) => {
         body: JSON.stringify({
           userId: inviterId,
           type: isAccepted ? "collaboration_invite_accepted" : "collaboration_invite_declined",
-          title,
-          body,
+          ...said,
           data: {
             deepLink: `mingla://session/${sessionId}`,
             type: "collaboration_invite_response",

@@ -209,7 +209,7 @@ export async function acceptCollaborationInvite(
           });
         });
     })
-    .catch(() => {});
+    .catch((failure) => console.warn('[collaborationInviteService] the others were not told who joined:', failure));
 
   // ── Step 4: Activate session if ≥2 accepted ─────────────────────────────
   // #4943: Boards are removed, so accepting no longer creates a boards row or

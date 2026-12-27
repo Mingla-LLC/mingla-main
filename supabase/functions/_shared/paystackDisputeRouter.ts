@@ -15,6 +15,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendOpsAlertEmail } from "./stripeOpsAlertEmail.ts";
 import { notifyBrandRoles } from "./businessNotifyTriggers.ts";
 import { resolveAlertRecipientValue } from "./secretBundle.ts";
+import { say } from "./push/words.ts";
 
 function text(value: unknown): string {
   return typeof value === "string"
@@ -214,8 +215,7 @@ export async function handlePaystackDisputeEvent(
         brandId,
         roles: ["brand_owner", "finance_manager"],
         type: "business.dispute_opened",
-        title: "Chargeback opened",
-        body: `A ${amountStr} Paystack chargeback needs a response within 16 hours.`,
+        ...say("business.dispute_opened", "paystack", { amount: amountStr }),
         data: {
           disputeId: id,
           // #3645: for an instalment dispute the RPC returns the parent order.
@@ -235,8 +235,7 @@ export async function handlePaystackDisputeEvent(
         brandId,
         roles: ["brand_owner", "finance_manager"],
         type: "business.dispute_action_needed",
-        title: "Respond within 16 hours",
-        body: `Paystack auto-accepts unanswered chargebacks after 16 hours. Amount: ${amountStr}.`,
+        ...say("business.dispute_action_needed", "paystack", { amount: amountStr }),
         data: {
           disputeId: id,
           evidenceDueBy: responseDueBy,

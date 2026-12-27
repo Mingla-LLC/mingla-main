@@ -74,7 +74,7 @@
       "pattern": "/account/notifications",
       "params": [],
       "title": "Notifications",
-      "title_source": "path",
+      "title_source": "header",
       "file": "mingla-business/app/account/notifications.tsx",
       "capability_keys": []
     },
@@ -1814,6 +1814,16 @@
       "capability_keys": [
         "web-blog"
       ]
+    },
+    {
+      "pattern": "/support/dispute/[disputeId]",
+      "params": [
+        "disputeId"
+      ],
+      "title": "Dispute",
+      "title_source": "path",
+      "file": "mingla-business/app/support/dispute/[disputeId].tsx",
+      "capability_keys": []
     },
     {
       "pattern": "/support/inbox",

@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Sanarwa",
-    "unread": "{{count}} ba a karanta ba",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Share duka",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Yiwa duka alamar an karanta",
+    "more": "Ƙari"
   },
   "timeAgo": {
-    "justNow": "Yanzu nan"
+    "justNow": "Yanzu nan",
+    "m": "{{n}} min",
+    "h": "{{n}} awa",
+    "d": "{{n}} rana",
+    "w": "{{n}} mako"
   },
   "dateGroups": {
+    "needsYou": "Suna jiranka",
     "today": "Yau",
     "yesterday": "Jiya",
     "thisWeek": "Wannan Makon",
@@ -20,21 +22,24 @@
     "accept": "Karba",
     "decline": "Ki",
     "join": "Shiga",
-    "upgrade": "Ƙara",
-    "review": "Bita",
-    "actionFailed": "Aikin ya kasa. Danna don sake gwadawa."
+    "failed": "Hakan bai yi nasara ba.",
+    "undo": "Mayar",
+    "remove": "Cire",
+    "clearRead": "Cire waɗanda aka karanta",
+    "settings": "Saitunan sanarwa",
+    "fold": "Naɗe",
+    "unread": "Ba a karanta ba"
   },
   "emptyState": {
-    "title": "Duk ya gama",
-    "subtitle": "Sababbin ayyuka za su bayyana a nan."
+    "title": "Ka ga komai",
+    "subtitle": "Tikiti, tsare-tsare da saƙonni za su zo nan."
   },
   "errorState": {
-    "title": "Wani abu bai yi daidai ba",
-    "subtitle": "Ba a iya lodi sanarwa.",
+    "title": "Ba a iya loda sanarwarka ba",
     "tryAgain": "Sake Gwadawa"
   },
   "offline": {
-    "banner": "Ba ka a layi — ana nuna sanarwar da aka ajiye"
+    "banner": "Ba ka kan layi"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "Wannan shirin ba ya cikin kalandarka kuma",
     "visit_gone": "Wannan ziyarar ba ta cikin kalandarka kuma",
     "visit_reviewed": "Ka riga ka ba mu labarin wannan ziyarar"
+  },
+  "removed": {
+    "one": "An cire",
+    "nothing": "Babu wadda aka karanta",
+    "failed": "Ba a iya cirewa ba. Sake gwadawa.",
+    "count_one": "An cire {{count}}",
+    "count_other": "An cire {{count}}"
+  },
+  "news": {
+    "title": "Daga Mingla",
+    "line": "Shawarwari da labarai na gaba",
+    "updates_one": "labari {{count}}",
+    "updates_other": "labarai {{count}}"
+  },
+  "settled": {
+    "friend": "Kai da {{name}} kun haɗu",
+    "pair": "Kai da {{name}} kun zama biyu",
+    "plan": "Ka shiga {{name}}",
+    "declined": "An ƙi buƙatar"
+  },
+  "buttons": {
+    "viewTicket": "Duba tikiti",
+    "viewOrder": "Duba oda",
+    "viewPass": "Duba fas",
+    "viewBooking": "Duba ajiya",
+    "viewSpot": "Duba wurinka",
+    "viewMembership": "Duba zama memba",
+    "viewEvent": "Duba taro",
+    "viewExperience": "Duba abin gani",
+    "viewTrip": "Duba tafiya",
+    "viewProfile": "Duba bayani",
+    "seeRequests": "Duba buƙatu",
+    "openChat": "Buɗe hira",
+    "openPlan": "Buɗe tsari",
+    "openCalendar": "Buɗe kalanda",
+    "openGig": "Buɗe aiki",
+    "viewEarnings": "Duba kuɗin shiga",
+    "openReply": "Buɗe amsa",
+    "openDiscover": "Buɗe Gano",
+    "openLikes": "Buɗe Abin da nake so",
+    "viewHost": "Duba mai shiryawa",
+    "payoutDetails": "Bayanan biyan kuɗi",
+    "openCreators": "Buɗe Creators",
+    "openLocals": "Buɗe Locals",
+    "fillForm": "Cika shi",
+    "viewPurchases": "Duba sayayya",
+    "getHelp": "Nemi taimako",
+    "viewPlace": "Duba wuri",
+    "seeMore": "Duba ƙari",
+    "upgrade": "Ƙara",
+    "review": "Bita"
   }
 }

@@ -5,6 +5,7 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -180,8 +181,7 @@ serve(async (req) => {
         body: JSON.stringify({
           userId: invitedUserId,
           type: "collaboration_invite_received",
-          title: `${inviterName} invited you to plan`,
-          body: `Join "${sessionName}" and start swiping together.`,
+          ...say("collaboration_invite_received", "all", { name: inviterName, plan: sessionName }),
           data: {
             deepLink: `mingla://session/${sessionId}`,
             type: "collaboration_invite_received",

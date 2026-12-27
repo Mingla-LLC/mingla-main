@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Pemberitahuan",
-    "unread": "{{count}} belum dibaca",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Kosongkan semua",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Tandakan semua sebagai dibaca",
+    "more": "Lagi"
   },
   "timeAgo": {
-    "justNow": "Baru sahaja"
+    "justNow": "Baru sahaja",
+    "m": "{{n}} min",
+    "h": "{{n}} j",
+    "d": "{{n}} h",
+    "w": "{{n}} mgu"
   },
   "dateGroups": {
+    "needsYou": "Menunggu anda",
     "today": "Hari Ini",
     "yesterday": "Semalam",
     "thisWeek": "Minggu Ini",
@@ -20,21 +22,24 @@
     "accept": "Terima",
     "decline": "Tolak",
     "join": "Sertai",
-    "upgrade": "Naik Taraf",
-    "review": "Semak",
-    "actionFailed": "Tindakan gagal. Ketuk untuk cuba lagi."
+    "failed": "Tidak berjaya.",
+    "undo": "Buat asal",
+    "remove": "Alih keluar",
+    "clearRead": "Alih keluar yang dibaca",
+    "settings": "Tetapan pemberitahuan",
+    "fold": "Lipat",
+    "unread": "Belum dibaca"
   },
   "emptyState": {
-    "title": "Anda sudah terkini",
-    "subtitle": "Aktiviti baru akan muncul di sini."
+    "title": "Semua sudah dilihat",
+    "subtitle": "Tiket, rancangan dan mesej akan muncul di sini."
   },
   "errorState": {
-    "title": "Sesuatu tidak kena",
-    "subtitle": "Tidak dapat memuatkan pemberitahuan.",
+    "title": "Pemberitahuan anda tidak dapat dimuatkan",
     "tryAgain": "Cuba Lagi"
   },
   "offline": {
-    "banner": "Anda di luar talian — menunjukkan pemberitahuan tersimpan"
+    "banner": "Anda di luar talian"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "Rancangan itu tidak lagi dalam kalendar anda",
     "visit_gone": "Lawatan itu tidak lagi dalam kalendar anda",
     "visit_reviewed": "Anda sudah beritahu kami tentang lawatan itu"
+  },
+  "removed": {
+    "one": "Dialih keluar",
+    "nothing": "Tiada yang dibaca untuk dialih",
+    "failed": "Tidak dapat dialih keluar. Cuba lagi.",
+    "count_other": "{{count}} dialih keluar"
+  },
+  "news": {
+    "title": "Daripada Mingla",
+    "line": "Petua dan berita untuk nanti",
+    "updates_other": "{{count}} berita"
+  },
+  "settled": {
+    "friend": "Anda dan {{name}} telah berhubung",
+    "pair": "Anda dan {{name}} telah berpasangan",
+    "plan": "Anda menyertai {{name}}",
+    "declined": "Permintaan ditolak"
+  },
+  "buttons": {
+    "viewTicket": "Lihat tiket",
+    "viewOrder": "Lihat pesanan",
+    "viewPass": "Lihat pas",
+    "viewBooking": "Lihat tempahan",
+    "viewSpot": "Lihat giliran anda",
+    "viewMembership": "Lihat keahlian",
+    "viewEvent": "Lihat acara",
+    "viewExperience": "Lihat pengalaman",
+    "viewTrip": "Lihat perjalanan",
+    "viewProfile": "Lihat profil",
+    "seeRequests": "Lihat permintaan",
+    "openChat": "Buka sembang",
+    "openPlan": "Buka rancangan",
+    "openCalendar": "Buka kalendar",
+    "openGig": "Buka tugasan",
+    "viewEarnings": "Lihat pendapatan",
+    "openReply": "Buka balasan",
+    "openDiscover": "Buka Temui",
+    "openLikes": "Buka Suka",
+    "viewHost": "Lihat hos",
+    "payoutDetails": "Butiran bayaran",
+    "openCreators": "Buka Creators",
+    "openLocals": "Buka Locals",
+    "fillForm": "Isi sekarang",
+    "viewPurchases": "Lihat pembelian",
+    "getHelp": "Dapatkan bantuan",
+    "viewPlace": "Lihat tempat",
+    "seeMore": "Lihat lagi",
+    "upgrade": "Naik Taraf",
+    "review": "Semak"
   }
 }

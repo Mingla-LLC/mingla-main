@@ -7,6 +7,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadProfilesById, type ProfilesReader } from "../_shared/loadProfilesById.ts";
+import { type Said, say } from "../_shared/push/words.ts";
+import { endOfToday } from "../_shared/push/momentEnds.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,27 +38,11 @@ function milestoneLabel(days: number): string {
   }
 }
 
-/** Build notification title + body for a birthday milestone. */
-function buildNotification(
-  partnerName: string,
-  days: number,
-): { title: string; body: string } {
-  if (days === 0) {
-    return {
-      title: `Happy Birthday to ${partnerName}! 🎂`,
-      body: "Today's the day — make it special!",
-    };
-  }
-  if (days === 1) {
-    return {
-      title: `${partnerName}'s birthday is tomorrow! 🎁`,
-      body: "Last chance to plan something special.",
-    };
-  }
-  return {
-    title: `${partnerName}'s birthday is in ${milestoneLabel(days)}!`,
-    body: "Start planning something special.",
-  };
+/** What a birthday milestone says. */
+function buildNotification(partnerName: string, days: number): Said {
+  if (days === 0) return say("birthday_reminder", "today", { name: partnerName });
+  if (days === 1) return say("birthday_reminder", "tomorrow", { name: partnerName });
+  return say("birthday_reminder", "soon", { name: partnerName, "how long": milestoneLabel(days) });
 }
 
 async function callNotifyDispatch(
@@ -205,7 +191,7 @@ serve(async (req) => {
         if (!MILESTONES.includes(daysUntil as typeof MILESTONES[number])) continue;
 
         const partnerName = birthdayOwner.first_name || birthdayOwner.display_name || "your partner";
-        const { title, body } = buildNotification(partnerName, daysUntil);
+        const said = buildNotification(partnerName, daysUntil);
 
         // Year for idempotency (so same milestone fires again next year)
         const now = new Date();
@@ -222,8 +208,7 @@ serve(async (req) => {
           await callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
             userId: recipient.id,
             type: "birthday_reminder",
-            title,
-            body,
+            ...said,
             deepLink: birthdayDeepLink,
             data: {
               deepLink: birthdayDeepLink,
@@ -235,6 +220,7 @@ serve(async (req) => {
             relatedId: pairing.id,
             relatedType: "pairing",
             idempotencyKey: `birthday_reminder:${recipient.id}:${birthdayOwner.id}:${daysUntil}d:${year}`,
+            valid_until: endOfToday(recipientTz),
             pushOverrides: {
               androidChannelId: "reminders",
               threadId: `birthday_${birthdayOwner.id}`,

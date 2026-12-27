@@ -47,7 +47,7 @@ export function SiteTry({ city, sites, suggested = [], onAdd, addLabel }) {
   const words = state.kind === "found" ? tryWords(state.host, city.name, state.result) : null;
   return (
     <>
-      <Section title="Add a site" detail={city ? "Try it first to see what it finds." : "Paste a link or address."}>
+      <Section title="Add a site" detail={city ? "Try it first to see what it finds. What it finds shows once a page or Ticketmaster lists it too." : "Paste a link or address."}>
         <form ref={box} className="mt-2 flex items-start gap-2" onSubmit={(event) => { event.preventDefault(); start(text); }}>
           <Input
             value={text} aria-label="Site address" placeholder="Paste a link or address" autoCapitalize="off" autoCorrect="off" spellCheck={false}

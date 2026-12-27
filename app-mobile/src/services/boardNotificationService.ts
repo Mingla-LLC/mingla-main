@@ -37,6 +37,7 @@ async function getOtherParticipants(
     .eq('session_id', sessionId)
     .neq('user_id', excludeUserId);
 
+  if (error) console.warn('[boardNotificationService] who to tell could not be read:', error);
   if (error || !data) return [];
   return data.map((p) => p.user_id);
 }
@@ -79,7 +80,10 @@ function notifyUsers(
       }),
       5000,
       'boardNotification'
-    ).catch((err) =>
+    ).then(({ error }) => {
+      // A refusal comes back as `error`; it does not throw.
+      if (error) throw error;
+    }).catch((err) =>
       console.warn(`[boardNotificationService] ${payload.type} notification error:`, err)
     );
   }

@@ -1005,7 +1005,7 @@
       "capability_key": "social-follow-brands",
       "paths": [
         "app-mobile/app/index.tsx",
-        "app-mobile/src/components/NotificationsSheet.tsx",
+        "app-mobile/src/components/notifications/NotificationsSheet.tsx",
         "app-mobile/src/components/notifications/brandReachNotification.ts",
         "app-mobile/src/components/profile/BrandFollowOverflowSheet.tsx",
         "app-mobile/src/components/profile/BrandFriendsReachFootRow.tsx",
@@ -1112,7 +1112,8 @@
         "app-mobile/src/i18n/locales/uk/social.json",
         "app-mobile/src/i18n/locales/vi/social.json",
         "app-mobile/src/i18n/locales/yo/social.json",
-        "app-mobile/src/i18n/locales/zh/social.json"
+        "app-mobile/src/i18n/locales/zh/social.json",
+        "supabase/functions/_shared/blockedPair.ts"
       ]
     },
     {
@@ -1129,7 +1130,8 @@
         "mingla-business/src/components/referrals/ReferralOfferSheet.tsx",
         "supabase/migrations/20290401060000_issue_5022_referral_voucher_refused.sql",
         "packages/offering-rendering/referralOfferRefusalCopy.ts",
-        "mingla-business/src/services/promoterReferralService.ts"
+        "mingla-business/src/services/promoterReferralService.ts",
+        "supabase/functions/notify-referral-credited/index.ts"
       ]
     },
     {
@@ -4166,7 +4168,8 @@
         "app-mobile/src/i18n/locales/yo/discounts.json",
         "app-mobile/src/i18n/locales/zh/discounts.json",
         "supabase/migrations/20290401020000_issue_5022_venue_discount_returns.sql",
-        "supabase/migrations/20290401050000_issue_5022_discount_report.sql"
+        "supabase/migrations/20290401050000_issue_5022_discount_report.sql",
+        "supabase/functions/_shared/discountNotify.ts"
       ]
     },
     {
@@ -5482,16 +5485,32 @@
         "mingla-admin/src/components/communications/ConfirmCancel.jsx",
         "mingla-admin/src/components/communications/SchedulePicker.jsx",
         "mingla-admin/src/components/communications/ScheduleTime.jsx",
-        "mingla-admin/src/components/community/FailedPushBanner.jsx",
+        "mingla-admin/src/components/push/AlertBuilder.jsx",
+        "mingla-admin/src/components/push/AlertDrawer.jsx",
+        "mingla-admin/src/components/push/AskDialog.jsx",
+        "mingla-admin/src/components/push/AutomaticTab.jsx",
+        "mingla-admin/src/components/push/PushDrawer.jsx",
+        "mingla-admin/src/components/push/PushPreview.jsx",
+        "mingla-admin/src/components/push/PushStrip.jsx",
+        "mingla-admin/src/components/push/SavedFirst.jsx",
+        "mingla-admin/src/components/push/ScheduleTab.jsx",
+        "mingla-admin/src/components/push/SentTab.jsx",
+        "mingla-admin/src/components/push/WordsFields.jsx",
+        "mingla-admin/src/components/push/fieldEdge.js",
+        "mingla-admin/src/components/push/parts.jsx",
+        "mingla-admin/src/hooks/useSentPushes.js",
         "mingla-admin/src/lib/communications.js",
         "mingla-admin/src/lib/communicationsErrors.js",
+        "mingla-admin/src/lib/customAlerts.js",
+        "mingla-admin/src/lib/pushAlerts.js",
         "mingla-admin/src/lib/pushDestinations.js",
+        "mingla-admin/src/lib/pushPage.js",
         "mingla-admin/src/lib/scheduleTime.js",
-        "mingla-admin/src/pages/communications/AnnouncementsPage.jsx",
         "mingla-admin/src/pages/communications/CommunicationsOverviewPage.jsx",
         "mingla-admin/src/pages/communications/LinksPage.jsx",
         "mingla-admin/src/pages/communications/PushPage.jsx",
         "mingla-admin/src/services/communicationsService.js",
+        "mingla-admin/src/services/customAlertsService.js",
         "supabase/functions/_shared/adminPushDestinations.ts",
         "supabase/functions/notify-outbox-drain/index.ts",
         "supabase/migrations/20280608004383_issue_4383_communications_scheduling.sql"
@@ -5500,6 +5519,10 @@
     {
       "capability_key": "help-announcements-roadmap",
       "paths": [
+        "mingla-admin/src/lib/announcementDelivery.js",
+        "mingla-business/src/hooks/useCommunityEmailPref.ts",
+        "mingla-business/src/services/communityEmailPrefService.ts",
+        "mingla-business/src/utils/communityMarkdown.ts",
         "supabase/migrations/20280608004383_issue_4383_communications_scheduling.sql"
       ]
     },
@@ -5608,6 +5631,11 @@
         "app-mobile/src/i18n/locales/zh/settings.json",
         "mingla-business/app/notifications.tsx",
         "mingla-business/src/components/notifications/BusinessNotificationsScreen.tsx",
+        "mingla-business/src/components/notifications/HostInboxRow.tsx",
+        "mingla-business/src/components/notifications/hostActions.ts",
+        "mingla-business/src/components/notifications/hostItems.ts",
+        "mingla-business/src/hooks/useHostInbox.ts",
+        "mingla-business/src/utils/businessInbox.ts",
         "mingla-business/src/components/notifications/rowTap.ts",
         "mingla-business/src/hooks/usePushPermissionMoment.ts",
         "mingla-business/src/services/pushRegistrationHealth.ts",
@@ -5840,7 +5868,9 @@
         "mingla-business/src/components/stripe/connect-pages/ConnectTaxRegistrationsBody.web.tsx",
         "mingla-business/src/components/stripe/connectAppearance.ts",
         "mingla-business/src/components/stripe/connectEmbeddedPageHelpers.ts",
-        "mingla-business/src/services/brandStripeService.ts"
+        "mingla-business/src/services/brandStripeService.ts",
+        "supabase/functions/payee-payout-sweep/index.ts",
+        "supabase/functions/stripe-kyc-stall-reminder/index.ts"
       ]
     },
     {
@@ -5924,9 +5954,6 @@
         "mingla-business/src/hooks/useSupportTickets.ts",
         "mingla-business/src/i18n/locales/en/hostSupport.json",
         "mingla-business/src/services/supportService.ts",
-        "mingla-business/src/components/support/CommunityMarkdown.tsx",
-        "mingla-business/src/components/support/HelpSupportHubTabs.tsx",
-        "mingla-business/src/components/support/AnnouncementsPanel.tsx",
         "mingla-business/src/components/support/SupportColumn.tsx",
         "mingla-business/src/components/support/SupportPersonPane.tsx",
         "mingla-business/src/components/support/helpSupportHubCopy.ts",
@@ -6329,7 +6356,10 @@
         "mingla-business/src/components/partner/PartnerPaystackOnboardForm.tsx",
         "mingla-business/src/hooks/useBrandPartnerLinks.ts",
         "mingla-business/src/hooks/usePartnerBrandLinks.ts",
-        "mingla-business/src/services/partnerBrandLinksService.ts"
+        "mingla-business/src/services/partnerBrandLinksService.ts",
+        "supabase/functions/_shared/partnerSplits.ts",
+        "supabase/functions/_shared/paystackPartnerSplits.ts",
+        "supabase/functions/partner-stripe-detach/index.ts"
       ]
     },
     {
@@ -6502,9 +6532,11 @@
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
         "supabase/migrations/20290322005023_issue_5023_city_report_repeats.sql",
         "supabase/migrations/20290324005023_issue_5023_city_report_page_reading.sql",
+        "supabase/migrations/20290326005023_issue_5023_city_report_proof.sql",
         "supabase/functions/city-report-worker/index.ts",
         "supabase/functions/_shared/cityReportPages.ts",
         "supabase/functions/_shared/cityReportScan.ts",
+        "supabase/functions/_shared/cityReportTicketmaster.ts",
         "supabase/functions/_shared/cityReportWorker.ts",
         "mingla-business/app/city-report/[kind]/[id].tsx",
         "mingla-business/src/components/cityReport/CityReportScreen.tsx",
@@ -6553,7 +6585,8 @@
         "mingla-business/src/components/trip/tripCartPlanChoice.ts",
         "supabase/functions/_shared/email/installmentMissedRolloverEmail.ts",
         "supabase/functions/_shared/installments/chargeInstallment.ts",
-        "supabase/functions/_shared/installments/unrecordedRefunds.ts"
+        "supabase/functions/_shared/installments/unrecordedRefunds.ts",
+        "supabase/functions/_shared/installments/installmentPayLinks.ts"
       ]
     },
     {
@@ -6577,6 +6610,8 @@
     {
       "capability_key": "stays-hosting",
       "paths": [
+        "mingla-admin/src/components/stay/StayOperationsPanel.jsx",
+        "mingla-admin/src/lib/stayNotifications.js",
         "supabase/migrations/20280809003645_issue_3645_payout_gaps.sql"
       ]
     },
@@ -6902,7 +6937,9 @@
         "mingla-admin/src/components/support/SendToProductModal.jsx",
         "mingla-admin/src/components/support/productBoardModel.js",
         "mingla-admin/src/pages/CommunitySupportPage.jsx",
-        "mingla-admin/src/pages/communications/RoadmapPage.jsx"
+        "mingla-admin/src/pages/communications/RoadmapPage.jsx",
+        "mingla-admin/src/components/community/FailedPushBanner.jsx",
+        "mingla-admin/src/pages/communications/AnnouncementsPage.jsx"
       ]
     },
     {
@@ -7224,7 +7261,9 @@
       "capability_key": "staff-venue-claims",
       "paths": [
         "mingla-admin/src/components/claims/ClaimRow.jsx",
-        "mingla-admin/src/components/claims/PendingVenueIdentityCorrectionPanel.jsx"
+        "mingla-admin/src/components/claims/PendingVenueIdentityCorrectionPanel.jsx",
+        "supabase/functions/admin-review-venue-claim/reviewLogic.ts",
+        "supabase/functions/admin-review-venue-claim/venueDetailsChangeReview.ts"
       ]
     },
     {
@@ -7970,6 +8009,7 @@
         "mingla-business/src/components/ari/AriOrb.web.tsx",
         "mingla-business/src/components/ari/AriScopeLine.tsx",
         "mingla-business/src/components/ari/AriTurnHeader.tsx",
+        "mingla-business/src/components/ari/ComposerColumn.tsx",
         "mingla-business/src/components/ari/ariAnswerIcons.ts",
         "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
         "mingla-business/src/components/ari/ariOrbShared.ts",
@@ -8620,6 +8660,7 @@
       "paths": [
         "mingla-admin/src/lib/access.js",
         "mingla-admin/src/lib/adminRoutes.js",
+        "mingla-admin/src/lib/peopleAndRoles.js",
         "mingla-admin/src/lib/teamPulse.js"
       ]
     },
@@ -8765,7 +8806,13 @@
     {
       "capability_key": "help-support",
       "paths": [
-        "mingla-business/src/components/support/SupportHandOffSheet.tsx"
+        "mingla-business/src/components/support/SupportHandOffSheet.tsx",
+        "mingla-business/src/components/support/CommunityMarkdown.tsx",
+        "mingla-business/src/components/support/HelpSupportHubTabs.tsx",
+        "mingla-business/src/components/support/AnnouncementsPanel.tsx",
+        "mingla-business/src/components/support/supportStatus.ts",
+        "supabase/functions/notify-support/alertBrand.ts",
+        "supabase/functions/notify-support/readTicket.ts"
       ]
     },
     {
@@ -8821,6 +8868,7 @@
     {
       "capability_key": "staff-work-board",
       "paths": [
+        "mingla-admin/src/components/ui/Breadcrumbs.jsx",
         "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql"
       ]
     },
@@ -8927,6 +8975,9 @@
         "app-mobile/src/utils/chatListLive.ts",
         "app-mobile/src/utils/chatLive.ts",
         "app-mobile/src/utils/userTopicHub.ts",
+        "mingla-business/src/components/hostChat/HostChatBubble.tsx",
+        "mingla-business/src/components/hostChat/HostChatText.tsx",
+        "supabase/functions/send-message-email/index.ts",
         "supabase/migrations/20290311014943_issue_4943_dead_features_m1.sql",
         "supabase/migrations/20290315154943_issue_4943_b13_chat_broadcast.sql"
       ]
@@ -8941,7 +8992,8 @@
     {
       "capability_key": "social-friends",
       "paths": [
-        "app-mobile/src/hooks/useFriendActions.ts"
+        "app-mobile/src/hooks/useFriendActions.ts",
+        "supabase/functions/send-friend-request-email/index.ts"
       ]
     },
     {
@@ -9043,7 +9095,91 @@
         "supabase/functions/_shared/push-utils.ts",
         "supabase/functions/_shared/push/offeringClaim.ts",
         "supabase/functions/_shared/stripeEdgeAuth.ts",
-        "supabase/functions/notify-lifecycle/index.ts"
+        "supabase/functions/notify-lifecycle/index.ts",
+        "app-mobile/src/components/HomePage.tsx",
+        "app-mobile/src/components/notifications/NotificationRow.tsx",
+        "app-mobile/src/components/notifications/goneItem.ts",
+        "app-mobile/src/components/notifications/notificationActions.ts",
+        "app-mobile/src/components/profile/SettingsRow.tsx",
+        "app-mobile/src/components/profile/Toggle.tsx",
+        "app-mobile/src/test/fakeInbox.ts",
+        "app-mobile/src/utils/notificationInbox.ts",
+        "mingla-admin/src/components/push/usePushMessages.js",
+        "mingla-admin/src/lib/pushMessages.js",
+        "mingla-business/src/components/notifications/LazyPushOffBanner.web.tsx",
+        "mingla-business/src/components/ui/FitHeader.tsx",
+        "mingla-business/src/components/ui/FitHeader.web.tsx",
+        "mingla-business/src/components/ui/balancedText.ts",
+        "mingla-business/src/components/ui/useTurnoutNetworkState.web.ts",
+        "mingla-business/src/hooks/useCurrentBrandRecovery.ts",
+        "mingla-business/src/realtime/lazyRealtime.ts",
+        "mingla-business/src/test/fakeHostInbox.ts",
+        "mingla-business/src/test/phoneLayout.ts",
+        "mingla-business/src/utils/businessInboxLive.ts",
+        "mingla-business/src/utils/businessInboxWrites.ts",
+        "supabase/functions/_shared/push/alerts.ts",
+        "supabase/functions/_shared/push/alerts/explorer.ts",
+        "supabase/functions/_shared/push/alerts/host.ts",
+        "supabase/functions/_shared/push/alerts/team.ts",
+        "supabase/functions/_shared/push/alerts/types.ts",
+        "supabase/functions/_shared/push/inboxRow.ts",
+        "supabase/functions/_shared/push/momentEnds.ts",
+        "supabase/functions/_shared/push/moneyAlerts.ts",
+        "supabase/functions/_shared/push/moneyWords.ts",
+        "supabase/functions/_shared/push/privateLinks.ts",
+        "supabase/functions/_shared/push/sendLater.ts",
+        "supabase/functions/_shared/push/shortLines.ts",
+        "supabase/functions/_shared/push/shortLines/ar.ts",
+        "supabase/functions/_shared/push/shortLines/bn.ts",
+        "supabase/functions/_shared/push/shortLines/de.ts",
+        "supabase/functions/_shared/push/shortLines/el.ts",
+        "supabase/functions/_shared/push/shortLines/es.ts",
+        "supabase/functions/_shared/push/shortLines/fr.ts",
+        "supabase/functions/_shared/push/shortLines/ha.ts",
+        "supabase/functions/_shared/push/shortLines/he.ts",
+        "supabase/functions/_shared/push/shortLines/hi.ts",
+        "supabase/functions/_shared/push/shortLines/id.ts",
+        "supabase/functions/_shared/push/shortLines/ig.ts",
+        "supabase/functions/_shared/push/shortLines/it.ts",
+        "supabase/functions/_shared/push/shortLines/ja.ts",
+        "supabase/functions/_shared/push/shortLines/ko.ts",
+        "supabase/functions/_shared/push/shortLines/ms.ts",
+        "supabase/functions/_shared/push/shortLines/nl.ts",
+        "supabase/functions/_shared/push/shortLines/pl.ts",
+        "supabase/functions/_shared/push/shortLines/pt.ts",
+        "supabase/functions/_shared/push/shortLines/ro.ts",
+        "supabase/functions/_shared/push/shortLines/ru.ts",
+        "supabase/functions/_shared/push/shortLines/sv.ts",
+        "supabase/functions/_shared/push/shortLines/th.ts",
+        "supabase/functions/_shared/push/shortLines/tr.ts",
+        "supabase/functions/_shared/push/shortLines/uk.ts",
+        "supabase/functions/_shared/push/shortLines/vi.ts",
+        "supabase/functions/_shared/push/shortLines/yo.ts",
+        "supabase/functions/_shared/push/shortLines/zh.ts",
+        "supabase/functions/_shared/push/words.ts",
+        "supabase/functions/notify-birthday-reminder/index.ts",
+        "supabase/functions/notify-calendar-reminder/index.ts",
+        "supabase/functions/notify-dispatch/appNoticeWords.ts",
+        "supabase/functions/notify-holiday-reminder/index.ts",
+        "supabase/migrations/20290325004931_issue_4931_notification_inbox.sql",
+        "supabase/migrations/20290325014931_issue_4931_push_alerts.sql",
+        "supabase/migrations/20290325024931_issue_4931_database_alert_words.sql",
+        "supabase/migrations/20290325034931_issue_4931_alert_times.sql",
+        "supabase/migrations/20290325044931_issue_4931_pushes.sql",
+        "supabase/migrations/20290325054931_issue_4931_push_page.sql",
+        "supabase/migrations/20290325064931_issue_4931_news_lane.sql",
+        "supabase/migrations/20290325074931_issue_4931_push_drafts.sql",
+        "supabase/migrations/20290325084931_issue_4931_custom_alert_rules.sql",
+        "supabase/migrations/20290325094931_issue_4931_custom_alert_runner.sql",
+        "supabase/migrations/20290325104931_issue_4931_custom_alerts_switch_shown.sql",
+        "supabase/migrations/20290325114931_issue_4931_more_alert_words.sql",
+        "supabase/migrations/20290325124931_issue_4931_custom_alert_sets.sql",
+        "supabase/migrations/20290325134931_issue_4931_push_tapped.sql",
+        "supabase/migrations/20290325144931_issue_4931_alerts_that_wait.sql",
+        "supabase/migrations/20290325154931_issue_4931_payment_alert_words.sql",
+        "supabase/migrations/20290325164931_issue_4931_host_still_open.sql",
+        "supabase/migrations/20290325174931_issue_4931_dispute_support_ticket.sql",
+        "supabase/migrations/20290325184931_issue_4931_paystack_real_dispute_deadline.sql"
       ]
     },
     {
@@ -9104,7 +9240,8 @@
       "capability_key": "social-follow-brands",
       "paths": [
         "supabase/migrations/20290310064943_issue_4943_b2_reach_skip_unchanged.sql",
-        "supabase/migrations/20290314144943_issue_4943_b6_reach_shadow.sql"
+        "supabase/migrations/20290314144943_issue_4943_b6_reach_shadow.sql",
+        "app-mobile/src/components/NotificationsSheet.tsx"
       ]
     },
     {
@@ -9155,6 +9292,7 @@
         "mingla-business/src/utils/cancelTripCopy.ts",
         "mingla-business/src/utils/countSoldTickets.ts",
         "supabase/functions/_shared/email/eventCancelledEmail.ts",
+        "supabase/functions/_shared/email/eventUpdatedEmail.ts",
         "supabase/functions/rsvp-notify/eventCancelled.ts",
         "supabase/migrations/20290317004931_issue_4931_cancelled_event_guest_notices.sql"
       ]
@@ -9172,6 +9310,34 @@
         "supabase/functions/_shared/ticketPdf.ts",
         "supabase/functions/ticket-pdf-fetch/heldTickets.ts",
         "supabase/functions/ticket-pdf-fetch/index.ts"
+      ]
+    },
+    {
+      "capability_key": "social-pairing",
+      "paths": [
+        "app-mobile/src/hooks/usePairings.ts",
+        "app-mobile/src/services/tellAsker.ts",
+        "app-mobile/src/utils/pairLimit.ts",
+        "supabase/functions/notify-pair-activity/index.ts",
+        "supabase/functions/notify-pair-request-visible/index.ts",
+        "supabase/functions/send-pair-accepted-notification/index.ts"
+      ]
+    },
+    {
+      "capability_key": "money-disputes",
+      "paths": [
+        "mingla-business/app/support/dispute/[disputeId].tsx",
+        "mingla-business/src/services/disputeTicketService.ts",
+        "supabase/functions/_shared/paystackDisputeRouter.ts",
+        "supabase/functions/_shared/stripeDisputeHandlers.ts"
+      ]
+    },
+    {
+      "capability_key": "social-collab-decide",
+      "paths": [
+        "supabase/functions/notify-invite-response/index.ts",
+        "supabase/functions/notify-session-lock/index.ts",
+        "supabase/functions/notify-session-match/index.ts"
       ]
     }
   ]

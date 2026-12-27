@@ -52,6 +52,7 @@ import {
 // The shared object already uses "POST, OPTIONS", matching this function's
 // methods, so behavior is unchanged except the widened allow-headers.
 import { corsHeaders } from "../_shared/cors.ts";
+import { say } from "../_shared/push/words.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -486,18 +487,16 @@ export async function handler(req: Request): Promise<Response> {
           ["brand_owner", "brand_admin"],
         );
         const namePart = memberName ?? "A new teammate";
-        const title = "Teammate joined";
-        const body = memberName
-          ? `${memberName} joined ${brandName} as ${roleLabel}.`
-          : `Someone joined ${brandName} as ${roleLabel}.`;
+        const said = memberName
+          ? say("business.team_member_joined", "named", { name: memberName, brand: brandName, role: roleLabel })
+          : say("business.team_member_joined", "plain", { brand: brandName, role: roleLabel });
         for (const recipientId of recipients) {
           if (recipientId === account.id) continue; // exclude the just-joined member
           await dispatchNotification({
             userId: recipientId,
             brandId,
             type: "business.team_member_joined",
-            title,
-            body,
+            ...said,
             data: {
               memberUserId: account.id,
               memberRole,
@@ -552,9 +551,10 @@ export async function handler(req: Request): Promise<Response> {
                 userId: partnerAccountId,
                 brandId,
                 type: "business.partner_transfer_completed",
-                title: `${brandName} accepted your invite`,
-                body:
-                  `${newOwnerLabel} is now the owner. Keep creating events — you'll earn 0.15% on every ticket sold.`,
+                ...say("business.partner_transfer_completed", "all", {
+                  brand: brandName,
+                  "new owner": newOwnerLabel,
+                }),
                 data: {
                   brandName,
                   newOwnerUserId: account.id,

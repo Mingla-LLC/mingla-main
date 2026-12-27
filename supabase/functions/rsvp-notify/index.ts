@@ -27,7 +27,7 @@ import {
 } from "../_shared/rsvpPassMessage.ts";
 import { purchaseEmailCopy } from "../_shared/email/purchaseCopy.ts";
 import { renderBuyerSms } from "../_shared/sms/buyerSms.ts";
-import { copyFor, type RsvpTemplateKey } from "./copy.ts";
+import { copyFor, type RsvpCopy, type RsvpTemplateKey } from "./copy.ts";
 // Issue #4508 — a brought guest's invite, reminder and friend-is-going copy.
 import { mintClaimLink } from "../_shared/claimLink.ts";
 import {
@@ -57,6 +57,7 @@ import {
   type NoticeAdminClient,
   type NoticeLoader,
 } from "./eventUpdate.ts";
+import { PUSH_KINDS } from "../_shared/push/pushKinds.ts";
 // Issue #4931 — guests are told when an event or one of its dates is cancelled.
 import {
   alertCancelNoticeFailures,
@@ -68,6 +69,7 @@ import {
   type EventCancelledDispatch,
   fanOutEventCancelNotices,
 } from "./eventCancelled.ts";
+import { type SaidWords } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -749,14 +751,14 @@ async function processClaim(
     : defaultLink;
   const link = guestMessage?.link ?? buyerLink?.url ?? update?.link ??
     recoveryLink?.passUrl ?? authenticatedPassLink;
-  const copy = guestMessage ? guestMessage.copy : modernMessage
+  const copy: Omit<RsvpCopy, "words"> & { words?: SaidWords } = guestMessage ? guestMessage.copy : modernMessage
     ? {
       title: modernMessage.body.copy.subject,
       body: modernMessage.body.copy.promise,
       sms: modernMessage.sms,
     }
     : update
-    ? { title: update.title, body: update.body, sms: update.sms }
+    ? { title: update.title, body: update.body, sms: update.sms, words: update.words }
     : ackMessage
     ? { title: ackMessage.title, body: ackMessage.body, sms: ackMessage.sms }
     : copyFor(
@@ -814,9 +816,8 @@ async function processClaim(
           : isCancelled
           ? "buyer_event_cancelled"
           : "rsvp_acknowledgement",
-        ...(claim.template_key === "rsvp_approved" || claim.template_key === "rsvp_waitlist_promoted"
-          ? { push_kind: claim.template_key }
-          : {}),
+        // The real kind, so its row and its push say what happened. A reminder is still the pass.
+        ...(claim.template_key in PUSH_KINDS ? { push_kind: claim.template_key } : {}),
         // #4931 — the inbox and push copies keep only what opens them.
         payload: isCancelled
           ? {
@@ -829,6 +830,7 @@ async function processClaim(
         idempotency_key: claim.idempotency_key,
         title: copy.title,
         body: copy.body,
+        words: copy.words,
         sms_body: copy.sms,
         deep_link: link,
         attachments,
@@ -920,6 +922,7 @@ async function sendFriendGoingNotices(admin: AdminClient): Promise<void> {
             type: "friend_going_to_event",
             title: copy.title,
             body: copy.body,
+            words: copy.words,
             data: {
               eventId: row.event_id,
               actorUserId: row.actor_user_id,

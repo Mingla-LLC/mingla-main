@@ -5,7 +5,7 @@
 //        the same on the server and in the browser.
 //   R-3  (#4270) the Dashboard tile and the Work menu count read one state:
 //        your own open cards due today and overdue.
-//   R-4  An announcement whose whole send failed at the queue is a failure.
+//   R-4  A push whose whole send failed is a failure.
 //   R-5  Settings reads config_key / config_value; a failed read is an error.
 //   R-6  Ads: failed loads are errors with Retry, never "No ... need review".
 //   R-7  The Dashboard's Work KPI and item show a failed read as failed.
@@ -26,7 +26,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { brandInternalView, isInternalEmail } from "../lib/peopleSegments.js";
 import { dueTodayState, isTagged, planToolLabel, PLAN_TOOLS } from "../lib/opsModel.js";
-import { announcementsWithFailedPushes, failedPushTitle, pushDelivery } from "../lib/announcementDelivery.js";
 import { needsYouToday } from "../lib/dashboardToday.js";
 import { appConfigRow, opsStateWords, weeklySpendWords } from "../lib/systemPages.js";
 import { internalToggleLabel, subscriptionErrorMessage } from "../lib/subscriptionsView.js";
@@ -119,25 +118,12 @@ describe("R-3 one definition of what is due for you (#4270)", () => {
   });
 });
 
-describe("R-4 a whole send that failed at the queue is a failure", () => {
-  const whole = { id: "a1", title: "Big news", published_at: "2026-10-26T10:00:00Z",
-    delivery: { campaign_id: "c1", state: "failed", audience_count: 40, outbox: { pending: 0, done: 0, failed: 1 }, channels: {} } };
-  it("counts as failed, with the campaign for Retry", () => {
-    const push = pushDelivery(whole);
-    assert.equal(push.failed, 1);
-    assert.equal(push.tried, 40);
-    assert.equal(push.wholeSendFailed, true);
-    assert.equal(announcementsWithFailedPushes([whole])[0].campaignId, "c1");
-    assert.equal(failedPushTitle(announcementsWithFailedPushes([whole])[0]), "An announcement didn't send at all");
-  });
-  it("shows on the Dashboard", () => {
-    const items = needsYouToday({ announcements: { status: "ready", data: [whole] } });
-    assert.equal(items[0].id, "announcement-push-failed");
-    assert.equal(items[0].title, "An announcement didn't send at all");
-  });
-  it("a partial failure still reads as so many of so many", () => {
-    const part = { ...whole, delivery: { ...whole.delivery, state: "partial", outbox: { done: 1, failed: 0 }, channels: { push_accepted: 8, push_failed: 2 } } };
-    assert.equal(failedPushTitle(announcementsWithFailedPushes([part])[0]), "2 of 10 announcement pushes failed");
+// [TEST-MOD #4931] announcements are pushes now: the server says which failed (admin_push_home_v1).
+describe("R-4 a whole send that failed is a failure", () => {
+  it("shows on the Dashboard, in words, whatever the reason was", () => {
+    const items = needsYouToday({ pushes: { status: "ready", data: { attention: [{ kind: "push", id: "p1", title: "Big news", problem: "failed", detail: "x", at: "2026-10-26T10:00:00Z", campaign_id: null }] } } });
+    assert.equal(items[0].id, "push-attention");
+    assert.equal(items[0].title, "“Big news” did not go out");
   });
 });
 

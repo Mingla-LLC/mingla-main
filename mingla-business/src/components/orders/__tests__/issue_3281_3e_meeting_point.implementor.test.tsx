@@ -41,7 +41,6 @@ jest.mock("../../../store/currentBrandStore", () => ({
 jest.mock("../../../services/mixpanelService", () => ({ mixpanelService: {} }));
 jest.mock("../../../constants/supportHostFacing", () => ({
   HELP_AND_SUPPORT_ROUTE: "/help",
-  helpSupportAnnouncementRoute: (id: string) => `/help/${id}`,
 }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 

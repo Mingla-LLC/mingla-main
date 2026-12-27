@@ -3,7 +3,7 @@
  * #4931 wave 3 — every new host notice opens the right Host screen (F-5, N2,
  * F-1, F-8), from the deep link and from the type alone.
  *
- * MINGLA-INVARIANT: I-4931-HOST-TYPES-BUSINESS-PREFIXED (Host half) | issue #4931 | every team-facing notice type this wave adds starts with business. and has its own routing case (never the Account fallback)
+ * I-4931-HOST-TYPES-BUSINESS-PREFIXED (Host half) | issue #4931 | every team-facing notice type this wave adds starts with business. and has its own routing case (never the Account fallback)
  *
  * Fails on revert: drop the experience/trip/rsvp heads or the new type cases
  * and these tests go red.

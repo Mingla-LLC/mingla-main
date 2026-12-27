@@ -26,23 +26,12 @@ jest.mock("../../store/currentBrandStore", () => ({
   },
 }));
 
-// Capture the fire-and-forget mark-clicked UPDATE chain.
-// #1062 [biz-jest-residual-burndown] Wave 1 / B3c [TEST-MOD-APPROVED ORCH-1062] —
-// the SUT now chains `.select("id")` after `.eq(...)` (I-PROPOSED-I: the update
-// returns affected rows so a 0-row / RLS-blocked write is surfaced, never silently
-// swallowed — businessNotificationRouting.ts:191). The eq result must therefore
-// expose a thenable `.select()` resolving to a 1-row payload. Plumbing only — the
-// updateFn / updateEq spy assertions below are unchanged.
-const updateEq = jest.fn(() => ({
-  select: () => ({
-    then: (cb: (r: { data: { id: string }[]; error: null }) => void) =>
-      cb({ data: [{ id: "n" }], error: null }),
-  }),
-  then: (cb: () => void) => cb(),
-}));
-const updateFn = jest.fn(() => ({ eq: updateEq }));
+const updateFn = jest.fn();
+// #4931: a tap goes through the inbox functions, never a direct write.
+const rpcFn = jest.fn((_name: string, _args: unknown) => Promise.resolve({ data: ["n"], error: null }));
 jest.mock("../supabase", () => ({
   supabase: {
+    rpc: (name: string, args: unknown) => rpcFn(name, args),
     from: jest.fn(() => ({ update: updateFn })),
   },
 }));
@@ -65,7 +54,7 @@ import {
 beforeEach(() => {
   mockBrandId = "brand-123";
   updateFn.mockClear();
-  updateEq.mockClear();
+  rpcFn.mockClear();
   trackFn.mockClear();
 });
 
@@ -99,18 +88,18 @@ describe("parseBusinessDeepLink", () => {
   });
 
   // [TEST-MOD-APPROVED #3720] Push and bell must share the exact Community target.
-  // [TEST-MOD #4420] Community left the Host app: an announcement opens in
-  // Help & Support's Announcements; the roadmap link opens the screen's default.
+  // #4931: messages from Mingla live in the notifications list, so an announcement
+  // opens there and the retired roadmap opens the list.
   test("Community announcement and roadmap land on the intended content", () => {
     expect(
       parseBusinessDeepLink(
         "mingla-business://community/announcement/a3720000-0000-4000-8000-000000000001",
       ),
     ).toBe(
-      "/account/support?tab=announcements&announcementId=a3720000-0000-4000-8000-000000000001",
+      "/notifications?update=a3720000-0000-4000-8000-000000000001",
     );
     expect(parseBusinessDeepLink("mingla-business://community/roadmap")).toBe(
-      "/account/support",
+      "/notifications",
     );
   });
 
@@ -232,17 +221,17 @@ describe("resolveBusinessNavTarget — per type", () => {
     ],
     // stripe.* compliance type → payments
     [{ type: "stripe.payout_failed" }, "/brand/brand-123/payments"],
-    // [TEST-MOD #4420] the roadmap left the Host app; the announcement opens in place.
+    // #4931: both open the notifications list, the announcement on its message.
     [
       { type: "business.community_roadmap_updated" },
-      "/account/support",
+      "/notifications",
     ],
     [
       {
         type: "business.community_announcement",
         announcementId: "a3720000-0000-4000-8000-000000000001",
       },
-      "/account/support?tab=announcements&announcementId=a3720000-0000-4000-8000-000000000001",
+      "/notifications?update=a3720000-0000-4000-8000-000000000001",
     ],
   ];
 
@@ -262,14 +251,14 @@ describe("resolveBusinessNavTarget — per type", () => {
     );
   });
 
-  // [TEST-MOD #4420] the Community tab is gone; a malformed id opens Announcements.
-  test("malformed Community id fails safely to Announcements", () => {
+  // #4931: a malformed id opens the list on "From Mingla".
+  test("malformed Community id fails safely to the list", () => {
     expect(
       resolveBusinessNavTarget({
         type: "business.community_announcement",
         deepLink: "mingla-business://community/announcement/not-a-uuid",
       }),
-    ).toBe("/account/support?tab=announcements");
+    ).toBe("/notifications?open=news");
   });
 });
 
@@ -292,8 +281,9 @@ describe("processBusinessNotification", () => {
         stashDeferred,
       },
     );
-    expect(updateFn).toHaveBeenCalledTimes(1); // read_at + push_clicked UPDATE
-    expect(updateEq).toHaveBeenCalledWith("id", "n-1");
+    expect(rpcFn).toHaveBeenCalledWith("inbox_read_v1", { p_app: "host", p_ids: ["n-1"], p_brand: null });
+    expect(rpcFn).toHaveBeenCalledWith("inbox_push_tapped_v1", { p_id: "n-1" });
+    expect(updateFn).not.toHaveBeenCalled(); // never the table itself
     expect(push).toHaveBeenCalledWith("/brand/brand-123/payments");
     expect(stashDeferred).not.toHaveBeenCalled();
     expect(holdLaunchTarget).not.toHaveBeenCalled();
@@ -317,13 +307,11 @@ describe("processBusinessNotification", () => {
         stashDeferred,
       },
     );
-    expect(updateFn).toHaveBeenCalledTimes(1);
+    expect(rpcFn).toHaveBeenCalledWith("inbox_push_tapped_v1", { p_id: "n-roadmap" });
+    expect(updateFn).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     expect(stashDeferred).not.toHaveBeenCalled();
-    // [TEST-MOD #4420] the held target is Help & Support's default now.
-    expect(holdLaunchTarget).toHaveBeenCalledWith(
-      "/account/support",
-    );
+    expect(holdLaunchTarget).toHaveBeenCalledWith("/notifications");
   });
 
   test("unauthenticated → stashes target, does not navigate", () => {

@@ -8,6 +8,7 @@
  */
 import { supabase } from "./supabase";
 import { blockService } from "./blockService";
+import { tellAsker } from "./tellAsker";
 import { getDisplayName } from "../utils/getDisplayName";
 
 // ─── Types ───────────────────────────────────────────────
@@ -193,6 +194,58 @@ export async function fetchFriendRequests(userId: string): Promise<FriendRequest
   }
 
   return transformed;
+}
+
+interface AcceptedFriendRequest {
+  success: boolean;
+  error?: string;
+  sender_id?: string;
+  receiver_id?: string;
+  revealed_invite_ids?: {
+    id: string;
+    session_id: string;
+    inviter_id: string;
+    invited_user_id: string;
+    session_name: string;
+  }[];
+  revealed_pair_request_ids?: { id: string; sender_id: string; receiver_id: string }[];
+}
+
+// I-4931-ONE-ACCEPT-ONE-ALERT (#4931): Every place that accepts a friend or pair request goes through its service, which also tells the asker.
+/**
+ * The one way to accept a friend request, from any screen, the bell or a push. The server makes both
+ * friend rows in one step and refuses a second accept, so the asker is told once.
+ */
+export async function acceptFriendRequest(requestId: string): Promise<void> {
+  const { data, error } = await supabase.rpc("accept_friend_request_atomic", { p_request_id: requestId });
+  if (error) throw error;
+  const accepted = data as AcceptedFriendRequest | null;
+  if (!accepted?.success) throw new Error(accepted?.error || "Failed to accept friend request");
+
+  // Not awaited: the answer is saved, and nobody waits for a push.
+  if (accepted.sender_id && accepted.receiver_id) {
+    void tellAsker("send-friend-accepted-notification", {
+      accepterId: accepted.receiver_id,
+      senderId: accepted.sender_id,
+      requestId,
+    });
+  }
+  // The invites and pair requests that waited for this friendship.
+  for (const invite of accepted.revealed_invite_ids ?? []) {
+    void tellAsker("send-collaboration-invite", {
+      inviterId: invite.inviter_id,
+      invitedUserId: invite.invited_user_id,
+      sessionId: invite.session_id,
+      sessionName: invite.session_name,
+      inviteId: invite.id,
+    });
+  }
+  for (const pair of accepted.revealed_pair_request_ids ?? []) {
+    // One for the person accepting shows in their own lists.
+    if (pair.receiver_id !== accepted.receiver_id) {
+      void tellAsker("notify-pair-request-visible", { pairRequestId: pair.id });
+    }
+  }
 }
 
 /**

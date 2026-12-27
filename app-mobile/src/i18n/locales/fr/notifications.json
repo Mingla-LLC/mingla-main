@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Notifications",
-    "unread": "{{count}} non lues",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Tout effacer",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Tout marquer comme lu",
+    "more": "Plus"
   },
   "timeAgo": {
-    "justNow": "À l'instant"
+    "justNow": "À l'instant",
+    "m": "{{n}} min",
+    "h": "{{n}} h",
+    "d": "{{n}} j",
+    "w": "{{n}} sem."
   },
   "dateGroups": {
+    "needsYou": "À vous de jouer",
     "today": "Aujourd'hui",
     "yesterday": "Hier",
     "thisWeek": "Cette semaine",
@@ -20,21 +22,24 @@
     "accept": "Accepter",
     "decline": "Refuser",
     "join": "Rejoindre",
-    "upgrade": "Mettre à niveau",
-    "review": "Examiner",
-    "actionFailed": "L'action a échoué. Appuyez pour réessayer."
+    "failed": "Cela n’a pas abouti.",
+    "undo": "Annuler",
+    "remove": "Retirer",
+    "clearRead": "Retirer les lues",
+    "settings": "Réglages des notifications",
+    "fold": "Replier",
+    "unread": "Non lue"
   },
   "emptyState": {
-    "title": "Tout est à jour",
-    "subtitle": "Les nouvelles activités apparaîtront ici."
+    "title": "Vous êtes à jour",
+    "subtitle": "Billets, plans et messages arriveront ici."
   },
   "errorState": {
-    "title": "Une erreur est survenue",
-    "subtitle": "Impossible de charger les notifications.",
+    "title": "Impossible de charger vos notifications",
     "tryAgain": "Réessayer"
   },
   "offline": {
-    "banner": "Vous êtes hors ligne — affichage des notifications en cache"
+    "banner": "Vous êtes hors ligne"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,58 @@
     "plan_gone": "Ce plan n'est plus dans votre agenda",
     "visit_gone": "Cette visite n'est plus dans votre agenda",
     "visit_reviewed": "Vous nous avez déjà parlé de cette visite"
+  },
+  "removed": {
+    "one": "Retirée",
+    "nothing": "Aucune lue à retirer",
+    "failed": "Impossible de la retirer. Réessayez.",
+    "count_one": "{{count}} retirée",
+    "count_many": "{{count}} retirées",
+    "count_other": "{{count}} retirées"
+  },
+  "news": {
+    "title": "De Mingla",
+    "line": "Conseils et nouvelles à lire plus tard",
+    "updates_one": "{{count}} nouvelle",
+    "updates_many": "{{count}} nouvelles",
+    "updates_other": "{{count}} nouvelles"
+  },
+  "settled": {
+    "friend": "{{name}} et vous êtes connectés",
+    "pair": "{{name}} et vous êtes en duo",
+    "plan": "Vous avez rejoint {{name}}",
+    "declined": "Demande refusée"
+  },
+  "buttons": {
+    "viewTicket": "Voir le billet",
+    "viewOrder": "Voir la commande",
+    "viewPass": "Voir le pass",
+    "viewBooking": "Voir la réservation",
+    "viewSpot": "Voir votre place",
+    "viewMembership": "Voir l’abonnement",
+    "viewEvent": "Voir l’événement",
+    "viewExperience": "Voir l’expérience",
+    "viewTrip": "Voir le voyage",
+    "viewProfile": "Voir le profil",
+    "seeRequests": "Voir les demandes",
+    "openChat": "Ouvrir la discussion",
+    "openPlan": "Ouvrir le plan",
+    "openCalendar": "Ouvrir le calendrier",
+    "openGig": "Ouvrir la mission",
+    "viewEarnings": "Voir les gains",
+    "openReply": "Ouvrir la réponse",
+    "openDiscover": "Ouvrir Découvrir",
+    "openLikes": "Ouvrir Favoris",
+    "viewHost": "Voir l’hôte",
+    "payoutDetails": "Détails de versement",
+    "openCreators": "Ouvrir Creators",
+    "openLocals": "Ouvrir Locals",
+    "fillForm": "Remplir",
+    "viewPurchases": "Voir les achats",
+    "getHelp": "Obtenir de l’aide",
+    "viewPlace": "Voir le lieu",
+    "seeMore": "Voir plus",
+    "upgrade": "Mettre à niveau",
+    "review": "Examiner"
   }
 }

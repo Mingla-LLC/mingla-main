@@ -3,9 +3,9 @@
  *
  * ORCH-0808-FOLLOWUP installed identity-only (init + login + logout).
  * META-ORCH-1074 Sub-B completes the receive path:
- *   - `optIn()` at login (register the device for push delivery), mirroring
- *     the consumer ORCH-0407 pattern. optIn() ≠ the OS permission dialog —
- *     it is the server-side subscription. OneSignal docs:
+ *   - `optIn()` at login, once the OS permission is granted: it registers the
+ *     device for push delivery, and asks for the permission itself when it is
+ *     missing (#4931, see optInIsSilent). OneSignal docs:
  *     https://documentation.onesignal.com/docs/aliases-external-id
  *     https://documentation.onesignal.com/docs/permission-requests
  *   - `requestPushPermission()` — the OS-level prompt (Android 13+
@@ -59,6 +59,8 @@ if (Platform.OS !== "web" && ONESIGNAL_APP_ID) {
 
 let _initialized = false;
 let _loginComplete = false;
+/** The account this phone is linked to; null after sign-out. */
+let _loginUserId: string | null = null;
 const _enabled =
   typeof ONESIGNAL_APP_ID === "string" &&
   ONESIGNAL_APP_ID.length > 0 &&
@@ -232,27 +234,50 @@ export function isOneSignalReady(): boolean {
 }
 
 /**
- * Link this device to a Supabase user AND register it for push delivery.
- * Fire-and-forget. Idempotent — safe to call multiple times for the same id.
+ * #4931 — whether optIn() is silent on this phone right now.
  *
- * META-ORCH-1074 Sub-B: optIn() is now called here (consumer ORCH-0407 parity).
- * Without optIn(), the device is identified but NOT subscribed — OneSignal
- * returns invalid_aliases on send. optIn() registers the subscription
- * immediately (server-side); the OS permission dialog stays deferred to
- * `requestPushPermission()` at the value moment. These are separate concerns:
- *   - optIn() = "register this device for push delivery"
- *     (https://documentation.onesignal.com/docs/aliases-external-id)
- *   - requestPermission() = "let the OS show banners"
- *     (https://documentation.onesignal.com/docs/permission-requests)
+ * The SDK's optIn() is not only "register for delivery": it also asks for the
+ * OS permission, with its own "Open Settings" fallback on. So it raises the OS
+ * question on a phone that was never asked, and the "Open Settings" pop-up on
+ * a phone where notifications are off. It is silent only once the person was
+ * asked and said yes (the Explorer app's rule, #4517). A failed read counts as
+ * "not known", which never opts in.
+ *
+ * Android's "can still ask" only turns false through the SDK's own question, so
+ * it stays true when the person allowed notifications in the phone's Settings
+ * (and always before Android 13). There, being allowed is enough: the SDK asks
+ * nothing then (5.10.2 DeviceRegistrationListener.onSubscriptionChanged).
+ */
+async function optInIsSilent(): Promise<boolean> {
+  try {
+    if (Platform.OS !== "android" && (await OneSignal!.Notifications.canRequestPermission())) return false;
+    return (await OneSignal!.Notifications.getPermissionAsync()) === true;
+  } catch (e) {
+    console.warn("[OneSignal] permission read before optIn failed:", e);
+    return false;
+  }
+}
+
+/**
+ * Link this device to a Supabase user and, once notifications are allowed,
+ * register it for push delivery. Fire-and-forget. Idempotent — safe to call
+ * multiple times for the same id. Never shows anything: the OS question
+ * belongs to `requestPushPermission()`, which opts in after a yes.
  */
 export function loginToOneSignal(userId: string): void {
   if (!_initialized) return;
   try {
     OneSignal!.login(userId);
-    // optIn() is async on the SDK but fire-and-forget here (consumer parity).
-    void OneSignal!.User.pushSubscription.optIn();
     _loginComplete = true;
-    if (__DEV__) console.log("[OneSignal] logged in + optIn:", userId);
+    _loginUserId = userId;
+    void optInIsSilent().then((silent) => {
+      // A sign-out (or another account) while reading the permission wins.
+      if (!silent || _loginUserId !== userId) return;
+      OneSignal!.User.pushSubscription.optIn();
+    }).catch((e: unknown) => {
+      console.warn("[OneSignal] optIn failed:", e);
+    });
+    if (__DEV__) console.log("[OneSignal] logged in:", userId);
   } catch (e) {
     console.warn("[OneSignal] login failed:", e);
   }
@@ -264,7 +289,7 @@ export function loginToOneSignal(userId: string): void {
  * notifications (the value moment — see usePushPermissionMoment). Do NOT
  * call on app boot. Returns whether permission was granted.
  *
- * optIn() is already called at login — this only handles the OS dialog.
+ * A yes also opts this phone in: login skips optIn() until then (#4931).
  * https://documentation.onesignal.com/docs/permission-requests
  *
  * ORCH-1250 (consumer ORCH-1244 parity, Apple Guideline 4.5.4): push must be
@@ -285,6 +310,9 @@ export async function requestPushPermission(): Promise<boolean> {
     // "push feels mandatory" / false "notifications off" trigger.
     const granted = await OneSignal!.Notifications.requestPermission(false);
     if (__DEV__) console.log("[OneSignal] permission result:", granted);
+    if (granted === true && _loginUserId !== null) {
+      OneSignal!.User.pushSubscription.optIn();
+    }
     return granted;
   } catch (e) {
     console.warn("[OneSignal] requestPushPermission failed:", e);
@@ -354,6 +382,21 @@ export function whenOneSignalReady(timeoutMs: number): Promise<boolean> {
       clearTimeout(timer);
       resolve(ready);
     });
+  });
+}
+
+/**
+ * #4931 — called each time notifications go from off to allowed, wherever that
+ * was done: our question or the phone's own Settings (the SDK re-reads it when
+ * the app comes back to the front, and tells only of a change).
+ */
+export function onPushPermissionGranted(listener: () => void): void {
+  void _readyPromise.then(() => {
+    OneSignal!.Notifications.addEventListener?.("permissionChange", (granted: boolean) => {
+      if (granted === true) listener();
+    });
+  }).catch((e: unknown) => {
+    console.warn("[OneSignal] permission watch failed:", e);
   });
 }
 
@@ -455,8 +498,10 @@ const RESUBSCRIBE_PAUSE_MS = 1000;
 
 /**
  * One repair step. `relink` = login(userId) then optIn(); `resubscribe` =
- * optOut(), wait 1 s, optIn(), then login(userId). Returns false when the SDK
- * is not up or a call threw. Never throws.
+ * optOut(), wait 1 s, optIn(), then login(userId). Without the OS permission
+ * both only link the account: there is nothing to subscribe, and optIn() would
+ * raise the "Open Settings" pop-up (see optInIsSilent). Returns false when the
+ * SDK is not up or a call threw. Never throws.
  */
 export async function repairPushRegistration(
   userId: string,
@@ -473,9 +518,18 @@ export async function repairPushRegistration(
     switch (step) {
       case "relink":
         sdk.login(userId);
-        sdk.User.pushSubscription.optIn();
+        if (await optInIsSilent()) {
+          if (!isStillCurrent()) return false;
+          sdk.User.pushSubscription.optIn();
+        }
         break;
       case "resubscribe":
+        if (!(await optInIsSilent())) {
+          if (!isStillCurrent()) return false;
+          sdk.login(userId);
+          break;
+        }
+        if (!isStillCurrent()) return false;
         sdk.User.pushSubscription.optOut();
         await new Promise<void>((resolve) =>
           setTimeout(resolve, RESUBSCRIBE_PAUSE_MS),
@@ -489,7 +543,10 @@ export async function repairPushRegistration(
         return unreachable;
       }
     }
+    // A sign-out while the permission was read must stay signed out.
+    if (!isStillCurrent()) return false;
     _loginComplete = true;
+    _loginUserId = userId;
     return true;
   } catch (e) {
     console.warn("[OneSignal] repair step failed:", step, e);
@@ -527,6 +584,7 @@ export function logoutOneSignal(): void {
   }
   if (!_initialized) return;
   _loginComplete = false;
+  _loginUserId = null;
   try {
     OneSignal!.logout();
     if (__DEV__) console.log("[OneSignal] logged out");

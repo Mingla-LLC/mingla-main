@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Aviseringar",
-    "unread": "{{count}} unread",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Clear all",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Markera alla som lästa",
+    "more": "Mer"
   },
   "timeAgo": {
-    "justNow": "Just nu"
+    "justNow": "Just nu",
+    "m": "{{n}} min",
+    "h": "{{n}} tim",
+    "d": "{{n}} d",
+    "w": "{{n}} v"
   },
   "dateGroups": {
+    "needsYou": "Väntar på dig",
     "today": "Idag",
     "yesterday": "Igår",
     "thisWeek": "This Week",
@@ -20,21 +22,24 @@
     "accept": "Acceptera",
     "decline": "Avböj",
     "join": "Gå med",
-    "upgrade": "Upgrade",
-    "review": "Review",
-    "actionFailed": "Action failed. Tap to retry."
+    "failed": "Det gick inte igenom.",
+    "undo": "Ångra",
+    "remove": "Ta bort",
+    "clearRead": "Ta bort lästa",
+    "settings": "Aviseringsinställningar",
+    "fold": "Fäll ihop",
+    "unread": "Oläst"
   },
   "emptyState": {
-    "title": "You're all caught up",
-    "subtitle": "New activity will show up here."
+    "title": "Du har sett allt",
+    "subtitle": "Biljetter, planer och meddelanden hamnar här."
   },
   "errorState": {
-    "title": "Något gick fel",
-    "subtitle": "Couldn't load notifications.",
+    "title": "Dina aviseringar kunde inte läsas in",
     "tryAgain": "Try Again"
   },
   "offline": {
-    "banner": "You're offline — showing cached notifications"
+    "banner": "Du är offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "Den planen finns inte längre i din kalender",
     "visit_gone": "Det besöket finns inte längre i din kalender",
     "visit_reviewed": "Du har redan berättat om det besöket"
+  },
+  "removed": {
+    "one": "Borttagen",
+    "nothing": "Inga lästa att ta bort",
+    "failed": "Det gick inte att ta bort. Försök igen.",
+    "count_one": "{{count}} borttagen",
+    "count_other": "{{count}} borttagna"
+  },
+  "news": {
+    "title": "Från Mingla",
+    "line": "Tips och nyheter till senare",
+    "updates_one": "{{count}} nyhet",
+    "updates_other": "{{count}} nyheter"
+  },
+  "settled": {
+    "friend": "Du och {{name}} har kontakt",
+    "pair": "Du och {{name}} är ihopparade",
+    "plan": "Du gick med i {{name}}",
+    "declined": "Förfrågan avböjd"
+  },
+  "buttons": {
+    "viewTicket": "Visa biljett",
+    "viewOrder": "Visa order",
+    "viewPass": "Visa pass",
+    "viewBooking": "Visa bokning",
+    "viewSpot": "Visa din plats",
+    "viewMembership": "Visa medlemskap",
+    "viewEvent": "Visa evenemang",
+    "viewExperience": "Visa upplevelse",
+    "viewTrip": "Visa resa",
+    "viewProfile": "Visa profil",
+    "seeRequests": "Visa förfrågningar",
+    "openChat": "Öppna chatt",
+    "openPlan": "Öppna plan",
+    "openCalendar": "Öppna kalender",
+    "openGig": "Öppna uppdrag",
+    "viewEarnings": "Visa intäkter",
+    "openReply": "Öppna svar",
+    "openDiscover": "Öppna Upptäck",
+    "openLikes": "Öppna Gillar",
+    "viewHost": "Visa värd",
+    "payoutDetails": "Utbetalningsuppgifter",
+    "openCreators": "Öppna Creators",
+    "openLocals": "Öppna Locals",
+    "fillForm": "Fyll i",
+    "viewPurchases": "Visa köp",
+    "getHelp": "Få hjälp",
+    "viewPlace": "Visa plats",
+    "seeMore": "Visa mer",
+    "upgrade": "Upgrade",
+    "review": "Review"
   }
 }

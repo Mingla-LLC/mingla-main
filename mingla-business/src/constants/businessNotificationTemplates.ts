@@ -285,11 +285,10 @@ export const BUSINESS_NOTIFICATION_TEMPLATES: Record<
   },
   "business.dispute_opened": {
     type: "business.dispute_opened",
-    pushTitle: "Dispute opened",
-    pushBody: "A {amount} charge is disputed. Tap to review.",
-    inAppTitle: "A charge was disputed",
-    inAppBody:
-      "A buyer disputed a {amount} charge. Review it in Payments — you can respond before {evidenceDueBy}.",
+    pushTitle: "Payment disputed",
+    pushBody: "A buyer disputed a {amount} payment. Open it to see what happens next.",
+    inAppTitle: "Payment disputed",
+    inAppBody: "A buyer disputed a {amount} payment. Open it to see what happens next.",
     severity: "warning",
     family: "risk",
     icon: "shield",
@@ -325,12 +324,10 @@ export const BUSINESS_NOTIFICATION_TEMPLATES: Record<
   },
   "business.dispute_action_needed": {
     type: "business.dispute_action_needed",
-    pushTitle: "Evidence due soon",
-    pushBody:
-      "Submit evidence by {evidenceDueBy} to contest a {amount} dispute.",
-    inAppTitle: "Evidence needed to contest a dispute",
-    inAppBody:
-      "Submit your evidence by {evidenceDueBy} or the {amount} dispute is lost by default. Tap to respond.",
+    pushTitle: "Send us your dispute proof",
+    pushBody: "Send your proof for the {amount} payment before {evidenceDueBy}.",
+    inAppTitle: "Send us your dispute proof",
+    inAppBody: "Send your proof for the {amount} payment before {evidenceDueBy}.",
     severity: "blocking",
     family: "risk",
     icon: "flag",
@@ -854,6 +851,10 @@ const SERVER_WORDED_VISUALS: readonly (readonly [string, NotificationFamily, Ico
   ["business.venue_details_change_decision", "team", "edit"],
   ["business.site_", "team", "globe"],
   ["business.support_", "team", "phone"],
+  // #4931 — an alert the team built, the retired Community, and staff alerts.
+  ["business.custom_alert", "team", "flash"],
+  ["business.community_", "team", "inbox"],
+  ["admin.", "team", "shield"],
   ["business.mingla_update", "team", "sparkle"],
 ];
 

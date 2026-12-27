@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -26,14 +27,17 @@ import { useSupportTickets } from "../../hooks/useSupportTickets";
 import type { SupportTicket } from "../../services/supportService";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
+import { FitLine } from "../ui/FitHeader";
 import { Icon } from "../ui/Icon";
 import { Pill, type PillVariant } from "../ui/Pill";
+import { LARGE_TEXT, balancedProps, balancedStyle } from "../ui/balancedText";
 import { SupportNewRequestForm } from "./SupportNewRequestForm";
 import { formatTicketNumber, supportCopy, supportListStatusKey } from "./supportRequestModel";
 
 // #4677 round 2: the label follows who spoke last (as the thread's banner
-// does); there is no "Waiting on you".
-function statusPill(ticket: Pick<SupportTicket, "status" | "last_sender_kind">): { variant: PillVariant; label: string } {
+// does); there is no "Waiting on you". #4931: a payment dispute says the line
+// in its chat, and one that asks for proof is marked as something to do.
+function statusPill(ticket: SupportTicket): { variant: PillVariant; label: string } {
   const key = supportListStatusKey(ticket);
   switch (key) {
     case "status.closed":
@@ -42,8 +46,14 @@ function statusPill(ticket: Pick<SupportTicket, "status" | "last_sender_kind">):
       return { variant: "info", label: supportCopy(key) };
     case "status.mingla_replied":
       return { variant: "info", label: supportCopy(key) };
-    default:
+    case "status.open":
       return { variant: "live", label: supportCopy(key) };
+    case "thread.banner_send_proof":
+    case "thread.banner_send_proof_again":
+    case "thread.banner_send_more_proof":
+      return { variant: "warn", label: supportCopy(key) };
+    default:
+      return { variant: "info", label: supportCopy(key) };
   }
 }
 
@@ -99,7 +109,7 @@ export const SupportOnlineBanner: React.FC = () => {
       testID="support-online-banner"
     >
       <View style={[styles.bannerDot, online ? styles.bannerDotOnline : styles.bannerDotAway]} />
-      <Text style={styles.bannerText}>{line}</Text>
+      <Text {...balancedProps} style={[styles.bannerText, balancedStyle]}>{line}</Text>
     </View>
   );
 };
@@ -115,6 +125,7 @@ export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
   const { data: tickets, isLoading, isError, refetch } = useSupportTickets();
   const { isWideDesktop: wideLayout } = useResponsiveLayout();
   const isWideDesktop = wideLayout && !singleColumn;
+  const largeText = useWindowDimensions().fontScale >= LARGE_TEXT;
   const [composing, setComposing] = useState(startNew);
 
   useEffect(() => {
@@ -203,9 +214,21 @@ export const SupportTabPanel: React.FC<SupportTabPanelProps> = ({
                     style={({ pressed }) => [pressed && styles.rowPressed]}
                   >
                     <GlassCard variant="elevated" radius="md" padding={space[4]}>
-                      <View style={styles.rowTop}><Text style={styles.rowSubject} numberOfLines={1}>{ticket.subject}</Text><Pill variant={pill.variant}>{pill.label}</Pill></View>
+                      {/* The chip sits beside the subject while both fit, and under it when they do not. */}
+                      <View style={[styles.rowTop, largeText && styles.rowTopLarge]}>
+                        {largeText ? (
+                          <FitLine text={ticket.subject} textStyle={styles.rowSubject} />
+                        ) : (
+                          <Text {...balancedProps} style={[styles.rowSubject, styles.rowSubjectBeside, balancedStyle]}>{ticket.subject}</Text>
+                        )}
+                        <Pill variant={pill.variant} wrap>{pill.label}</Pill>
+                      </View>
                       <View style={styles.rowBottom}>
-                        <Text style={styles.rowMeta} numberOfLines={1}>{rowMeta(ticket)}</Text>
+                        {largeText ? (
+                          <View style={styles.rowMetaBox}><FitLine text={rowMeta(ticket)} textStyle={styles.rowMeta} /></View>
+                        ) : (
+                          <Text {...balancedProps} style={[styles.rowMeta, styles.rowMetaBox, balancedStyle]}>{rowMeta(ticket)}</Text>
+                        )}
                         <Icon name="chevR" size={16} color={color.text3} />
                       </View>
                     </GlassCard>
@@ -302,12 +325,19 @@ const styles = StyleSheet.create({
   },
   rowTop: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space[2],
   },
+  // A fitted line needs a width that does not follow its own text.
+  rowTopLarge: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" },
+  rowSubjectBeside: {
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: "100%",
+  },
   rowSubject: {
-    flex: 1,
     fontSize: 15,
     fontWeight: "600",
     color: color.text1,
@@ -316,6 +346,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: space[2],
     marginTop: space[2],
   },
   listNote: {
@@ -324,8 +355,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingTop: space[1],
   },
+  rowMetaBox: { flex: 1, minWidth: 0 },
   rowMeta: {
-    flex: 1,
     fontSize: 12,
     color: color.text3,
   },

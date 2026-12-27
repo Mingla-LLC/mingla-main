@@ -108,6 +108,9 @@ export async function repairPushRegistration(
   return false;
 }
 
+/** No push on web: never called. Matches native `onPushPermissionGranted`. */
+export function onPushPermissionGranted(_listener: () => void): void {}
+
 /** No SDK on web: nothing to cancel; returns a no-op cleanup. */
 export function onOneSignalLogout(_listener: () => void): () => void {
   return (): void => {};

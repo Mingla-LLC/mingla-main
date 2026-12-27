@@ -39,7 +39,6 @@ import {
   // #4383: the Communications group.
   RadioTower,
   Send,
-  BellRing,
   BookOpen,
   Mail,
   Newspaper,
@@ -133,7 +132,6 @@ const ICON_MAP = {
   // #4383: the Communications group.
   RadioTower,
   Send,
-  BellRing,
   BookOpen,
   Mail,
   Newspaper,

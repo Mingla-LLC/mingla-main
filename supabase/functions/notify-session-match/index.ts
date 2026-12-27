@@ -2,7 +2,7 @@
 // Called by the mobile client after the rpc_record_swipe_and_check_match RPC returns matched=true.
 //
 // ORCH-0558 changes:
-//   - Emits match_telemetry_events per-participant around dispatch (delivered / failed).
+//   - Emits match_telemetry_events per-participant around dispatch (delivered / waiting / failed).
 //   - NOTE: The in-app notifications DB row is ALREADY inserted by notify-dispatch
 //     BEFORE it attempts push delivery (see notify-dispatch/index.ts lines 187-208).
 //     So the I-MATCH-NOTIFICATION-FAILS-OPEN invariant is already structurally
@@ -16,6 +16,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -97,8 +98,7 @@ serve(async (req: Request) => {
       namesStr = names[0] || "Someone";
     }
 
-    const title = "It's a match! 🎉";
-    const body = `There's been a match: ${namesStr} liked ${cardTitle || "a spot"}`;
+    const said = say("board_card_matched", "all", { names: namesStr, place: cardTitle || "a spot" });
 
     const { data: sessionData } = await adminClient
       .from("collaboration_sessions")
@@ -125,8 +125,7 @@ serve(async (req: Request) => {
               body: {
                 userId: p.user_id,
                 type: "board_card_matched",
-                title,
-                body,
+                ...said,
                 data: {
                   deepLink: `mingla://session/${sessionId}`,
                   sessionId,
@@ -175,15 +174,21 @@ serve(async (req: Request) => {
         | { success?: boolean; pushSent?: boolean; notificationId?: string | null; reason?: string }
         | null;
       const inAppSucceeded = !!dispatchData?.notificationId;
+      // #4931: alert settings could not be read, so this one comes from the queue.
+      const waits = dispatchData?.reason === "queued";
       const pushSucceeded = !!dispatchData?.pushSent;
       const reason = inAppSucceeded
         ? pushSucceeded
           ? "in_app_and_push"
           : `in_app_only:${dispatchData?.reason ?? "no_push"}`
+        : waits
+        ? "alert_settings_unavailable"
         : `dispatch_reported:${dispatchData?.reason ?? "unknown"}`;
       return {
         event_type: inAppSucceeded
           ? "collab_match_notification_delivered"
+          : waits
+          ? "collab_match_notification_waiting"
           : "collab_match_notification_failed",
         session_id: sessionId,
         experience_id: experienceId,
@@ -209,12 +214,14 @@ serve(async (req: Request) => {
       const d = r.data as { notificationId?: string | null } | null;
       return r.ok && !!d?.notificationId;
     }).length;
+    const waitingCount = telemetryRows.filter((row) => row.event_type === "collab_match_notification_waiting").length;
 
     return jsonResponse({
       success: true,
       participants: participants.length,
       delivered: deliveredCount,
-      message: body,
+      waiting: waitingCount,
+      message: said.body,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

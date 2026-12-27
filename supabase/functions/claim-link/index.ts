@@ -35,6 +35,7 @@ export {
   generateContactCode,
 } from "../_shared/contactCode.ts";
 import { isLocalSupabaseUrl } from "../_shared/localSupabaseUrl.ts";
+import { say } from "../_shared/push/words.ts";
 
 const CODE = /^[0-9A-Za-z]{10}$/;
 const UUID =
@@ -884,12 +885,10 @@ function productionDeps(): ClaimLinkDeps {
         body: {
           userId: input.inviterUserId,
           type: "rsvp_guest_released",
-          title: "Your guest's spot is free",
-          body: `The number ending ${
-            input.phoneLast4 ?? "...."
-          } said it isn't them${
-            input.eventTitle ? ` for ${input.eventTitle}` : ""
-          }. We won't text it again.`,
+          ...say("rsvp_guest_released", "not_them", {
+            "last four": input.phoneLast4 ?? "....",
+            "for event": input.eventTitle ? `for ${input.eventTitle}` : "",
+          }),
           data: { eventId: input.eventId },
           relatedId: input.eventId,
           relatedType: "event",

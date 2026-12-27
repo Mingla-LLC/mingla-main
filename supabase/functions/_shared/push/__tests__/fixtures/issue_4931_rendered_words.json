@@ -1,0 +1,3296 @@
+[
+ {
+  "kind": "business.community_roadmap_updated",
+  "payload": {},
+  "title": "Mingla roadmap updated",
+  "body": "See what’s new in Now, Next and Later.",
+  "email": {
+   "subject": "Mingla roadmap updated",
+   "body": "See what’s new in Now, Next and Later."
+  },
+  "sms": "Mingla: See what’s new in Now, Next and Later."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "audience": "brand",
+   "update_kind": "opened",
+   "status": "in_progress",
+   "subject": "Payout question"
+  },
+  "title": "Support case opened",
+  "body": "Mingla Support opened and took ownership of a case for your brand.",
+  "email": {
+   "subject": "Mingla Support opened and took ownership of a case for your brand",
+   "body": "Mingla Support opened and took ownership of a case for your brand.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: Mingla Support opened and took ownership of a case for your brand."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "audience": "brand",
+   "update_kind": "owned",
+   "status": "in_progress",
+   "subject": "Payout question"
+  },
+  "title": "Support case updated",
+  "body": "Mingla Support has taken ownership of your brand’s case.",
+  "email": {
+   "subject": "Your Mingla support case was updated",
+   "body": "Mingla Support has taken ownership of your brand’s case.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: Mingla Support has taken ownership of your brand’s case."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "audience": "brand",
+   "update_kind": "status",
+   "status": "in_progress",
+   "subject": "Payout question"
+  },
+  "title": "Support case updated",
+  "body": "Your brand’s support case is now in progress.",
+  "email": {
+   "subject": "Your Mingla support case was updated",
+   "body": "Your brand’s support case is now in progress.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: Your brand’s support case is now in progress."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "audience": "brand",
+   "update_kind": "next_update",
+   "status": "in_progress",
+   "subject": "Payout question"
+  },
+  "title": "Support case updated",
+  "body": "The next-update promise on your brand’s support case changed.",
+  "email": {
+   "subject": "Your Mingla support case was updated",
+   "body": "The next-update promise on your brand’s support case changed.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: The next-update promise on your brand’s support case changed."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "audience": "brand",
+   "update_kind": "else",
+   "status": "in_progress",
+   "subject": "Payout question"
+  },
+  "title": "Support case updated",
+  "body": "Mingla Support opened and took ownership of a case for your brand.",
+  "email": {
+   "subject": "Your Mingla support case was updated",
+   "body": "Mingla Support opened and took ownership of a case for your brand.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: Mingla Support opened and took ownership of a case for your brand."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "audience": "brand",
+   "update_kind": "status",
+   "subject": "Payout question"
+  },
+  "title": "Support case updated",
+  "body": "Your brand’s support case is now updated.",
+  "email": {
+   "subject": "Your Mingla support case was updated",
+   "body": "Your brand’s support case is now updated.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: Your brand’s support case is now updated."
+ },
+ {
+  "kind": "business.support_new_ticket",
+  "payload": {
+   "subject": "Payout question"
+  },
+  "title": "New support request",
+  "body": "A new support ticket needs attention.",
+  "email": {
+   "subject": "New Mingla support ticket",
+   "body": "A new support ticket needs attention.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: A new support ticket needs attention."
+ },
+ {
+  "kind": "business.support_ticket_reply",
+  "payload": {
+   "handed_off": true,
+   "subject": "Payout question"
+  },
+  "title": "Support chat handed to you",
+  "body": "Payout question",
+  "email": {
+   "subject": "A Mingla support chat was handed to you",
+   "body": "A support chat was handed to you.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: A support chat was handed to you."
+ },
+ {
+  "kind": "business.support_ticket_reply",
+  "payload": {
+   "handed_off": true
+  },
+  "title": "Support chat handed to you",
+  "body": "A support chat is now yours.",
+  "email": {
+   "subject": "A Mingla support chat was handed to you",
+   "body": "A support chat was handed to you."
+  },
+  "sms": "Mingla: A support chat was handed to you."
+ },
+ {
+  "kind": "business.support_ticket_reply",
+  "payload": {
+   "subject": "Payout question"
+  },
+  "title": "Support reply",
+  "body": "New message on: Payout question",
+  "email": {
+   "subject": "A Host replied on a Mingla support ticket",
+   "body": "A Host replied on a support ticket.\n\nSubject: Payout question"
+  },
+  "sms": "Mingla: A Host replied on a support ticket."
+ },
+ {
+  "kind": "business.support_ticket_reply",
+  "payload": {},
+  "title": "Support reply",
+  "body": "A Host replied on a support ticket.",
+  "email": {
+   "subject": "A Host replied on a Mingla support ticket",
+   "body": "A Host replied on a support ticket."
+  },
+  "sms": "Mingla: A Host replied on a support ticket."
+ },
+ {
+  "kind": "admin.product_signal_new",
+  "payload": {
+   "title": "Guests can't find the pass"
+  },
+  "title": "New product signal",
+  "body": "Guests can't find the pass",
+  "email": {
+   "subject": "New Mingla product signal",
+   "body": "A new product signal needs review.\n\nSignal: Guests can't find the pass"
+  },
+  "sms": "Mingla: A new product signal needs review."
+ },
+ {
+  "kind": "admin.product_signal_new",
+  "payload": {},
+  "title": "New product signal",
+  "body": "A new product signal needs review.",
+  "email": {
+   "subject": "New Mingla product signal",
+   "body": "A new product signal needs review."
+  },
+  "sms": "Mingla: A new product signal needs review."
+ },
+ {
+  "kind": "stay_request_received",
+  "payload": {},
+  "title": "Stay reservation update",
+  "body": "A Stay reservation needs your attention.",
+  "email": {
+   "subject": "Stay reservation update",
+   "body": "A Stay reservation needs your attention."
+  },
+  "sms": "Mingla: A Stay reservation needs your attention."
+ },
+ {
+  "kind": "stay_request_received",
+  "payload": {
+   "body": "Ada asked for 2 nights."
+  },
+  "title": "Stay reservation update",
+  "body": "Ada asked for 2 nights.",
+  "email": {
+   "subject": "Stay reservation update",
+   "body": "Ada asked for 2 nights."
+  },
+  "sms": "Mingla: Ada asked for 2 nights."
+ },
+ {
+  "kind": "stay_request_action_needed",
+  "payload": {},
+  "title": "Stay reservation update",
+  "body": "A Stay reservation needs your attention.",
+  "email": {
+   "subject": "Stay reservation update",
+   "body": "A Stay reservation needs your attention."
+  },
+  "sms": "Mingla: A Stay reservation needs your attention."
+ },
+ {
+  "kind": "stay_request_action_needed",
+  "payload": {
+   "body": "Ada asked for 2 nights."
+  },
+  "title": "Stay reservation update",
+  "body": "Ada asked for 2 nights.",
+  "email": {
+   "subject": "Stay reservation update",
+   "body": "Ada asked for 2 nights."
+  },
+  "sms": "Mingla: Ada asked for 2 nights."
+ },
+ {
+  "kind": "stay_reconciliation_attention",
+  "payload": {},
+  "title": "Stay reservation update",
+  "body": "A Stay reservation needs your attention.",
+  "email": {
+   "subject": "Stay reservation update",
+   "body": "A Stay reservation needs your attention."
+  },
+  "sms": "Mingla: A Stay reservation needs your attention."
+ },
+ {
+  "kind": "stay_reconciliation_attention",
+  "payload": {
+   "body": "Ada asked for 2 nights."
+  },
+  "title": "Stay reservation update",
+  "body": "Ada asked for 2 nights.",
+  "email": {
+   "subject": "Stay reservation update",
+   "body": "Ada asked for 2 nights."
+  },
+  "sms": "Mingla: Ada asked for 2 nights."
+ },
+ {
+  "kind": "stay_reservation_reminder",
+  "payload": {},
+  "title": "Your Stay is coming up",
+  "body": "Your Mingla Stay reservation is coming up.",
+  "email": {
+   "subject": "Your Mingla Stay reminder",
+   "body": "Your Mingla Stay reservation is coming up."
+  },
+  "sms": "Mingla: Your Mingla Stay reservation is coming up."
+ },
+ {
+  "kind": "stay_reservation_reminder",
+  "payload": {
+   "body": "Ada asked for 2 nights."
+  },
+  "title": "Your Stay is coming up",
+  "body": "Ada asked for 2 nights.",
+  "email": {
+   "subject": "Your Mingla Stay reminder",
+   "body": "Ada asked for 2 nights."
+  },
+  "sms": "Mingla: Ada asked for 2 nights."
+ },
+ {
+  "kind": "stay_payment_required",
+  "payload": {},
+  "title": "Your Stay is ready for payment",
+  "body": "Your Stay request was approved. Complete payment to confirm.",
+  "email": {
+   "subject": "Complete your Mingla Stay reservation",
+   "body": "Your Stay request was approved. Complete payment to confirm."
+  },
+  "sms": "Mingla: Your Stay request was approved. Complete payment to confirm."
+ },
+ {
+  "kind": "stay_payment_required",
+  "payload": {
+   "payment_deadline": "Fri 25 Dec, 6:00 PM"
+  },
+  "title": "Your Stay is ready for payment",
+  "body": "Your Stay request was approved. Complete payment by Fri 25 Dec, 6:00 PM.",
+  "email": {
+   "subject": "Complete your Mingla Stay reservation",
+   "body": "Your Stay request was approved. Complete payment by Fri 25 Dec, 6:00 PM."
+  },
+  "sms": "Mingla: Your Stay request was approved. Complete payment by Fri 25 Dec, 6:00 PM."
+ },
+ {
+  "kind": "stay_request_declined",
+  "payload": {},
+  "title": "Stay request declined",
+  "body": "The property declined your Stay reservation request.",
+  "email": {
+   "subject": "Your Mingla Stay request",
+   "body": "The property declined your Stay reservation request."
+  },
+  "sms": "Mingla: The property declined your Stay reservation request."
+ },
+ {
+  "kind": "stay_reservation_confirmed",
+  "payload": {},
+  "title": "Stay confirmed",
+  "body": "Your selected Rooms and Places are confirmed.",
+  "email": {
+   "subject": "Your Mingla Stay is confirmed",
+   "body": "Your selected Rooms and Places are confirmed."
+  },
+  "sms": "Mingla: Your selected Rooms and Places are confirmed."
+ },
+ {
+  "kind": "stay_reservation_cancelled",
+  "payload": {},
+  "title": "Stay reservation cancelled",
+  "body": "Your selected Rooms and Places were cancelled.",
+  "email": {
+   "subject": "Your Mingla Stay cancellation",
+   "body": "Your selected Rooms and Places were cancelled."
+  },
+  "sms": "Mingla: Your selected Rooms and Places were cancelled."
+ },
+ {
+  "kind": "stay_refund_state",
+  "payload": {
+   "amount_cents": 2500000,
+   "currency": "NGN"
+  },
+  "title": "Stay refund update",
+  "body": "Your NGN 25,000.00 Stay refund has been issued.",
+  "email": {
+   "subject": "Your Mingla Stay refund",
+   "body": "Your NGN 25,000.00 Stay refund has been issued."
+  },
+  "sms": "Mingla: Your NGN 25,000.00 Stay refund has been issued."
+ },
+ {
+  "kind": "stay_refund_state",
+  "payload": {},
+  "title": "Stay refund update",
+  "body": "Your Stay refund status was updated.",
+  "email": {
+   "subject": "Your Mingla Stay refund",
+   "body": "Your Stay refund status was updated."
+  },
+  "sms": "Mingla: Your Stay refund status was updated."
+ },
+ {
+  "kind": "buyer_reservation_changed",
+  "payload": {
+   "message_link_display": "usemingla.com/x",
+   "message_link_url": "https://usemingla.com/x",
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "venue_name": "Lantern Room",
+   "party_size": 4
+  },
+  "title": "Booking changed: Lantern Room",
+  "body": "Now Sat 26 Dec, 7:30 PM, 4 people.",
+  "email": {
+   "subject": "Changed: Lantern Room, now Sat 26 Dec at 7:30 PM",
+   "body": "Booking changed.\n\nYour booking in the app is already updated."
+  },
+  "sms": "Mingla: Lantern Room booking changed: Sat 26 Dec 7:30 PM, 4 people. Get your booking using this number: usemingla.com/x"
+ },
+ {
+  "kind": "buyer_reservation_changed",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4
+  },
+  "title": "Reservation updated",
+  "body": "Lantern Room Ltd: now Dec 26 6:30 PM, party of 4.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation changed",
+   "body": "Your reservation at Lantern Room Ltd has been updated.\n\nIt's now Dec 26 at 6:30 PM, party of 4.\n\nSee the details in the Mingla app."
+  },
+  "sms": "Lantern Room Ltd: Your reservation changed - now Dec 26 6:30 PM, party of 4."
+ },
+ {
+  "kind": "buyer_reservation_changed",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4,
+   "lead_bucket": "2h"
+  },
+  "title": "Reservation updated",
+  "body": "Lantern Room Ltd: now Dec 26 6:30 PM, party of 4.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation changed",
+   "body": "Your reservation at Lantern Room Ltd has been updated.\n\nIt's now Dec 26 at 6:30 PM, party of 4.\n\nSee the details in the Mingla app."
+  },
+  "sms": "Lantern Room Ltd: Your reservation changed - now Dec 26 6:30 PM, party of 4."
+ },
+ {
+  "kind": "buyer_reservation_confirmed",
+  "payload": {
+   "message_link_display": "usemingla.com/x",
+   "message_link_url": "https://usemingla.com/x",
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "venue_name": "Lantern Room",
+   "party_size": 4
+  },
+  "title": "Booked: Lantern Room",
+  "body": "Sat 26 Dec, 7:30 PM, 4 people.",
+  "email": {
+   "subject": "Booked: Lantern Room, Sat 26 Dec at 7:30 PM",
+   "body": "You're booked.\n\nYour booking is waiting in the Mingla app."
+  },
+  "sms": "Mingla: Booked: Lantern Room, Sat 26 Dec 7:30 PM, 4 people. Get your booking using this number: usemingla.com/x"
+ },
+ {
+  "kind": "buyer_reservation_confirmed",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4
+  },
+  "title": "Reservation confirmed",
+  "body": "Lantern Room Ltd: Dec 26 6:30 PM, party of 4.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation is confirmed",
+   "body": "Your table for 4 is confirmed at Lantern Room Ltd on Dec 26 at 6:30 PM.\n\nSee you there!"
+  },
+  "sms": "Lantern Room Ltd: Table for 4 confirmed Dec 26 6:30 PM."
+ },
+ {
+  "kind": "buyer_reservation_confirmed",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4,
+   "lead_bucket": "2h"
+  },
+  "title": "Reservation confirmed",
+  "body": "Lantern Room Ltd: Dec 26 6:30 PM, party of 4.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation is confirmed",
+   "body": "Your table for 4 is confirmed at Lantern Room Ltd on Dec 26 at 6:30 PM.\n\nSee you there!"
+  },
+  "sms": "Lantern Room Ltd: Table for 4 confirmed Dec 26 6:30 PM."
+ },
+ {
+  "kind": "buyer_reservation_cancelled",
+  "payload": {
+   "message_link_display": "usemingla.com/x",
+   "message_link_url": "https://usemingla.com/x",
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "venue_name": "Lantern Room",
+   "party_size": 4
+  },
+  "title": "Reservation cancelled",
+  "body": "Lantern Room Ltd: your Dec 26 reservation was cancelled.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation was cancelled",
+   "body": "Your reservation at Lantern Room Ltd for Dec 26 was cancelled.\n\nQuestions? Contact the venue."
+  },
+  "sms": "Lantern Room Ltd: Your reservation for Dec 26 was cancelled. Questions? Contact the venue."
+ },
+ {
+  "kind": "buyer_reservation_cancelled",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4
+  },
+  "title": "Reservation cancelled",
+  "body": "Lantern Room Ltd: your Dec 26 reservation was cancelled.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation was cancelled",
+   "body": "Your reservation at Lantern Room Ltd for Dec 26 was cancelled.\n\nQuestions? Contact the venue."
+  },
+  "sms": "Lantern Room Ltd: Your reservation for Dec 26 was cancelled. Questions? Contact the venue."
+ },
+ {
+  "kind": "buyer_reservation_cancelled",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4,
+   "lead_bucket": "2h"
+  },
+  "title": "Reservation cancelled",
+  "body": "Lantern Room Ltd: your Dec 26 reservation was cancelled.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation was cancelled",
+   "body": "Your reservation at Lantern Room Ltd for Dec 26 was cancelled.\n\nQuestions? Contact the venue."
+  },
+  "sms": "Lantern Room Ltd: Your reservation for Dec 26 was cancelled. Questions? Contact the venue."
+ },
+ {
+  "kind": "buyer_reservation_reminder",
+  "payload": {
+   "message_link_display": "usemingla.com/x",
+   "message_link_url": "https://usemingla.com/x",
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "venue_name": "Lantern Room",
+   "party_size": 4
+  },
+  "title": "Sat 26 Dec, 7:30 PM · Lantern Room",
+  "body": "4 people. Tap for your booking.",
+  "email": {
+   "subject": "Sat 26 Dec: Lantern Room at 7:30 PM",
+   "body": "See you sat 26 dec.\n\nYour booking is waiting in the Mingla app."
+  },
+  "sms": "Mingla: Lantern Room Sat 26 Dec, 7:30 PM, 4 people. Get your booking using this number: usemingla.com/x"
+ },
+ {
+  "kind": "buyer_reservation_reminder",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4
+  },
+  "title": "Reservation tomorrow",
+  "body": "Lantern Room Ltd: 6:30 PM, party of 4.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation is tomorrow",
+   "body": "Reminder - your reservation at Lantern Room Ltd is tomorrow at 6:30 PM, party of 4.\n\nSee you there!"
+  },
+  "sms": "Lantern Room Ltd: Reminder - your reservation is tomorrow at 6:30 PM, party of 4."
+ },
+ {
+  "kind": "buyer_reservation_reminder",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room Ltd",
+   "party_size": 4,
+   "lead_bucket": "2h"
+  },
+  "title": "Reservation soon",
+  "body": "Lantern Room Ltd: in 2h at 6:30 PM, party of 4.",
+  "email": {
+   "subject": "Your Lantern Room Ltd reservation is in 2 hours",
+   "body": "Your reservation at Lantern Room Ltd is in 2 hours at 6:30 PM, party of 4.\n\nSee you soon!"
+  },
+  "sms": "Lantern Room Ltd: Your reservation is in 2 hours at 6:30 PM, party of 4."
+ },
+ {
+  "kind": "buyer_reservation_cancelled",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Lantern Room",
+   "party_size": 4,
+   "cancelled_by": "venue",
+   "refund_amount_cents": 2500000,
+   "refund_currency": "NGN"
+  },
+  "title": "Reservation cancelled",
+  "body": "The venue cancelled your reservation. Your ₦25,000.00 refund is on its way.",
+  "email": {
+   "subject": "Your Lantern Room reservation was cancelled",
+   "body": "The venue cancelled your reservation. Your ₦25,000.00 refund is on its way.\n\nReservation: Lantern Room, Dec 26."
+  },
+  "sms": "Lantern Room: The venue cancelled your reservation. Your NGN 25,000.00 refund is on its way."
+ },
+ {
+  "kind": "buyer_meeting_point_sent",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "revision": 1
+  },
+  "title": "Meeting point from Harmattan Club",
+  "body": "For Rooftop Sundown on Sat 26 Dec. Tap to see it.",
+  "email": {
+   "subject": "Your meeting point for Rooftop Sundown",
+   "body": "Harmattan Club sent the meeting point for Rooftop Sundown on Sat 26 Dec at 7:30 PM.\n\nIt is also in your booking in the Mingla app."
+  },
+  "sms": "Harmattan Club sent the meeting point for Rooftop Sundown on Sat 26 Dec: usemingla.com/download"
+ },
+ {
+  "kind": "buyer_meeting_point_sent",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "revision": 1
+  },
+  "title": "Meeting point from Harmattan Club",
+  "body": "For Rooftop Sundown. Tap to see it.",
+  "email": {
+   "subject": "Your meeting point for Rooftop Sundown",
+   "body": "Harmattan Club sent the meeting point for Rooftop Sundown.\n\nIt is also in your booking in the Mingla app."
+  },
+  "sms": "Harmattan Club sent the meeting point for Rooftop Sundown: usemingla.com/download"
+ },
+ {
+  "kind": "buyer_meeting_point_sent",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "revision": 2
+  },
+  "title": "Meeting point updated by Harmattan Club",
+  "body": "For Rooftop Sundown on Sat 26 Dec. Tap to see it.",
+  "email": {
+   "subject": "Your meeting point for Rooftop Sundown has changed",
+   "body": "Harmattan Club updated the meeting point for Rooftop Sundown on Sat 26 Dec at 7:30 PM.\n\nIt is also in your booking in the Mingla app."
+  },
+  "sms": "Harmattan Club updated the meeting point for Rooftop Sundown on Sat 26 Dec: usemingla.com/download"
+ },
+ {
+  "kind": "buyer_event_reminder",
+  "payload": {
+   "message_link_display": "usemingla.com/x",
+   "message_link_url": "https://usemingla.com/x",
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "lead_bucket": "2h",
+   "kind": "trip"
+  },
+  "title": "Sat 26 Dec, 7:30 PM · Rooftop Sundown",
+  "body": "Tap for your booking.",
+  "email": {
+   "subject": "Sat 26 Dec: Rooftop Sundown at 7:30 PM",
+   "body": "See you sat 26 dec.\n\nYour booking is waiting in the Mingla app."
+  },
+  "sms": "Mingla: Rooftop Sundown starts Sat 26 Dec 7:30 PM. Get your booking using this number: usemingla.com/x"
+ },
+ {
+  "kind": "buyer_event_reminder",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "lead_bucket": "2h"
+  },
+  "title": "Starting soon: Rooftop Sundown",
+  "body": "Harmattan Club: starts in 2h at 6:30 PM.",
+  "email": {
+   "subject": "Rooftop Sundown starts in 2 hours",
+   "body": "Rooftop Sundown starts in 2 hours at 6:30 PM.\n\nSee you soon! Details are in the Mingla app."
+  },
+  "sms": "Harmattan Club: Rooftop Sundown starts in 2 hours at 6:30 PM. See you soon!"
+ },
+ {
+  "kind": "buyer_event_reminder",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "date_title": "Opening night",
+   "date_location": "Lantern Room",
+   "lead_bucket": "2h"
+  },
+  "title": "Starting soon: Opening night",
+  "body": "Harmattan Club: starts in 2h at 6:30 PM — Lantern Room.",
+  "email": {
+   "subject": "Opening night starts in 2 hours",
+   "body": "Opening night starts in 2 hours at 6:30 PM — Lantern Room.\n\nSee you soon! Details are in the Mingla app."
+  },
+  "sms": "Harmattan Club: Opening night starts in 2 hours at 6:30 PM — Lantern Room. See you soon!"
+ },
+ {
+  "kind": "buyer_event_reminder",
+  "payload": {
+   "message_link_display": "usemingla.com/x",
+   "message_link_url": "https://usemingla.com/x",
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "lead_bucket": "24h",
+   "kind": "event"
+  },
+  "title": "Sat 26 Dec, 7:30 PM · Rooftop Sundown",
+  "body": "Tap for your ticket.",
+  "email": {
+   "subject": "Sat 26 Dec: Rooftop Sundown at 7:30 PM",
+   "body": "See you sat 26 dec.\n\nYour ticket is waiting in the Mingla app."
+  },
+  "sms": "Mingla: Rooftop Sundown is on Sat 26 Dec, 7:30 PM. Get your ticket using this number: usemingla.com/x"
+ },
+ {
+  "kind": "buyer_event_reminder",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "lead_bucket": "24h"
+  },
+  "title": "Tomorrow: Rooftop Sundown",
+  "body": "Harmattan Club: starts 6:30 PM. See you there!",
+  "email": {
+   "subject": "Rooftop Sundown is tomorrow",
+   "body": "Rooftop Sundown is tomorrow at 6:30 PM.\n\nSee you there! Details are in the Mingla app."
+  },
+  "sms": "Harmattan Club: Rooftop Sundown is tomorrow at 6:30 PM. See you there!"
+ },
+ {
+  "kind": "buyer_event_reminder",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "date_title": "Opening night",
+   "date_location": "Lantern Room",
+   "lead_bucket": "24h"
+  },
+  "title": "Tomorrow: Opening night",
+  "body": "Harmattan Club: starts 6:30 PM — Lantern Room. See you there!",
+  "email": {
+   "subject": "Opening night is tomorrow",
+   "body": "Opening night is tomorrow at 6:30 PM — Lantern Room.\n\nSee you there! Details are in the Mingla app."
+  },
+  "sms": "Harmattan Club: Opening night is tomorrow at 6:30 PM — Lantern Room. See you there!"
+ },
+ {
+  "kind": "buyer_purchase_confirmation",
+  "payload": {
+   "reserved_for": "2026-12-26T18:30:00Z",
+   "timezone": "Africa/Lagos",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "You're in for Rooftop Sundown",
+  "body": "Harmattan Club: Dec 26 at 6:30 PM - your tickets are in the Mingla app.",
+  "email": {
+   "subject": "Your Harmattan Club tickets for Rooftop Sundown",
+   "body": "You're confirmed for Rooftop Sundown. Your ticket and calendar invite are attached, and everything lives in the Mingla app."
+  },
+  "sms": "Harmattan Club: You're in for Rooftop Sundown on Dec 26. Tickets in the Mingla app."
+ },
+ {
+  "kind": "buyer_refund_issued",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "amount_cents": 2500000,
+   "currency": "NGN"
+  },
+  "title": "Refund issued",
+  "body": "Harmattan Club: NGN 25,000.00 refunded, 5-10 days to appear.",
+  "email": {
+   "subject": "Your Harmattan Club refund has been issued",
+   "body": "Your refund of NGN 25,000.00 from Harmattan Club has been issued.\n\nIt should appear on your statement in 5-10 days."
+  },
+  "sms": "Harmattan Club: Your refund of NGN 25,000.00 has been issued and should appear in 5-10 days."
+ },
+ {
+  "kind": "buyer_refund_failed",
+  "payload": {
+   "amount_cents": 2500000,
+   "currency": "NGN"
+  },
+  "title": "Refund needs attention",
+  "body": "Your refund of NGN 25,000.00 did not complete. We’re working to resolve it.",
+  "email": {
+   "subject": "Refund needs attention",
+   "body": "Your refund of NGN 25,000.00 did not complete. We’re working to resolve it."
+  },
+  "sms": "Your refund of NGN 25,000.00 did not complete. We’re working to resolve it."
+ },
+ {
+  "kind": "buyer_refund_failed",
+  "payload": {
+   "amount_cents": 2500000,
+   "currency": "NGN",
+   "cancelled": true
+  },
+  "title": "Refund needs attention",
+  "body": "Your refund of NGN 25,000.00 did not complete. We’re working to resolve it. Your cancellation remains in place.",
+  "email": {
+   "subject": "Refund needs attention",
+   "body": "Your refund of NGN 25,000.00 did not complete. We’re working to resolve it. Your cancellation remains in place."
+  },
+  "sms": "Your refund of NGN 25,000.00 did not complete. We’re working to resolve it. Your cancellation remains in place."
+ },
+ {
+  "kind": "buyer_order_cancelled",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Order cancelled",
+  "body": "Harmattan Club: your Rooftop Sundown order was cancelled; payment refunded.",
+  "email": {
+   "subject": "Your Harmattan Club order was cancelled",
+   "body": "Your order for Rooftop Sundown at Harmattan Club was cancelled.\n\nAny payment will be refunded."
+  },
+  "sms": "Harmattan Club: Your order for Rooftop Sundown was cancelled. Any payment will be refunded."
+ },
+ {
+  "kind": "buyer_contribution_receipt",
+  "payload": {
+   "amount_cents": 2500000,
+   "currency": "NGN",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Gift received 💛",
+  "body": "Your NGN 25,000.00 gift to Rooftop Sundown is in — thank you!",
+  "email": {
+   "subject": "Thanks for chipping in to Rooftop Sundown 💛",
+   "body": "Thank you for chipping in NGN 25,000.00 to Rooftop Sundown.\n\nYour gift is confirmed. This is a thank-you, not a bill — there is nothing more to pay.\n\nSee you there!"
+  },
+  "sms": "Mingla: Your NGN 25,000.00 gift to Rooftop Sundown is in. Thank you!"
+ },
+ {
+  "kind": "business.rsvp_contribution_received",
+  "payload": {
+   "amount_cents": 2500000,
+   "currency": "NGN",
+   "event_title": "Rooftop Sundown",
+   "guest_name": "Ada"
+  },
+  "title": "You got a gift 🎁",
+  "body": "Ada chipped in NGN 25,000.00 to Rooftop Sundown.",
+  "email": {
+   "subject": "Ada chipped in NGN 25,000.00 to Rooftop Sundown",
+   "body": "Good news — Ada just chipped in NGN 25,000.00 to Rooftop Sundown.\n\nIt's on its way to your connected account. See the details in Mingla Host."
+  },
+  "sms": "Mingla: Ada chipped in NGN 25,000.00 to Rooftop Sundown."
+ },
+ {
+  "kind": "business.rsvp_contribution_received",
+  "payload": {
+   "amount": "₦5,000",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "You got a gift 🎁",
+  "body": "Someone chipped in ₦5,000 to Rooftop Sundown.",
+  "email": {
+   "subject": "Someone chipped in ₦5,000 to Rooftop Sundown",
+   "body": "Good news — Someone just chipped in ₦5,000 to Rooftop Sundown.\n\nIt's on its way to your connected account. See the details in Mingla Host."
+  },
+  "sms": "Mingla: Someone chipped in ₦5,000 to Rooftop Sundown."
+ },
+ {
+  "kind": "business.rsvp_new",
+  "payload": {
+   "count": 1,
+   "names": [
+    "Ada Obi"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "New RSVP",
+  "body": "Ada is going to Rooftop Sundown",
+  "email": {
+   "subject": "New RSVP",
+   "body": "Ada is going to Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada is going to Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_new",
+  "payload": {
+   "count": 1,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "New RSVP",
+  "body": "A guest is going to Rooftop Sundown",
+  "email": {
+   "subject": "New RSVP",
+   "body": "A guest is going to Rooftop Sundown"
+  },
+  "sms": "Mingla: A guest is going to Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_new",
+  "payload": {
+   "count": 2,
+   "names": [
+    "Ada Obi",
+    "Tunde B"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "2 new RSVPs",
+  "body": "Ada and Tunde are going to Rooftop Sundown",
+  "email": {
+   "subject": "2 new RSVPs",
+   "body": "Ada and Tunde are going to Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada and Tunde are going to Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_new",
+  "payload": {
+   "count": 5,
+   "names": [
+    "Ada",
+    "Tunde",
+    "Bo"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "5 new RSVPs",
+  "body": "Ada, Tunde, Bo and others are going to Rooftop Sundown",
+  "email": {
+   "subject": "5 new RSVPs",
+   "body": "Ada, Tunde, Bo and others are going to Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada, Tunde, Bo and others are going to Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_new",
+  "payload": {
+   "count": 3,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "3 new RSVPs",
+  "body": "Guests are going to Rooftop Sundown",
+  "email": {
+   "subject": "3 new RSVPs",
+   "body": "Guests are going to Rooftop Sundown"
+  },
+  "sms": "Mingla: Guests are going to Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_approval_requested",
+  "payload": {
+   "count": 1,
+   "names": [
+    "Ada Obi"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "RSVP to approve",
+  "body": "Ada asked to join Rooftop Sundown",
+  "email": {
+   "subject": "RSVP to approve",
+   "body": "Ada asked to join Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada asked to join Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_approval_requested",
+  "payload": {
+   "count": 1,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "RSVP to approve",
+  "body": "A guest asked to join Rooftop Sundown",
+  "email": {
+   "subject": "RSVP to approve",
+   "body": "A guest asked to join Rooftop Sundown"
+  },
+  "sms": "Mingla: A guest asked to join Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_approval_requested",
+  "payload": {
+   "count": 2,
+   "names": [
+    "Ada Obi",
+    "Tunde B"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "2 RSVPs to approve",
+  "body": "Ada and Tunde asked to join Rooftop Sundown",
+  "email": {
+   "subject": "2 RSVPs to approve",
+   "body": "Ada and Tunde asked to join Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada and Tunde asked to join Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_approval_requested",
+  "payload": {
+   "count": 5,
+   "names": [
+    "Ada",
+    "Tunde",
+    "Bo"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "5 RSVPs to approve",
+  "body": "Ada, Tunde, Bo and others asked to join Rooftop Sundown",
+  "email": {
+   "subject": "5 RSVPs to approve",
+   "body": "Ada, Tunde, Bo and others asked to join Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada, Tunde, Bo and others asked to join Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_approval_requested",
+  "payload": {
+   "count": 3,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "3 RSVPs to approve",
+  "body": "Guests asked to join Rooftop Sundown",
+  "email": {
+   "subject": "3 RSVPs to approve",
+   "body": "Guests asked to join Rooftop Sundown"
+  },
+  "sms": "Mingla: Guests asked to join Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_cancelled",
+  "payload": {
+   "count": 1,
+   "names": [
+    "Ada Obi"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "RSVP cancelled",
+  "body": "Ada can't make Rooftop Sundown",
+  "email": {
+   "subject": "RSVP cancelled",
+   "body": "Ada can't make Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada can't make Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_cancelled",
+  "payload": {
+   "count": 1,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "RSVP cancelled",
+  "body": "A guest can't make Rooftop Sundown",
+  "email": {
+   "subject": "RSVP cancelled",
+   "body": "A guest can't make Rooftop Sundown"
+  },
+  "sms": "Mingla: A guest can't make Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_cancelled",
+  "payload": {
+   "count": 2,
+   "names": [
+    "Ada Obi",
+    "Tunde B"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "2 RSVPs cancelled",
+  "body": "Ada and Tunde can't make Rooftop Sundown",
+  "email": {
+   "subject": "2 RSVPs cancelled",
+   "body": "Ada and Tunde can't make Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada and Tunde can't make Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_cancelled",
+  "payload": {
+   "count": 5,
+   "names": [
+    "Ada",
+    "Tunde",
+    "Bo"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "5 RSVPs cancelled",
+  "body": "Ada, Tunde, Bo and others can't make Rooftop Sundown",
+  "email": {
+   "subject": "5 RSVPs cancelled",
+   "body": "Ada, Tunde, Bo and others can't make Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada, Tunde, Bo and others can't make Rooftop Sundown"
+ },
+ {
+  "kind": "business.rsvp_cancelled",
+  "payload": {
+   "count": 3,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "3 RSVPs cancelled",
+  "body": "Guests can't make Rooftop Sundown",
+  "email": {
+   "subject": "3 RSVPs cancelled",
+   "body": "Guests can't make Rooftop Sundown"
+  },
+  "sms": "Mingla: Guests can't make Rooftop Sundown"
+ },
+ {
+  "kind": "business.free_ticket_claimed",
+  "payload": {
+   "count": 1,
+   "names": [
+    "Ada Obi"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Free ticket",
+  "body": "Ada got a free ticket to Rooftop Sundown",
+  "email": {
+   "subject": "Free ticket",
+   "body": "Ada got a free ticket to Rooftop Sundown"
+  },
+  "sms": "Mingla: Ada got a free ticket to Rooftop Sundown"
+ },
+ {
+  "kind": "business.free_ticket_claimed",
+  "payload": {
+   "count": 1,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Free ticket",
+  "body": "A guest got a free ticket to Rooftop Sundown",
+  "email": {
+   "subject": "Free ticket",
+   "body": "A guest got a free ticket to Rooftop Sundown"
+  },
+  "sms": "Mingla: A guest got a free ticket to Rooftop Sundown"
+ },
+ {
+  "kind": "business.free_ticket_claimed",
+  "payload": {
+   "count": 2,
+   "names": [
+    "Ada Obi",
+    "Tunde B"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "2 free tickets for Rooftop Sundown",
+  "body": "Ada and Tunde got free tickets",
+  "email": {
+   "subject": "2 free tickets for Rooftop Sundown",
+   "body": "Ada and Tunde got free tickets"
+  },
+  "sms": "Mingla: Ada and Tunde got free tickets"
+ },
+ {
+  "kind": "business.free_ticket_claimed",
+  "payload": {
+   "count": 5,
+   "names": [
+    "Ada",
+    "Tunde",
+    "Bo"
+   ],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "5 free tickets for Rooftop Sundown",
+  "body": "Ada, Tunde, Bo and others got free tickets",
+  "email": {
+   "subject": "5 free tickets for Rooftop Sundown",
+   "body": "Ada, Tunde, Bo and others got free tickets"
+  },
+  "sms": "Mingla: Ada, Tunde, Bo and others got free tickets"
+ },
+ {
+  "kind": "business.free_ticket_claimed",
+  "payload": {
+   "count": 3,
+   "names": [],
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "3 free tickets for Rooftop Sundown",
+  "body": "Guests got free tickets",
+  "email": {
+   "subject": "3 free tickets for Rooftop Sundown",
+   "body": "Guests got free tickets"
+  },
+  "sms": "Mingla: Guests got free tickets"
+ },
+ {
+  "kind": "business.stay_request_received",
+  "payload": {},
+  "title": "Stay request",
+  "body": "A guest asked to book a stay.",
+  "email": {
+   "subject": "Stay request",
+   "body": "A guest asked to book a stay."
+  },
+  "sms": "Mingla: A guest asked to book a stay."
+ },
+ {
+  "kind": "business.stay_request_received",
+  "payload": {
+   "body": "Ada asked for 2 nights."
+  },
+  "title": "Stay request",
+  "body": "Ada asked for 2 nights.",
+  "email": {
+   "subject": "Stay request",
+   "body": "Ada asked for 2 nights."
+  },
+  "sms": "Mingla: Ada asked for 2 nights."
+ },
+ {
+  "kind": "business.stay_reconciliation_attention",
+  "payload": {},
+  "title": "Stay needs attention",
+  "body": "A stay payment or refund needs review.",
+  "email": {
+   "subject": "Stay needs attention",
+   "body": "A stay payment or refund needs review."
+  },
+  "sms": "Mingla: A stay payment or refund needs review."
+ },
+ {
+  "kind": "business.stay_reconciliation_attention",
+  "payload": {
+   "body": "A refund does not match."
+  },
+  "title": "Stay needs attention",
+  "body": "A refund does not match.",
+  "email": {
+   "subject": "Stay needs attention",
+   "body": "A refund does not match."
+  },
+  "sms": "Mingla: A refund does not match."
+ },
+ {
+  "kind": "business.stay_booking_confirmed",
+  "payload": {},
+  "title": "Stay booked",
+  "body": "A stay booking is confirmed.",
+  "email": {
+   "subject": "Stay booked",
+   "body": "A stay booking is confirmed."
+  },
+  "sms": "Mingla: A stay booking is confirmed."
+ },
+ {
+  "kind": "business.stay_booking_confirmed",
+  "payload": {
+   "public_reference": "STY-1042"
+  },
+  "title": "Stay booked",
+  "body": "Booking STY-1042 is confirmed.",
+  "email": {
+   "subject": "Stay booked",
+   "body": "Booking STY-1042 is confirmed."
+  },
+  "sms": "Mingla: Booking STY-1042 is confirmed."
+ },
+ {
+  "kind": "business.blast_form_closed",
+  "payload": {},
+  "title": "Blast not sent",
+  "body": "Your Blast wasn't sent because its form is closed. Reopen the form, then send again.",
+  "email": {
+   "subject": "Blast not sent",
+   "body": "Your Blast wasn't sent because its form is closed. Reopen the form, then send again."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "business.blast_form_closed",
+  "payload": {
+   "campaign_name": "Detty December",
+   "form_name": "Dietary needs"
+  },
+  "title": "Blast not sent",
+  "body": "Detty December wasn't sent because Dietary needs is closed. Reopen the form, then send again.",
+  "email": {
+   "subject": "Blast not sent",
+   "body": "Detty December wasn't sent because Dietary needs is closed. Reopen the form, then send again."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "business.brand_form_reminder_held",
+  "payload": {
+   "form_name": "Dietary needs",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Reminder held",
+  "body": "The reminder for Dietary needs on Rooftop Sundown wasn't sent because the form is closed.",
+  "email": {
+   "subject": "Reminder held",
+   "body": "The reminder for Dietary needs on Rooftop Sundown wasn't sent because the form is closed."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "business.brand_form_reminder_held",
+  "payload": {},
+  "title": "Reminder held",
+  "body": "The reminder for your form wasn't sent because the form is closed.",
+  "email": {
+   "subject": "Reminder held",
+   "body": "The reminder for your form wasn't sent because the form is closed."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "ask",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "event_date": "2026-12-26T18:30:00Z",
+   "event_timezone": "Africa/Lagos"
+  },
+  "title": "Questions from Harmattan Club",
+  "body": "Harmattan Club has a few questions about Rooftop Sundown on Sat 26 Dec. Tap to answer.",
+  "email": {
+   "subject": "Harmattan Club has a few questions",
+   "body": "Harmattan Club has a few questions about Rooftop Sundown on Sat 26 Dec.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "ask",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Questions from Harmattan Club",
+  "body": "Harmattan Club has a few questions about Rooftop Sundown. Tap to answer.",
+  "email": {
+   "subject": "Harmattan Club has a few questions",
+   "body": "Harmattan Club has a few questions about Rooftop Sundown.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "ask"
+  },
+  "title": "Questions from The host",
+  "body": "The host has a few questions. Tap to answer.",
+  "email": {
+   "subject": "The host has a few questions",
+   "body": "The host has a few questions.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "remind",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "event_date": "2026-12-26T18:30:00Z",
+   "event_timezone": "Africa/Lagos"
+  },
+  "title": "Questions from Harmattan Club",
+  "body": "Still to answer: a few questions about Rooftop Sundown on Sat 26 Dec.",
+  "email": {
+   "subject": "Harmattan Club has a few questions",
+   "body": "Harmattan Club has a few questions about Rooftop Sundown on Sat 26 Dec.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "remind",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Questions from Harmattan Club",
+  "body": "Still to answer: a few questions about Rooftop Sundown.",
+  "email": {
+   "subject": "Harmattan Club has a few questions",
+   "body": "Harmattan Club has a few questions about Rooftop Sundown.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "remind"
+  },
+  "title": "Questions from The host",
+  "body": "Still to answer: a few questions.",
+  "email": {
+   "subject": "The host has a few questions",
+   "body": "The host has a few questions.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "auto",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown",
+   "event_date": "2026-12-26T18:30:00Z",
+   "event_timezone": "Africa/Lagos"
+  },
+  "title": "Questions from Harmattan Club",
+  "body": "Still to answer: a few questions about Rooftop Sundown on Sat 26 Dec.",
+  "email": {
+   "subject": "Harmattan Club has a few questions",
+   "body": "Harmattan Club has a few questions about Rooftop Sundown on Sat 26 Dec.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "auto",
+   "brand_name": "Harmattan Club",
+   "event_title": "Rooftop Sundown"
+  },
+  "title": "Questions from Harmattan Club",
+  "body": "Still to answer: a few questions about Rooftop Sundown.",
+  "email": {
+   "subject": "Harmattan Club has a few questions",
+   "body": "Harmattan Club has a few questions about Rooftop Sundown.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "brand_form_request",
+  "payload": {
+   "request_kind": "auto"
+  },
+  "title": "Questions from The host",
+  "body": "Still to answer: a few questions.",
+  "email": {
+   "subject": "The host has a few questions",
+   "body": "The host has a few questions.\n\nOpen your ticket or pass in Mingla to answer."
+  },
+  "sms": ""
+ },
+ {
+  "kind": "business.brand_enquiry_new",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "guest_name": "Ada",
+   "topic_label": "Tickets",
+   "body": "Is there parking near the venue?"
+  },
+  "title": "New enquiry for Harmattan Club",
+  "body": "Ada · Tickets: Is there parking near the venue?",
+  "email": {
+   "subject": "New enquiry for Harmattan Club",
+   "body": "Ada asked about Tickets."
+  },
+  "sms": "Mingla: New enquiry for Harmattan Club from Ada."
+ },
+ {
+  "kind": "business.brand_enquiry_new",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "guest_name": "Ada",
+   "topic_label": "Tickets"
+  },
+  "title": "New enquiry for Harmattan Club",
+  "body": "Ada · Tickets",
+  "email": {
+   "subject": "New enquiry for Harmattan Club",
+   "body": "Ada asked about Tickets."
+  },
+  "sms": "Mingla: New enquiry for Harmattan Club from Ada."
+ },
+ {
+  "kind": "business.brand_enquiry_new",
+  "payload": {},
+  "title": "New enquiry for your brand",
+  "body": "A guest · a question",
+  "email": {
+   "subject": "New enquiry for your brand",
+   "body": "A guest asked about a question."
+  },
+  "sms": "Mingla: New enquiry for your brand from A guest."
+ },
+ {
+  "kind": "business.brand_enquiry_message",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "guest_name": "Ada",
+   "topic_label": "Tickets",
+   "body": "Is there parking near the venue?"
+  },
+  "title": "Ada replied",
+  "body": "Is there parking near the venue?",
+  "email": {
+   "subject": "Ada replied",
+   "body": "Is there parking near the venue?"
+  },
+  "sms": "Mingla: Ada replied to Harmattan Club."
+ },
+ {
+  "kind": "business.brand_enquiry_message",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "guest_name": "Ada",
+   "topic_label": "Tickets"
+  },
+  "title": "Ada replied",
+  "body": "New message about Tickets",
+  "email": {
+   "subject": "Ada replied",
+   "body": "New message about Tickets."
+  },
+  "sms": "Mingla: Ada replied to Harmattan Club."
+ },
+ {
+  "kind": "business.brand_enquiry_message",
+  "payload": {},
+  "title": "A guest replied",
+  "body": "New message about a question",
+  "email": {
+   "subject": "A guest replied",
+   "body": "New message about a question."
+  },
+  "sms": "Mingla: A guest replied to your brand."
+ },
+ {
+  "kind": "business.brand_enquiry_nudge",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "guest_name": "Ada",
+   "topic_label": "Tickets",
+   "body": "Is there parking near the venue?"
+  },
+  "title": "Ada is waiting for a reply",
+  "body": "Harmattan Club · Tickets",
+  "email": {
+   "subject": "Ada is waiting for a reply from Harmattan Club",
+   "body": "Ada sent Harmattan Club a message about Tickets a day ago and has not had a reply yet."
+  },
+  "sms": "Mingla: Ada is waiting for a reply from Harmattan Club."
+ },
+ {
+  "kind": "business.brand_enquiry_nudge",
+  "payload": {
+   "brand_name": "Harmattan Club",
+   "guest_name": "Ada",
+   "topic_label": "Tickets"
+  },
+  "title": "Ada is waiting for a reply",
+  "body": "Harmattan Club · Tickets",
+  "email": {
+   "subject": "Ada is waiting for a reply from Harmattan Club",
+   "body": "Ada sent Harmattan Club a message about Tickets a day ago and has not had a reply yet."
+  },
+  "sms": "Mingla: Ada is waiting for a reply from Harmattan Club."
+ },
+ {
+  "kind": "business.brand_enquiry_nudge",
+  "payload": {},
+  "title": "A guest is waiting for a reply",
+  "body": "your brand · a question",
+  "email": {
+   "subject": "A guest is waiting for a reply from your brand",
+   "body": "A guest sent your brand a message about a question a day ago and has not had a reply yet."
+  },
+  "sms": "Mingla: A guest is waiting for a reply from your brand."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "update_kind": "opened",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "Mingla opened a request with you",
+  "body": "Payout question",
+  "email": {
+   "subject": "Mingla opened a request with you",
+   "body": "Payout question"
+  },
+  "sms": "Mingla opened S-1042 with you."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "update_kind": "next_update",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "Update on S-1042",
+  "body": "Mingla set a time for the next update: Payout question",
+  "email": {
+   "subject": "Update on S-1042",
+   "body": "Mingla set a time for the next update on Payout question."
+  },
+  "sms": "Mingla: new update time for S-1042."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "status": "new",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is waiting for Mingla",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is waiting for Mingla",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is waiting for Mingla."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "status": "open",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is open again",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is open again",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is open again."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "status": "pending",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is waiting for an update from Mingla",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is waiting for an update from Mingla",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is waiting for an update from Mingla."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "status": "resolved",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is resolved",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is resolved",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is resolved."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "status": "closed",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is closed",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is closed",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is closed."
+ },
+ {
+  "kind": "business.support_status_changed",
+  "payload": {
+   "status": "odd",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 has changed",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 has changed",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 has changed."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "update_kind": "opened",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "Mingla opened a request with you",
+  "body": "Payout question",
+  "email": {
+   "subject": "Mingla opened a request with you",
+   "body": "Payout question"
+  },
+  "sms": "Mingla opened S-1042 with you."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "update_kind": "next_update",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "Update on S-1042",
+  "body": "Mingla set a time for the next update: Payout question",
+  "email": {
+   "subject": "Update on S-1042",
+   "body": "Mingla set a time for the next update on Payout question."
+  },
+  "sms": "Mingla: new update time for S-1042."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "status": "new",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is waiting for Mingla",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is waiting for Mingla",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is waiting for Mingla."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "status": "open",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is open again",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is open again",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is open again."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "status": "pending",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is waiting for an update from Mingla",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is waiting for an update from Mingla",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is waiting for an update from Mingla."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "status": "resolved",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is resolved",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is resolved",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is resolved."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "status": "closed",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 is closed",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 is closed",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 is closed."
+ },
+ {
+  "kind": "explorer.support_status_changed",
+  "payload": {
+   "status": "odd",
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "S-1042 has changed",
+  "body": "Payout question",
+  "email": {
+   "subject": "S-1042 has changed",
+   "body": "Payout question"
+  },
+  "sms": "Mingla: S-1042 has changed."
+ },
+ {
+  "kind": "explorer.support_reply",
+  "payload": {
+   "subject": "Payout question",
+   "ticket_number": 1042
+  },
+  "title": "Mingla replied",
+  "body": "New reply on S-1042: Payout question",
+  "email": {
+   "subject": "Mingla replied",
+   "body": "There is a new reply on S-1042: Payout question."
+  },
+  "sms": "Mingla: new reply on S-1042."
+ },
+ {
+  "kind": "business.website_request_ready",
+  "payload": {
+   "what": "New opening hours",
+   "section_label": "Contact"
+  },
+  "title": "Your website change is ready",
+  "body": "Have a look before you publish: New opening hours",
+  "email": {
+   "subject": "Your website change is ready to review (your request)",
+   "body": "The Mingla team finished the change you asked for in \"Contact\": New opening hours"
+  },
+  "sms": "Mingla: your website change (your request) is ready to review."
+ },
+ {
+  "kind": "business.website_request_ready",
+  "payload": {
+   "subject": "Payout question"
+  },
+  "title": "Your website change is ready",
+  "body": "Have a look before you publish: Payout question",
+  "email": {
+   "subject": "Your website change is ready to review (your request)",
+   "body": "The Mingla team finished the change you asked for: Payout question"
+  },
+  "sms": "Mingla: your website change (your request) is ready to review."
+ },
+ {
+  "kind": "business.support_product_update",
+  "payload": {
+   "subject": "Payout question"
+  },
+  "title": "It's live",
+  "body": "What you reported is fixed: Payout question",
+  "email": {
+   "subject": "It's live",
+   "body": "What you reported on your request is now live: Payout question."
+  },
+  "sms": "Mingla: what you reported on your request is now live."
+ },
+ {
+  "kind": "explorer.support_product_update",
+  "payload": {
+   "subject": "Payout question"
+  },
+  "title": "It's live",
+  "body": "What you reported is fixed: Payout question",
+  "email": {
+   "subject": "It's live",
+   "body": "What you reported on your request is now live: Payout question."
+  },
+  "sms": "Mingla: what you reported on your request is now live."
+ },
+ {
+  "kind": "venue_booking_confirmed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "You're in at Lantern Room",
+  "body": "Dinner for four on Sat 26 Dec for 2 guests. Your pass is ready.",
+  "email": {
+   "subject": "You're in: Dinner for four at Lantern Room on Sat 26 Dec",
+   "body": "Your Dinner for four at Lantern Room on Sat 26 Dec is confirmed for 2 guests. Booking VB-77. You paid ₦25,000. One pass lets everyone in: show its code at the gate."
+  },
+  "sms": "Lantern Room: you're in on Sat 26 Dec. Booking VB-77. Your pass is in your email."
+ },
+ {
+  "kind": "venue_booking_confirmed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "You're in at Lantern Room",
+  "body": "Dinner for four on Sat 26 Dec for 1 guest. Your pass is ready.",
+  "email": {
+   "subject": "You're in: Dinner for four at Lantern Room on Sat 26 Dec",
+   "body": "Your Dinner for four at Lantern Room on Sat 26 Dec is confirmed for 1 guest. Booking VB-77. You paid ₦25,000. One pass lets everyone in: show its code at the gate."
+  },
+  "sms": "Lantern Room: you're in on Sat 26 Dec. Booking VB-77. Your pass is in your email."
+ },
+ {
+  "kind": "venue_booking_confirmed",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "You're in at Lantern Room",
+  "body": "Entry. Your pass is ready.",
+  "email": {
+   "subject": "You're in: Entry at Lantern Room",
+   "body": "Your Entry at Lantern Room is confirmed. One pass lets everyone in: show its code at the gate."
+  },
+  "sms": "Lantern Room: you're in. Your pass is in your email."
+ },
+ {
+  "kind": "venue_booking_confirmed",
+  "payload": {},
+  "title": "You're in at the venue",
+  "body": "Entry. Your pass is ready.",
+  "email": {
+   "subject": "You're in: Entry at the venue",
+   "body": "Your Entry at the venue is confirmed. One pass lets everyone in: show its code at the gate."
+  },
+  "sms": "the venue: you're in. Your pass is in your email."
+ },
+ {
+  "kind": "venue_booking_changed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room booking changed",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Your Lantern Room booking has changed",
+   "body": "Your Dinner for four at Lantern Room has changed: it is now on Sat 26 Dec for 2 guests. Booking VB-77. Your pass shows the new details."
+  },
+  "sms": "Lantern Room: your booking changed on Sat 26 Dec. Booking VB-77."
+ },
+ {
+  "kind": "venue_booking_changed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room booking changed",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Your Lantern Room booking has changed",
+   "body": "Your Dinner for four at Lantern Room has changed: it is now on Sat 26 Dec for 1 guest. Booking VB-77. Your pass shows the new details."
+  },
+  "sms": "Lantern Room: your booking changed on Sat 26 Dec. Booking VB-77."
+ },
+ {
+  "kind": "venue_booking_changed",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room booking changed",
+  "body": "Entry.",
+  "email": {
+   "subject": "Your Lantern Room booking has changed",
+   "body": "Your Entry at Lantern Room has changed. Your pass shows the new details."
+  },
+  "sms": "Lantern Room: your booking changed."
+ },
+ {
+  "kind": "venue_booking_changed",
+  "payload": {},
+  "title": "the venue booking changed",
+  "body": "Entry.",
+  "email": {
+   "subject": "Your the venue booking has changed",
+   "body": "Your Entry at the venue has changed. Your pass shows the new details."
+  },
+  "sms": "the venue: your booking changed."
+ },
+ {
+  "kind": "venue_booking_cancelled",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room booking cancelled",
+  "body": "Dinner for four on Sat 26 Dec is cancelled.",
+  "email": {
+   "subject": "Your Lantern Room booking is cancelled",
+   "body": "Your Dinner for four at Lantern Room on Sat 26 Dec is cancelled. Booking VB-77. Nothing was charged."
+  },
+  "sms": "Lantern Room: your booking on Sat 26 Dec is cancelled. Booking VB-77."
+ },
+ {
+  "kind": "venue_booking_cancelled",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room booking cancelled",
+  "body": "Dinner for four on Sat 26 Dec is cancelled.",
+  "email": {
+   "subject": "Your Lantern Room booking is cancelled",
+   "body": "Your Dinner for four at Lantern Room on Sat 26 Dec is cancelled. Booking VB-77. Nothing was charged."
+  },
+  "sms": "Lantern Room: your booking on Sat 26 Dec is cancelled. Booking VB-77."
+ },
+ {
+  "kind": "venue_booking_cancelled",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room booking cancelled",
+  "body": "Entry is cancelled.",
+  "email": {
+   "subject": "Your Lantern Room booking is cancelled",
+   "body": "Your Entry at Lantern Room is cancelled. Nothing was charged."
+  },
+  "sms": "Lantern Room: your booking is cancelled."
+ },
+ {
+  "kind": "venue_booking_cancelled",
+  "payload": {},
+  "title": "the venue booking cancelled",
+  "body": "Entry is cancelled.",
+  "email": {
+   "subject": "Your the venue booking is cancelled",
+   "body": "Your Entry at the venue is cancelled. Nothing was charged."
+  },
+  "sms": "the venue: your booking is cancelled."
+ },
+ {
+  "kind": "venue_balance_due",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room: balance due",
+  "body": "₦25,000 left to pay on Sat 26 Dec.",
+  "email": {
+   "subject": "Your Lantern Room balance is due",
+   "body": "The rest of your Dinner for four at Lantern Room on Sat 26 Dec is due soon. Booking VB-77. ₦25,000 is left to pay. You can pay it from your booking page."
+  },
+  "sms": "Lantern Room: the rest of your booking on Sat 26 Dec is due soon. Booking VB-77. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_due",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room: balance due",
+  "body": "₦9,000 left to pay on Sat 26 Dec.",
+  "email": {
+   "subject": "Your Lantern Room balance is due",
+   "body": "The rest of your Dinner for four at Lantern Room on Sat 26 Dec is due soon. Booking VB-77. ₦9,000 is left to pay. You can pay it from your booking page."
+  },
+  "sms": "Lantern Room: the rest of your booking on Sat 26 Dec is due soon. Booking VB-77. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_due",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room: balance due",
+  "body": "Balance due.",
+  "email": {
+   "subject": "Your Lantern Room balance is due",
+   "body": "The rest of your Entry at Lantern Room is due soon. You can pay it from your booking page."
+  },
+  "sms": "Lantern Room: the rest of your booking is due soon. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_due",
+  "payload": {},
+  "title": "the venue: balance due",
+  "body": "Balance due.",
+  "email": {
+   "subject": "Your the venue balance is due",
+   "body": "The rest of your Entry at the venue is due soon. You can pay it from your booking page."
+  },
+  "sms": "the venue: the rest of your booking is due soon. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_overdue",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room: balance overdue",
+  "body": "₦25,000 left to pay on Sat 26 Dec.",
+  "email": {
+   "subject": "Your Lantern Room balance is overdue",
+   "body": "The rest of your Dinner for four at Lantern Room on Sat 26 Dec was due. Booking VB-77. ₦25,000 is still to pay. Pay it from your booking page, or talk to Lantern Room."
+  },
+  "sms": "Lantern Room: the rest of your booking on Sat 26 Dec is overdue. Booking VB-77. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_overdue",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room: balance overdue",
+  "body": "₦9,000 left to pay on Sat 26 Dec.",
+  "email": {
+   "subject": "Your Lantern Room balance is overdue",
+   "body": "The rest of your Dinner for four at Lantern Room on Sat 26 Dec was due. Booking VB-77. ₦9,000 is still to pay. Pay it from your booking page, or talk to Lantern Room."
+  },
+  "sms": "Lantern Room: the rest of your booking on Sat 26 Dec is overdue. Booking VB-77. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_overdue",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room: balance overdue",
+  "body": "Balance due.",
+  "email": {
+   "subject": "Your Lantern Room balance is overdue",
+   "body": "The rest of your Entry at Lantern Room was due. Pay it from your booking page, or talk to Lantern Room."
+  },
+  "sms": "Lantern Room: the rest of your booking is overdue. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_overdue",
+  "payload": {},
+  "title": "the venue: balance overdue",
+  "body": "Balance due.",
+  "email": {
+   "subject": "Your the venue balance is overdue",
+   "body": "The rest of your Entry at the venue was due. Pay it from your booking page, or talk to the venue."
+  },
+  "sms": "the venue: the rest of your booking is overdue. Pay from your booking page."
+ },
+ {
+  "kind": "venue_balance_paid",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Payment received by Lantern Room",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Payment received: Dinner for four at Lantern Room",
+   "body": "Thank you: ₦25,000 for your Dinner for four at Lantern Room on Sat 26 Dec is received. Booking VB-77. Nothing more to pay."
+  },
+  "sms": "Lantern Room: payment received. Booking VB-77."
+ },
+ {
+  "kind": "venue_balance_paid",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Payment received by Lantern Room",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Payment received: Dinner for four at Lantern Room",
+   "body": "Thank you: ₦25,000 for your Dinner for four at Lantern Room on Sat 26 Dec is received. Booking VB-77. Nothing more to pay."
+  },
+  "sms": "Lantern Room: payment received. Booking VB-77."
+ },
+ {
+  "kind": "venue_balance_paid",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Payment received by Lantern Room",
+  "body": "Entry.",
+  "email": {
+   "subject": "Payment received: Entry at Lantern Room",
+   "body": "Thank you: your payment for your Entry at Lantern Room is received. Nothing more to pay."
+  },
+  "sms": "Lantern Room: payment received."
+ },
+ {
+  "kind": "venue_balance_paid",
+  "payload": {},
+  "title": "Payment received by the venue",
+  "body": "Entry.",
+  "email": {
+   "subject": "Payment received: Entry at the venue",
+   "body": "Thank you: your payment for your Entry at the venue is received. Nothing more to pay."
+  },
+  "sms": "the venue: payment received."
+ },
+ {
+  "kind": "venue_request_received",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Request sent to Lantern Room",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Your request to Lantern Room is sent",
+   "body": "Your request for Dinner for four at Lantern Room on Sat 26 Dec for 2 guests is sent. Booking VB-77. Nothing to pay yet. Lantern Room replies soon; if they say yes, you pay the deposit to hold your date."
+  },
+  "sms": "Lantern Room: your request on Sat 26 Dec is sent. Nothing to pay yet. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_received",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Request sent to Lantern Room",
+  "body": "The Loft on Sat 26 Dec.",
+  "email": {
+   "subject": "Your request to Lantern Room is sent",
+   "body": "Your request for The Loft at Lantern Room on Sat 26 Dec for 1 guest is sent. Booking VB-77. Nothing to pay yet. Lantern Room replies soon; if they say yes, you pay the deposit to hold your date."
+  },
+  "sms": "Lantern Room: your request on Sat 26 Dec is sent. Nothing to pay yet. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_received",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Request sent to Lantern Room",
+  "body": "Entry.",
+  "email": {
+   "subject": "Your request to Lantern Room is sent",
+   "body": "Your request for Entry at Lantern Room is sent. Nothing to pay yet. Lantern Room replies soon; if they say yes, you pay the deposit to hold your date."
+  },
+  "sms": "Lantern Room: your request is sent. Nothing to pay yet."
+ },
+ {
+  "kind": "venue_request_received",
+  "payload": {},
+  "title": "Request sent to the venue",
+  "body": "Entry.",
+  "email": {
+   "subject": "Your request to the venue is sent",
+   "body": "Your request for Entry at the venue is sent. Nothing to pay yet. the venue replies soon; if they say yes, you pay the deposit to hold your date."
+  },
+  "sms": "the venue: your request is sent. Nothing to pay yet."
+ },
+ {
+  "kind": "venue_request_action_needed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "New request to answer",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "New request: Dinner for four on Sat 26 Dec",
+   "body": "New request for Dinner for four on Sat 26 Dec for 2 guests. Booking VB-77. Open Requests to answer it before the reply deadline."
+  },
+  "sms": "Mingla: a request for Lantern Room on Sat 26 Dec needs an answer. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_action_needed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "A request is next in line",
+  "body": "The Loft on Sat 26 Dec.",
+  "email": {
+   "subject": "The Loft is free: a request is next in line",
+   "body": "The Loft on Sat 26 Dec is free again and a request was waiting for it. Booking VB-77. Open Requests to answer it."
+  },
+  "sms": "Mingla: a request for Lantern Room on Sat 26 Dec needs an answer. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_action_needed",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "New request to answer",
+  "body": "Entry.",
+  "email": {
+   "subject": "New request: Entry",
+   "body": "New request for Entry. Open Requests to answer it before the reply deadline."
+  },
+  "sms": "Mingla: a request for Lantern Room needs an answer."
+ },
+ {
+  "kind": "venue_request_action_needed",
+  "payload": {},
+  "title": "New request to answer",
+  "body": "Entry.",
+  "email": {
+   "subject": "New request: Entry",
+   "body": "New request for Entry. Open Requests to answer it before the reply deadline."
+  },
+  "sms": "Mingla: a request for the venue needs an answer."
+ },
+ {
+  "kind": "venue_payment_required",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room said yes",
+  "body": "Pay ₦25,000 to hold Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Lantern Room said yes: pay to hold your date",
+   "body": "Lantern Room said yes to Dinner for four on Sat 26 Dec. Booking VB-77. Dinner for four is held for you. Pay ₦25,000 to make it yours."
+  },
+  "sms": "Lantern Room: they said yes on Sat 26 Dec. Pay from your booking page. Booking VB-77."
+ },
+ {
+  "kind": "venue_payment_required",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room said yes",
+  "body": "Pay ₦5,000 to hold The Loft on Sat 26 Dec.",
+  "email": {
+   "subject": "Lantern Room said yes: pay to hold your date",
+   "body": "Lantern Room said yes to The Loft on Sat 26 Dec. Booking VB-77. The Loft is held for you. Pay ₦5,000 to make it yours."
+  },
+  "sms": "Lantern Room: they said yes on Sat 26 Dec. Pay from your booking page. Booking VB-77."
+ },
+ {
+  "kind": "venue_payment_required",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room said yes",
+  "body": "Pay the deposit to hold Entry.",
+  "email": {
+   "subject": "Lantern Room said yes: pay to hold your date",
+   "body": "Lantern Room said yes to Entry. Entry is held for you. Pay the deposit to make it yours."
+  },
+  "sms": "Lantern Room: they said yes. Pay from your booking page."
+ },
+ {
+  "kind": "venue_payment_required",
+  "payload": {},
+  "title": "the venue said yes",
+  "body": "Pay the deposit to hold Entry.",
+  "email": {
+   "subject": "the venue said yes: pay to hold your date",
+   "body": "the venue said yes to Entry. Entry is held for you. Pay the deposit to make it yours."
+  },
+  "sms": "the venue: they said yes. Pay from your booking page."
+ },
+ {
+  "kind": "venue_hold_expiring",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room: your hold ends soon",
+  "body": "Pay ₦25,000 to hold Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Your hold on Dinner for four ends soon",
+   "body": "Your hold on Dinner for four at Lantern Room on Sat 26 Dec ends soon. Booking VB-77. Dinner for four is held for you. Pay ₦25,000 to make it yours."
+  },
+  "sms": "Lantern Room: your hold ends soon on Sat 26 Dec. Pay from your booking page. Booking VB-77."
+ },
+ {
+  "kind": "venue_hold_expiring",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room: your hold ends soon",
+  "body": "Pay ₦5,000 to hold The Loft on Sat 26 Dec.",
+  "email": {
+   "subject": "Your hold on The Loft ends soon",
+   "body": "Your hold on The Loft at Lantern Room on Sat 26 Dec ends soon. Booking VB-77. The Loft is held for you. Pay ₦5,000 to make it yours."
+  },
+  "sms": "Lantern Room: your hold ends soon on Sat 26 Dec. Pay from your booking page. Booking VB-77."
+ },
+ {
+  "kind": "venue_hold_expiring",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room: your hold ends soon",
+  "body": "Pay the deposit to hold Entry.",
+  "email": {
+   "subject": "Your hold on Entry ends soon",
+   "body": "Your hold on Entry at Lantern Room ends soon. Entry is held for you. Pay the deposit to make it yours."
+  },
+  "sms": "Lantern Room: your hold ends soon. Pay from your booking page."
+ },
+ {
+  "kind": "venue_hold_expiring",
+  "payload": {},
+  "title": "the venue: your hold ends soon",
+  "body": "Pay the deposit to hold Entry.",
+  "email": {
+   "subject": "Your hold on Entry ends soon",
+   "body": "Your hold on Entry at the venue ends soon. Entry is held for you. Pay the deposit to make it yours."
+  },
+  "sms": "the venue: your hold ends soon. Pay from your booking page."
+ },
+ {
+  "kind": "venue_request_declined",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room can't do that date",
+  "body": "Dinner for four on Sat 26 Dec.",
+  "email": {
+   "subject": "Lantern Room can't do that date",
+   "body": "Lantern Room can't do Dinner for four on Sat 26 Dec. Booking VB-77. Nothing was charged. Your booking page shows any other dates they offered."
+  },
+  "sms": "Lantern Room: they can't do that date. Nothing was charged. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_declined",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room can't do that date",
+  "body": "The Loft on Sat 26 Dec.",
+  "email": {
+   "subject": "Lantern Room can't do that date",
+   "body": "Lantern Room can't do The Loft on Sat 26 Dec. Booking VB-77. Nothing was charged. Your booking page shows any other dates they offered."
+  },
+  "sms": "Lantern Room: they can't do that date. Nothing was charged. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_declined",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room can't do that date",
+  "body": "Entry.",
+  "email": {
+   "subject": "Lantern Room can't do that date",
+   "body": "Lantern Room can't do Entry. Nothing was charged. Your booking page shows any other dates they offered."
+  },
+  "sms": "Lantern Room: they can't do that date. Nothing was charged."
+ },
+ {
+  "kind": "venue_request_declined",
+  "payload": {},
+  "title": "the venue can't do that date",
+  "body": "Entry.",
+  "email": {
+   "subject": "the venue can't do that date",
+   "body": "the venue can't do Entry. Nothing was charged. Your booking page shows any other dates they offered."
+  },
+  "sms": "the venue: they can't do that date. Nothing was charged."
+ },
+ {
+  "kind": "venue_request_expired",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room: request closed",
+  "body": "Dinner for four on Sat 26 Dec. Nothing was charged.",
+  "email": {
+   "subject": "Your request to Lantern Room has closed",
+   "body": "Lantern Room didn't reply to your request for Dinner for four on Sat 26 Dec in time. Booking VB-77. Nothing was charged, and they've been told. You can ask again."
+  },
+  "sms": "Lantern Room: your request on Sat 26 Dec has closed. Nothing was charged. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_expired",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Lantern Room: request closed",
+  "body": "The Loft on Sat 26 Dec. Nothing was charged.",
+  "email": {
+   "subject": "Your request to Lantern Room has closed",
+   "body": "Lantern Room didn't reply to your request for The Loft on Sat 26 Dec in time. Booking VB-77. Nothing was charged, and they've been told. You can ask again."
+  },
+  "sms": "Lantern Room: your request on Sat 26 Dec has closed. Nothing was charged. Booking VB-77."
+ },
+ {
+  "kind": "venue_request_expired",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Lantern Room: request closed",
+  "body": "Entry. Nothing was charged.",
+  "email": {
+   "subject": "Your request to Lantern Room has closed",
+   "body": "Lantern Room didn't reply to your request for Entry in time. Nothing was charged, and they've been told. You can ask again."
+  },
+  "sms": "Lantern Room: your request has closed. Nothing was charged."
+ },
+ {
+  "kind": "venue_request_expired",
+  "payload": {},
+  "title": "the venue: request closed",
+  "body": "Entry. Nothing was charged.",
+  "email": {
+   "subject": "Your request to the venue has closed",
+   "body": "the venue didn't reply to your request for Entry in time. Nothing was charged, and they've been told. You can ask again."
+  },
+  "sms": "the venue: your request has closed. Nothing was charged."
+ },
+ {
+  "kind": "venue_refund_state",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Refund from Lantern Room",
+  "body": "₦25,000 is on its way back to you.",
+  "email": {
+   "subject": "Your refund from Lantern Room",
+   "body": "₦25,000 for your Dinner for four at Lantern Room on Sat 26 Dec is on its way back to the card or account you paid with. Booking VB-77. Banks usually take a few working days to show it."
+  },
+  "sms": "Lantern Room: your refund is on its way back to you. Booking VB-77."
+ },
+ {
+  "kind": "venue_refund_state",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 1,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "place_name": "The Loft",
+   "due_now": "₦5,000",
+   "balance": "₦9,000",
+   "reminder_reason": "next_in_line"
+  },
+  "title": "Refund from Lantern Room",
+  "body": "₦25,000 is on its way back to you.",
+  "email": {
+   "subject": "Your refund from Lantern Room",
+   "body": "₦25,000 for your Dinner for four at Lantern Room on Sat 26 Dec is on its way back to the card or account you paid with. Booking VB-77. Banks usually take a few working days to show it."
+  },
+  "sms": "Lantern Room: your refund is on its way back to you. Booking VB-77."
+ },
+ {
+  "kind": "venue_refund_state",
+  "payload": {
+   "venue_name": "Lantern Room"
+  },
+  "title": "Refund from Lantern Room",
+  "body": "Your refund is on its way back to you.",
+  "email": {
+   "subject": "Your refund from Lantern Room",
+   "body": "Your refund for your Entry at Lantern Room is on its way back to the card or account you paid with. Banks usually take a few working days to show it."
+  },
+  "sms": "Lantern Room: your refund is on its way back to you."
+ },
+ {
+  "kind": "venue_refund_state",
+  "payload": {},
+  "title": "Refund from the venue",
+  "body": "Your refund is on its way back to you.",
+  "email": {
+   "subject": "Your refund from the venue",
+   "body": "Your refund for your Entry at the venue is on its way back to the card or account you paid with. Banks usually take a few working days to show it."
+  },
+  "sms": "the venue: your refund is on its way back to you."
+ },
+ {
+  "kind": "venue_visit_reminder",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "visit_time": "7:00 PM"
+  },
+  "title": "Lantern Room tomorrow at 7:00 PM",
+  "body": "Your pass is in Purchases.",
+  "email": {
+   "subject": "Lantern Room tomorrow at 7:00 PM",
+   "body": "Your Dinner for four at Lantern Room is tomorrow at 7:00 PM. Booking VB-77. Your pass is in Purchases in the Mingla app."
+  },
+  "sms": "Lantern Room: your booking is tomorrow at 7:00 PM. Booking VB-77."
+ },
+ {
+  "kind": "venue_visit_reminder",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000"
+  },
+  "title": "Lantern Room tomorrow",
+  "body": "Your pass is in Purchases.",
+  "email": {
+   "subject": "Lantern Room tomorrow",
+   "body": "Your Dinner for four at Lantern Room is tomorrow. Booking VB-77. Your pass is in Purchases in the Mingla app."
+  },
+  "sms": "Lantern Room: your booking is tomorrow. Booking VB-77."
+ },
+ {
+  "kind": "venue_visit_reminder",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "offer_name": "Dinner for four",
+   "visit_date": "Sat 26 Dec",
+   "guests": 2,
+   "public_reference": "VB-77",
+   "amount": "₦25,000",
+   "reminder_reason": "2h"
+  },
+  "title": "Lantern Room in 2 hours",
+  "body": "Your pass is in Purchases.",
+  "email": {
+   "subject": "Lantern Room in 2 hours",
+   "body": "Your Dinner for four at Lantern Room is in 2 hours. Booking VB-77. Your pass is in Purchases in the Mingla app."
+  },
+  "sms": "Lantern Room: your booking is in 2 hours. Booking VB-77."
+ },
+ {
+  "kind": "venue_table_opened",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "desired_date": "2026-12-26",
+   "slot_label": "7:00 PM",
+   "party_size": 2
+  },
+  "title": "A table opened at Lantern Room",
+  "body": "Sat 26 Dec at 7:00 PM. Book it now.",
+  "email": {
+   "subject": "A table opened at Lantern Room on Sat 26 Dec",
+   "body": "A table opened at Lantern Room on Sat 26 Dec at 7:00 PM for 2 guests. Book it on the venue's page before someone else does. You can leave the waitlist from your waitlist page."
+  },
+  "sms": "Lantern Room: a table opened on Sat 26 Dec at 7:00 PM. Book it on the venue's page."
+ },
+ {
+  "kind": "venue_table_opened",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "desired_date": "2026-12-26",
+   "desired_from": "6 PM",
+   "desired_to": "8 PM"
+  },
+  "title": "A table opened at Lantern Room",
+  "body": "Sat 26 Dec between 6 PM and 8 PM. Book it now.",
+  "email": {
+   "subject": "A table opened at Lantern Room on Sat 26 Dec",
+   "body": "A table opened at Lantern Room on Sat 26 Dec between 6 PM and 8 PM. Book it on the venue's page before someone else does. You can leave the waitlist from your waitlist page."
+  },
+  "sms": "Lantern Room: a table opened on Sat 26 Dec between 6 PM and 8 PM. Book it on the venue's page."
+ },
+ {
+  "kind": "venue_table_opened",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "desired_date": "2026-12-26"
+  },
+  "title": "A table opened at Lantern Room",
+  "body": "Sat 26 Dec. Book it now.",
+  "email": {
+   "subject": "A table opened at Lantern Room on Sat 26 Dec",
+   "body": "A table opened at Lantern Room on Sat 26 Dec. Book it on the venue's page before someone else does. You can leave the waitlist from your waitlist page."
+  },
+  "sms": "Lantern Room: a table opened on Sat 26 Dec. Book it on the venue's page."
+ },
+ {
+  "kind": "venue_waitlist_ready",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "party_size": 2
+  },
+  "title": "Your table at Lantern Room is ready",
+  "body": "Please come to the host stand.",
+  "email": {
+   "subject": "Your table at Lantern Room is ready",
+   "body": "Your table at Lantern Room is ready for 2 guests. Please come to the host stand. If you can't make it, leave the waitlist from your waitlist page so the next guest can sit."
+  },
+  "sms": "Lantern Room: your table is ready. Please come to the host stand."
+ },
+ {
+  "kind": "venue_membership_lapsed",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000"
+  },
+  "title": "Your Gold is paused",
+  "body": "Pay to start again at Lantern Room.",
+  "email": {
+   "subject": "Your Gold at Lantern Room is paused",
+   "body": "We haven't received this month's payment for your Gold membership at Lantern Room, so it is paused: your pass won't open the door and included hours can't be used.\n\nPay from your member page and it starts again at once."
+  },
+  "sms": "Lantern Room: your Gold is paused until this month is paid."
+ },
+ {
+  "kind": "venue_membership_lapsed",
+  "payload": {},
+  "title": "Your membership is paused",
+  "body": "Pay to start again at the venue.",
+  "email": {
+   "subject": "Your membership at the venue is paused",
+   "body": "We haven't received this month's payment for your membership membership at the venue, so it is paused: your pass won't open the door and included hours can't be used.\n\nPay from your member page and it starts again at once."
+  },
+  "sms": "the venue: your membership is paused until this month is paid."
+ },
+ {
+  "kind": "venue_membership_paid",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "first"
+  },
+  "title": "Welcome to Gold",
+  "body": "Your member pass for Lantern Room is ready.",
+  "email": {
+   "subject": "Welcome to Gold at Lantern Room",
+   "body": "Welcome to Gold at Lantern Room. Your first month is paid.\n\nYour member pass is on your member page: show its code at the front desk.\n\nBefore each new month we'll email you a link to pay for it. Nothing renews by itself, and you can leave any time from your member page."
+  },
+  "sms": "Lantern Room: welcome to Gold. Your member pass is ready."
+ },
+ {
+  "kind": "venue_membership_paid",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "paid_through": "2027-01-26"
+  },
+  "title": "Your Gold is paid",
+  "body": "Member until Tue 26 Jan.",
+  "email": {
+   "subject": "Your Gold is paid until Tue 26 Jan",
+   "body": "Thanks, we received your payment for your Gold membership at Lantern Room. You're a member until Tue 26 Jan."
+  },
+  "sms": "Lantern Room: your Gold is paid. Thank you."
+ },
+ {
+  "kind": "venue_membership_paid",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000"
+  },
+  "title": "Your Gold is paid",
+  "body": "Thank you.",
+  "email": {
+   "subject": "Your Gold is paid",
+   "body": "Thanks, we received your payment for your Gold membership at Lantern Room."
+  },
+  "sms": "Lantern Room: your Gold is paid. Thank you."
+ },
+ {
+  "kind": "venue_membership_ended",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "declined"
+  },
+  "title": "Your Gold request",
+  "body": "Lantern Room can't take you on this plan right now.",
+  "email": {
+   "subject": "Your Gold request at Lantern Room",
+   "body": "Lantern Room can't take you on Gold right now. No payment was taken."
+  },
+  "sms": "Lantern Room: we can't take you on Gold right now. No payment was taken."
+ },
+ {
+  "kind": "venue_membership_ended",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "leaving",
+   "ends_on": "2027-01-26"
+  },
+  "title": "You're leaving Gold",
+  "body": "Your membership ends on Tue 26 Jan.",
+  "email": {
+   "subject": "You're leaving Gold on Tue 26 Jan",
+   "body": "You're leaving Gold at Lantern Room. Your membership ends on Tue 26 Jan; until then your pass works as usual and nothing more is owed.\n\nChanged your mind? You can stay on from your member page."
+  },
+  "sms": "Lantern Room: your Gold ends on Tue 26 Jan."
+ },
+ {
+  "kind": "venue_membership_ended",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "leaving"
+  },
+  "title": "You're leaving Gold",
+  "body": "Lantern Room",
+  "email": {
+   "subject": "You're leaving Gold",
+   "body": "You're leaving Gold at Lantern Room. until then your pass works as usual and nothing more is owed.\n\nChanged your mind? You can stay on from your member page."
+  },
+  "sms": "Lantern Room: your Gold ends."
+ },
+ {
+  "kind": "venue_membership_ended",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000"
+  },
+  "title": "Your Gold has ended",
+  "body": "Thank you, from Lantern Room.",
+  "email": {
+   "subject": "Your Gold at Lantern Room has ended",
+   "body": "Your Gold membership at Lantern Room has ended. Thank you for being a member."
+  },
+  "sms": "Lantern Room: your Gold has ended."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "approval",
+   "period": "month",
+   "period_start_date": "2027-01-01",
+   "grace_ends_on": "2027-01-08",
+   "lines": [
+    {
+     "label": "Gold",
+     "amount_minor": 2500000
+    }
+   ],
+   "total_minor": 2500000,
+   "currency_code": "NGN"
+  },
+  "title": "You're approved for Gold",
+  "body": "Pay within 3 days to start at Lantern Room.",
+  "email": {
+   "subject": "You're approved for Gold at Lantern Room",
+   "body": "You're approved for Gold at Lantern Room. Pay within 3 days to start.\n\nNothing renews or is charged by itself."
+  },
+  "sms": "Lantern Room: you're approved for Gold. Pay within 3 days to start."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "approval",
+   "period": "month"
+  },
+  "title": "You're approved for Gold",
+  "body": "Pay within 3 days to start at Lantern Room.",
+  "email": {
+   "subject": "You're approved for Gold at Lantern Room",
+   "body": "You're approved for Gold at Lantern Room. Pay within 3 days to start.\n\nNothing renews or is charged by itself."
+  },
+  "sms": "Lantern Room: you're approved for Gold. Pay within 3 days to start."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "due",
+   "period": "month",
+   "period_start_date": "2027-01-01",
+   "grace_ends_on": "2027-01-08",
+   "lines": [
+    {
+     "label": "Gold",
+     "amount_minor": 2500000
+    }
+   ],
+   "total_minor": 2500000,
+   "currency_code": "NGN"
+  },
+  "title": "Your Gold payment is due",
+  "body": "Pay to keep your place at Lantern Room.",
+  "email": {
+   "subject": "Your Gold payment is due today",
+   "body": "Your Gold membership at Lantern Room renews today and this month isn't paid yet.\n\nYou can still come in until Fri 8 Jan. Pay from your member page to keep your place."
+  },
+  "sms": "Lantern Room: your Gold payment is due today."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "due",
+   "period": "month"
+  },
+  "title": "Your Gold payment is due",
+  "body": "Pay to keep your place at Lantern Room.",
+  "email": {
+   "subject": "Your Gold payment is due today",
+   "body": "Your Gold membership at Lantern Room renews today and this month isn't paid yet.\n\nYou can still come in. Pay from your member page to keep your place."
+  },
+  "sms": "Lantern Room: your Gold payment is due today."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "reminder",
+   "period": "month",
+   "period_start_date": "2027-01-01",
+   "grace_ends_on": "2027-01-08",
+   "lines": [
+    {
+     "label": "Gold",
+     "amount_minor": 2500000
+    }
+   ],
+   "total_minor": 2500000,
+   "currency_code": "NGN"
+  },
+  "title": "Reminder: pay for your Gold",
+  "body": "Pay by Fri 8 Jan to keep your place.",
+  "email": {
+   "subject": "Reminder: pay for your Gold by Fri 8 Jan",
+   "body": "A reminder: this month's payment for your Gold membership at Lantern Room is still open.\n\nAfter Fri 8 Jan your membership pauses until it is paid."
+  },
+  "sms": "Lantern Room: reminder, your Gold payment is open."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "reminder",
+   "period": "month"
+  },
+  "title": "Reminder: pay for your Gold",
+  "body": "Pay soon to keep your place.",
+  "email": {
+   "subject": "Reminder: pay for your Gold",
+   "body": "A reminder: this month's payment for your Gold membership at Lantern Room is still open.\n\nYour membership pauses soon if it isn't paid."
+  },
+  "sms": "Lantern Room: reminder, your Gold payment is open."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "restart",
+   "period": "month",
+   "period_start_date": "2027-01-01",
+   "grace_ends_on": "2027-01-08",
+   "lines": [
+    {
+     "label": "Gold",
+     "amount_minor": 2500000
+    }
+   ],
+   "total_minor": 2500000,
+   "currency_code": "NGN"
+  },
+  "title": "Start your Gold again",
+  "body": "Pay from your member page.",
+  "email": {
+   "subject": "Start your Gold at Lantern Room again",
+   "body": "Welcome back. Pay for your next month of Gold at Lantern Room and your membership starts again at once."
+  },
+  "sms": "Lantern Room: your Gold renews on Fri 1 Jan. Pay from your member page."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "restart",
+   "period": "month"
+  },
+  "title": "Start your Gold again",
+  "body": "Pay from your member page.",
+  "email": {
+   "subject": "Start your Gold at Lantern Room again",
+   "body": "Welcome back. Pay for your next month of Gold at Lantern Room and your membership starts again at once."
+  },
+  "sms": "Lantern Room: your Gold renews soon. Pay from your member page."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "",
+   "period": "month",
+   "period_start_date": "2027-01-01",
+   "grace_ends_on": "2027-01-08",
+   "lines": [
+    {
+     "label": "Gold",
+     "amount_minor": 2500000
+    }
+   ],
+   "total_minor": 2500000,
+   "currency_code": "NGN"
+  },
+  "title": "Your Gold renews on Fri 1 Jan",
+  "body": "Pay to keep it. Tap to see your pass.",
+  "email": {
+   "subject": "Your Gold renews on Fri 1 Jan",
+   "body": "Your Gold membership at Lantern Room renews on Fri 1 Jan. Pay before then to keep your place.\n\nNothing is charged by itself: you pay from your member page. If you'd rather stop, you can leave there too."
+  },
+  "sms": "Lantern Room: your Gold renews on Fri 1 Jan. Pay from your member page."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "",
+   "period": "month"
+  },
+  "title": "Your Gold renews soon",
+  "body": "Pay to keep it. Tap to see your pass.",
+  "email": {
+   "subject": "Your Gold renews soon",
+   "body": "Your Gold membership at Lantern Room renews soon. Pay before then to keep your place.\n\nNothing is charged by itself: you pay from your member page. If you'd rather stop, you can leave there too."
+  },
+  "sms": "Lantern Room: your Gold renews soon. Pay from your member page."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "year_reminder",
+   "period": "year",
+   "period_start_date": "2027-01-01",
+   "grace_ends_on": "2027-01-08",
+   "lines": [
+    {
+     "label": "Gold",
+     "amount_minor": 2500000
+    }
+   ],
+   "total_minor": 2500000,
+   "currency_code": "NGN"
+  },
+  "title": "Reminder: Your Gold renews on Fri 1 Jan",
+  "body": "Pay to keep it. Tap to see your pass.",
+  "email": {
+   "subject": "Reminder: Your year with Lantern Room renews on Fri 1 Jan",
+   "body": "A reminder: Your Gold membership at Lantern Room renews on Fri 1 Jan. Pay before then to keep your place.\n\nNothing is charged by itself: you pay from your member page. If you'd rather stop, you can leave there too."
+  },
+  "sms": "Lantern Room: your Gold renews on Fri 1 Jan. Pay from your member page."
+ },
+ {
+  "kind": "venue_membership_renewal",
+  "payload": {
+   "venue_name": "Lantern Room",
+   "plan_name": "Gold",
+   "amount_minor": 2500000,
+   "currency": "NGN",
+   "amount": "₦25,000",
+   "step": "year_reminder",
+   "period": "year"
+  },
+  "title": "Reminder: Your Gold renews soon",
+  "body": "Pay to keep it. Tap to see your pass.",
+  "email": {
+   "subject": "Reminder: Your year with Lantern Room renews soon",
+   "body": "A reminder: Your Gold membership at Lantern Room renews soon. Pay before then to keep your place.\n\nNothing is charged by itself: you pay from your member page. If you'd rather stop, you can leave there too."
+  },
+  "sms": "Lantern Room: your Gold renews soon. Pay from your member page."
+ }
+]

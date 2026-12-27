@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "الإشعارات",
-    "unread": "{{count}} غير مقروءة",
-    "markAllRead": "Mark all as read",
-    "clearAll": "مسح الكل",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "تحديد الكل كمقروء",
+    "more": "المزيد"
   },
   "timeAgo": {
-    "justNow": "الآن"
+    "justNow": "الآن",
+    "m": "{{n}} د",
+    "h": "{{n}} س",
+    "d": "{{n}} ي",
+    "w": "{{n}} أ"
   },
   "dateGroups": {
+    "needsYou": "بانتظارك",
     "today": "اليوم",
     "yesterday": "أمس",
     "thisWeek": "هذا الأسبوع",
@@ -20,21 +22,24 @@
     "accept": "قبول",
     "decline": "رفض",
     "join": "انضمام",
-    "upgrade": "ترقية",
-    "review": "مراجعة",
-    "actionFailed": "فشل الإجراء. انقر للمحاولة مرة أخرى."
+    "failed": "لم تكتمل العملية.",
+    "undo": "تراجع",
+    "remove": "إزالة",
+    "clearRead": "إزالة المقروء",
+    "settings": "إعدادات الإشعارات",
+    "fold": "طي",
+    "unread": "غير مقروء"
   },
   "emptyState": {
-    "title": "أنت على اطلاع بكل شيء",
-    "subtitle": "النشاط الجديد سيظهر هنا."
+    "title": "اطلعت على كل جديد",
+    "subtitle": "ستظهر هنا التذاكر والخطط والرسائل."
   },
   "errorState": {
-    "title": "حدث خطأ ما",
-    "subtitle": "تعذر تحميل الإشعارات.",
+    "title": "تعذر تحميل إشعاراتك",
     "tryAgain": "حاول مرة أخرى"
   },
   "offline": {
-    "banner": "أنت غير متصل — عرض الإشعارات المخزنة"
+    "banner": "أنت غير متصل بالإنترنت"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,64 @@
     "plan_gone": "لم تعد هذه الخطة في تقويمك",
     "visit_gone": "لم تعد هذه الزيارة في تقويمك",
     "visit_reviewed": "لقد أخبرتنا عن هذه الزيارة من قبل"
+  },
+  "removed": {
+    "one": "تمت الإزالة",
+    "nothing": "لا يوجد مقروء لإزالته",
+    "failed": "تعذرت الإزالة. حاول مرة أخرى.",
+    "count_zero": "لم تتم إزالة شيء",
+    "count_one": "تمت إزالة إشعار واحد",
+    "count_two": "تمت إزالة إشعارين",
+    "count_few": "تمت إزالة {{count}} إشعارات",
+    "count_many": "تمت إزالة {{count}} إشعارًا",
+    "count_other": "تمت إزالة {{count}} إشعار"
+  },
+  "news": {
+    "title": "من Mingla",
+    "line": "نصائح وأخبار لوقت لاحق",
+    "updates_zero": "لا تحديثات",
+    "updates_one": "تحديث واحد",
+    "updates_two": "تحديثان",
+    "updates_few": "{{count}} تحديثات",
+    "updates_many": "{{count}} تحديثًا",
+    "updates_other": "{{count}} تحديث"
+  },
+  "settled": {
+    "friend": "أنت و{{name}} متصلان الآن",
+    "pair": "أنت و{{name}} مقترنان الآن",
+    "plan": "انضممت إلى {{name}}",
+    "declined": "تم رفض الطلب"
+  },
+  "buttons": {
+    "viewTicket": "عرض التذكرة",
+    "viewOrder": "عرض الطلب",
+    "viewPass": "عرض بطاقة الدخول",
+    "viewBooking": "عرض الحجز",
+    "viewSpot": "عرض دورك",
+    "viewMembership": "عرض العضوية",
+    "viewEvent": "عرض الفعالية",
+    "viewExperience": "عرض التجربة",
+    "viewTrip": "عرض الرحلة",
+    "viewProfile": "عرض الملف الشخصي",
+    "seeRequests": "عرض الطلبات",
+    "openChat": "فتح الدردشة",
+    "openPlan": "فتح الخطة",
+    "openCalendar": "فتح التقويم",
+    "openGig": "فتح المهمة",
+    "viewEarnings": "عرض الأرباح",
+    "openReply": "فتح الرد",
+    "openDiscover": "فتح «اكتشف»",
+    "openLikes": "فتح الإعجابات",
+    "viewHost": "عرض المضيف",
+    "payoutDetails": "تفاصيل الدفع",
+    "openCreators": "فتح صفحة المبدعين",
+    "openLocals": "فتح صفحة المحليين",
+    "fillForm": "املأ التفاصيل",
+    "viewPurchases": "عرض المشتريات",
+    "getHelp": "طلب المساعدة",
+    "viewPlace": "عرض المكان",
+    "seeMore": "عرض المزيد",
+    "upgrade": "ترقية",
+    "review": "مراجعة"
   }
 }

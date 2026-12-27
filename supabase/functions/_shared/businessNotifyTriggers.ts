@@ -24,6 +24,7 @@ import {
   formatMoneyCents,
   getBrandTeamUserIdsByRoles,
 } from "./stripeEdgeAuth.ts";
+import { type Said, type SaidWords, say } from "./push/words.ts";
 
 // LOCKED per-type recipient role-sets (§3.A.3 — using the live post-ORCH-1047
 // `brand_owner` strings; the spec's owner-role label maps to schema `brand_owner`).
@@ -58,15 +59,18 @@ export function storedHostNetCents(
   return null;
 }
 
-export function newSaleHostBody(
+export function newSaleHostWords(
   eventTitle: string,
   hostNetCents: number | null | undefined,
   currency: string | null,
-): string {
+): Said {
   if (!Number.isSafeInteger(hostNetCents) || (hostNetCents ?? -1) < 0) {
-    return `${eventTitle}: sale paid. Open Mingla to see its payout.`;
+    return say("business.order_paid", "plain", { event: eventTitle });
   }
-  return `${eventTitle}: you'll get ${formatMoneyCents(hostNetCents as number, currency)}, paid out about a day from now.`;
+  return say("business.order_paid", "net", {
+    event: eventTitle,
+    amount: formatMoneyCents(hostNetCents as number, currency),
+  });
 }
 
 /**
@@ -83,6 +87,7 @@ export async function notifyBrandRoles(
     type: string;
     title: string;
     body: string;
+    words?: SaidWords;
     data?: Record<string, unknown>;
     relatedId?: string | null;
     relatedType?: string | null;
@@ -113,6 +118,7 @@ export async function notifyBrandRoles(
       type: input.type,
       title: input.title,
       body: input.body,
+      words: input.words,
       data: input.data,
       relatedId: input.relatedId,
       relatedType: input.relatedType,
@@ -467,8 +473,7 @@ export async function fireOrderFinalizeNotifications(
       brandId,
       roles: ROLES_ORDER_PAID,
       type: "business.order_paid",
-      title: "New sale",
-      body: newSaleHostBody(eventTitle, hostNetCents, input.currency),
+      ...newSaleHostWords(eventTitle, hostNetCents, input.currency),
       data: {
         orderId: input.orderId,
         eventId: input.eventId,
@@ -525,8 +530,7 @@ export async function fireOrderFinalizeNotifications(
           brandId,
           roles: ROLES_SOLD_OUT,
           type: "business.event_sold_out",
-          title: "Sold out 🎉",
-          body: `${eventTitle} is sold out — nice work.`,
+          ...say("business.event_sold_out", "all", { event: eventTitle }),
           data: { eventId: input.eventId, eventTitle, capacity, eventKind },
           relatedId: input.eventId,
           relatedType: "event",
@@ -545,8 +549,7 @@ export async function fireOrderFinalizeNotifications(
           brandId,
           roles: ROLES_LOW_INVENTORY,
           type: "business.low_inventory",
-          title: "Almost gone",
-          body: `${eventTitle}: only ${remaining} left.`,
+          ...say("business.low_inventory", "all", { event: eventTitle, left: String(remaining) }),
           data: {
             eventId: input.eventId,
             eventTitle,
@@ -632,8 +635,10 @@ export async function fireRefundProcessedNotification(
       brandId,
       roles: ROLES_REFUND_PROCESSED,
       type: "business.refund_processed",
-      title: "Refund processed",
-      body: `${formatMoneyCents(input.amountCents, refundCurrency)} refunded for ${eventTitle}.`,
+      ...say("business.refund_processed", "all", {
+        amount: formatMoneyCents(input.amountCents, refundCurrency),
+        event: eventTitle,
+      }),
       data: {
         orderId: input.orderId,
         refundId: input.refundId,

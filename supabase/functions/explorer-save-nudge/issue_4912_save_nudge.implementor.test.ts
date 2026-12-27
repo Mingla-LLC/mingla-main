@@ -165,6 +165,18 @@ Deno.test("D-4: push accepted is one inbox row, one push, sent as push, and no e
   assertEquals(h.calls.emails.length, 0);
 });
 
+Deno.test("#4931: an alert the team switched off or keeps in the bell only is skipped, with no push and no email in its place", async () => {
+  for (const noPush of ["alert_off", "list_only"] as const) {
+    const h = harness({ writeInbox: () => Promise.resolve({ ok: true, notificationId: null, noPush }) });
+    assertEquals((await processRow(row(), h.deps)).kind, "skipped");
+    assertEquals([h.calls.pushes.length, h.calls.emails.length], [0, 0]);
+    assertEquals(h.calls.marks, [[USER, 24, "skipped", null, noPush]]);
+  }
+  const quiet = harness({ writeInbox: () => Promise.resolve({ ok: true, notificationId: "n1", loud: false }) });
+  await processRow(row(), quiet.deps);
+  assertEquals(quiet.calls.pushes[0].loud, false);
+});
+
 Deno.test("D-5: no push subscription falls to email; with email not allowed it is skipped", async () => {
   const noSub = { sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_no_valid_subscription" }) };
   let h = harness(noSub);
@@ -238,15 +250,14 @@ Deno.test("D-9: no longer due means nothing at all is sent, on either leg, and t
   assertEquals(h.calls.marks.length, 0, "the row stays claimed; a later claim takes it again");
 });
 
-Deno.test("D-10: the inbox call failing sends nothing; an inbox row with no id still pushes", async () => {
+Deno.test("D-10: the inbox call failing sends nothing, and neither does an inbox row with no id (#4931)", async () => {
   let h = harness({ writeInbox: () => Promise.resolve({ ok: false, notificationId: null }) });
   assertEquals((await processRow(row(), h.deps)).kind, "retried");
   assertEquals(h.calls.pushes.length + h.calls.emails.length, 0);
   assertEquals(h.calls.marks, [[USER, 24, "retry", null, "inbox_failed"]]);
   h = harness({ writeInbox: () => Promise.resolve({ ok: true, notificationId: null }) });
-  assertEquals((await processRow(row(), h.deps)).kind, "push");
-  assertEquals(h.calls.pushes[0].data, { deepLink: "mingla://home", step: 24, type: "explorer_save_nudge" });
-  assertEquals(h.calls.pushSent.length, 0);
+  assertEquals((await processRow(row(), h.deps)).kind, "retried");
+  assertEquals(h.calls.pushes.length + h.calls.emails.length, 0);
   // The push went; failing to flag the inbox row afterwards does not undo "sent".
   h = harness({ markPushSent: () => Promise.reject(new Error("x")) });
   assertEquals((await processRow(row(), h.deps)).kind, "push");
@@ -283,6 +294,7 @@ Deno.test("D-12: the real sendPush takes the nudge's payload and reports the ans
     let code: string | null = null;
     const accepted = await sendPush({
       targetUserId: USER,
+      rowId: "n-1",
       title: "t",
       body: "b",
       data: { type: "explorer_save_nudge", deepLink: "mingla://home", step: 24 },
@@ -642,10 +654,10 @@ Deno.test("W-4: the inbox call asks notify-dispatch for a row with no push, and 
 });
 
 Deno.test("W-5: the push goes to the Explorer app with its key; no reason given is unknown, never 'no subscription'", async () => {
-  const input = { userId: USER, title: "t", body: "b", data: { type: "explorer_save_nudge" }, idempotencyKey: "key-1" };
+  const input = { userId: USER, rowId: "n-1", title: "t", body: "b", data: { type: "explorer_save_nudge" }, idempotencyKey: "key-1" };
   const w = wiring();
   assertEquals(await w.deps.sendPush(input), { accepted: true });
-  assertEquals(w.pushes[0].targetUserId, USER);
+  assertEquals([w.pushes[0].targetUserId, w.pushes[0].rowId], [USER, "n-1"]);
   assertEquals(w.pushes[0].app, "consumer");
   assertEquals(w.pushes[0].oneSignalIdempotencyKey, "key-1");
   assertEquals(w.pushes[0].iosBadgeType, "Increase");

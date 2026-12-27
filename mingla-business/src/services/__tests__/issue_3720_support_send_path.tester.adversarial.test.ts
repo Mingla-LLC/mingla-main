@@ -45,7 +45,10 @@ describe("#3720 support notify path (adversarial)", () => {
     expect(src).toMatch(/senderDisplayName/);
     expect(src).toMatch(/SUPPORT_HOST_FACING_AGENT/);
     expect(src).toMatch(/senderIsStaff === true/);
-    expect(src).toMatch(/replied/);
+    // #4931: the words moved to the one alert list; the sender passes the name in.
+    expect(src).toMatch(/say\(type, "staff", \{ name: supportSender/);
+    const words = fs.readFileSync(path.join(REPO, "supabase/functions/_shared/push/alerts/host.ts"), "utf8");
+    expect(words).toMatch(/"business\.support_message": \{\s*staff: \[[^\]]*\{name\} replied/);
   });
 
   // [TEST-MOD-APPROVED #3720] Durable outbox replaced the best-effort trigger.

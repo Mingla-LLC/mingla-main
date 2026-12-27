@@ -431,6 +431,8 @@ SELECT pg_temp.ok(
                                 || '32813e00-0000-4000-8000-0000000000a2:24h')
     = 'mingla-business://event/32813e00-0000-4000-8000-000000000e01/orders/32813e00-0000-4000-8000-000000000f08',
   'R-1 the reminder names the guest and the booked time, and opens the order');
+SELECT pg_temp.ok((SELECT bool_and((payload->>'valid_until')::timestamptz = public.issue_3281_order_booked_start((payload->>'order_id')::uuid)) IS TRUE
+  FROM public.notification_outbox WHERE category_key = 'business.meeting_point_due'), 'R-1 #4931 and it is true until the start');
 SELECT pg_temp.ok(pg_temp.due_rows('32813e00-0000-4000-8000-000000000f09') = 0,
   'R-2 none once the meeting point is sent');
 SELECT pg_temp.ok(pg_temp.due_rows('32813e00-0000-4000-8000-000000000f20') = 0,

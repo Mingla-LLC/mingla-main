@@ -50,7 +50,7 @@ import {
   ISSUE_4382_SUPPORT_CATEGORIES,
 } from "../_shared/issue4382SupportNotifications.ts";
 // #4383: the Admin push categories (one list, the destination module).
-import { ADMIN_PUSH_CATEGORIES } from "../_shared/adminPushDestinations.ts";
+import { ADMIN_PUSH_CATEGORIES, CUSTOM_ALERT_CATEGORIES } from "../_shared/adminPushDestinations.ts";
 // #4490 — venue booking emails: the words and the private link at send time.
 import {
   isVenueBookingCategory,
@@ -78,6 +78,9 @@ import {
   buildTillReceiptUrl,
   rederiveTillReceiptToken,
 } from "../_shared/venueTillReceiptToken.ts";
+import { momentEnd } from "../_shared/push/momentEnds.ts";
+import { moneyAlertTheirs } from "../_shared/push/moneyAlerts.ts";
+import { runDisputeTickets } from "../_shared/hostMoments.ts";
 import { TILL_RECEIPT_CATEGORY } from "../_shared/email/tillReceiptEmail.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
@@ -190,6 +193,7 @@ const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   "admin.team_mention",
   // #4383: Admin pushes (Communications > Push) get durable terminal envelopes.
   ...ADMIN_PUSH_CATEGORIES,
+  ...CUSTOM_ALERT_CATEGORIES,
   ...ISSUE_3988_ALERT_CATEGORIES,
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   // #4255 W4: team pushes get durable terminal envelopes, like Brand groups.
@@ -217,7 +221,10 @@ export async function resolveIssue3720Contact(
   const category = String(row.category_key ?? "");
   const existing = typeof row.contact === "string" ? row.contact.trim() : "";
   if (existing) return existing;
-  if (!ISSUE_3720_CONTACT_CATEGORIES.has(category) || !row.user_id) return null;
+  // #4931: a push the team wrote is emailed only when they said so.
+  const alsoEmail = category === "business.mingla_update" &&
+    (row.payload as { also_email?: unknown } | null)?.also_email === true;
+  if (!(alsoEmail || ISSUE_3720_CONTACT_CATEGORIES.has(category)) || !row.user_id) return null;
   const { data, error } = await admin.rpc("issue_3720_notification_email", {
     p_user_id: row.user_id,
   });
@@ -664,14 +671,110 @@ export async function processGeneric(
   return (await processGenericOutcome(admin, row, url, key)) === "done";
 }
 
+const SETTINGS_UNREAD = "alert_settings_unavailable";
+/** Its email or text has not been tried: whether this person may get it could not be read either. */
+const ADDRESS_UNTRIED = "email or text not tried";
+
+/** The email or text in this answer was not tried. */
+const untried = (answer: Record<string, unknown> | null) =>
+  Array.isArray(answer?.deliveries) && answer.deliveries.some((d) => d?.untried === true);
+/** What such an answer, or a refused one, leaves in the queue's own line. */
+function refusal(status: number, answer: Record<string, unknown> | null, otherwise: string): Error {
+  const reason = typeof answer?.reason === "string" ? answer.reason : otherwise;
+  return new Error(`notify-dispatch ${status}: ${untried(answer) ? `${ADDRESS_UNTRIED}: ` : ""}${reason}`);
+}
+
+/** Nobody could read this alert's settings, or the person's opt-outs, so nothing was tried: it costs no try, and it
+ *  waits as long as that lasts. A minute at first, then as long again as it has waited, up to 15. */
+// deno-lint-ignore no-explicit-any
+async function waitForSettings(admin: any, row: Record<string, unknown>, why: unknown): Promise<boolean> {
+  if (!(why instanceof Error) || !(waitsForSettings(why.message) || waitsForOptOuts(why.message))) return false;
+  const since = Date.parse(String(row.parked_at ?? ""));
+  // An email or text goes the minute it may, however long that took.
+  const waited = Number.isFinite(since) && !waitsForOptOuts(why.message) ? Date.now() - since : 0;
+  await admin.from("notification_outbox").update({
+    status: "retry_wait",
+    next_attempt_at: new Date(Date.now() + Math.min(Math.max(waited, 60_000), 15 * 60_000)).toISOString(),
+    last_error: why.message,
+    // Since when, for Needs attention in Admin.
+    parked_at: Number.isFinite(since) ? row.parked_at : new Date().toISOString(),
+  }).eq("id", row.id).eq("status", "processing");
+  return true;
+}
+const waitsForSettings = (line: string) => line.endsWith(`: ${SETTINGS_UNREAD}`);
+const waitsForOptOuts = (line: string) => line.includes(`: ${ADDRESS_UNTRIED}: `);
+
+// I-4931-WAITING-DOES-NOT-FLOOD (#4931): What waits for unreadable settings is asked for with one read per run, never sent on its way to find out, so the other alerts of that minute are not held up.
+/** Whether alert settings can be read again. After one failure the answer for this run is no. */
+// deno-lint-ignore no-explicit-any
+export const settingsReader = (admin: any) => reader(admin, "push_alert_rule_v1", { p_kind: "business.order_paid" });
+/** The same for whether a person may get an email or a text. Only that it answers counts here: each one is asked for again before it goes. */
+// deno-lint-ignore no-explicit-any
+export const optOutsReader = (admin: any) =>
+  reader(admin, "can_send", { p_user_id: null, p_category_key: "buyer_purchase_confirmation", p_channel: "email", p_contact: "nobody@example.com" });
+
+// deno-lint-ignore no-explicit-any
+function reader(admin: any, name: string, args: Record<string, unknown>): () => Promise<boolean> {
+  let failed = false;
+  return async () => {
+    if (failed) return false;
+    try {
+      const { error } = await admin.rpc(name, args);
+      failed = !!error;
+    } catch {
+      failed = true;
+    }
+    return !failed;
+  };
+}
+
+/** They were taken off the brand, or off its money, while this waited: nothing goes. */
+// deno-lint-ignore no-explicit-any
+async function notTheirs(admin: any, id: string): Promise<GenericOutcome> {
+  await admin.from("notification_outbox").update({
+    status: "done",
+    processed_at: new Date().toISOString(),
+    next_attempt_at: null,
+    last_error: "not_theirs",
+  }).eq("id", id).eq("status", "processing");
+  return "done";
+}
+
 // deno-lint-ignore no-explicit-any
 export async function processGenericOutcome(
   admin: any,
   row: Record<string, unknown>,
   url: string,
   key: string,
+  settingsRead = settingsReader(admin),
+  optOutsRead = optOutsReader(admin),
 ): Promise<GenericOutcome> {
   const id = row.id as string;
+  // I-4931-NOT-AFTER-ITS-MOMENT (#4931): An alert that is only true for a while (momentEnds.ts) is never sent after its end. It is recorded as expired, not as sent.
+  const end = momentEnd(row);
+  if (end !== null && end <= Date.now()) {
+    await admin.from("notification_outbox").update({
+      status: "done",
+      processed_at: new Date().toISOString(),
+      next_attempt_at: null,
+      last_error: "expired",
+    }).eq("id", id).eq("status", "processing");
+    // The alert's own numbers count people by this line, so it may not say sent.
+    const person = String(row.category_key).endsWith("custom_alert") ? (row.payload as { person_id?: number }).person_id : null;
+    if (person) {
+      await admin.from("custom_alert_people").update({ state: "dropped", reason: "event_begun" }).eq("id", person).eq("state", "sent");
+    }
+    return "done";
+  }
+  // I-4931-EMAIL-WAITS-FOR-OPT-OUTS-ONLY (#4931): An email or text that could not go because can_send could not be read goes as soon as can_send answers, also while alert settings still cannot be read. It never goes without that answer.
+  const line = String(row.last_error ?? "");
+  if (
+    (waitsForSettings(line) || waitsForOptOuts(line)) &&
+    !(waitsForSettings(line) && await settingsRead()) && !(waitsForOptOuts(line) && await optOutsRead())
+  ) {
+    await waitForSettings(admin, row, new Error(line));
+    return "failed";
+  }
   // The queue every guest moment goes through (guest_moment_enqueue_v1), named after the hold it
   // was first made for (#3720). Nothing waits for the morning any more (#4931). The payload carries
   // the original type/title/body under `legacy`; it is sent on the legacy contract.
@@ -683,10 +786,11 @@ export async function processGenericOutcome(
         status: "failed",
         last_error: "legacy_quiet_hours_payload_missing",
         processed_at: new Date().toISOString(),
-      }).eq("id", id);
+      }).eq("id", id).eq("status", "processing");
       return "failed";
     }
     try {
+      if (!(await moneyAlertTheirs(admin, row))) return await notTheirs(admin, id);
       // #4931: it may have waited in the queue. Cancelled since, or no longer going: say nothing.
       if (stored.type === "event_reminder_guest" || stored.type === "followed_brand_event") {
         const { data: stillTrue } = await admin.rpc("guest_moment_still_true_v1", {
@@ -700,7 +804,7 @@ export async function processGenericOutcome(
             processed_at: new Date().toISOString(),
             next_attempt_at: null,
             last_error: "no_longer_true",
-          }).eq("id", id);
+          }).eq("id", id).eq("status", "processing");
           return "done";
         }
       }
@@ -712,36 +816,31 @@ export async function processGenericOutcome(
         },
         // #4931: a guest moment is queued before it has an inbox row, so it
         // stores quietHoursRetry: false and notify-dispatch writes the row.
-        body: JSON.stringify({ quietHoursRetry: true, ...stored }),
+        body: JSON.stringify({
+          quietHoursRetry: true,
+          ...stored,
+          ...(row.contact ? { contact: row.contact } : {}),
+          queued_at: row.created_at,
+        }),
       });
-      const result = await res.json().catch(() => ({})) as {
-        reason?: unknown;
-        retryPending?: unknown;
-        next_attempt_at?: unknown;
-        success?: unknown;
-      };
-      if (!res.ok || result.success === false) {
-        throw new Error(
-          `notify-dispatch ${res.status}: ${
-            typeof result.reason === "string" ? result.reason : "failed"
-          }`,
-        );
-      }
+      const result = await res.json().catch(() => ({})) as Record<string, unknown>;
+      if (!res.ok || result.success === false || untried(result)) throw refusal(res.status, result, "failed");
       await admin.from("notification_outbox").update({
         status: "done",
         processed_at: new Date().toISOString(),
         next_attempt_at: null,
         last_error: null,
-      }).eq("id", id);
+      }).eq("id", id).eq("status", "processing");
       return "done";
     } catch (err) {
+      if (await waitForSettings(admin, row, err)) return "failed";
       const attempts = ((row.attempts as number) ?? 0) + 1;
       await admin.from("notification_outbox").update({
         status: attempts >= 3 ? "failed" : "retry_wait",
         attempts,
         next_attempt_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
         last_error: err instanceof Error ? err.message : String(err),
-      }).eq("id", id);
+      }).eq("id", id).eq("status", "processing");
       console.error(
         "[notify-outbox-drain] guest moment failed for",
         id,
@@ -765,6 +864,7 @@ export async function processGenericOutcome(
   let contact = (row.contact as string | null | undefined) ?? null;
   let reservationManageUrl: string | null = null;
   try {
+    if (!(await moneyAlertTheirs(admin, row))) return await notTheirs(admin, id);
     contact = await resolveIssue3720Contact(admin, row);
     // #4255 W4: names and excerpts for a team push, resolved from the ids
     // (the outbox row itself keeps ids only). A failed read retries the row.
@@ -824,6 +924,7 @@ export async function processGenericOutcome(
         contact,
         payload,
         idempotency_key: row.idempotency_key,
+        queued_at: row.created_at,
         country_code: row.country_code ?? null,
         deep_link: deepLink,
         // #3392 — in transit only; see resolveReservationConfirmationDispatch.
@@ -842,13 +943,10 @@ export async function processGenericOutcome(
       String(row.category_key ?? ""),
     );
     if (
-      !res.ok ||
+      !res.ok || untried(envelope) ||
       (requiresDurableTerminalEnvelope && !dispatchEnvelopeIsTerminal(envelope))
     ) {
-      const reason = typeof envelope?.reason === "string"
-        ? envelope.reason
-        : "non_terminal_delivery";
-      throw new Error(`notify-dispatch ${res.status}: ${reason}`);
+      throw refusal(res.status, envelope, "non_terminal_delivery");
     }
     await admin.from("notification_outbox").update({
       status: "done",
@@ -858,6 +956,7 @@ export async function processGenericOutcome(
     }).eq("id", id);
     return "done";
   } catch (err) {
+    if (await waitForSettings(admin, row, err)) return "failed";
     const attempts = ((row.attempts as number) ?? 0) + 1;
     const terminal = attempts >= 3;
     await admin.from("notification_outbox").update({
@@ -903,7 +1002,13 @@ export async function processSource(
   row: Record<string, unknown>,
   url: string,
   key: string,
+  settingsRead = settingsReader(admin),
 ) {
+  // #4931: asked before the claim, because the claim is what counts as a try and there are only 4.
+  if ((row.channel === "inapp" || row.channel === "push") && !await settingsRead()) {
+    await waitForSettings(admin, row, new Error(`notify-dispatch: ${SETTINGS_UNREAD}`));
+    return false;
+  }
   const claimId = crypto.randomUUID();
   const { data: claim, error: claimError } = await admin.rpc(
     "claim_source_refund_notification_delivery",
@@ -1185,6 +1290,42 @@ export async function processSource(
   }
 }
 
+/** A run lasts a little past the minute, so the next one takes over without a gap. Two at once are safe: the database keeps the pace and hands each person to one of them. */
+export const NEWS_RUN_MS = 65_000;
+
+// I-4931-NEWS-LANE-APART (#4931): News and custom alerts are sent by a run of their own, ten people at a time, at the pace the database hands them out. It answers before it sends, because the database's web caller waits for a whole batch of answers before it makes the next call.
+/** Send news and custom alerts until nobody is due, the lane is off or the time is up. */
+export async function runNewsLane(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  url: string,
+  key: string,
+  clock = { now: Date.now, sleep: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)) },
+): Promise<{ processed: number; failed: number }> {
+  const end = clock.now() + NEWS_RUN_MS;
+  const [settingsRead, optOutsRead] = [settingsReader(admin), optOutsReader(admin)];
+  let processed = 0;
+  let failed = 0;
+  while (clock.now() < end) {
+    const { data, error } = await admin.rpc("claim_notification_news_v1", { p_limit: 10 });
+    if (error) {
+      console.error("[notify-outbox-drain] news lane could not take its people", error.message);
+      break;
+    }
+    const claimed = clock.now();
+    const outcomes = await Promise.all(
+      (data.rows as Record<string, unknown>[]).map((row) => processGenericOutcome(admin, row, url, key, settingsRead, optOutsRead)),
+    );
+    for (const outcome of outcomes) outcome === "done" ? processed++ : failed++;
+    if (!data.on || data.next_in_ms === null) break;
+    const next = Math.max(claimed + data.next_in_ms, clock.now());
+    if (next >= end) break;
+    await clock.sleep(next - clock.now());
+  }
+  if (processed + failed > 0) console.log("[notify-outbox-drain] news", { processed, failed });
+  return { processed, failed };
+}
+
 export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1204,6 +1345,15 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
       detectSessionInUrl: false,
     },
   });
+
+  const body = await req.json().catch(() => null) as { mode?: unknown } | null;
+  if (body?.mode === "news") {
+    const run = runNewsLane(admin, url, key);
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil(promise: Promise<unknown>): void } }).EdgeRuntime;
+    if (!runtime) return json({ ok: true, ...await run });
+    runtime.waitUntil(run);
+    return json({ ok: true, started: true }, 202);
+  }
 
   const [{ data: firstGeneric, error: genericError }, {
     data: firstSource,
@@ -1242,18 +1392,23 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
     });
     generic.push(...(data ?? []));
   }
+  // #4931: beside the queue, so neither waits for the other or fails with it.
+  const disputeTickets = runDisputeTickets(admin, url, key);
   if (generic.length + source.length === 0) {
+    await disputeTickets;
     return json({ ok: true, processed: 0, failed: 0 });
   }
   let processed = 0;
   let failed = 0;
+  const [settingsRead, optOutsRead] = [settingsReader(admin), optOutsReader(admin)];
   for (const item of interleave(generic, source)) {
     const outcome: GenericOutcome = item.kind === "generic"
-      ? await processGenericOutcome(admin, item.row, url, key)
-      : (await processSource(admin, item.row, url, key) ? "done" : "failed");
+      ? await processGenericOutcome(admin, item.row, url, key, settingsRead, optOutsRead)
+      : (await processSource(admin, item.row, url, key, settingsRead) ? "done" : "failed");
     if (outcome === "done") processed++;
     else failed++;
   }
+  await disputeTickets;
   return json({
     ok: true,
     processed,

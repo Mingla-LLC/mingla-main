@@ -122,7 +122,6 @@
     "support_ask_ari": "Ask Ari",
     "support_ask_ari_sub": "Instant answers, any time",
     "support_news": "News from Mingla",
-    "support_news_unread_a11y": "News from Mingla, {{count}} new",
     "support_news_sub": "What's new for hosts"
   }
 }

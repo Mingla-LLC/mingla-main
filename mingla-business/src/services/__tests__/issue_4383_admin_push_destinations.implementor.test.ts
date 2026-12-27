@@ -24,11 +24,15 @@ import { parseBusinessDeepLink, resolveBusinessNavTarget } from "../businessNoti
 import { ADMIN_PUSH_DESTINATIONS } from "../../../../supabase/functions/_shared/adminPushDestinations";
 
 const APP_DIR = path.resolve(__dirname, "../../../app");
-const HOST = ADMIN_PUSH_DESTINATIONS.filter((row) => row.app === "host");
+// The server puts each host's own brand where the table says <brand>.
+const BRAND = "00000000-0000-4000-8000-000000004931";
+const HOST = ADMIN_PUSH_DESTINATIONS.filter((row) => row.app === "host")
+  .map((row) => ({ ...row, deepLink: row.deepLink.replace("<brand>", BRAND) }));
 
 /** The screen file an expo-router path renders, or null. */
 function screenFileFor(route: string): string | null {
-  const pathname = route.split("?")[0].replace(/^\/+/, "");
+  // One brand's screens live under brand/[id].
+  const pathname = route.split("?")[0].replace(/^\/+/, "").replace(BRAND, "[id]");
   for (const candidate of [`${pathname}.tsx`, `${pathname}/index.tsx`]) {
     const file = path.join(APP_DIR, candidate);
     if (fs.existsSync(file)) return file;
@@ -37,10 +41,15 @@ function screenFileFor(route: string): string | null {
 }
 
 describe("#4383 Host-app push destinations", () => {
-  test("there are exactly the two approved destinations", () => {
+  test("there are exactly the seven approved destinations", () => {
     expect(HOST.map((row) => [row.value, row.deepLink])).toEqual([
-      ["community", "mingla-business://community"],
       ["home", "mingla-business://(tabs)/home"],
+      ["create_event", "mingla-business://event/create"],
+      ["payments", `mingla-business://brand/${BRAND}/payments`],
+      ["website", `mingla-business://brand/${BRAND}/website`],
+      ["discounts", `mingla-business://brand/${BRAND}/discounts`],
+      ["followers", "mingla-business://(tabs)/marketing/people"],
+      ["community", "mingla-business://community"],
     ]);
   });
 

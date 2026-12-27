@@ -17,7 +17,11 @@
 -- Both #4422 migrations are re-applied first (after any older replay in the
 -- shared lane database).
 \set ON_ERROR_STOP on
+-- #4931: the re-apply holds an older defer_rsvp_notification_delivery and stays for
+-- every later suite, so the current one is put back at once and tested here too.
+SELECT pg_get_functiondef('public.defer_rsvp_notification_delivery(uuid,uuid,text,timestamptz)'::regprocedure) AS defer_now \gset
 \ir ../20280705004422_issue_4422_transactional_delivery_truth.sql
+:defer_now;
 \ir ../20280705104422_issue_4422_rsvp_message_links.sql
 
 BEGIN;

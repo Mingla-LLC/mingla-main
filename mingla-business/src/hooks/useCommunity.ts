@@ -1,112 +1,14 @@
 /**
- * #3720 Slice G — React Query hooks for Host Community surface.
- * #4420 — announcements, the email preference and support availability only
- * (roadmap, posts and comments left the Host app).
- *
- * Server state in React Query (Const #5). Key factory only; mutations
- * invalidate the matching lists / counts.
+ * #3720 Slice G, #4931 — what is left of Community in the Host app: whether
+ * anyone from Mingla support is there (#4420). The "News from Mingla" email
+ * choice is in useCommunityEmailPref: Notification settings loads that one, and a
+ * file both screens load would sit in the web boot chunk.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
-import {
-  type CommunityAnnouncement,
-  countUnreadAnnouncements,
-  fetchSupportIsOnline,
-  getCommunityEmailPrefEnabled,
-  listPublishedAnnouncements,
-  markAnnouncementRead,
-  setCommunityEmailPref,
-} from "../services/communityService";
-
-const STALE_MS = 30 * 1000;
-
-export const communityKeys = {
-  all: ["community"] as const,
-  announcements: (userId: string) =>
-    ["community", "announcements", userId] as const,
-  unread: (userId: string) => ["community", "unread", userId] as const,
-  emailPref: (userId: string) => ["community", "emailPref", userId] as const,
-  supportOnline: ["community", "supportOnline"] as const,
-};
-
-const DISABLED = ["community", "disabled"] as const;
-
-export function useCommunityAnnouncements(): {
-  data: CommunityAnnouncement[];
-  isLoading: boolean;
-  isError: boolean;
-  refetch: () => Promise<unknown>;
-} {
-  const { isAuthReady, user } = useAuth();
-  const userId = user?.id ?? null;
-  const enabled = isAuthReady && userId !== null;
-
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: enabled ? communityKeys.announcements(userId) : DISABLED,
-    enabled,
-    staleTime: STALE_MS,
-    queryFn: listPublishedAnnouncements,
-  });
-
-  return { data: data ?? [], isLoading, isError, refetch };
-}
-
-export function useCommunityUnreadCount(): {
-  count: number;
-  isLoading: boolean;
-} {
-  const { isAuthReady, user } = useAuth();
-  const userId = user?.id ?? null;
-  const enabled = isAuthReady && userId !== null;
-
-  const { data, isLoading } = useQuery({
-    queryKey: enabled ? communityKeys.unread(userId) : DISABLED,
-    enabled,
-    staleTime: STALE_MS,
-    queryFn: countUnreadAnnouncements,
-  });
-
-  return { count: data ?? 0, isLoading };
-}
-
-export function useCommunityEmailPref(): {
-  enabled: boolean;
-  isLoading: boolean;
-  setEnabled: (next: boolean) => Promise<void>;
-  isSaving: boolean;
-} {
-  const { isAuthReady, user } = useAuth();
-  const userId = user?.id ?? null;
-  const queryEnabled = isAuthReady && userId !== null;
-  const queryClient = useQueryClient();
-
-  const { data, isLoading } = useQuery({
-    queryKey: queryEnabled ? communityKeys.emailPref(userId) : DISABLED,
-    enabled: queryEnabled,
-    staleTime: STALE_MS,
-    queryFn: getCommunityEmailPrefEnabled,
-  });
-
-  const mutation = useMutation({
-    mutationFn: setCommunityEmailPref,
-    onSuccess: (_void, next) => {
-      if (userId !== null) {
-        queryClient.setQueryData(communityKeys.emailPref(userId), next);
-      }
-    },
-  });
-
-  return {
-    enabled: data ?? true,
-    isLoading,
-    setEnabled: async (next: boolean): Promise<void> => {
-      await mutation.mutateAsync(next);
-    },
-    isSaving: mutation.isPending,
-  };
-}
+import { fetchSupportIsOnline } from "../services/communityService";
 
 export function useSupportIsOnline(): {
   online: boolean;
@@ -117,7 +19,7 @@ export function useSupportIsOnline(): {
   const enabled = isAuthReady && user !== null;
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: communityKeys.supportOnline,
+    queryKey: ["community", "supportOnline"],
     enabled,
     staleTime: 15 * 1000,
     refetchInterval: 60 * 1000,
@@ -125,37 +27,4 @@ export function useSupportIsOnline(): {
   });
 
   return { online: data === true, isLoading, refetch };
-}
-
-export function useMarkAnnouncementRead(): {
-  markRead: (announcementId: string) => Promise<void>;
-} {
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-
-  const mutation = useMutation({
-    mutationFn: markAnnouncementRead,
-    onSuccess: (_void, announcementId) => {
-      if (user === null) return;
-      const uid = user.id;
-      queryClient.setQueryData<CommunityAnnouncement[]>(
-        communityKeys.announcements(uid),
-        (prev) =>
-          (prev ?? []).map((a) =>
-            a.id === announcementId
-              ? { ...a, read_at: a.read_at ?? new Date().toISOString() }
-              : a
-          ),
-      );
-      void queryClient.invalidateQueries({
-        queryKey: communityKeys.unread(uid),
-      });
-    },
-  });
-
-  return {
-    markRead: async (announcementId: string): Promise<void> => {
-      await mutation.mutateAsync(announcementId);
-    },
-  };
 }
