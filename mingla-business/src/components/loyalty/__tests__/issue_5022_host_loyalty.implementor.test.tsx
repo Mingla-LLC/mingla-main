@@ -960,7 +960,7 @@ describe("what the phone check found", () => {
       answer.person.rewardsReady = 1;
       answer.person.rewards = [
         { ...reward, ...moments, rewardId: "a", state: "used", usedOn: "2026-11-20" },
-        { ...reward, ...moments, rewardId: "b", state: "ready", usedOn: null, usedAt: null, endsOn: "2027-01-10" },
+        { ...reward, ...moments, rewardId: "b", state: "ready", canUse: true, usedOn: null, usedAt: null, endsOn: "2027-01-10" },
       ];
       return answer;
     };
@@ -976,7 +976,8 @@ describe("what the phone check found", () => {
   ])("a reward is called ready only when the server counts it as usable now: %s of 2", async (rewardsReady, says) => {
     answers.loyalty_people = () => {
       const answer = example("loyalty_people");
-      const reward = { ...answer.person.rewards[0], state: "ready", usedOn: null, usedAt: null };
+      const { canUse: _use, reason: _why, nextOn: _next, ...older } = answer.person.rewards[0];
+      const reward = { ...older, state: "ready", usedOn: null, usedAt: null };
       answer.person.rewardsReady = rewardsReady;
       answer.person.rewards = [
         { ...reward, rewardId: "a", endsOn: "2027-01-10" },
@@ -989,6 +990,37 @@ describe("what the phone check found", () => {
     for (const line of says) expect(words()).toContain(line);
     expect(words()).toContain("Using it now");
     if (rewardsReady < 2) expect(words()).not.toContain("Ready");
+  });
+  // FAILS ON REVERT: one line for every reward, or "Ready" beside one that Use would refuse.
+  it("each reward on a card says its own reason", async () => {
+    const rows: [object, string][] = [
+      [{ canUse: true }, "Ready until Jan 10, 2027"],
+      [{ reason: "blackout", nextOn: "2026-12-25" }, "They can use it from Dec 25. Good until Jan 10, 2027"],
+      [{ reason: "blackout" }, "It can’t be used today. It’s one of the days off."],
+      [{ reason: "already_held" }, "They’re using another reward right now. Good until Jan 10, 2027"],
+      [{ reason: "clock_stopped" }, "Rewards are paused right now. Their card is safe."],
+      [{ reason: null }, "Can’t be used right now. Good until Jan 10, 2027"],
+      [{ reason: "from_a_newer_server" }, "Can’t be used right now. Good until Jan 10, 2027"],
+      [{ state: "held" }, "Using it now"],
+      [{ state: "used", usedOn: "2026-11-20" }, "Given Nov 20"],
+      [{ state: "expired" }, "Ended"],
+    ];
+    answers.loyalty_people = () => {
+      const answer = example("loyalty_people");
+      const reward = { ...answer.person.rewards[0], state: "ready", canUse: false, reason: null, nextOn: null, usedOn: null, usedAt: null, endsOn: "2027-01-10" };
+      // The count disagrees on purpose: each reward's own answer decides.
+      answer.person.rewardsReady = 9;
+      answer.person.rewards = rows.map(([change], index) => ({ ...reward, rewardId: `r${index}`, title: `Reward ${index}`, ...change }));
+      return answer;
+    };
+    await open("Person", { holderId: ids.holder });
+    const shown = rows.map((_row, index) => {
+      const row = screen!.root.findAll((node) => node.props.title === `Reward ${index}` && node.props.detail !== undefined)[0];
+      return row.props.detail.replace(/\u00a0/g, " ");
+    });
+    expect(shown).toEqual(rows.map(([, says]) => says));
+    for (const [, says] of rows) expect(words()).toContain(says);
+    expect(words().split("Ready")).toHaveLength(2);
   });
   it("the last day to tick who came is the one the server names", async () => {
     answers.loyalty_attendance = () => {

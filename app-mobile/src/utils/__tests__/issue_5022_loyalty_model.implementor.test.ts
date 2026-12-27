@@ -167,6 +167,12 @@ describe("words from numbers", () => {
     expect(rewardsReadyWords(0)).toBeNull();
     expect(rewardsReadyWords(1)).toEqual({ key: "rewardsReady", params: { n: 1 } });
   });
+  // FAILS ON REVERT: count from a program the server says nothing can be added to.
+  it.each(["collecting", "closing"] as const)("never says how many to go once nothing can be added: %s", (state) => {
+    const none = { ...row, state, reason: null, kind: null, have: null, held: 0, need: null, toGo: null, toGoUnit: null };
+    expect(cardRowWords(none)).toEqual({ key: state === "closing" ? "closing" : "cardTitle" });
+    expect(progressWords({ ...none, state: "collecting" } as never)).toBeNull();
+  });
   it("puts a host's title inside an English sentence without touching names", () => {
     expect(insideSentence("A free cocktail", "en")).toBe("a free cocktail");
     expect(insideSentence("Free entry", "en-GB")).toBe("free entry");
