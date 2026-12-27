@@ -3,11 +3,12 @@
  *
  * Money: a job's cost is reserved in the database before it is handed over, and a run cannot spend more than
  * that reservation: a fixed number of searches at a fixed
- * price, two AI answers with a fixed length (each sent twice at most), and at most six pages of fixed length to read.
+ * price, two AI answers about the search results and one about each of at most six pages, all of a fixed length (each sent
+ * twice at most, and the second only when the first was refused unbilled).
  * An attempt that fails reports what it really spent.
  */
 import type { CityPage } from "./cityReportPages.ts";
-import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "./cityReportScan.ts";
+import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportEvent, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "./cityReportScan.ts";
 
 export const CITY_REPORT_MODEL = "claude-haiku-5-5";
 const SEARCH_MICROUSD = 1_000;
@@ -59,25 +60,28 @@ interface PageRead {
 const code = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 160);
 
 /** Asked about a hundred results at once, the AI skims: New York and London lost a quarter of their events on 25 Dec 2026.
- * So each half is read by itself, with its own share of the long pages. The same scan always splits the same way. */
-export function halves(prepared: Prepared): Prepared[] {
+ * So each half of the search results is read by itself. On 26 Dec it still passed over events printed on a venue's own
+ * calendar (Washington's lost six of twelve), so each page is read by itself too. The same scan always splits the same way. */
+export function split(prepared: Prepared): Prepared[] {
   const { job, hits } = prepared;
-  if (job.kind === "date" || job.kind === "try" || hits.length < 2) return [prepared];
+  if (job.kind === "date" || job.kind === "try") return [prepared];
   const found = hits.filter((hit) => !hit.page);
-  const pages = hits.filter((hit) => hit.page);
   const middle = Math.ceil(found.length / 2);
-  return [0, 1].map((half) => ({
-    ...prepared,
-    hits: [...(half ? found.slice(middle) : found.slice(0, middle)), ...pages.filter((_, i) => (i + found.length) % 2 === half)],
-  })).filter((part) => part.hits.length);
+  return [found.slice(0, middle), found.slice(middle), ...hits.filter((hit) => hit.page).map((page) => [page])]
+    .filter((part) => part.length).map((part) => ({ ...prepared, hits: part }));
 }
+const onePage = (part: Prepared) => part.hits.length === 1 && part.hits[0].page === true;
 
-export function aiParams({ job, hits }: Prepared) {
+/** An event takes about 125 tokens of an answer, and at most 150. */
+const EVENT_TOKENS = 150;
+export function aiParams(part: Prepared) {
+  const { job, hits } = part;
+  const most = job.kind === "date" || job.kind === "try" ? 40 : onePage(part) ? 26 : 35;
   return {
     model: CITY_REPORT_MODEL,
-    max_tokens: job.kind === "date" || job.kind === "try" ? 6_000 : 7_500,
+    max_tokens: most * EVENT_TOKENS,
     system: CITY_REPORT_SYSTEM,
-    messages: [{ role: "user", content: cityReportPrompt(job, hits) }],
+    messages: [{ role: "user", content: cityReportPrompt(job, hits, most) }],
     // This model thinks by default, inside max_tokens. In a busy city that left no room for a single event.
     thinking: { type: "disabled" as const },
     output_config: { effort: "low", format: { type: "json_schema", schema: CITY_REPORT_SCHEMA } },
@@ -171,27 +175,48 @@ const room = (answers: AiAnswer[]) => ({
   output_tokens: answers.map((answer) => answer.outputTokens), text_length: answers.map((answer) => answer.text.length),
 });
 
-/** `answers` are in the order of `halves(prepared)`. A half that cannot be read fails the scan: half a city would read as a quiet one. */
+/** Stands in for a page's answer that never came: no events, and the most it can have cost. */
+const lostPage = (part: Prepared, billed: boolean): AiAnswer => {
+  const params = aiParams(part);
+  const sent = params.system.length + params.messages[0].content.length;
+  return { text: "", stopReason: "lost", inputTokens: billed ? Math.ceil(sent / 3) + 1_000 : 0, outputTokens: billed ? params.max_tokens : 0 };
+};
+
+/**
+ * `answers` are in the order of `split(prepared)`. Search results that cannot be read fail the scan: half a city would
+ * read as a quiet one. A page that cannot be read is left out, as one that does not open is, and Admin is told.
+ */
 async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, answers: AiAnswer[], batch: boolean, searchesToCount: number, tries = 1): Promise<void> {
   const cost = costOf(prepared.searches, answers, batch, tries);
-  let events;
+  const events: CityReportEvent[] = [];
+  const unread = new Set<string>();
   try {
-    // Each answer numbers its own half's results. The database joins an event both halves name.
-    events = halves(prepared).flatMap((part, i) => acceptEvents(part.job, part.hits, readAnswer(answers[i].text, answers[i].stopReason)));
+    const parts = split(prepared);
+    parts.forEach((part, i) => {
+      try {
+        // Each answer numbers its own part's results. The database joins an event that two parts name.
+        events.push(...acceptEvents(part.job, part.hits, readAnswer(answers[i].text, answers[i].stopReason), prepared.hits));
+      } catch (error) {
+        if (!onePage(part)) throw error;
+        unread.add(part.hits[0].link);
+      }
+    });
+    if (unread.size === parts.length) throw new Error("ai_read_nothing");
   } catch (error) {
     deps.log("city_report_unreadable", { city: prepared.job.city, kind: prepared.job.kind, error: code(error), ...room(answers) });
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
+  const pages = prepared.pages?.map((page) => unread.has(page.url) ? { ...page, error: "page_unread" } : page) ?? null;
   let kept;
   try {
-    kept = await deps.rpc("city_report_finish", { p_job: prepared.job.id, p_attempt: attempt, p_events: events, p_actual_microusd: cost, p_searches: searchesToCount, p_pages: prepared.pages ?? null });
+    kept = await deps.rpc("city_report_finish", { p_job: prepared.job.id, p_attempt: attempt, p_events: events, p_actual_microusd: cost, p_searches: searchesToCount, p_pages: pages });
   } catch (error) {
     // Paid for but not saved: the whole cost still goes on the books.
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
-  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...room(answers), ...(answers.some((answer) => answer.stopReason === "max_tokens") ? { cut_short: true } : {}) });
+  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...room(answers), ...(answers.some((answer) => answer.stopReason === "max_tokens") ? { cut_short: true } : {}), ...(unread.size ? { pages_unread: unread.size } : {}) });
 }
 
 /** One search on one site, answered for the Admin page. Nothing goes into a report. */
@@ -234,7 +259,11 @@ async function runJob(deps: CityReportDeps, job: CityReportJob): Promise<void> {
     }
     let answers: AiAnswer[];
     try {
-      answers = await Promise.all(halves(prepared).map((part) => deps.ask(aiParams(part))));
+      answers = await Promise.all(split(prepared).map((part) => {
+        const asked = deps.ask(aiParams(part));
+        // It may have been billed, so its whole cost is counted.
+        return onePage(part) ? asked.catch(() => lostPage(part, true)) : asked;
+      }));
     } catch (error) {
       // The AI may have billed a call we lost, so the full reservation stands.
       await deps.rpc("city_report_fail", { p_job: job.id, p_attempt: job.attempt, p_error: `ai_failed:${code(error)}`, p_actual_microusd: null });
@@ -255,7 +284,11 @@ async function collectBatches(deps: CityReportDeps): Promise<void> {
       const results = await deps.batchResults(batchId);
       if (!results) continue;
       for (const w of waiting.filter((x) => x.batch_id === batchId)) {
-        const got = halves(w.candidates).map((_, i) => results.find((r) => r.id === partId(w.id, i)));
+        // The service does not bill a request that failed. A page's is only missing in a batch sent before pages had their own.
+        const got = split(w.candidates).map((part, i) => {
+          const result = results.find((r) => r.id === partId(w.id, i));
+          return onePage(part) && !(result && "answer" in result) ? { id: partId(w.id, i), answer: lostPage(part, false) } : result;
+        });
         const answers = got.flatMap((r) => r && "answer" in r ? [r.answer] : []);
         if (answers.length === got.length) {
           await save(deps, w.candidates, w.attempt, answers, true, 0, w.batch_tries);
@@ -275,7 +308,7 @@ async function submitBatch(deps: CityReportDeps): Promise<void> {
   const ready: { id: string; attempt: number; candidates: Prepared }[] = await deps.rpc("city_report_take_prepared") ?? [];
   if (!ready.length) return;
   try {
-    const batchId = await deps.batchCreate(ready.flatMap((r) => halves(r.candidates).map((part, i) => ({ custom_id: partId(r.id, i), params: aiParams(part) }))));
+    const batchId = await deps.batchCreate(ready.flatMap((r) => split(r.candidates).map((part, i) => ({ custom_id: partId(r.id, i), params: aiParams(part) }))));
     await deps.rpc("city_report_batched", { p_jobs: ready.map((r) => r.id), p_batch: batchId });
   } catch (error) {
     // The searches are kept: the jobs go back to "prepared" when their hold runs out, for one more try.

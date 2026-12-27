@@ -134,7 +134,7 @@ export interface LoyaltyCardRow extends LoyaltyWhenUsable {
   rewardsReady: number
   toGo: number | null
   toGoUnit: 'visits' | 'points' | null
-  /** The program `line` is about, and where they are on it. All null once nothing can be added to any program. */
+  /** The program `line` is about, and where they are on it. All null when no visit of theirs can add to any program: then say only that it is a loyalty card, or that it is closing. */
   kind: LoyaltyProgramKind | null
   have: number | null
   /** What is set aside for a reward waiting to be handed over: 0 when none, never more than `have`. */
@@ -175,7 +175,7 @@ export interface LoyaltyGuestProgram {
   deal: LoyaltyDeal
   /** A change that will make a points deal worse, and the first day of it. */
   change: { startsOn: string; deal: LoyaltyDeal } | null
-  /** Can a visit still add to it, going by its last day to earn? Say "to go" only when true. */
+  /** Can a visit of theirs still add to it? Say "to go" only when true. When false, say nothing about why: the server doesn't. */
   canEarn?: boolean
   lastEarnOn: string | null
   lastUseOn: string | null
@@ -427,7 +427,8 @@ export interface LoyaltyPerson {
 }
 export interface LoyaltyPersonDetail extends LoyaltyPerson {
   history: { on: string; title: string; how: LoyaltyGuestVisit['how']; stamp: boolean; points: number; by: string | null; reason: string | null }[]
-  rewards: { rewardId: string; title: string; state: LoyaltyRewardState; usedOn: string | null; usedAt: string | null; endsOn: string; expiresAt: string }[]
+  /** `canUse`, `reason` and `nextOn` mean the same as on the guest's own card: what a tap on Use would do now. */
+  rewards: ({ rewardId: string; title: string; state: LoyaltyRewardState; canUse?: boolean; usedOn: string | null; usedAt: string | null; endsOn: string; expiresAt: string } & LoyaltyWhenUsable)[]
 }
 export interface LoyaltyPeople {
   people: LoyaltyPerson[]

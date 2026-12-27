@@ -193,6 +193,9 @@ BEGIN
     RAISE EXCEPTION 'the public bundle must count per date, got %',v_json;
   END IF;
   -- A cancelled date has no places, even with its end still ahead.
+  -- issue #3281 7f-2: a write of the time alone now sets the status too. Rows
+  -- from before that keep status 'active', so this one is written the old way.
+  ALTER TABLE public.event_dates DISABLE TRIGGER issue_3281_event_date_cancel_in_step;
   UPDATE public.event_dates SET cancelled_at=now() WHERE id=v_sat;
   SELECT t INTO v_json
     FROM jsonb_array_elements(public.pg_direct_event_checkout_bundle(v_event,NULL,NULL)::jsonb->'tickets') t
@@ -201,6 +204,7 @@ BEGIN
     RAISE EXCEPTION 'a cancelled date must not add places, got %',v_json;
   END IF;
   UPDATE public.event_dates SET cancelled_at=NULL WHERE id=v_sat;
+  ALTER TABLE public.event_dates ENABLE TRIGGER issue_3281_event_date_cancel_in_step;
 
   -- Scope writers: absent key keeps the list, null clears, junk is refused.
   v_scope := public.issue_3281_resolve_tier_scope(v_event,'{"id":"x"}'::jsonb,ARRAY['fri']);

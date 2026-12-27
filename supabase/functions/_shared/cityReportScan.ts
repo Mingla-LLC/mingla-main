@@ -160,17 +160,22 @@ Rules
 - A result marked WHOLE PAGE is the text of a page listing many events: go through it to its end and return every named event with a date in the window that is in the given city.
 - If a result gives a weekday or a day and month without a year, use the date inside the window that fits it. If nothing fits, leave the event out.
 - date_certain: true only when the results state the calendar date itself.
+- Never move a date to make it fit. An event whose own date is outside the window, or that has no date, is left out; today's date is not a stand-in.
+- town: the town or city the results give for this event, as written there, such as "Brooklyn" or "York, PA"; null when they do not say. in_area: false when that place, or the venue as you know it, is not in the given city or its suburbs.
 - ends_on: only for an event running over several days, else null.
 - start_time: 24-hour HH:MM.
 - price: short, as shown, such as "From ₦10,000" or "Free".
-- Return at most 45 events: every big one first, then the rest in date order.
+- Return every event that qualifies, up to the most the request allows: every big one first, then the rest in date order.
 - big: true only for events likely to draw a crowd across the city: major artists, arenas and large venues, festivals, fairs, big sports fixtures.`;
 
-export function cityReportPrompt(job: CityReportJob, hits: SearchHit[]): string {
+/** `most` keeps the answer inside the room it is given. */
+export function cityReportPrompt(job: CityReportJob, hits: SearchHit[], most: number): string {
   return `City: ${job.city}${job.country_code ? ` (${job.country_code})` : ""}
 Today: ${job.today}
 Window: ${job.window_start} to ${job.window_end}
-
+Most events to return: ${most}
+${hits.length === 1 && hits[0].page ? `There is one result, a whole page. Go down it line by line, to its last line, and return every event with a date in the window, not only the best known.
+` : ""}
 Search results
 ${hits.map((h, i) => `[${i + 1}] ${siteOf(h.link)?.name ?? ""} | ${h.page ? "WHOLE PAGE | " : ""}${h.title} | ${h.snippet}${h.date ? ` | page date: ${h.date}` : ""} | ${new URL(h.link).pathname.slice(0, 90)}`).join("\n")}`;
 }
@@ -186,9 +191,10 @@ export const CITY_REPORT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["title", "venue", "category", "starts_on", "ends_on", "date_certain", "start_time", "price", "big", "results"],
+        required: ["title", "venue", "category", "town", "in_area", "starts_on", "ends_on", "date_certain", "start_time", "price", "big", "results"],
         properties: {
           title: { type: "string" }, venue: nullable, category: { type: "string", enum: [...CITY_REPORT_CATEGORIES] },
+          town: nullable, in_area: { type: "boolean" },
           starts_on: { type: "string", format: "date" }, ends_on: { ...nullable }, date_certain: { type: "boolean" },
           start_time: { ...nullable }, price: { ...nullable }, big: { type: "boolean" }, results: { type: "array", items: { type: "integer" } },
         },
@@ -209,24 +215,123 @@ function timeShown(time: string, text: string): boolean {
     new RegExp(`(^|\\D)0?${h12}${m === 0 ? "([:.]00)?" : `[:.]${mm}`}\\s?${half}\\.?m`).test(text);
 }
 
-/** The part of a page that names this event, or null when none does. */
-function around(title: string, page: string): string | null {
+const MONTHS = ["jan(?:uary|vier)?", "feb(?:ruary)?|fev(?:rier)?", "mar(?:ch|s)?", "apr(?:il)?|avr(?:il)?", "may|mai", "june?|juin", "july?|juil(?:let)?", "aug(?:ust)?|aout", "sep(?:t|tember|tembre)?", "oct(?:ober|obre)?", "nov(?:ember|embre)?", "dec(?:ember|embre)?"];
+const MONTH = `\\b(${MONTHS.join("|")})\\b\\.?`;
+const NUM = "\\d{1,2}(?:st|nd|rd|th|er)?";
+const JOIN = "\\s*(?:,|&|/|-|–|—|\\band\\b|\\bto\\b|\\bet\\b|\\bau\\b)\\s*";
+/** "Dec 26", "December 26, 27 & 28", "Dec 26-28, 2026" */
+const MONTH_FIRST = new RegExp(`${MONTH}\\s*(${NUM}(?!\\d|:\\d)(?:${JOIN}${NUM}(?!\\d|[:.h]\\d|h\\b|\\s?[ap]\\.?m)){0,6})(?:,?\\s*(20\\d\\d)(?!\\d))?`, "g");
+/** "26 Dec", "26 et 27 décembre 2026", "26th of December" */
+const DAY_FIRST = new RegExp(`(?<![\\d:.])(${NUM}(?:${JOIN}${NUM}){0,6})\\s*(?:of\\s+)?${MONTH}(?:,?\\s*(20\\d\\d)(?!\\d))?`, "g");
+const NUMBERS = /(?<!\d)(?:(20\d\d)[-/. ](\d{1,2})[-/. ](\d{1,2})|(\d{1,2})[-/. ](\d{1,2})[-/. ](20\d\d)|(\d{2})(\d{2})(20\d\d)|(\d{1,2})\/(\d{1,2}))(?![\d/])/g;
+const WEEKDAYS = ["sun(?:days?)?|dimanches?", "mon(?:days?)?|lundis?", "tue(?:s|sdays?)?|mardis?", "wed(?:s|nesdays?)?|mercredis?", "thu(?:r|rs|rsdays?)?|jeudis?", "fri(?:days?)?|vendredis?", "sat(?:urdays?)?|samedis?"];
+/** Days people name instead of dating. */
+const NAMED_DAYS: Record<string, RegExp> = {
+  "12-24": /christmas eve|reveillon de noel/, "12-25": /christmas day|\bxmas day|jour de noel/, "12-26": /boxing day|day after christmas/,
+  "12-31": /new year.{0,2}s? eve|\bnye\b|saint[- ]sylvestre|nouvel an/, "01-01": /new year(?!.{0,2}s? eve)|jour de l.an/, "02-14": /valentine/,
+};
+
+interface ShownDate { at: number; end: number; days: string[]; year: string | null; span: boolean }
+const two = (n: string | number) => String(n).padStart(2, "0");
+
+/** Every calendar date a text states, in order. "days" are month-day; a span covers all between its first and last. */
+function datesIn(text: string, monthFirst: boolean): ShownDate[] {
+  const out: ShownDate[] = [];
+  const add = (m: RegExpMatchArray, month: string, list: string, year?: string) => {
+    const n = MONTHS.findIndex((re) => new RegExp(`^(?:${re})$`).test(month)) + 1;
+    const days = (list.match(/\d{1,2}/g) ?? []).filter((d) => Number(d) >= 1 && Number(d) <= 31).map((d) => `${two(n)}-${two(d)}`);
+    if (days.length) out.push({ at: m.index!, end: m.index! + m[0].length, days, year: year ?? null, span: days.length === 2 && /-|–|—|\bto\b|\bau\b/.test(list) });
+  };
+  for (const m of text.matchAll(MONTH_FIRST)) add(m, m[1], m[2], m[3]);
+  for (const m of text.matchAll(DAY_FIRST)) add(m, m[2], m[1], m[3]);
+  for (const m of text.matchAll(NUMBERS)) {
+    const [a, b, year] = m[1] ? [m[2], m[3], m[1]] : [m[4] ?? m[7] ?? m[10], m[5] ?? m[8] ?? m[11], m[6] ?? m[9]];
+    const [month, day] = m[1] || monthFirst ? [a, b] : [b, a];
+    if (Number(month) >= 1 && Number(month) <= 12 && Number(day) >= 1 && Number(day) <= 31) out.push({ at: m.index!, end: m.index! + m[0].length, days: [`${two(month)}-${two(day)}`], year: year ?? null, span: false });
+  }
+  return out.sort((x, y) => x.at - y.at || y.end - x.end);
+}
+
+/**
+ * Does the text put an event on this day? "yes": it states the date. "maybe": it names the day another way, or gives a
+ * longer run the day falls in. "no": it gives other dates, or none; the AI chose this one itself.
+ */
+function dayShown(text: string, day: string, ends: string | null, monthFirst: boolean): "yes" | "maybe" | "no" {
+  const dates = datesIn(text, monthFirst);
+  const has = (shown: ShownDate, on: string) => shown.days.includes(on.slice(5)) && (!shown.year || shown.year === on.slice(0, 4) || (shown.span && shown.days.length > 1));
+  if (dates.some((shown) => has(shown, day))) return "yes";
+  const weekday = WEEKDAYS[utc(day).getUTCDay()];
+  // "Sat 26" under a month's heading: the weekday and the number agree.
+  if (new RegExp(`(?:\\b|date)(?:${weekday})\\b[.,]?\\s*0?${Number(day.slice(8))}(?:st|nd|rd|th)?(?![\\d:]|\\s?[ap]\\.?m)`).test(text)) return "yes";
+  if (NAMED_DAYS[day.slice(5)]?.test(text)) return "maybe";
+  if (ends && dates.some((shown) => has(shown, ends))) return "maybe";
+  const inside = (from: string, to: string) => from <= to ? day.slice(5) >= from && day.slice(5) <= to : day.slice(5) >= from || day.slice(5) <= to;
+  if (dates.some((shown, i) => {
+    if (shown.span) return inside(shown.days[0], shown.days[1]);
+    const next = dates[i + 1];
+    return next && /^[\s,.:\dapm()]*(?:-|–|—|to|until|till|through|thru|au|jusqu.au)[\s,.a-z]{0,12}$/.test(text.slice(shown.end, next.at)) && inside(shown.days[0], next.days[next.days.length - 1]);
+  })) return "maybe";
+  return !dates.length && new RegExp(`\\b(?:${weekday})\\b`).test(text) ? "maybe" : "no";
+}
+
+/** The dates written beside a name on a page: the nearest above it and the nearest below it, with any that run on from those. */
+function datesBeside(text: string, from: number, to: number, monthFirst: boolean): string {
+  const start = Math.max(0, from - 3_000);
+  const all = datesIn(text.slice(start, to + 600), monthFirst).map((d) => [d.at + start, d.end + start]);
+  const above = all.filter(([, end]) => end <= from);
+  const below = all.filter(([at]) => at >= from);
+  let i = above.length - 1;
+  while (i > 0 && above[i][0] - above[i - 1][1] <= 25) i--;
+  let j = 0;
+  while (j < below.length - 1 && below[j + 1][0] - below[j][1] <= 25) j++;
+  return [above.length ? text.slice(above[i][0], above[above.length - 1][1]) : "", text.slice(from, to), below.length ? text.slice(below[0][0], below[j][1]) : ""].join(" | ");
+}
+
+/** The part of a page that names this event on this day, or null when none does. */
+function around(title: string, page: string, onDay: (dates: string) => boolean, monthFirst: boolean): { near: string; dates: string } | null {
   const named = [...new Set(words(title))];
   const text = fold(page);
-  if (!named.length) {
-    const at = text.indexOf(fold(title));
-    return at < 0 ? null : page.slice(Math.max(0, at - 350), at + 450);
-  }
-  let best = 0;
-  let where = -1;
-  for (const word of named) {
+  const places: [number, number, number][] = [];
+  const look = named.length ? named : [fold(title)];
+  for (const word of look) {
     for (let at = text.indexOf(word), n = 0; at >= 0 && n < 60; at = text.indexOf(word, at + 1), n++) {
       const span = text.slice(at, at + 140);
-      const found = named.filter((w) => span.includes(w)).length;
-      if (found > best) [best, where] = [found, at];
+      const found = look.filter((w) => span.includes(w));
+      places.push([found.length, at, at + Math.max(...found.map((w) => span.indexOf(w) + w.length))]);
     }
   }
-  return best < Math.ceil(named.length / 2) ? null : text.slice(Math.max(0, where - 350), where + 450);
+  const best = Math.max(0, ...places.map(([found]) => found));
+  if (best < Math.ceil(look.length / 2)) return null;
+  // A page often names an event in its introduction and dates it further down, so every place that names it is tried.
+  for (const [found, at, to] of places) {
+    if (found < best) continue;
+    const dates = datesBeside(text, at, to, monthFirst);
+    if (onDay(dates)) return { near: text.slice(Math.max(0, at - 350), at + 450), dates };
+  }
+  return null;
+}
+
+const STATE = /, ?(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/g;
+
+/** The states a scan's results are mostly about. One seen only here and there is somewhere else with a similar name. */
+function homeStates(job: CityReportJob, hits: SearchHit[]): Set<string> | null {
+  if (job.country_code !== "US") return null;
+  const seen = new Map<string, number>();
+  for (const hit of hits) for (const state of new Set([...`${hit.title} ${hit.snippet}`.matchAll(STATE)].map((m) => m[1]))) seen.set(state, (seen.get(state) ?? 0) + 1);
+  const all = [...seen.values()].reduce((sum, n) => sum + n, 0);
+  return all < 10 ? null : new Set([...seen].filter(([, n]) => n >= all / 20).map(([state]) => state));
+}
+
+/** True when the event's own link or text puts it in another town. */
+function elsewhere(job: CityReportJob, home: Set<string> | null, used: SearchHit[], town: unknown, inArea: unknown): boolean {
+  if (inArea === false) return true;
+  const city = words(job.city).join(" ");
+  // Skiddle files every event under its town: /whats-on/Barnsley/Soho-Social/...
+  const filed = used.map((hit) => /(^|\.)skiddle\.com$/.test(new URL(hit.link).hostname) ? /^\/whats-on\/([^/]+)\/[^/]+\/[^/]+/.exec(new URL(hit.link).pathname)?.[1] : undefined).filter((name) => name && name !== "events");
+  if (filed.length && filed.every((name) => words(decode(name!)).join(" ") !== city)) return true;
+  if (!home) return false;
+  const states = new Set([`, ${typeof town === "string" ? town : ""}`, ...used.filter((hit) => !hit.page).map((hit) => `${hit.title} ${hit.snippet}`)].flatMap((text) => [...text.matchAll(STATE)].map((m) => m[1])));
+  return states.size > 0 && ![...states].some((state) => home.has(state));
 }
 
 /** The AI's answer. One that ran out of room keeps its whole events, big ones first, and loses only the one it was writing. */
@@ -245,35 +350,49 @@ export function readAnswer(text: string, stopReason: string | null): unknown {
   throw new Error(`ai_stopped:${stopReason}`);
 }
 
-/** Checks every event the AI returned against the search results it says it used. */
-export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unknown): CityReportEvent[] {
+/** Checks every event the AI returned against the search results it says it used. `all` is the whole scan, when `hits` is a part of it. */
+export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unknown, all: SearchHit[] = hits): CityReportEvent[] {
   const list = (answer as { events?: unknown })?.events;
   if (!Array.isArray(list)) throw new Error("answer_has_no_events");
   const out: CityReportEvent[] = [];
+  const monthFirst = job.country_code === "US";
+  const home = homeStates(job, all);
   for (const raw of list.slice(0, 200) as Record<string, unknown>[]) {
     const title = typeof raw?.title === "string" ? cut(raw.title, 160) : "";
-    // A whole page names dozens of events, so only its words around this one count for or against it.
+    if (title.length < 2 || !isDay(raw.starts_on)) continue;
+    const starts = raw.starts_on;
+    const ends = isDay(raw.ends_on) && raw.ends_on > starts ? raw.ends_on : null;
+    if (starts > job.window_end || (ends ?? starts) < job.window_start) continue;
+    if (ends && utc(ends).getTime() - utc(starts).getTime() > 60 * DAY) continue;
+
+    // A whole page names dozens of events, so only its words around this one, and the dates beside it, count for or against it.
+    const beside: string[] = [];
     const used = [...new Set(Array.isArray(raw?.results) ? raw.results : [])].map((n) => hits[Number(n) - 1]).filter(Boolean)
       .flatMap((hit) => {
-        if (!hit.page) return [hit];
-        const near = around(title, hit.snippet);
-        return near ? [{ ...hit, title: "", link: hit.link, snippet: near }] : [];
+        if (!hit.page) {
+          // Not the search's own date for the page: that is when it was written.
+          beside.push(fold(`${hit.title} \n ${hit.snippet} \n ${decode(new URL(hit.link).pathname)}`));
+          return [hit];
+        }
+        const found = around(title, hit.snippet, (dates) => dayShown(dates, starts, ends, monthFirst) !== "no", monthFirst);
+        if (!found) return [];
+        beside.push(found.dates);
+        return [{ ...hit, title: "", snippet: found.near }];
       });
-    if (title.length < 2 || !used.length || !isDay(raw.starts_on)) continue;
-    const ends = isDay(raw.ends_on) && raw.ends_on > raw.starts_on ? raw.ends_on : null;
-    if (raw.starts_on > job.window_end || (ends ?? raw.starts_on) < job.window_start) continue;
-    if (ends && utc(ends).getTime() - utc(raw.starts_on).getTime() > 60 * DAY) continue;
+    if (!used.length) continue;
+    // The AI must never pick the day itself: on 26 Dec 2026 it gave six early-December gigs that day's date.
+    const shown = dayShown(beside.join(" \n "), starts, ends, monthFirst);
+    if (shown === "no" || elsewhere(job, home, used, raw.town, raw.in_area)) continue;
 
     // The name has to be in the results, not only in the answer.
     const text = fold(used.map((h) => `${h.title} ${h.snippet} ${h.date ?? ""} ${decode(new URL(h.link).pathname)}`).join(" \n "));
     const named = words(title);
     if (named.length ? named.filter((w) => text.includes(w)).length < Math.ceil(named.length / 2) : !text.includes(fold(title))) continue;
 
-    const day = Number(raw.starts_on.slice(8));
     // A page that only speaks of past years is an old event; one that never says this year needs a second look.
     const years = [...new Set(text.match(/(?<!\d)20[1-4]\d(?!\d)/g) ?? [])];
     if (years.length && years.every((y) => y < job.today.slice(0, 4))) continue;
-    const dated = (!years.length || years.includes(raw.starts_on.slice(0, 4))) && raw.date_certain === true && new RegExp(`(^|\\D)0?${day}(\\D|$)`).test(text);
+    const dated = (!years.length || years.includes(starts.slice(0, 4))) && raw.date_certain === true && shown === "yes";
     const time = typeof raw.start_time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.start_time) && timeShown(raw.start_time, text) ? raw.start_time : null;
     const price = typeof raw.price === "string" ? cut(raw.price, 60) : "";
     const amounts = (price.match(/\d[\d.,]*/g) ?? []).map((n) => n.replace(/\D/g, ""));
@@ -290,7 +409,7 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
     out.push({
       title, venue: venueShown ? venue : null,
       category: CITY_REPORT_CATEGORIES.find((c) => c === String(raw.category).toLowerCase()) ?? "other",
-      starts_on: raw.starts_on, ends_on: ends, start_time: time, price: priced ? price : null,
+      starts_on: starts, ends_on: ends, start_time: time, price: priced ? price : null,
       confidence: !dated ? "needs_check" : links.length > 1 ? "confirmed" : "one_source",
       big: raw.big === true, links,
     });

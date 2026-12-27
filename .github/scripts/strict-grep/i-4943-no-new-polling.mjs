@@ -64,7 +64,7 @@ export const ALLOWED = [
     kind: "staleZero",
     count: 1,
     reason: "#5022: the options the loyalty reads share. Another manager or the door can change a card, and a program is changed from what is on screen.",
-    stops: 
+    stops:
       "One read each time a loyalty screen or sheet opens, one when the host comes back to the card, a program, the regulars, a person or the requests, and the sums again after each edit. None of these repeats on a timer; the head start watch has its own entry.",
   },
 ];
