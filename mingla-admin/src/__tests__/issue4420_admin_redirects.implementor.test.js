@@ -97,12 +97,12 @@ describe("R-1 every old address lands on a page that exists", () => {
     ["#/community?tab=feature-guide", "#/feature-guide"],
     ["#/community?tab=feature-guide&capability=checkout-tickets", "#/feature-guide?capability=checkout-tickets"],
     // tabs that moved earlier (#4383, #4452) keep working from #/community
-    ["#/community?tab=announcements", "#/announcements"],
+    ["#/community?tab=announcements", "#/push?tab=sent"],
     ["#/community?tab=brand-groups&group=g1", "#/brand-groups?group=g1"],
     ["#/community?group=g1", "#/brand-groups?group=g1"],
     ["#/community?brand=b1", "#/brand-groups?brand=b1"],
-    ["#/community?tab=roadmap", "#/announcements"],
-    ["#/community?tab=roadmap&card=c1", "#/announcements"],
+    ["#/community?tab=roadmap", "#/push?tab=sent"],
+    ["#/community?tab=roadmap&card=c1", "#/push?tab=sent"],
     ["#/community?tab=nonsense", "#/work-board?support=open"],
     // the console's server-built alert links
     ["#/community-support", "#/work-board?support=open"],
@@ -114,15 +114,17 @@ describe("R-1 every old address lands on a page that exists", () => {
     ["#/community-support?tab=product&signal=s1", "#/work-board?type=tickets"],
     ["#/community-support?tab=enquiry-reports", "#/work-board?support=open"],
     ["#/community-support?tab=feature-guide", "#/feature-guide"],
-    ["#/community-support?tab=roadmap&card=c1", "#/announcements"],
+    ["#/community-support?tab=roadmap&card=c1", "#/push?tab=sent"],
     ["#/community-support?tab=email", "#/email"],
     ["#/community-support?tab=overview", "#/work-board?support=open"],
     ["#/community-support?tab=availability", "#/work-board?support=open"],
     ["#/community-support?tab=", "#/work-board?support=open"],
-    // the Roadmap screen and its card links
-    ["#/roadmap", "#/announcements"],
-    ["#/roadmap?card=c1", "#/announcements"],
-    ["#/roadmap?card=c1&view=scheduled", "#/announcements"],
+    // the Roadmap screen and its card links ([TEST-MOD #4931] they and every Announcements address open Push on Sent)
+    ["#/announcements", "#/push?tab=sent"],
+    ["#/announcements?x=1", "#/push?tab=sent"],
+    ["#/roadmap", "#/push?tab=sent"],
+    ["#/roadmap?card=c1", "#/push?tab=sent"],
+    ["#/roadmap?card=c1&view=scheduled", "#/push?tab=sent"],
     // [TEST-MOD #4677] the Support page is retired: its inbox opens the Work Support panel,
     // People and roles opens Team and roles; its Email, Blog and Links tabs still go to their screens.
     ["#/support", "#/work-board?support=open"],
@@ -147,12 +149,13 @@ describe("R-1 every old address lands on a page that exists", () => {
 
   it("community, roadmap and community-support are retired ids; live pages are not rewritten", () => {
     // [TEST-MOD #4677] support is a retired id too.
-    for (const id of ["community", "roadmap", "community-support", "support"]) assert.equal(isRetiredPageId(id), true, id);
-    for (const hash of ["#/feature-guide", "#/announcements", "#/work-board?type=tickets", "#/work-board?support=open"]) {
+    for (const id of ["community", "roadmap", "announcements", "community-support", "support"]) assert.equal(isRetiredPageId(id), true, id);
+    for (const hash of ["#/feature-guide", "#/push?tab=sent", "#/work-board?type=tickets", "#/work-board?support=open"]) {
       assert.equal(redirectHash(hash), null, hash);
     }
     assert.equal(ROUTE_IDS.includes("community"), false);
     assert.equal(ROUTE_IDS.includes("roadmap"), false);
+    assert.equal(ROUTE_IDS.includes("announcements"), false);
     assert.equal(ROUTE_IDS.includes("support"), false);
   });
 
@@ -186,11 +189,11 @@ describe("R-1b Product board addresses fall back to Support without the Work boa
   });
   it("F6: the old Roadmap address falls back to Support, then to the standard refusal", () => {
     // [TEST-MOD #4677] the fallback is Work (its Support panel), the Support page being retired.
-    for (const hash of ["#/roadmap", "#/roadmap?card=c1", "#/community?tab=roadmap"]) assert.equal(redirectFallback(hash), "work-board", hash);
-    const ann = resolveRoute("announcements", home(PERSONAS.supportStaff), ROUTE_IDS);
+    for (const hash of ["#/roadmap", "#/roadmap?card=c1", "#/community?tab=roadmap", "#/announcements", "#/community?tab=announcements"]) assert.equal(redirectFallback(hash), "work-board", hash);
+    const ann = resolveRoute("push", home(PERSONAS.supportStaff), ROUTE_IDS);
     assert.equal(ann.denied, true);
     assert.equal(applyRouteFallback(ann, "work-board", home(PERSONAS.supportStaff), ROUTE_IDS).pageId, "work-board");
-    const none = applyRouteFallback(resolveRoute("announcements", home(PERSONAS.emailWriter), ROUTE_IDS), "work-board", home(PERSONAS.emailWriter), ROUTE_IDS);
+    const none = applyRouteFallback(resolveRoute("push", home(PERSONAS.emailWriter), ROUTE_IDS), "work-board", home(PERSONAS.emailWriter), ROUTE_IDS);
     assert.equal(none.denied, true);
     assert.notEqual(none.pageId, "work-board");
   });
@@ -224,7 +227,8 @@ describe("R-2 the menu", () => {
   it("lists the Feature guide under Communications, and Support under Support", () => {
     const comms = NAV_GROUPS.find((g) => g.label === "Communications");
     assert.ok(comms.items.some((i) => i.id === "feature-guide" && i.label === "Feature guide"));
-    assert.ok(comms.items.some((i) => i.id === "announcements"));
+    assert.equal(comms.items.some((i) => i.id === "announcements"), false); // [TEST-MOD #4931] a push is the one kind of message
+    assert.ok(comms.items.some((i) => i.id === "push"));
     // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
     assert.equal(NAV_GROUPS.some((g) => g.label === "Support"), false);
   });
@@ -244,15 +248,15 @@ describe("R-3 access is unchanged around the move", () => {
   // [TEST-MOD #4677] the Support page is retired: nobody opens #/support (it
   // redirects); Support staff open Work for its Support panel instead.
   const EXPECT = {
-    fullAdmin: { "feature-guide": true, support: true /* the admin default area; #/support itself redirects */, "work-board": true, announcements: true, communications: true },
-    supportStaff: { "feature-guide": true, support: false, "work-board": true, announcements: false, communications: true },
-    communityOnly: { "feature-guide": false, support: false, announcements: false, communications: false },
-    emailWriter: { "feature-guide": false, support: false, announcements: false, communications: true },
-    crmOnly: { "feature-guide": false, support: false, announcements: false, communications: false },
-    nothing: { "feature-guide": false, support: false, announcements: false, communications: false },
+    fullAdmin: { "feature-guide": true, support: true /* the admin default area; #/support itself redirects */, "work-board": true, push: true, communications: true },
+    supportStaff: { "feature-guide": true, support: false, "work-board": true, push: false, communications: true },
+    communityOnly: { "feature-guide": false, support: false, push: false, communications: false },
+    emailWriter: { "feature-guide": false, support: false, push: false, communications: true },
+    crmOnly: { "feature-guide": false, support: false, push: false, communications: false },
+    nothing: { "feature-guide": false, support: false, push: false, communications: false },
   };
   for (const [name, access] of Object.entries(PERSONAS)) {
-    it(`${name}: Feature guide equals the old tab; Support, Announcements, Overview as before`, () => {
+    it(`${name}: Feature guide equals the old tab; Support, Push, Overview as before`, () => {
       assert.equal(canOpenPage(access, "feature-guide"), oldFeatureGuide(access), "Feature guide vs old tab");
       for (const [page, want] of Object.entries(EXPECT[name])) {
         assert.equal(canOpenPage(access, page), want, `${name} ${page}`);
@@ -261,7 +265,7 @@ describe("R-3 access is unchanged around the move", () => {
   }
   it("invited (not active) people open none of them", () => {
     const invited = { ...PERSONAS.fullAdmin, status: "invited" };
-    for (const page of ["feature-guide", "support", "announcements", "communications"]) assert.equal(canOpenPage(invited, page), false, page);
+    for (const page of ["feature-guide", "support", "push", "communications"]) assert.equal(canOpenPage(invited, page), false, page);
   });
   it("the Support page shows the inbox to the Support area and People and roles to admins only", () => {
     // [TEST-MOD #4677] the Support page is retired. The inbox is the Work Support panel

@@ -20,7 +20,7 @@ Deno.test("#3645 buyer pay-link push is transient and launches the exact URL", a
       body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
     });
     return Promise.resolve(
-      new Response(JSON.stringify({ success: true }), {
+      new Response(JSON.stringify({ success: true, pushSent: true }), {
         status: 200,
       }),
     );
@@ -111,6 +111,7 @@ Deno.test("#3645 transient provider push carries the launch URL and stable idemp
     const idempotencyKey = "123e4567-e89b-52d3-a456-426614174000";
     const sent = await sendPush({
       targetUserId: "buyer-1",
+      rowId: "49310000-0000-4000-8000-0000000000c1",
       title: "Your next payment is due",
       body: "Tap to pay securely.",
       data: { url: PAY_URL, deepLink: PAY_URL },

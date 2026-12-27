@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// MINGLA-INVARIANT: I-4931-APPS-NEVER-WRITE-THE-TABLE | issue #4931 | App code changes notifications only through inbox_read_v1, inbox_remove_v1, inbox_restore_v1 and inbox_push_tapped_v1, which touch only the person's own rows. "Clear all" in Explorer once deleted Host rows.
 /**
  * I-PROPOSED-W strict-grep gate — notifications table reads must filter by app-type prefix.
  *
@@ -15,9 +16,8 @@
  *
  *   For each `.from('notifications')` chain, look forward up to 25 lines for the
  *   chained query ops. Treat the chain as SAFE if any of:
- *     - Chain contains `.delete(` or `.update(` or `.insert(` — modifying ops
- *       are not cross-type contamination risks (they target by id or by
- *       explicit type filter).
+ *     - Chain contains `.delete(`, `.update(` or `.insert(`: not a read. See
+ *       "Direct writes" below.
  *     - Chain contains `.eq('type', ...)` (or `.eq("type", ...)`) — the query
  *       is already scoped to a specific known type, so cannot leak across apps.
  *     - Chain contains the consumer-side exclusion: BOTH
@@ -42,6 +42,11 @@
  *   stripe.* — Mingla Host only (B2 cycle types)
  *   business.* — Mingla Host only (future B2/B3/B5 types)
  *   anything else — Mingla consumer only
+ *
+ * DIRECT WRITES (#4931):
+ *   I-4931-APPS-NEVER-WRITE-THE-TABLE (#4931): App code changes notifications only through inbox_read_v1, inbox_remove_v1, inbox_restore_v1 and inbox_push_tapped_v1, which touch only the person's own rows. "Clear all" in Explorer once deleted Host rows.
+ *   DIRECT_WRITES lists the calls that were there before those functions
+ *   existed. It only gets shorter: remove a call and lower its number here.
  *
  * SCAN SURFACES:
  *   - app-mobile/src/ — must EXCLUDE stripe.% and business.%
@@ -107,6 +112,11 @@ const BUSINESS_INCLUSION_PATTERNS = [
   /\.\s*ilike\s*\(\s*["']type["']\s*,\s*["']stripe\.%["']\s*\)/,
   /\.\s*ilike\s*\(\s*["']type["']\s*,\s*["']business\.%["']\s*\)/,
 ];
+
+/** Direct writes still allowed, by file: none. */
+const DIRECT_WRITES = {};
+const DIRECT_WRITE_REGEX = /\.from\s*\(\s*["'`]notifications["'`]\s*\)\s*\.\s*(?:delete|update|insert|upsert)\s*\(/g;
+const directWrites = {};
 
 let violations = 0;
 let filesScanned = 0;
@@ -195,6 +205,9 @@ function scanFile(filePath, side) {
     return;
   }
 
+  const writes = source.match(DIRECT_WRITE_REGEX)?.length ?? 0;
+  if (writes > 0) directWrites[relative(REPO_ROOT, filePath).split(sep).join("/")] = writes;
+
   // Whole-file allowlist tag opt-out
   if (source.includes(ALLOWLIST_TAG)) return;
 
@@ -247,6 +260,17 @@ try {
     for (const file of walkTsTsx(target.dir)) {
       scanFile(file, target.side);
     }
+  }
+  for (const file of new Set([...Object.keys(directWrites), ...Object.keys(DIRECT_WRITES)])) {
+    const [found, allowed] = [directWrites[file] ?? 0, DIRECT_WRITES[file] ?? 0];
+    if (found === allowed) continue;
+    console.error(`ERROR: I-4931-APPS-NEVER-WRITE-THE-TABLE ${file} changes public.notifications directly ${found} times, ${allowed} listed.`);
+    console.error(
+      found > allowed
+        ? "  Use inbox_read_v1, inbox_remove_v1 or inbox_restore_v1."
+        : "  Good: lower its number in DIRECT_WRITES so it stays gone.",
+    );
+    violations += 1;
   }
 } catch (err) {
   console.error(`SCRIPT ERROR: ${err.message}`);

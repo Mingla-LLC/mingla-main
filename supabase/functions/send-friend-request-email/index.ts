@@ -4,6 +4,8 @@
 // (system/relational). Rename deferred to a separate ORCH.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
+import { mayAlertEachOther } from "../_shared/blockedPair.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -22,7 +24,8 @@ interface FriendRequestPayload {
   userExists: boolean;
 }
 
-serve(async (req) => {
+// Exported so a test can send a real request through it.
+export const handler = async (req: Request): Promise<Response> => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -111,8 +114,20 @@ serve(async (req) => {
       );
     }
 
+    // Issue #4931: a block either way sends nothing. The answer is the same whatever happened.
+    if (!(await mayAlertEachOther(supabase, senderId, receiverId, "send-friend-request-email"))) {
+      return new Response(
+        JSON.stringify({ success: true }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+
     // Send notification via notify-dispatch (handles preference checks, quiet hours, etc.)
     const notifyUrl = `${SUPABASE_URL}/functions/v1/notify-dispatch`;
+    let handedOver = false;
     try {
       const notifyResponse = await fetch(notifyUrl, {
         method: "POST",
@@ -123,8 +138,7 @@ serve(async (req) => {
         body: JSON.stringify({
           userId: receiverId,
           type: "friend_request_received",
-          title: `${senderName} wants to connect`,
-          body: "Tap to accept or pass.",
+          ...say("friend_request_received", "all", { name: senderName }),
           data: {
             deepLink: "mingla://connections?tab=requests",
             type: "friend_request",
@@ -145,6 +159,7 @@ serve(async (req) => {
           },
         }),
       });
+      handedOver = notifyResponse.ok;
       if (!notifyResponse.ok) {
         const errText = await notifyResponse.text().catch(() => "unknown");
         console.warn("[send-friend-request-email] notify-dispatch returned", notifyResponse.status, errText);
@@ -153,10 +168,10 @@ serve(async (req) => {
       console.warn("[send-friend-request-email] notify-dispatch call failed:", err);
     }
 
-    console.log("Push notification sent for friend request via notify-dispatch");
+    console.log("[send-friend-request-email] handed to notify-dispatch:", handedOver);
 
     return new Response(
-      JSON.stringify({ success: true, method: "push" }),
+      JSON.stringify({ success: true }),
       {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -174,4 +189,6 @@ serve(async (req) => {
       }
     );
   }
-});
+};
+
+serve(handler);

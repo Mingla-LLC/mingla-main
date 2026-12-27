@@ -15,6 +15,8 @@ import type { AdapterResult } from "./smsAdapter.ts";
 
 export interface PushSendInput {
   userId: string;
+  /** The saved notification this push belongs to (push/inboxRow.ts). */
+  rowId: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
@@ -24,6 +26,8 @@ export interface PushSendInput {
   idempotencyKey?: string;
   /** Arrives without sound. Only our own sender can do this (see push-utils). */
   silent?: boolean;
+  /** The team's Sound or Quiet for this alert (see push-utils). */
+  loud?: boolean;
   beforeProviderIo?: () => Promise<void>;
 }
 
@@ -129,10 +133,12 @@ async function send(
   if ("offeringAttemptId" in input) {
     return await sendPush({
       targetUserId: input.userId,
+      rowId: input.rowId,
       title: input.title,
       body: input.body,
       data: input.data ?? {},
       app,
+      ...(input.loud === undefined ? {} : { loud: input.loud }),
       threadId: input.threadId,
       iosBadgeType: "Increase",
       iosBadgeCount: 1,
@@ -148,10 +154,12 @@ async function send(
   let sentByMingla = false;
   const ok = await sendPush({
     targetUserId: input.userId,
+    rowId: input.rowId,
     title: input.title,
     body: input.body,
     data: input.data ?? {},
     app,
+    ...(input.loud === undefined ? {} : { loud: input.loud }),
     threadId: input.threadId,
     iosBadgeType: "Increase",
     iosBadgeCount: 1,

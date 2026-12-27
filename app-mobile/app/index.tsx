@@ -84,6 +84,7 @@ import { CoachMarkProvider, useCoachMarkContext } from "../src/contexts/CoachMar
 import { useCoachMark } from "../src/hooks/useCoachMark";
 import SpotlightOverlay from "../src/components/SpotlightOverlay";
 import { CustomPaywallScreen } from "../src/components/CustomPaywallScreen";
+import type { GatedFeature } from "../src/hooks/useFeatureGate";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCatIfIdentified } from "../src/services/revenueCatService";
 import {
   initializeOneSignal,
@@ -135,7 +136,7 @@ import {
 // ORCH-1125: PersistQueryClientProvider + AnimatedSplashScreen + asyncStoragePersister
 // + shouldDehydrateMinglaQuery imports were removed here when the provider/gate/splash
 // apparatus moved to app/_layout.tsx. `queryClient` is retained — it is still used by
-// this route (prefetchQuery + dismissCollaborationInviteNotifications).
+// this route (prefetchQuery + settleCollaborationInviteNotifications).
 import { queryClient } from "../src/config/queryClient";
 import { BoardSessionService } from "../src/services/boardSessionService";
 import {
@@ -188,8 +189,7 @@ import { redirectSystemPath } from "./+native-intent";
 const routerServesLink = (url: string): boolean =>
   redirectSystemPath({ path: url, initial: false }) !== "/";
 import {
-  dismissCollaborationInviteNotifications,
-  type ServerNotification,
+  settleCollaborationInviteNotifications,
 } from "../src/hooks/useNotifications";
 
 type Friend = {
@@ -403,7 +403,12 @@ function AppContent() {
     setViewingTrip({ brandSlug: seed.brandSlug, tripSlug: seed.tripSlug, seed });
   }, []);
   const [isCreatingSession, setIsCreatingSession] = useState<boolean>(false);
-  const [showPaywall, setShowPaywall] = useState<boolean>(false);
+  const [paywall, setPaywall] = useState<{ open: boolean; feature?: GatedFeature }>({ open: false });
+  const showPaywall = paywall.open;
+  // The page keeps its heading while it closes.
+  const setShowPaywall = useCallback((open: boolean) => setPaywall((was) => (open ? { open } : { ...was, open })), []);
+  /** #4931 — the plan page the Friends screen opens at the free pair limit. */
+  const openPairingPlan = useCallback(() => setPaywall({ open: true, feature: 'pairing' }), []);
   const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending, requestVisitReview } = usePostExperienceCheck();
   // #4931 — "How was your visit?" opens the review box for that visit, or says why not.
   const openVisitReviewRef = useRef(async (_visit: { experienceId: string; calendarEntryId?: string }) => {});
@@ -1890,6 +1895,7 @@ function AppContent() {
       setShowAccountSettings(false);
       setShowShareModal(false);
     },
+    openPairingPlan,
     actions: {
       acceptFriend: acceptFriendRequest,
       declineFriend: declineFriendRequest,
@@ -1919,15 +1925,23 @@ function AppContent() {
   // Handle notification tap → navigate to the relevant page (V2: ServerNotification)
   // #4931: the in-app list resolves through the same resolver as a push tap, so
   // both open the same place.
-  const handleNotificationNavigate = useCallback((notification: ServerNotification) => {
-    logger.action('Notification tapped', { type: notification.type });
-    openNotification({
-      ...(notification.data ?? {}),
-      ...(notification.actor_id ? { actor_id: notification.actor_id } : {}),
-      type: notification.type,
-      notificationId: notification.id,
-    });
+  const handleNotificationNavigate = useCallback((data: Record<string, unknown>) => {
+    logger.action('Notification tapped', { type: data.type });
+    openNotification(data);
   }, [openNotification]);
+
+  // #4931: "Notification settings" in the list. The list's window goes first, then Profile opens
+  // with its settings on Notifications.
+  const [settingsAtNotifications, setSettingsAtNotifications] = useState(false);
+  const handleOpenNotificationSettings = useCallback(() => {
+    runAfterClosingWindowsGone(() => {
+      setSettingsAtNotifications(true);
+      setCurrentPage('profile');
+    });
+  }, [setCurrentPage]);
+  // The list's window goes first here too.
+  const handleOpenPairingPlan = useCallback(() => runAfterClosingWindowsGone(openPairingPlan), [openPairingPlan]);
+  const handleNotificationSettingsOpened = useCallback(() => setSettingsAtNotifications(false), []);
 
   // Helper function to refresh all sessions (active + pending)
   // ORCH-0679 Wave 2A: useCallback-wrapped so its identity is stable across renders.
@@ -2243,7 +2257,7 @@ function AppContent() {
         return;
       }
 
-      await dismissCollaborationInviteNotifications(user.id, queryClient, {
+      await settleCollaborationInviteNotifications(user.id, queryClient, {
         sessionId: result.sessionId,
         inviteId: result.inviteId || undefined,
       });
@@ -2271,7 +2285,7 @@ function AppContent() {
       }
 
       if (result.sessionId) {
-        await dismissCollaborationInviteNotifications(user.id, queryClient, {
+        await settleCollaborationInviteNotifications(user.id, queryClient, {
           sessionId: result.sessionId,
           inviteId: result.inviteId,
         });
@@ -3472,6 +3486,7 @@ function AppContent() {
                             isVisible={showPaywall}
                             surfaceId={PAYWALL_SURFACE_ID}
                             userId={user.id}
+                            feature={paywall.feature}
                             onClose={() => setShowPaywall(false)}
                           />
                         ) : null}
@@ -3506,6 +3521,8 @@ function AppContent() {
                                       generateNewMockCard={handleGenerateNewMockCard}
                                       refreshKey={preferencesRefreshKey}
                                       onNotificationNavigate={handleNotificationNavigate}
+                                      onOpenNotificationSettings={handleOpenNotificationSettings}
+                                      onOpenPairingPlan={handleOpenPairingPlan}
                                       userId={user?.id}
                                       finishSetupRequired={profile.setup_deferred_at != null}
                                       onFinishSetup={beginFinishSetup}
@@ -3610,6 +3627,8 @@ function AppContent() {
                                       onNotificationsToggle={stableHandleNotificationsToggle}
                                       userIdentity={userIdentity}
                                       onFinishSetup={beginFinishSetup}
+                                      openSettingsAtNotifications={settingsAtNotifications}
+                                      onSettingsOpened={handleNotificationSettingsOpened}
                                     />
                                   );
                                 default:

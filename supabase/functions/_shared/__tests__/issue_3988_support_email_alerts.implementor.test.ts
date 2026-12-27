@@ -84,6 +84,7 @@ function drainAdmin(world: World) {
       if (fn === "issue_3720_notification_email") {
         return Promise.resolve({ data: TEAM_EMAIL.toUpperCase(), error: null });
       }
+      if (fn === "money_alert_theirs_v1") return Promise.resolve({ data: true, error: null });
       return Promise.resolve({ data: null, error: null });
     },
   };
@@ -208,7 +209,8 @@ Deno.test("#3988 a Host reply emails a teammate who is away, with an Admin butto
   await withEnv(async () => {
     const world = newWorld();
     assertEquals(await send(world, replyRow(false)), true);
-    assertEquals(world.rpcs, ["issue_3720_notification_email"]);
+    // #4931: whether they may see the ticket's money is asked first.
+    assertEquals(world.rpcs, ["money_alert_theirs_v1", "issue_3720_notification_email"]);
     assertEquals(world.dispatchBodies[0].contact, TEAM_EMAIL);
     assertEquals(world.resend.length, 1);
     assertEquals(world.onesignal.length, 0, "away teammates get no push");
@@ -285,10 +287,10 @@ Deno.test("#4734 a hand-off alert pushes the new owner, says it was handed over,
     subject: "Payout question",
     handed_off: true,
   });
-  assertEquals(handed.push, {
-    title: "Support chat handed to you",
-    body: "Payout question",
-  });
+  assertEquals([handed.push.title, handed.push.body], [
+    "Support chat handed to you",
+    "Payout question",
+  ]);
   assertEquals(
     renderCategoryMessage("business.support_ticket_reply", {
       ticket_id: TICKET,

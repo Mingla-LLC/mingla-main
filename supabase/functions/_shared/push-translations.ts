@@ -369,6 +369,14 @@ const translations: TranslationMap = {
   },
 };
 
+/** The languages, besides English, that have their own words for this kind. */
+export const languagesOf = (type: string): string[] =>
+  Object.keys(translations[type] ?? {}).filter((language) => language !== "en").sort();
+
+/** True when this language has words of its own, and is not falling back to English. */
+export const hasOwnWords = (type: string, language: string): boolean =>
+  language !== "en" && translations[type]?.[language] !== undefined;
+
 /**
  * Returns translated title and body for a push notification.
  *
@@ -377,6 +385,8 @@ const translations: TranslationMap = {
  *   (caller should use the original English strings).
  * - Replaces all {{variable}} placeholders with values from `variables`.
  *   Missing variables are replaced with empty string to avoid broken templates.
+ * - Returns null when a name or a title the wording needs is missing, so nobody reads
+ *   " wants to connect": the caller's own words are used instead.
  * - Never throws — all errors are caught and logged, returning null.
  */
 export function getTranslatedNotification(
@@ -395,6 +405,9 @@ export function getTranslatedNotification(
     if (!entry) {
       return null;
     }
+
+    const needed = `${entry.title}${entry.body}`.matchAll(/\{\{(\w+)\}\}/g);
+    if ([...needed].some(([, key]) => !variables[key])) return null;
 
     const interpolate = (template: string): string =>
       template.replace(/\{\{(\w+)\}\}/g, (_match, key) => variables[key] ?? "");

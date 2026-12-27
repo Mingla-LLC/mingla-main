@@ -43,7 +43,7 @@ export function violations(files) {
 
   const validate = position(notify, "validatePersistedOfferingPushV1(", "notify order", failures);
   const category = position(notify, 'client.from(\n    "notification_categories",', "notify order", failures);
-  const inbox = position(notify, 'client.from("notifications").insert({', "notify order", failures);
+  const inbox = position(notify, "await saveInboxRow(", "notify order", failures);
   const policy = position(notify, 'client.rpc("can_send", {', "notify order", failures);
   const adapter = position(notify, "await pushAdapter.send({", "notify order", failures);
   const claim = position(notify, 'client.rpc("biz_claim_offering_push_provider_io", {', "notify order", failures);
@@ -63,7 +63,7 @@ export function violations(files) {
       policyUnavailable.includes("pushAdapter.send")) {
     failures.push("policy unavailable: must return queued with no projector/adapter");
   }
-  const reloadUnavailable = between(notify, "if (existing.error) {", "const row = existing.data");
+  const reloadUnavailable = between(notify, 'if (inbox.reason === "unread")', "const collision =");
   if (!reloadUnavailable.includes('reason: "inbox_unavailable"') ||
       reloadUnavailable.includes("recordOfferingPushResult")) {
     failures.push("inbox reload unavailable: must not fabricate a collision/result");
@@ -120,7 +120,7 @@ function selfTest() {
     // [TEST-MOD-APPROVED #3720] The shared dispatcher now has another valid
     // inbox_unavailable return. Pin this mutation to the offering-only reload
     // branch so the negative control still falsifies the protected path.
-    ["notify", 'if (existing.error) {\n      return { success: false, reason: "inbox_unavailable" };', 'if (existing.error) {\n      return { success: false, reason: "inbox_idempotency_collision" };', "reload outage fabricated collision"],
+    ["notify", 'if (inbox.reason === "unread") return { success: false, reason: "inbox_unavailable" };', 'if (inbox.reason === "unread") return { success: false, reason: "inbox_idempotency_collision" };', "reload outage fabricated collision"],
     ["push", "claim = await payload.beforeProviderIo();", "claim = await payload.beforeProviderIo();\n      await Promise.resolve();", "async gap after claim"],
     ["push", "idempotency_key: payload.oneSignalIdempotencyKey", "idempotency_key: payload.internalProviderClaimKey", "provider key swap"],
     ["dispatch", "offering_attempt_id: claimed.attemptId", "offering_attempt_id: claimed.internalProviderClaimKey", "explicit attempt authority removed"],

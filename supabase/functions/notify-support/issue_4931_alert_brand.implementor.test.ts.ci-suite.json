@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/notify-support/issue_4931_alert_brand.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-4931-notify-support-alert-brand",
+  "profile": "deno-1.46-stripe"
+}

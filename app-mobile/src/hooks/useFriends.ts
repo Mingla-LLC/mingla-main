@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase, trackedInvoke } from "../services/supabase";
 import { getSessionUser } from "../services/sessionUser";
 import { blockService } from "../services/blockService";
+import { acceptFriendRequest as acceptRequest } from "../services/friendsService";
 import { useAppStore } from "../store/appStore";
 import { circleKeys } from "./queryKeys";
 import { customHolidayKeys } from "./useCustomHolidays";
@@ -15,7 +16,7 @@ import {
   useBlockedUsers,
   friendsKeys,
 } from "./useFriendsQuery";
-import { dismissNotificationByEntity } from "./useNotifications";
+import { settleNotificationByEntity } from "./useNotifications";
 import { resolvePerson } from "../services/profileAccessService";
 
 // Re-export types from service so existing imports work
@@ -211,89 +212,7 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
   const acceptFriendRequest = useCallback(
     async (requestId: string) => {
       try {
-        // Single atomic RPC call replaces 3 separate operations:
-        // 1. UPDATE friend_requests SET status='accepted'
-        // 2. UPSERT friends (sender → receiver)
-        // 3. UPSERT friends (receiver → sender)
-        // All three succeed or all three roll back — no split state possible.
-        const { data, error } = await supabase.rpc('accept_friend_request_atomic', {
-          p_request_id: requestId,
-        });
-
-        if (error) throw error;
-
-        const result = data as {
-          success: boolean;
-          error?: string;
-          sender_id?: string;
-          receiver_id?: string;
-          revealed_invite_ids?: Array<{
-            id: string;
-            session_id: string;
-            inviter_id: string;
-            invited_user_id: string;
-            session_name: string;
-          }>;
-          revealed_pair_request_ids?: Array<{
-            id: string;
-            sender_id: string;
-            receiver_id: string;
-          }>;
-        };
-
-        if (!result.success) {
-          throw new Error(result.error || 'Failed to accept friend request');
-        }
-
-        // Notify the original sender that their friend request was accepted.
-        // Fire-and-forget — don't block the UI waiting for push delivery.
-        if (result.sender_id) {
-          trackedInvoke('send-friend-accepted-notification', {
-            body: {
-              accepterId: userId,
-              senderId: result.sender_id,
-              requestId,
-            },
-          }).catch((notifyErr) => {
-            console.warn('[useFriends] Failed to send friend accepted notification:', notifyErr);
-          });
-        }
-
-        // Send push notifications for revealed collaboration invites.
-        // The RPC returns the exact invite IDs that were just revealed —
-        // no timing window, no race condition, no 10-second guesswork.
-        // Fire-and-forget — push notifications for revealed invites/pair requests.
-        // Don't block the UI waiting for push delivery.
-        if (result.revealed_invite_ids && result.revealed_invite_ids.length > 0) {
-          for (const invite of result.revealed_invite_ids) {
-            trackedInvoke('send-collaboration-invite', {
-              body: {
-                inviterId: invite.inviter_id,
-                invitedUserId: invite.invited_user_id,
-                sessionId: invite.session_id,
-                sessionName: invite.session_name,
-                inviteId: invite.id,
-              },
-            }).catch((notifyErr) => {
-              console.warn('[useFriends] Failed to notify for revealed invite:', notifyErr);
-            });
-          }
-        }
-
-        // When a friend request is accepted, any hidden pair requests gated by it
-        // become visible. Only send push when the receiver is someone OTHER than the
-        // current user — if we ARE the receiver, we're already in the app and will see
-        // the pair request via query invalidation / realtime.
-        if (result.revealed_pair_request_ids && result.revealed_pair_request_ids.length > 0) {
-          for (const pr of result.revealed_pair_request_ids) {
-            if (pr.receiver_id === userId) continue;
-            trackedInvoke('notify-pair-request-visible', {
-              body: { pairRequestId: pr.id },
-            }).catch((notifyErr) => {
-              console.warn('[useFriends] Failed to notify for revealed pair request:', notifyErr);
-            });
-          }
-        }
+        await acceptRequest(requestId);
 
         // Invalidate pairing queries so pills and incoming requests update immediately
         await queryClient.invalidateQueries({ queryKey: ["pairings"] });
@@ -304,7 +223,7 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
 
         // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
         if (userId) {
-          dismissNotificationByEntity(userId, queryClient, {
+          settleNotificationByEntity(userId, queryClient, {
             relatedId: requestId,
             type: 'friend_request_received',
           }).catch(() => {});
@@ -331,7 +250,7 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
 
         // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
         if (userId) {
-          dismissNotificationByEntity(userId, queryClient, {
+          settleNotificationByEntity(userId, queryClient, {
             relatedId: requestId,
             type: 'friend_request_received',
           }).catch(() => {});

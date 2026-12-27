@@ -1,5 +1,5 @@
 /**
- * useNotificationTypePrefs — per-type push/in-app preference persistence
+ * useNotificationTypePrefs — per-type push preference persistence
  * (META-ORCH-1074 Sub-C §5.C.4 / §8).
  *
  * Reads + writes `public.business_notification_type_preferences` (channel × type × opt_in,
@@ -13,9 +13,9 @@
  * auth.uid()) — the authenticated business client writes its own rows.
  * PostgREST upsert: https://supabase.com/docs/reference/javascript/upsert
  *
- * Channels handled here: `push` + `in_app`. The 4 coarse master toggles keep
- * their existing Zustand wiring; a master OFF writes opt_in=false for all its
- * children's push+in_app rows so the backend honors the master too.
+ * Only `push` is written (#4931): what happened always stays in the
+ * notifications list, so there is no in-app switch. A master OFF writes
+ * opt_in=false for all its children's push rows, so the backend honors it too.
  */
 
 import { useCallback, useMemo } from "react";
@@ -31,7 +31,7 @@ import type { BusinessNotificationType } from "../constants/businessNotification
 import { businessNotificationDefaultOptIn } from "../constants/businessNotificationPreferenceDefaults";
 import { useAuth } from "../context/AuthContext";
 
-export type PrefChannel = "push" | "in_app";
+export type PrefChannel = "push";
 
 export interface NotificationPrefRow {
   channel: string;
@@ -189,10 +189,7 @@ export function useNotificationTypePrefs(userId: string | null): PrefsState {
       optIn: boolean,
     ): Promise<void> => {
       if (userId === null) return;
-      const patches = types.flatMap((type) => [
-        { type, channel: "push" as const, opt_in: optIn },
-        { type, channel: "in_app" as const, opt_in: optIn },
-      ]);
+      const patches = types.map((type) => ({ type, channel: "push" as const, opt_in: optIn }));
       const prev = optimisticPatch(patches);
       try {
         await upsertMutation.mutateAsync(patches);
@@ -212,8 +209,6 @@ export function useNotificationTypePrefs(userId: string | null): PrefsState {
 // ── #4931: `notification_channel_prefs`, the switches the sender checks ──
 // No row means on.
 
-export type ChannelPrefChannel = "push" | "inapp";
-
 export interface ChannelPrefRow {
   category_key: string;
   channel: string;
@@ -221,10 +216,11 @@ export interface ChannelPrefRow {
 }
 
 export function useNotificationChannelPrefs(userId: string | null): {
-  isOn: (kinds: readonly string[], channel: ChannelPrefChannel) => boolean;
+  /** Is the push for any of these kinds on? */
+  isOn: (kinds: readonly string[]) => boolean;
   unavailable: boolean;
   isError: boolean;
-  set: (kinds: readonly string[], channels: readonly ChannelPrefChannel[], enabled: boolean) => Promise<void>;
+  set: (kinds: readonly string[], enabled: boolean) => Promise<void>;
 } {
   const queryClient = useQueryClient();
   const { isAuthReady } = useAuth();
@@ -250,16 +246,15 @@ export function useNotificationChannelPrefs(userId: string | null): {
   );
   // A switch covering several kinds reads on while any of them is on.
   const isOn = useCallback(
-    (kinds: readonly string[], channel: ChannelPrefChannel): boolean =>
-      kinds.some((kind) => !off.has(`${channel}:${kind}`)),
+    (kinds: readonly string[]): boolean => kinds.some((kind) => !off.has(`push:${kind}`)),
     [off],
   );
 
   const set = useCallback(
-    async (kinds: readonly string[], channels: readonly ChannelPrefChannel[], enabled: boolean): Promise<void> => {
+    async (kinds: readonly string[], enabled: boolean): Promise<void> => {
       if (userId === null) return;
       const previous = queryClient.getQueryData<readonly ChannelPrefRow[]>(queryKey) ?? [];
-      const rows = kinds.flatMap((category_key) => channels.map((channel) => ({ category_key, channel, enabled })));
+      const rows = kinds.map((category_key) => ({ category_key, channel: "push", enabled }));
       const written = new Set(rows.map((row) => `${row.channel}:${row.category_key}`));
       queryClient.setQueryData<readonly ChannelPrefRow[]>(queryKey, [
         ...previous.filter((row) => !written.has(`${row.channel}:${row.category_key}`)),

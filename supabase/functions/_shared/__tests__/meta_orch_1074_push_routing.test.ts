@@ -75,6 +75,7 @@ Deno.test("sendPush(app:business) uses the BUSINESS app_id + key", async () => {
     const { sendPush } = await import("../push-utils.ts");
     const ok = await sendPush({
       targetUserId: "user-1",
+      rowId: "49310000-0000-4000-8000-0000000000c1",
       title: "New sale 🎉",
       body: "Test: $15.00 just came in.",
       app: "business",
@@ -97,6 +98,7 @@ Deno.test("sendPush(app:consumer/default) uses the CONSUMER app_id", async () =>
     const { sendPush } = await import("../push-utils.ts");
     const ok = await sendPush({
       targetUserId: "user-2",
+      rowId: "49310000-0000-4000-8000-0000000000c1",
       title: "Hi",
       body: "consumer push",
       // app omitted → defaults to consumer (backward-compatible).
@@ -122,6 +124,7 @@ Deno.test("SC-A2: business push with MISSING business creds skips, no consumer f
     const { sendPush } = await import("../push-utils.ts");
     const ok = await sendPush({
       targetUserId: "user-3",
+      rowId: "49310000-0000-4000-8000-0000000000c1",
       title: "New sale",
       body: "should not deliver",
       app: "business",

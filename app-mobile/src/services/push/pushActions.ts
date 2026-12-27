@@ -30,7 +30,7 @@ export type PushActionResult =
   /** Done: say so. */
   | { status: 'done'; kind: PushActionKind; action: PushActionId }
   /** Not done: say so and open the request. */
-  | { status: 'failed'; kind: PushActionKind; action: PushActionId }
+  | { status: 'failed'; kind: PushActionKind; action: PushActionId; error?: unknown }
   /** Not a button we know: open the push like a normal tap. */
   | { status: 'unsupported' };
 
@@ -55,6 +55,6 @@ export async function runPushAction(
     return { status: 'done', kind, action };
   } catch (error) {
     console.warn('[push] button action failed:', error instanceof Error ? error.message : 'unknown');
-    return { status: 'failed', kind, action };
+    return { status: 'failed', kind, action, error };
   }
 }

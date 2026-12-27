@@ -114,3 +114,11 @@ test('the executor carries the message, card, open and review intent', () => {
   executeDeepLink({ kind: 'review', experienceId: 'x' }, handlers);
   assert.equal(seen.some(([kind]) => kind === 'review'), false);
 });
+
+test('a tap that names a host page opens that page, never Home', () => {
+  const page = { kind: 'route', path: '/b/lantern-room' };
+  // A custom alert row or push carries the link and ids only.
+  assert.deepEqual(go({ type: 'custom_alert', deepLink: 'mingla://b/lantern-room', brandId: E }), page);
+  // A campaign with no offering carries the web address of the page.
+  assert.deepEqual(go({ type: 'brand_campaign_push', deepLink: 'https://host.usemingla.com/b/lantern-room', brand_slug: 'lantern-room' }), page);
+});

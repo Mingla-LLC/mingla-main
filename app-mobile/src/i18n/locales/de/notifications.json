@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Benachrichtigungen",
-    "unread": "{{count}} ungelesen",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Alle löschen",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Alle als gelesen markieren",
+    "more": "Mehr"
   },
   "timeAgo": {
-    "justNow": "Gerade eben"
+    "justNow": "Gerade eben",
+    "m": "{{n}} Min.",
+    "h": "{{n}} Std.",
+    "d": "{{n}} T.",
+    "w": "{{n}} W."
   },
   "dateGroups": {
+    "needsYou": "Wartet auf dich",
     "today": "Heute",
     "yesterday": "Gestern",
     "thisWeek": "Diese Woche",
@@ -20,21 +22,24 @@
     "accept": "Annehmen",
     "decline": "Ablehnen",
     "join": "Beitreten",
-    "upgrade": "Upgraden",
-    "review": "Überprüfen",
-    "actionFailed": "Aktion fehlgeschlagen. Tippe zum Wiederholen."
+    "failed": "Das hat nicht geklappt.",
+    "undo": "Rückgängig",
+    "remove": "Entfernen",
+    "clearRead": "Gelesene entfernen",
+    "settings": "Mitteilungseinstellungen",
+    "fold": "Einklappen",
+    "unread": "Ungelesen"
   },
   "emptyState": {
-    "title": "Alles auf dem neuesten Stand",
-    "subtitle": "Neue Aktivitäten erscheinen hier."
+    "title": "Du bist auf dem neuesten Stand",
+    "subtitle": "Tickets, Pläne und Nachrichten landen hier."
   },
   "errorState": {
-    "title": "Etwas ist schiefgelaufen",
-    "subtitle": "Benachrichtigungen konnten nicht geladen werden.",
+    "title": "Deine Benachrichtigungen konnten nicht geladen werden",
     "tryAgain": "Erneut versuchen"
   },
   "offline": {
-    "banner": "Du bist offline — zwischengespeicherte Benachrichtigungen werden angezeigt"
+    "banner": "Du bist offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "Dieser Plan steht nicht mehr in deinem Kalender",
     "visit_gone": "Dieser Besuch steht nicht mehr in deinem Kalender",
     "visit_reviewed": "Von diesem Besuch hast du uns schon erzählt"
+  },
+  "removed": {
+    "one": "Entfernt",
+    "nothing": "Nichts Gelesenes zu entfernen",
+    "failed": "Das ließ sich nicht entfernen. Versuche es noch einmal.",
+    "count_one": "{{count}} entfernt",
+    "count_other": "{{count}} entfernt"
+  },
+  "news": {
+    "title": "Von Mingla",
+    "line": "Tipps und Neues für später",
+    "updates_one": "{{count}} Neuigkeit",
+    "updates_other": "{{count}} Neuigkeiten"
+  },
+  "settled": {
+    "friend": "Du und {{name}} seid jetzt verbunden",
+    "pair": "Du und {{name}} seid jetzt ein Paar",
+    "plan": "Du bist bei {{name}} dabei",
+    "declined": "Anfrage abgelehnt"
+  },
+  "buttons": {
+    "viewTicket": "Ticket ansehen",
+    "viewOrder": "Bestellung ansehen",
+    "viewPass": "Pass ansehen",
+    "viewBooking": "Buchung ansehen",
+    "viewSpot": "Deinen Platz ansehen",
+    "viewMembership": "Mitgliedschaft ansehen",
+    "viewEvent": "Event ansehen",
+    "viewExperience": "Erlebnis ansehen",
+    "viewTrip": "Reise ansehen",
+    "viewProfile": "Profil ansehen",
+    "seeRequests": "Anfragen ansehen",
+    "openChat": "Chat öffnen",
+    "openPlan": "Plan öffnen",
+    "openCalendar": "Kalender öffnen",
+    "openGig": "Auftrag öffnen",
+    "viewEarnings": "Einnahmen ansehen",
+    "openReply": "Antwort öffnen",
+    "openDiscover": "Entdecken öffnen",
+    "openLikes": "Likes öffnen",
+    "viewHost": "Veranstalter ansehen",
+    "payoutDetails": "Auszahlungsdetails",
+    "openCreators": "Creators öffnen",
+    "openLocals": "Locals öffnen",
+    "fillForm": "Ausfüllen",
+    "viewPurchases": "Käufe ansehen",
+    "getHelp": "Hilfe holen",
+    "viewPlace": "Ort ansehen",
+    "seeMore": "Mehr ansehen",
+    "upgrade": "Upgraden",
+    "review": "Überprüfen"
   }
 }

@@ -72,7 +72,7 @@ function flexOneOwners(src) {
 }
 
 function runTesterAdversarial1336() {
-  const sheet = stripComments(readSource('src/components/NotificationsSheet.tsx'));
+  const sheet = stripComments(readSource('src/components/notifications/NotificationsSheet.tsx'));
   const body = sliceRenderBody(sheet);
 
   assert.equal(
@@ -116,7 +116,7 @@ function runTesterAdversarial1336() {
   // Different mechanism than the happy-path guard's anchored regex: prove ORDER —
   // `return null;` sits AFTER the empty-online branch and BEFORE the offline banner,
   // so online+populated emits zero markup above the list.
-  const iEmpty = body.indexOf('notifications.length === 0 && !isOffline');
+  const iEmpty = body.indexOf('notifications.length === 0');
   const iNull = body.indexOf('return null;');
   const iBanner = body.indexOf('notifications-offline-banner-wrap');
   assert.ok(iEmpty !== -1, 'C-pre: empty-online branch must still exist in renderBody');
@@ -130,18 +130,15 @@ function runTesterAdversarial1336() {
     'C2: `return null;` must sit AFTER the empty-online branch and BEFORE the offline banner (online+populated renders nothing above the list)',
   );
 
-  // ── ANGLE D — NO COLLATERAL REGRESSION TO THE 3 NON-POPULATED STATES ────────
+  // ── ANGLE D — THE STATES WITH NO ROWS ARE DECIDED FIRST ────────────────────
+  // #4931: a failed or slow read with rows on screen now says so above the list,
+  // so these three sit together under one "no rows" branch.
   assert.match(
     body,
-    /if \(isLoading && notifications\.length === 0\) return renderSkeleton\(\);/,
-    'D1: loading branch (skeleton) must be untouched',
+    /if \(notifications\.length === 0\) \{\s*if \(isLoading\) return renderSkeleton\(\);\s*if \(isError\) return failure\(styles\.centerState\);/,
+    'D1: with no rows, loading (skeleton) then failed come first',
   );
-  assert.match(body, /if \(isError\) \{/, 'D2: error branch must be untouched');
-  assert.match(
-    body,
-    /if \(notifications\.length === 0 && !isOffline\) \{/,
-    'D3: empty-online branch must be untouched',
-  );
+  assert.match(body, /testID="notifications-empty"/, 'D3: the empty state must still exist');
   for (const key of ['centerState', 'skeletonContainer', 'emptyIconCircle', 'retryButton']) {
     assert.match(
       sheet,
@@ -153,8 +150,8 @@ function runTesterAdversarial1336() {
   // ── ANGLE E — THE LIST STILL RENDERS (isPopulated gates sections in) ────────
   assert.match(
     sheet,
-    /const isPopulated = !\(isLoading && notifications\.length === 0\)\s*&& !isError\s*&& !\(notifications\.length === 0 && !isOffline\);/,
-    'E1: isPopulated gate must be intact (list renders only when notifications exist)',
+    /const isPopulated = notifications\.length > 0;/,
+    'E1: any row on screen renders the list, even when the other read failed (#4931)',
   );
   assert.match(
     sheet,

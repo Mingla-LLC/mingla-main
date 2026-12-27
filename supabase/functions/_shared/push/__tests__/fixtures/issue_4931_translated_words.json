@@ -1,0 +1,431 @@
+{
+ "data": {
+  "variable": "<variable>",
+  "name": "<name>",
+  "cardName": "<cardName>",
+  "placeName": "<placeName>",
+  "sessionName": "<sessionName>",
+  "senderName": "<senderName>",
+  "messagePreview": "<messagePreview>",
+  "experienceName": "<experienceName>",
+  "timeClause": "<timeClause>",
+  "personName": "<personName>",
+  "holidayName": "<holidayName>",
+  "eventTitle": "<eventTitle>",
+  "whenText": "<whenText>",
+  "friendName": "<friendName>",
+  "venueName": "<venueName>",
+  "brandName": "<brandName>",
+  "digestBody": "<digestBody>"
+ },
+ "words": [
+  {
+   "kind": "friend_request_received",
+   "language": "en",
+   "title": "<name> wants to connect",
+   "body": "Tap to accept or pass."
+  },
+  {
+   "kind": "friend_request_received",
+   "language": "es",
+   "title": "<name> quiere conectar contigo",
+   "body": "Toca para aceptar o pasar."
+  },
+  {
+   "kind": "friend_request_accepted",
+   "language": "en",
+   "title": "<name> accepted your request",
+   "body": "You're now connected — start planning together!"
+  },
+  {
+   "kind": "friend_request_accepted",
+   "language": "es",
+   "title": "<name> aceptó tu solicitud",
+   "body": "Ya están conectados — ¡empiecen a planear juntos!"
+  },
+  {
+   "kind": "pair_request_received",
+   "language": "en",
+   "title": "<name> wants to pair with you",
+   "body": "Accept to discover experiences for each other."
+  },
+  {
+   "kind": "pair_request_received",
+   "language": "es",
+   "title": "<name> quiere emparejarse contigo",
+   "body": "Acepta para descubrir experiencias el uno para el otro."
+  },
+  {
+   "kind": "pair_request_accepted",
+   "language": "en",
+   "title": "<name> accepted your pair request",
+   "body": "You're now paired — explore together!"
+  },
+  {
+   "kind": "pair_request_accepted",
+   "language": "es",
+   "title": "<name> aceptó tu solicitud de pareja",
+   "body": "Ya están emparejados — ¡exploren juntos!"
+  },
+  {
+   "kind": "paired_user_saved_card",
+   "language": "en",
+   "title": "<name> found something for you",
+   "body": "They saved \"<cardName>\" — take a look."
+  },
+  {
+   "kind": "paired_user_saved_card",
+   "language": "es",
+   "title": "<name> encontró algo para ti",
+   "body": "Guardó \"<cardName>\" — échale un vistazo."
+  },
+  {
+   "kind": "paired_user_visited",
+   "language": "en",
+   "title": "<name> visited a place",
+   "body": "<name> visited <placeName>"
+  },
+  {
+   "kind": "paired_user_visited",
+   "language": "es",
+   "title": "<name> visitó un lugar",
+   "body": "<name> visitó <placeName>"
+  },
+  {
+   "kind": "collaboration_invite_received",
+   "language": "en",
+   "title": "<name> invited you",
+   "body": "Join \"<sessionName>\" and start swiping together."
+  },
+  {
+   "kind": "collaboration_invite_received",
+   "language": "es",
+   "title": "<name> te invitó",
+   "body": "Únete a \"<sessionName>\" y empiecen a deslizar juntos."
+  },
+  {
+   "kind": "collaboration_invite_accepted",
+   "language": "en",
+   "title": "<name> is in!",
+   "body": "They joined \"<sessionName>.\" Time to plan."
+  },
+  {
+   "kind": "collaboration_invite_accepted",
+   "language": "es",
+   "title": "¡<name> se unió!",
+   "body": "Se unió a \"<sessionName>.\" Hora de planear."
+  },
+  {
+   "kind": "collaboration_invite_declined",
+   "language": "en",
+   "title": "<name> can't make it",
+   "body": "They passed on \"<sessionName>.\" Invite someone else?"
+  },
+  {
+   "kind": "collaboration_invite_declined",
+   "language": "es",
+   "title": "<name> no puede",
+   "body": "Pasó de \"<sessionName>.\" ¿Invitar a alguien más?"
+  },
+  {
+   "kind": "direct_message_received",
+   "language": "en",
+   "title": "<senderName>",
+   "body": "<messagePreview>"
+  },
+  {
+   "kind": "direct_message_received",
+   "language": "es",
+   "title": "<senderName>",
+   "body": "<messagePreview>"
+  },
+  {
+   "kind": "board_message_received",
+   "language": "en",
+   "title": "<senderName> in <sessionName>",
+   "body": "<messagePreview>"
+  },
+  {
+   "kind": "board_message_received",
+   "language": "es",
+   "title": "<senderName> en <sessionName>",
+   "body": "<messagePreview>"
+  },
+  {
+   "kind": "board_message_mention",
+   "language": "en",
+   "title": "<senderName> mentioned you",
+   "body": "in \"<sessionName>\": <messagePreview>"
+  },
+  {
+   "kind": "board_message_mention",
+   "language": "es",
+   "title": "<senderName> te mencionó",
+   "body": "en \"<sessionName>\": <messagePreview>"
+  },
+  {
+   "kind": "board_card_message",
+   "language": "en",
+   "title": "<senderName> commented on <cardName>",
+   "body": "<messagePreview>"
+  },
+  {
+   "kind": "board_card_message",
+   "language": "es",
+   "title": "<senderName> comentó en <cardName>",
+   "body": "<messagePreview>"
+  },
+  {
+   "kind": "calendar_reminder_tomorrow",
+   "language": "en",
+   "title": "Tomorrow: <experienceName>",
+   "body": "Don't forget — <experienceName> is tomorrow<timeClause>."
+  },
+  {
+   "kind": "calendar_reminder_tomorrow",
+   "language": "es",
+   "title": "Mañana: <experienceName>",
+   "body": "No olvides — <experienceName> es mañana<timeClause>."
+  },
+  {
+   "kind": "calendar_reminder_today",
+   "language": "en",
+   "title": "Today: <experienceName>",
+   "body": "Enjoy your experience<timeClause>!"
+  },
+  {
+   "kind": "calendar_reminder_today",
+   "language": "es",
+   "title": "Hoy: <experienceName>",
+   "body": "¡Disfruta tu experiencia<timeClause>!"
+  },
+  {
+   "kind": "visit_feedback_prompt",
+   "language": "en",
+   "title": "How was <experienceName>?",
+   "body": "Leave a quick review — it helps your future recommendations."
+  },
+  {
+   "kind": "visit_feedback_prompt",
+   "language": "es",
+   "title": "¿Qué tal <experienceName>?",
+   "body": "Deja una reseña rápida — mejora tus futuras recomendaciones."
+  },
+  {
+   "kind": "holiday_reminder",
+   "language": "en",
+   "title": "Tomorrow is <personName>'s <holidayName>!",
+   "body": "Don't forget to plan something special."
+  },
+  {
+   "kind": "holiday_reminder",
+   "language": "es",
+   "title": "¡Mañana es el <holidayName> de <personName>!",
+   "body": "No olvides planear algo especial."
+  },
+  {
+   "kind": "buyer_event_updated",
+   "language": "en",
+   "title": "<eventTitle> has changed",
+   "body": "The host updated the details. Check the date, time and place before you go."
+  },
+  {
+   "kind": "buyer_event_updated",
+   "language": "es",
+   "title": "<eventTitle> ha cambiado",
+   "body": "El anfitrión actualizó los detalles. Revisa la fecha, la hora y el lugar antes de ir."
+  },
+  {
+   "kind": "installment_payment_failed",
+   "language": "en",
+   "title": "Your payment didn't go through",
+   "body": "We couldn't take your payment for <eventTitle>. Open your booking to sort it out."
+  },
+  {
+   "kind": "installment_payment_failed",
+   "language": "es",
+   "title": "Tu pago no se completó",
+   "body": "No pudimos cobrar tu pago de <eventTitle>. Abre tu reserva para resolverlo."
+  },
+  {
+   "kind": "event_reminder_guest",
+   "language": "en",
+   "title": "<eventTitle> is coming up",
+   "body": "It starts <whenText>. Your pass is in Mingla."
+  },
+  {
+   "kind": "event_reminder_guest",
+   "language": "es",
+   "title": "<eventTitle> se acerca",
+   "body": "Tu pase está en Mingla. Revisa la hora y el lugar antes de salir."
+  },
+  {
+   "kind": "ticket_from_friend",
+   "language": "en",
+   "title": "<friendName> sent you a ticket",
+   "body": "<eventTitle>. Open Mingla to add it to your tickets."
+  },
+  {
+   "kind": "ticket_from_friend",
+   "language": "es",
+   "title": "<friendName> te envió una entrada",
+   "body": "<eventTitle>. Abre Mingla para guardarla con tus entradas."
+  },
+  {
+   "kind": "ticket_claimed_by_friend",
+   "language": "en",
+   "title": "<friendName> has your ticket",
+   "body": "The ticket you sent for <eventTitle> is in their Mingla account."
+  },
+  {
+   "kind": "ticket_claimed_by_friend",
+   "language": "es",
+   "title": "<friendName> ya tiene tu entrada",
+   "body": "La entrada que enviaste para <eventTitle> está en su cuenta de Mingla."
+  },
+  {
+   "kind": "waitlist_spot_open",
+   "language": "en",
+   "title": "A spot opened for <eventTitle>",
+   "body": "We're holding it for you for 24 hours. Get your ticket before it goes."
+  },
+  {
+   "kind": "waitlist_spot_open",
+   "language": "es",
+   "title": "Hay un lugar para <eventTitle>",
+   "body": "Te lo guardamos 24 horas. Consigue tu entrada antes de que se acabe."
+  },
+  {
+   "kind": "venue_order_ready",
+   "language": "en",
+   "title": "Your order is ready",
+   "body": "<venueName> has your order ready."
+  },
+  {
+   "kind": "venue_order_ready",
+   "language": "es",
+   "title": "Tu pedido está listo",
+   "body": "<venueName> ya tiene tu pedido."
+  },
+  {
+   "kind": "venue_order_cancelled",
+   "language": "en",
+   "title": "Your order was cancelled",
+   "body": "<venueName> cancelled your order. Ask the team there if you need a hand."
+  },
+  {
+   "kind": "venue_order_cancelled",
+   "language": "es",
+   "title": "Tu pedido fue cancelado",
+   "body": "<venueName> canceló tu pedido. Pregunta al equipo si necesitas ayuda."
+  },
+  {
+   "kind": "followed_brand_event",
+   "language": "en",
+   "title": "New from <brandName>",
+   "body": "<eventTitle>"
+  },
+  {
+   "kind": "followed_brand_event",
+   "language": "es",
+   "title": "Novedad de <brandName>",
+   "body": "<eventTitle>"
+  },
+  {
+   "kind": "stay_request_expired",
+   "language": "en",
+   "title": "Your stay request ran out",
+   "body": "Your request for <venueName> ran out. You can ask again."
+  },
+  {
+   "kind": "stay_request_expired",
+   "language": "es",
+   "title": "Tu solicitud de estancia venció",
+   "body": "Tu solicitud para <venueName> venció. Puedes volver a pedirla."
+  },
+  {
+   "kind": "stay_check_in_tomorrow",
+   "language": "en",
+   "title": "Check-in is tomorrow",
+   "body": "Your stay at <venueName> starts <whenText>."
+  },
+  {
+   "kind": "stay_check_in_tomorrow",
+   "language": "es",
+   "title": "Tu llegada es mañana",
+   "body": "Tu estancia en <venueName> empieza mañana."
+  },
+  {
+   "kind": "onboarding_incomplete",
+   "language": "en",
+   "title": "You're almost there",
+   "body": "Finish setting up and start finding things to do."
+  },
+  {
+   "kind": "onboarding_incomplete",
+   "language": "es",
+   "title": "Ya casi terminas",
+   "body": "Completa tu perfil y empieza a encontrar planes."
+  },
+  {
+   "kind": "re_engagement",
+   "language": "en",
+   "title": "You're almost there",
+   "body": "Finish setting up and start discovering experiences."
+  },
+  {
+   "kind": "re_engagement",
+   "language": "es",
+   "title": "Ya casi estás",
+   "body": "Termina de configurar y empieza a descubrir experiencias."
+  },
+  {
+   "kind": "re_engagement_3d",
+   "language": "en",
+   "title": "New experiences near you",
+   "body": "Come back and see what's new."
+  },
+  {
+   "kind": "re_engagement_3d",
+   "language": "es",
+   "title": "Nuevas experiencias cerca de ti",
+   "body": "Vuelve y descubre lo nuevo."
+  },
+  {
+   "kind": "re_engagement_7d",
+   "language": "en",
+   "title": "Miss you on Mingla",
+   "body": "New experiences are waiting for you."
+  },
+  {
+   "kind": "re_engagement_7d",
+   "language": "es",
+   "title": "Te extrañamos en Mingla",
+   "body": "Nuevas experiencias te esperan."
+  },
+  {
+   "kind": "weekly_digest",
+   "language": "en",
+   "title": "Your week on Mingla",
+   "body": "<digestBody>"
+  },
+  {
+   "kind": "weekly_digest",
+   "language": "es",
+   "title": "Tu semana en Mingla",
+   "body": "<digestBody>"
+  },
+  {
+   "kind": "referral_credited",
+   "language": "en",
+   "title": "You earned a free month!",
+   "body": "<name> joined Mingla from your invite."
+  },
+  {
+   "kind": "referral_credited",
+   "language": "es",
+   "title": "¡Ganaste un mes gratis!",
+   "body": "<name> se unió a Mingla desde tu invitación."
+  }
+ ]
+}

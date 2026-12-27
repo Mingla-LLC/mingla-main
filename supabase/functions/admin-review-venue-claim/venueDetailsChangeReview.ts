@@ -12,6 +12,8 @@
  * branch (mingla-business/src/services/__tests__/venueDetailsChangeReview.issue3386.test.ts).
  */
 
+import { type Said, say } from "../_shared/push/words.ts";
+
 export const VENUE_DETAILS_CHANGE_REVIEW_ACTION = "review_details_change";
 export const VENUE_DETAILS_CHANGE_NOTIFICATION_TYPE =
   "business.venue_details_change_decision";
@@ -138,29 +140,15 @@ export function venueDetailsChangeDecisionCopy(
   decision: VenueDetailsChangeDecision,
   venueName: string,
   rejectionReason: string | null,
-): { title: string; body: string } {
-  if (decision === "approved") {
-    return {
-      title: "Venue details updated",
-      body:
-        `Mingla approved your changes. ${venueName} now shows the new details.`,
-    };
-  }
+): Said {
+  const alert = "business.venue_details_change_decision";
+  if (decision === "approved") return say(alert, "approved", { venue: venueName });
   const reason = (rejectionReason ?? "").trim();
-  if (reason.length === 0) {
-    return {
-      title: "Venue details not changed",
-      body:
-        `Mingla didn't approve the changes to ${venueName}. Tap to see why.`,
-    };
-  }
+  if (reason.length === 0) return say(alert, "rejected", { venue: venueName });
   const shown = reason.length > REASON_IN_PUSH_MAX
     ? `${reason.slice(0, REASON_IN_PUSH_MAX - 1).trimEnd()}…`
     : reason;
-  return {
-    title: "Venue details not changed",
-    body: `Mingla didn't approve the changes to ${venueName}: ${shown}`,
-  };
+  return say(alert, "reason", { venue: venueName, reason: shown });
 }
 
 /** Lands on the venue's Settings, where the Venue details card shows the outcome. */

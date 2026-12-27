@@ -765,6 +765,8 @@ Deno.test("#4255 R-DUE the due notice opens Mentions and carries ids and counts 
     {
       title: "Your cards due and late",
       body: "1 due today · 1 late: Book the venue",
+      // #4931: beside the finished words, what Admin needs to use edited ones.
+      words: { outcome: "all", details: { cards: "1 due today · 1 late: Book the venue" } },
     },
   );
 });

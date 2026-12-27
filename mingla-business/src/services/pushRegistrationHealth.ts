@@ -12,7 +12,7 @@
  * the provider knows; host-push-reconcile asks it and queues the `reregister`.
  *
  * Bounded by construction: at most one run in flight, foreground runs at most
- * every 5 minutes, 4 SDK waits per run, one local and one server-asked
+ * every 5 minutes (plus one each time notifications are turned on), 4 SDK waits per run, one local and one server-asked
  * resubscribe per launch. A device that cannot be repaired is reported and
  * left alone until the next launch. Every failure goes to Sentry through
  * reportNonFatal with no ids in the message.
@@ -27,6 +27,7 @@ import { reportNonFatal } from "../diagnostics/reportNonFatal";
 import {
   isPushAvailableInBuild,
   onOneSignalLogout,
+  onPushPermissionGranted,
   readPushRegistrationState,
   repairPushRegistration,
   whenOneSignalReady,
@@ -105,6 +106,37 @@ function attachLogoutHook(): void {
   if (typeof onOneSignalLogout !== "function") return;
   onOneSignalLogout(cancelPendingRuns);
   logoutHookAttached = true;
+}
+
+/**
+ * #4931 — notifications were just turned on, often in the phone's Settings. The
+ * SDK starts delivering by itself, except on a phone that was opted out (a
+ * resubscribe cut short, or a provider block): only optIn() lifts that. So check
+ * now, whatever the 5-minute limit or a run that read "off" a moment ago says.
+ */
+let permissionHookAttached = false;
+function attachPermissionHook(): void {
+  // Guarded because some suites mock oneSignalService without this export.
+  if (permissionHookAttached || typeof onPushPermissionGranted !== "function") return;
+  permissionHookAttached = true;
+  onPushPermissionGranted(() => void checkAfterPermissionGranted());
+}
+
+async function checkAfterPermissionGranted(): Promise<void> {
+  const gen = generation;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const userId = data.session?.user?.id;
+    if (gen !== generation || typeof userId !== "string" || userId.length === 0) return;
+    if (inFlight !== null) {
+      queued ??= { userId, reason: "foreground" };
+      return;
+    }
+    lastFinishedAt = Number.NEGATIVE_INFINITY;
+    await ensurePushRegistration(userId, "foreground");
+  } catch (error) {
+    reportNonFatal(SCOPE, error, { step: "permission_granted" });
+  }
 }
 
 class RunCancelled extends Error {
@@ -321,6 +353,7 @@ export function ensurePushRegistration(
     return Promise.resolve();
   }
   attachLogoutHook();
+  attachPermissionHook();
   if (
     reason === "foreground" &&
     deps.now() - lastFinishedAt < FOREGROUND_MIN_INTERVAL_MS
@@ -343,10 +376,11 @@ export function ensurePushRegistration(
         reportNonFatal(SCOPE, error, { step: "run", reason });
       }
     } finally {
-      lastFinishedAt = deps.now();
-      inFlight = null;
       const next = queued;
       queued = null;
+      // Only a permission change queues a foreground run: it is never held back.
+      lastFinishedAt = next?.reason === "foreground" ? Number.NEGATIVE_INFINITY : deps.now();
+      inFlight = null;
       if (next !== null) void ensurePushRegistration(next.userId, next.reason);
     }
   })();

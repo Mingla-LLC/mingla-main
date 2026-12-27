@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/push/__tests__/issue_4931_pushes.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4931-pushes-server",
+  "profile": "deno-2-unit"
+}

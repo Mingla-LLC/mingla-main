@@ -14,7 +14,7 @@
 
 import { hashPageId, hashSearch } from "./crmUrl.js";
 import { bookingRedirectHash, formsRedirectHash, gradingRedirectHash, workLinkRedirectHash } from "./flowsModel.js";
-import { COMMUNICATIONS_TAB_PAGES, RETIRED_TAB_REDIRECTS, consoleRedirectFallback, consoleRedirectHash, roadmapRedirectHash, supportPageRedirectHash } from "./supportCommunityTabs.js";
+import { COMMUNICATIONS_TAB_PAGES, RETIRED_TAB_REDIRECTS, consoleRedirectFallback, consoleRedirectHash, sentPushesRedirectHash, supportPageRedirectHash } from "./supportCommunityTabs.js";
 
 /** The query value a hub uses to say which tab is open. */
 export const HUB_TAB_PARAM = "tab";
@@ -69,12 +69,13 @@ export const RETIRED_PAGE_REDIRECTS = Object.freeze({
 // Retired page id -> the function that works out its new address from the
 // whole old one (#4130 Wave 6: the Community & Support console's tab picks
 // the page; lib/supportCommunityTabs.js). #4420: Community and the Roadmap
-// screen are retired too; Community's tab picks the page the same way, and
-// every Roadmap address opens Announcements.
+// screen are retired too; Community's tab picks the page the same way. #4931:
+// every Roadmap and Announcements address opens Push on Sent.
 const SPLIT_PAGE_REDIRECTS = Object.freeze({
   "community-support": consoleRedirectHash,
   community: consoleRedirectHash,
-  roadmap: roadmapRedirectHash,
+  roadmap: sentPushesRedirectHash,
+  announcements: sentPushesRedirectHash,
   // #4677: the Support page is retired. Its inbox is the Support panel in
   // Work, People and roles is in Team and roles. (Its Email, Blog and Links
   // tabs still go to their screens: TAB_PAGE_REDIRECTS runs first.)
@@ -203,12 +204,12 @@ export function redirectHash(hash) {
 /**
  * #4420 — where an old address goes instead when the person may not open the
  * page redirectHash sends it to, or null (then the usual refusal applies).
- *   "#/roadmap?card=1"        -> "work-board" (when Announcements is refused, #4677)
+ *   "#/roadmap?card=1"        -> "work-board" (when Push is refused, #4677)
  */
 export function redirectFallback(hash) {
   const page = hashPageId(hash);
-  // #4420 rework 4 (F6): the old Roadmap address opens Announcements, else Support.
-  if (page === "roadmap") return RETIRED_TAB_REDIRECTS.roadmap.fallback;
+  // #4420 rework 4 (F6): these addresses open Push, else the Work board.
+  if (page === "roadmap" || page === "announcements") return RETIRED_TAB_REDIRECTS[page].fallback;
   if (page !== "community" && page !== "community-support") return null;
   return consoleRedirectFallback(hash);
 }

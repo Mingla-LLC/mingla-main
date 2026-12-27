@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 // @ts-ignore — Deno ESM import
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { withMoneyAdmins } from "./hostMoments.ts";
+import { type SaidWords } from "./push/words.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -236,6 +237,8 @@ export async function dispatchNotification(
     type: string;
     title: string;
     body: string;
+    /** #4931: what the words were made from, so the team's own wording can use the same details. */
+    words?: SaidWords;
     data?: Record<string, unknown>;
     relatedId?: string | null;
     relatedType?: string | null;

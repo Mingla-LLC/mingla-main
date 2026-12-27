@@ -27,6 +27,7 @@ import {
 import { classifyHostAdRejection } from "./hostAdRejectionReasons.ts";
 import { AD_CREDIT_TOP_UP_LIMITS_CENTS, HOST_FEE_RATIO } from "./adMoney.ts";
 import { countedByMingla } from "./hostAdAttribution.ts";
+import { type OutcomeOf, type Said, type SaidWords, say } from "./push/words.ts";
 
 export const HOST_AD_NOTICE_TYPES = [
   "business.ad_live",
@@ -517,6 +518,7 @@ export type HostAdNoticeDispatch = (input: {
   type: string;
   title: string;
   body: string;
+  words: SaidWords;
   data: Record<string, unknown>;
   relatedId: string | null;
   relatedType: string;
@@ -567,17 +569,47 @@ export async function hostAdNoticeRecipients(
   return [...ids].sort();
 }
 
+/** #4931: the outcome and its details, for the English words the team can edit on Admin's Push page. */
+function noticeInEnglish({ type, titleKey, bodyKeys, params }: HostAdNotice): Said {
+  const p = (name: string) => String(params[name] ?? "").replace(/\s+/g, " ").trim();
+  const [first] = bodyKeys;
+  switch (type) {
+    case "business.ad_live":
+      return say(type, "all", { event: p("event"), app: p("app") });
+    case "business.ad_rejected":
+    case "business.ad_part_rejected": {
+      const ads = { app: p("app"), "which ads": titleKey === "rejected_title" ? "your ad" : `${p("n")} of your ads` };
+      return first === "review_fallback"
+        ? say(type, "other", { ...ads, count: p("n") })
+        : say(type, first.slice("reason_".length) as Exclude<OutcomeOf<typeof type>, "other">, ads);
+    }
+    case "business.ad_paused":
+      return say(type, first.slice("paused_".length) as OutcomeOf<typeof type>, { event: p("event"), name: p("name") });
+    case "business.ad_credit_low":
+      return say(type, "all", { date: p("date"), amount: p("amount") });
+    case "business.ad_ended":
+      return say(type, first === "ended_returned" ? "returned" : "nothing", {
+        spend: p("spend"),
+        results: p("results"),
+        amount: p("amount"),
+      });
+    case "business.ad_creative_tired":
+      return say(type, "all", { app: p("app") });
+    default:
+      return say(type, "all", { event: p("event") });
+  }
+}
+
 /** Renders one notice in one recipient's language. */
-export function renderHostAdNotice(
-  notice: HostAdNotice,
-  language: unknown,
-): { title: string; body: string } {
+export function renderHostAdNotice(notice: HostAdNotice, language: unknown): Said {
   const locale = hostAdNoticeLocale(language);
+  const { words } = noticeInEnglish(notice);
   return {
     title: hostAdNoticeText(locale, notice.titleKey, notice.params),
     body: notice.bodyKeys.map((key) =>
       hostAdNoticeText(locale, key, notice.params)
     ).join(" "),
+    words: locale === "en" ? words : { ...words, language: locale },
   };
 }
 
@@ -617,6 +649,7 @@ export async function sendHostAdNotices(
             type: notice.type,
             title: copy.title,
             body: copy.body,
+            words: copy.words,
             data: {
               copy_key: notice.titleKey,
               body_keys: notice.bodyKeys,

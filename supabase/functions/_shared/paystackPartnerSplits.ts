@@ -45,6 +45,7 @@ import {
 import { sendOpsAlertEmail } from "./stripeOpsAlertEmail.ts";
 import { dispatchNotification, formatMoneyCents } from "./stripeEdgeAuth.ts";
 import { writeAudit } from "./audit.ts";
+import { say } from "./push/words.ts";
 
 /** Definitive-failure cap: at the 5th burned attempt the row finalizes 'failed'. */
 export const MAX_PAYSTACK_TRANSFER_ATTEMPTS = 5;
@@ -270,15 +271,13 @@ async function fireFirstSplitPush(
     }
 
     const amount = formatMoneyCents(args.partnerShareCents, args.currency);
-    const bodySuffix = eventTitle
-      ? ` from ${eventTitle}. Tap to see your ledger.`
-      : ". Tap to see your ledger.";
     await deps.notify({
       userId: args.partnerAccountId,
       brandId: args.brandId,
       type: "business.partner_first_split",
-      title: `Your first split from ${brandName}!`,
-      body: `${amount}${bodySuffix}`,
+      ...(eventTitle
+        ? say("business.partner_first_split", "event", { brand: `${brandName}`, amount, event: `${eventTitle}` })
+        : say("business.partner_first_split", "plain", { brand: `${brandName}`, amount })),
       data: {
         brandName,
         eventTitle: eventTitle ?? undefined,

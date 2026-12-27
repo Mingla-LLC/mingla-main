@@ -2,6 +2,8 @@
  * Ve3 — pure helpers for admin-review-venue-claim (unit-testable without Deno env).
  */
 
+import { type Said, say } from "../_shared/push/words.ts";
+
 export type ReviewAction =
   | "mark_called"
   | "approve"
@@ -160,11 +162,8 @@ export function auditActionForReview(action: ReviewAction): string {
 // fix surface; this points the business owner straight at the new feedback tile.
 export function feedbackPushCopy(
   brandName: string,
-): { title: string; body: string } {
-  return {
-    title: "Your venue listing needs a few updates",
-    body: `${brandName}: tap to see what to fix and re-submit.`,
-  };
+): Said {
+  return say("business.venue_claim_feedback", "all", { venue: brandName });
 }
 
 // ORCH-1064 — validate + normalize the add_feedback action body (pure). Mirrors

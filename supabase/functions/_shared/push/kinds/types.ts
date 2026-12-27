@@ -19,6 +19,18 @@ export interface PushKind {
   group?: (data: Data) => string | null;
   /** Same key = the newer one replaces the older one. */
   collapse?: (data: Data) => string | null;
+  /** The single row the bell shows it in. Left out: it stands alone. */
+  stack?: Stack | ((data: Data) => Stack | null);
+}
+
+export type Stack = "mingla_news" | "mingla_team";
+
+/** A push the team wrote: news shares one row; an important one stands alone. */
+export const newsUnlessImportant = (data: Data): Stack | null => data.importance === "important" ? null : "mingla_news";
+
+/** A kind in the table: what it does, and its line under the title. */
+export interface NamedKind extends PushKind {
+  short: string;
 }
 
 /** First non-empty string among these keys. */
@@ -77,4 +89,16 @@ export function row(
 /** The same row for several kinds. */
 export function each(kinds: readonly string[], value: PushKind): Record<string, PushKind> {
   return Object.fromEntries(kinds.map((kind) => [kind, value]));
+}
+
+/** Give each kind its short line: `lines` maps a line to the kinds that use it, separated by spaces. */
+export function withShort(
+  rows: Record<string, PushKind>,
+  lines: Record<string, string>,
+  stack?: PushKind["stack"],
+): Record<string, NamedKind> {
+  const lineOf = new Map(Object.entries(lines).flatMap(([line, kinds]) => kinds.split(" ").map((kind) => [kind, line] as const)));
+  return Object.fromEntries(
+    Object.entries(rows).map(([kind, value]) => [kind, { ...value, ...(stack ? { stack } : {}), short: lineOf.get(kind) ?? "" }]),
+  );
 }

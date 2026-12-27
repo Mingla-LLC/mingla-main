@@ -2,6 +2,7 @@
 // replies to our texts. FAILS ON REVERT: without the module's hooks the
 // dispatcher accepts any link and hands the message words to the push provider.
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
+import { setEnv } from "../push/__tests__/issue_4931_env.ts";
 import {
   isStaffMomentCategory,
   renderStaffMoment,
@@ -57,8 +58,7 @@ const realServe = Deno.serve;
 (Deno as any).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
 const drain = await import("../../notify-outbox-drain/index.ts");
 Deno.serve = realServe;
-Deno.env.set("SUPABASE_URL", "http://stub.test");
-Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "key");
+setEnv({ SUPABASE_URL: "http://stub.test", SUPABASE_SERVICE_ROLE_KEY: "key" });
 
 // deno-lint-ignore no-explicit-any
 function admin(updates: Record<string, unknown>[]): any {

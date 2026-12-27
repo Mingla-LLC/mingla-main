@@ -47,7 +47,7 @@ function readRequired(relativePath) {
   }
 }
 
-const sheetPath = "app-mobile/src/components/NotificationsSheet.tsx";
+const sheetPath = "app-mobile/src/components/notifications/NotificationsSheet.tsx";
 const sheetSource = readRequired(sheetPath);
 const basePath = "app-mobile/src/components/ui/BaseBottomSheet.tsx";
 const baseSource = readRequired(basePath);

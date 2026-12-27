@@ -14,6 +14,7 @@ import {
 } from "../../services/stayAdminService";
 import { actOnSourceRefund } from "../../services/refundOperationsService";
 import { formatDateTime, timeAgo } from "../../lib/formatters";
+import { stayNotificationState } from "../../lib/stayNotifications";
 
 const ISSUE_LABELS = {
   reconciliation_required: "Reconciliation required",
@@ -175,7 +176,7 @@ function groupSections(bundle) {
       label: `Notifications (${notifications.length})`,
       fields: notifications.length ? notifications.map((item) => field(
         item.categoryKey,
-        `${item.channel || "auto"} · ${item.status} · ${item.attempts} attempt(s)`,
+        `${item.channel || "auto"} · ${stayNotificationState(item)} · ${item.attempts} attempt(s)`,
         undefined,
         `notification-${item.id}`,
       )) : [field("Delivery", "No Stay notifications")],

@@ -29,7 +29,12 @@ jest.mock("react-native-onesignal", () => ({
         optOut: () => calls.push("optOut"),
       },
     },
-    Notifications: { addEventListener: () => {}, removeEventListener: () => {} },
+    Notifications: {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      canRequestPermission: async () => false,
+      getPermissionAsync: async () => true,
+    },
   },
 }));
 
@@ -55,6 +60,7 @@ test("resubscribe stops after the pause when the identity changed meanwhile", as
   svc.initializeOneSignal();
   let current = true;
   const run = svc.repairPushRegistration("user-a", "resubscribe", () => current);
+  await jest.advanceTimersByTimeAsync(0); // the permission is read first (#4931)
   current = false; // sign-out during the 1 s pause
   await jest.advanceTimersByTimeAsync(1_000);
   expect(await run).toBe(false);

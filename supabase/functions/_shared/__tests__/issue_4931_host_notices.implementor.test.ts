@@ -20,6 +20,8 @@ const ORDER = "22222222-2222-4222-8222-222222222222";
 const BRAND = "33333333-3333-4333-8333-333333333333";
 const REFUND = "44444444-4444-4444-8444-444444444444";
 
+const wordsOf = ({ push }: ReturnType<typeof renderCategoryMessage>) => [push.title, push.body];
+
 // ── Copy ─────────────────────────────────────────────────────────────────────
 Deno.test("#4931 guest chat: one message, then a spell with the latest", () => {
   const one = renderCategoryMessage("business.brand_guest_message", {
@@ -35,24 +37,24 @@ Deno.test("#4931 guest chat: one message, then a spell with the latest", () => {
 Deno.test("#4931 RSVP, approval, cancel and free-ticket copy names first names only", () => {
   const base = { event_title: "Lantern Night" };
   assertEquals(
-    renderCategoryMessage("business.rsvp_new", { ...base, count: 1, names: ["Dee"] }).push,
-    { title: "New RSVP", body: "Dee is going to Lantern Night" },
+    wordsOf(renderCategoryMessage("business.rsvp_new", { ...base, count: 1, names: ["Dee"] })),
+    ["New RSVP", "Dee is going to Lantern Night"],
   );
   assertEquals(
-    renderCategoryMessage("business.rsvp_new", { ...base, count: 5, names: ["Dee", "Eve", "Fay"] }).push,
-    { title: "5 new RSVPs", body: "Dee, Eve, Fay and others are going to Lantern Night" },
+    wordsOf(renderCategoryMessage("business.rsvp_new", { ...base, count: 5, names: ["Dee", "Eve", "Fay"] })),
+    ["5 new RSVPs", "Dee, Eve, Fay and others are going to Lantern Night"],
   );
   assertEquals(
-    renderCategoryMessage("business.rsvp_approval_requested", { ...base, count: 2, names: ["Dee", "Eve"] }).push,
-    { title: "2 RSVPs to approve", body: "Dee and Eve asked to join Lantern Night" },
+    wordsOf(renderCategoryMessage("business.rsvp_approval_requested", { ...base, count: 2, names: ["Dee", "Eve"] })),
+    ["2 RSVPs to approve", "Dee and Eve asked to join Lantern Night"],
   );
   assertEquals(
-    renderCategoryMessage("business.rsvp_cancelled", { ...base, count: 1, names: ["Dee"] }).push,
-    { title: "RSVP cancelled", body: "Dee can't make Lantern Night" },
+    wordsOf(renderCategoryMessage("business.rsvp_cancelled", { ...base, count: 1, names: ["Dee"] })),
+    ["RSVP cancelled", "Dee can't make Lantern Night"],
   );
   assertEquals(
-    renderCategoryMessage("business.free_ticket_claimed", { ...base, count: 3, names: ["Gil"] }).push,
-    { title: "3 free tickets for Lantern Night", body: "Gil and others got free tickets" },
+    wordsOf(renderCategoryMessage("business.free_ticket_claimed", { ...base, count: 3, names: ["Gil"] })),
+    ["3 free tickets for Lantern Night", "Gil and others got free tickets"],
   );
   // A stored full name never reaches the copy past its first word.
   assertEquals(

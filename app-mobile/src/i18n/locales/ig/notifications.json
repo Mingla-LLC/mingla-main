@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Ọkwa",
-    "unread": "{{count}} agụghị",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Hichapụ niile",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Kaa ha niile akara dị ka agụrụ",
+    "more": "Ndị ọzọ"
   },
   "timeAgo": {
-    "justNow": "Ugbu a"
+    "justNow": "Ugbu a",
+    "m": "{{n}} nkeji",
+    "h": "{{n}} awa",
+    "d": "{{n}} ụbọchị",
+    "w": "{{n}} izu"
   },
   "dateGroups": {
+    "needsYou": "Na-eche gị",
     "today": "Taa",
     "yesterday": "Ụnyaahụ",
     "thisWeek": "Izu A",
@@ -20,21 +22,24 @@
     "accept": "Nabata",
     "decline": "Jụ",
     "join": "Sonye",
-    "upgrade": "Gbakwunye",
-    "review": "Nyochaa",
-    "actionFailed": "Ọrụ adaghị. Pịa iji nwaa ọzọ."
+    "failed": "Nke ahụ agaghị nke ọma.",
+    "undo": "Weghachi",
+    "remove": "Wepụ",
+    "clearRead": "Wepụ ndị a gụrụ",
+    "settings": "Ntọala ọkwa",
+    "fold": "Mechie",
+    "unread": "A gụbeghị"
   },
   "emptyState": {
-    "title": "Ihe niile emechara",
-    "subtitle": "Ihe omume ọhụrụ ga-apụta ebe a."
+    "title": "Ị hụla ha niile",
+    "subtitle": "Tiketi, atụmatụ na ozi ga-abata ebe a."
   },
   "errorState": {
-    "title": "Ihe ụfọdụ agaghị nke ọma",
-    "subtitle": "Enweghị ike ịbugo ọkwa.",
+    "title": "Enweghị ike ibudata ọkwa gị",
     "tryAgain": "Nwaa Ọzọ"
   },
   "offline": {
-    "banner": "Ị nọghị na ntanetị — na-egosi ọkwa echekwara"
+    "banner": "Ị nọghị n’ịntanetị"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "Atụmatụ ahụ anọghịzi na kalenda gị",
     "visit_gone": "Nleta ahụ anọghịzi na kalenda gị",
     "visit_reviewed": "Ị gwabuola anyị banyere nleta ahụ"
+  },
+  "removed": {
+    "one": "E wepụla",
+    "nothing": "Ọ dịghị nke a gụrụ",
+    "failed": "Enweghị ike iwepụ ya. Nwaa ọzọ.",
+    "count_other": "E wepụla {{count}}"
+  },
+  "news": {
+    "title": "Site na Mingla",
+    "line": "Ndụmọdụ na ozi maka oge ọzọ",
+    "updates_other": "ozi {{count}}"
+  },
+  "settled": {
+    "friend": "Gị na {{name}} ejikọọla",
+    "pair": "Gị na {{name}} abụrụla otu ụzọ",
+    "plan": "Ị sonyela na {{name}}",
+    "declined": "A jụrụ arịrịọ ahụ"
+  },
+  "buttons": {
+    "viewTicket": "Lee tiketi",
+    "viewOrder": "Lee ọda",
+    "viewPass": "Lee pasị",
+    "viewBooking": "Lee ndoputa",
+    "viewSpot": "Lee ọnọdụ gị",
+    "viewMembership": "Lee otu gị",
+    "viewEvent": "Lee mmemme",
+    "viewExperience": "Lee ahụmahụ",
+    "viewTrip": "Lee njem",
+    "viewProfile": "Lee profaịlụ",
+    "seeRequests": "Lee arịrịọ",
+    "openChat": "Mepee nkata",
+    "openPlan": "Mepee atụmatụ",
+    "openCalendar": "Mepee kalenda",
+    "openGig": "Mepee ọrụ",
+    "viewEarnings": "Lee ego ị nwetara",
+    "openReply": "Mepee azịza",
+    "openDiscover": "Mepee Chọpụta",
+    "openLikes": "Mepee Ihe m masịrị",
+    "viewHost": "Lee onye nhazi",
+    "payoutDetails": "Nkọwa ịkwụ ụgwọ",
+    "openCreators": "Mepee Creators",
+    "openLocals": "Mepee Locals",
+    "fillForm": "Dejupụta ya",
+    "viewPurchases": "Lee ihe ị zụrụ",
+    "getHelp": "Nweta enyemaka",
+    "viewPlace": "Lee ebe ahụ",
+    "seeMore": "Lee ndị ọzọ",
+    "upgrade": "Gbakwunye",
+    "review": "Nyochaa"
   }
 }

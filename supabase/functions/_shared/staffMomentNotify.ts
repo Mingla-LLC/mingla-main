@@ -5,6 +5,7 @@
 // home, so none of these adds a row to the Host app bell. How loud each kind is
 // is its row in push/kinds/staffMoments.ts.
 import { staffMomentsKinds } from "./push/kinds/staffMoments.ts";
+import { type SaidWords, saidWords } from "./push/words.ts";
 
 export const STAFF_MOMENT_CATEGORIES: readonly string[] = Object.keys(staffMomentsKinds);
 
@@ -38,14 +39,22 @@ const words = (value: unknown, max: number): string => {
 };
 
 export function renderStaffMoment(payload: Record<string, unknown>): {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 } {
+  // A person's own words carry none (staff_moment_say_v1 adds them to Mingla's sentences only).
+  const said = saidWords(payload.words);
   return {
     push: {
       title: words(payload.title, 65) || "Mingla team",
       body: words(payload.body, 160) || "Open Mingla Host to see it.",
+      ...(said && {
+        words: {
+          ...said,
+          details: Object.fromEntries(Object.entries(said.details).map(([name, value]) => [name, words(value, 160)])),
+        },
+      }),
     },
     email: { subject: "", body: "" },
     sms: "",

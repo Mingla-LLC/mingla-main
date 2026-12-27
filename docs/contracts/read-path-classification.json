@@ -653,6 +653,26 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
+    "inbox_push_tapped_v1": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "#4931: records that this person tapped the push of their own notification."
+    },
+    "inbox_read_v1": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "#4931: marks this person's own Explorer notifications read; returns the ids it changed."
+    },
+    "inbox_remove_v1": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "#4931: hides this person's own Explorer notifications; returns the ids it changed."
+    },
+    "inbox_restore_v1": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "#4931: Undo for inbox_remove_v1, on this person's own notifications; returns the ids it changed."
+    },
     "increment_place_engagement": {
       "kind": "rpc",
       "class": "unreviewed",
@@ -895,12 +915,6 @@
     },
     "leave_group_conversation": {
       "kind": "rpc",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "link_requests": {
-      "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."

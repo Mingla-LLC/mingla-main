@@ -3,6 +3,7 @@
 //
 // Runs the real notify-message and notify-dispatch over HTTP against a small in-memory database.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { setEnv } from "./issue_4931_env.ts";
 import { type DispatchV2Input, dispatchV2, type MinimalClient } from "../../notifyV2.ts";
 import { processGenericOutcome } from "../../../notify-outbox-drain/index.ts";
 
@@ -114,10 +115,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   throw new Error(`unexpected request: ${url}`);
 }) as typeof fetch;
 
-for (const [name, value] of Object.entries({
+setEnv({
   SUPABASE_URL: BASE, SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: SERVICE,
   ONESIGNAL_APP_ID: id(90), ONESIGNAL_REST_API_KEY: "test", ONESIGNAL_BUSINESS_APP_ID: id(91), ONESIGNAL_BUSINESS_REST_API_KEY: "test",
-})) Deno.env.set(name, value);
+});
 
 // Each function opens its own server when it loads; give each a free port and remember it.
 const realListen = Deno.listen;
@@ -288,12 +289,12 @@ test("a pay link opens the order in the app and still opens the payment page", a
   }
 });
 
-test("a Host notice carries its brand, and its saved row keeps the link it always had", async () => {
+test("a Host notice carries its brand, and its saved row opens the same page", async () => {
   reset({ route: "provider" });
   const deepLink = "mingla-business://payments";
   await dispatch({ userId: ANNA, brandId: id(40), type: "business.payout_paid", title: "Paid", body: "Money sent", data: { payoutId: id(41) }, deepLink, idempotencyKey: "p1" });
   assertEquals([oldProvider[0].data.brandId, oldProvider[0].data.deepLink], [id(40), `mingla-business://brand/${id(40)}/payments`]);
-  assertEquals([db.notifications[0].deep_link, db.notifications[0].data.deepLink, db.notifications[0].data.brandId], [deepLink, deepLink, undefined]);
+  assertEquals([db.notifications[0].deep_link, db.notifications[0].data.deepLink, db.notifications[0].data.brandId], [oldProvider[0].data.deepLink, oldProvider[0].data.deepLink, id(40)]);
 });
 
 // ── Notices that come through the outbox ──────────────────────────────────────────────────
@@ -319,7 +320,7 @@ const client = {
   },
   rpc: (fn: string) =>
     Promise.resolve({
-      data: fn === "can_send" ? true : fn.includes("_claim_") ? { outcome: "claimed", deliveryId: id(95), status: "sending" } : true,
+      data: fn === "push_alert_rule_v1" ? null : fn === "can_send" ? true : fn.includes("_claim_") ? { outcome: "claimed", deliveryId: id(95), status: "sending" } : true,
       error: null,
     }),
 } as unknown as MinimalClient;

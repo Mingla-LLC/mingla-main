@@ -1,7 +1,7 @@
 // #4931: notification kinds hosts used to hear nothing about.
 //
 // The database decides who hears, and says so the moment it happens.
-import { type Data, type PushKind, str } from "./types.ts";
+import { type Data, type PushKind, str, withShort } from "./types.ts";
 
 const at = (head: "brand" | "venue", id: "brandId" | "venueId", sub = "") => (data: Data) => {
   const value = str(data, id);
@@ -69,7 +69,7 @@ const team: PushKind = {
   picture: brandPicture,
 };
 
-export const hostMomentsKinds: Record<string, PushKind> = {
+const rows: Record<string, PushKind> = {
   "business.table_booked": table,
   "business.table_requested": table,
   "business.table_cancelled": table,
@@ -94,3 +94,26 @@ export const hostMomentsKinds: Record<string, PushKind> = {
   "business.invite_declined": { ...team, loud: "quiet", link: at("brand", "brandId", "/team") },
   "business.daily_count": { ...team, loud: "quiet" },
 };
+
+// The line under the title in both apps: 32 characters or fewer.
+export const hostMomentsKinds = withShort(rows, {
+  "A new booking": "business.table_booked",
+  "Waiting for your answer": "business.table_requested business.private_hire_request",
+  "A booking was cancelled": "business.table_cancelled business.booking_cancelled_by_guest",
+  "A refund is stuck": "business.refund_stuck",
+  "Send your answer": "business.dispute_due_soon",
+  "The money stays with you": "business.dispute_won",
+  "The money went back to the guest": "business.dispute_lost",
+  "Your listing was taken down": "business.listing_removed",
+  "Your event was taken down": "business.event_removed",
+  "Today’s the day": "business.event_day",
+  "You’re on the door": "business.door_duty",
+  "See how it went": "business.morning_after",
+  "Your campaign has finished": "business.campaign_finished",
+  "Your campaign didn’t send": "business.campaign_failed",
+  "Your campaign is paused": "business.campaign_paused",
+  "Your role changed": "business.role_changed",
+  "You’re no longer on this team": "business.role_removed",
+  "They won’t be joining": "business.invite_declined",
+  "Here’s your day so far": "business.daily_count",
+});

@@ -233,19 +233,24 @@ export async function listSupportHolderNames(userIds: readonly string[]): Promis
 }
 
 /**
- * #4677 polish: the host's name for the staff thread ("Bisi", not "You").
- * Best effort: a refused or failed read is null and the thread says "The host".
+ * #4677 polish, #4931: the names over the host's own messages ("Bisi", not
+ * "You"), by user id. Best effort: whoever cannot be read is left out, and the
+ * thread says "Your team" or "Host team".
  */
-export async function getSupportRequesterName(userId: string | null): Promise<string | null> {
-  if (!userId) return null;
+export async function listSupportHostNames(userIds: readonly string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(userIds)];
+  const names: Record<string, string> = {};
+  if (ids.length === 0) return names;
   try {
-    const { data, error } = await supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle();
-    if (error) return null;
-    const name = typeof data?.display_name === "string" ? data.display_name.trim() : "";
-    return name && !name.includes("@") ? name : null;
-  } catch {
-    return null;
+    const { data } = await supabase.from("profiles").select("id, display_name").in("id", ids);
+    for (const row of (data ?? []) as { id: string; display_name: string | null }[]) {
+      const name = (row.display_name ?? "").trim();
+      if (name && !name.includes("@")) names[row.id] = name;
+    }
+  } catch (err) {
+    console.warn("[support] reading the host's names failed", err instanceof Error ? err.message : err);
   }
+  return names;
 }
 
 /**

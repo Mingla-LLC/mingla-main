@@ -13,7 +13,7 @@
 import { assert, assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
 // [TEST-MOD #4420] the Roadmap screen and its deep-link helpers (isRoadmapHash,
 // roadmapCardFromHash, roadmapDraftHref) are retired; their three tests left.
-// Old roadmap addresses open Announcements (issue4420_admin_redirects).
+// [TEST-MOD #4931] Old roadmap addresses open Push on Sent (issue4420_admin_redirects).
 import {
   PERSON_ACTIONS,
   personActionFor,

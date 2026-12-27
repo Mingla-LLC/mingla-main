@@ -93,7 +93,7 @@ export function Header({ activeTab, title, collapsed, onToggleCollapsed, onMobil
         <span className="contents max-[599.98px]:hidden"><MessagesButton active={activeTab === "messages"} /></span>
 
         {/* Live indicator */}
-        <div className="flex items-center gap-1.5 rounded-full bg-[var(--color-success-50)] px-3 py-1 text-xs font-medium text-[var(--color-success-700)]">
+        <div className="flex items-center gap-1.5 rounded-full bg-[var(--color-success-50)] max-[359.98px]:hidden px-3 py-1 text-xs font-medium text-[var(--color-success-700)]">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--color-success-500)] opacity-75 animate-[ping_1s_cubic-bezier(0,0,0.2,1)_infinite]" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--color-success-500)]" />

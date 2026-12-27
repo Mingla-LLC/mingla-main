@@ -3,18 +3,17 @@
  *
  * Different angle from businessNotificationRouting.support.test.ts: the FULL
  * matrix of support types x (deep link | id-only | nothing), the
- * notifications-list path (app/notifications.tsx calls the same resolver),
+ * notifications-list path (a tapped row goes through the same resolver),
  * unknown and malformed input, hostile ids, and the signed-out stash and
  * cold-start hold keeping the staff mode.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 jest.mock("../mixpanelService", () => ({ mixpanelService: { track: jest.fn() } }));
-jest.mock("../supabase", () => ({ supabase: { from: () => ({ update: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }) } }));
+jest.mock("../supabase", () => ({ supabase: { rpc: () => Promise.resolve({ data: [], error: null }), from: () => ({ update: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }) } }));
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const routing = require("../businessNotificationRouting") as typeof import("../businessNotificationRouting");
+const { pushDataOf } = require("../../components/notifications/hostActions") as typeof import("../../components/notifications/hostActions");
+const { resolvePushOpen } = require("../pushTargets") as typeof import("../pushTargets");
 /* eslint-enable @typescript-eslint/no-require-imports */
 const { resolveBusinessNavTarget, processBusinessNotification } = routing;
 
@@ -104,12 +103,12 @@ describe("P3 signed out and cold start keep the staff mode", () => {
   });
 });
 
-describe("P4 the notifications list routes through the same resolver (SC-11-Web)", () => {
-  test("app/notifications.tsx resolves taps with the shared push resolver and passes the row's type", () => {
-    const screen = readFileSync(join(__dirname, "..", "..", "..", "app", "notifications.tsx"), "utf8");
-    // #4931: openPushData → resolvePushOpen, which keeps resolveBusinessNavTarget for these.
-    expect(screen).toMatch(/openPushData\(data,/);
-    // The row's type must ride into the resolver, or every row would open host view.
-    expect(screen).toMatch(/type:\s*[a-zA-Z_.]*type/);
+describe("P4 a tapped notification opens through the same resolver (SC-11-Web)", () => {
+  // #4931: the list hands each row to openPushData → resolvePushOpen. The row's type must ride
+  // along, or every staff row would open the host view.
+  test("a staff ticket row keeps the staff view; a host reply keeps the host view", () => {
+    const row = { id: "n-1", deep_link: `mingla-business://support/${ID}`, data: { ticketId: ID } };
+    expect(resolvePushOpen(pushDataOf({ ...row, type: "business.support_new_ticket" } as never)).target).toBe(`/support/${ID}?mode=staff`);
+    expect(resolvePushOpen(pushDataOf({ ...row, type: "business.support_message" } as never)).target).toBe(`/support/${ID}`);
   });
 });

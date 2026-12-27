@@ -49,10 +49,11 @@ Deno.test("#4111 the push provider only ever sees opaque ids", () => {
 });
 
 Deno.test("#4111 copy renders for every category", () => {
-  assertEquals(renderCategoryMessage("business.brand_enquiry_new", teamPayload).push, {
-    title: "New enquiry for Lantern Room",
-    body: "Gabi · Refund or cancel: Can I get a refund?",
-  });
+  const enquiry = renderCategoryMessage("business.brand_enquiry_new", teamPayload).push;
+  assertEquals([enquiry.title, enquiry.body], [
+    "New enquiry for Lantern Room",
+    "Gabi · Refund or cancel: Can I get a refund?",
+  ]);
   assertEquals(
     renderCategoryMessage("business.brand_enquiry_nudge", teamPayload).email.subject,
     "Gabi is waiting for a reply from Lantern Room",

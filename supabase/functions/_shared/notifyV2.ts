@@ -80,7 +80,14 @@ import {
   staffMomentProviderSafeKeys,
 } from "./staffMomentNotify.ts";
 // #4383: where an Admin push may open (the one destination table).
-import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid } from "./adminPushDestinations.ts";
+import {
+  ADMIN_PUSH_CATEGORIES,
+  adminPushDeepLinkValid,
+  adminPushEmailCta,
+  CUSTOM_ALERT_CATEGORIES,
+  customAlertDeepLinkValid,
+  lockScreenText,
+} from "./adminPushDestinations.ts";
 // #4931 wave 3 — grouped team notices: ids-only push data and one thread.
 import {
   hostSpellProviderSafeKeys,
@@ -91,6 +98,9 @@ import {
 import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
 
 import { resolveOneSignalApp } from "./push-utils.ts";
+import { type InboxClient, type InboxRow, saveInboxRow } from "./push/inboxRow.ts";
+import type { LaterMessage } from "./push/sendLater.ts";
+import type { SaidWords } from "./push/words.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -123,6 +133,8 @@ export interface MinimalClient {
 }
 
 export interface DispatchV2Input {
+  /** #4931: when the outbox row was made. */
+  queued_at?: string | null;
   user_id?: string | null;
   contact?: string | null; // E.164 or email (anon/guest path)
   category_key: string;
@@ -134,6 +146,8 @@ export interface DispatchV2Input {
   /** Canonical app destination. Required and allowlisted for #3720 Host types. */
   deep_link?: string | null;
   requested_channel?: "inapp" | "push" | "email" | "sms" | null;
+  /** #4931: a caller that asks for one channel picks another when it fails. This one does not, so it may wait in the queue. */
+  may_wait?: boolean;
   persisted_offering_push?: PersistedOfferingPushV1;
   offering_attempt_id?: string;
   internal_provider_claim_key?: string;
@@ -279,8 +293,8 @@ export function inboxSafePayload(
   category: string,
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
-  const drop = EMAIL_ONLY_PAYLOAD_KEYS[category];
-  if (!drop) return payload;
+  // `words` is only how the sentence was made. The row keeps the sentence.
+  const drop = ["words", ...(EMAIL_ONLY_PAYLOAD_KEYS[category] ?? [])];
   return Object.fromEntries(
     Object.entries(payload).filter(([key]) => !drop.includes(key)),
   );
@@ -325,6 +339,8 @@ export interface DispatchV2Result {
       status: string;
       providerMessageId: string | null;
       segments?: number;
+      /** #4931: true when it was not even tried, because nobody could say whether it may go. */
+      untried?: true;
     }
   >;
   reason?: string;
@@ -413,6 +429,9 @@ function validDeepLink(
   if (ADMIN_PUSH_CATEGORIES.has(category)) {
     return adminPushDeepLinkValid(category, deepLink);
   }
+  if (CUSTOM_ALERT_CATEGORIES.has(category)) {
+    return customAlertDeepLinkValid(category, deepLink);
+  }
   if (category === "business.community_announcement") {
     const id = deepLink?.replace(
       "mingla-business://community/announcement/",
@@ -493,6 +512,9 @@ export function providerSafePayload(
   if (ADMIN_PUSH_CATEGORIES.has(category)) {
     return pick(["campaign_id", "push_id"]);
   }
+  if (CUSTOM_ALERT_CATEGORIES.has(category)) {
+    return pick(["alert_id", "eventId", "brandId"]);
+  }
   if (category === "business.support_new_ticket") {
     return pick(["ticket_id"]);
   }
@@ -557,6 +579,7 @@ const ISSUE_3720_CATEGORIES = new Set([
   "admin.team_mention",
   // #4383: durable per-channel delivery rows feed the Push screen's counts.
   ...ADMIN_PUSH_CATEGORIES,
+  ...CUSTOM_ALERT_CATEGORIES,
   ...ISSUE_3988_ALERT_CATEGORIES,
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
@@ -680,6 +703,34 @@ async function completeChannel(
   }
 }
 
+/** The whole message waits, its email and text with it, so each goes once and from one place. */
+function laterV2(input: DispatchV2Input, userId: string): LaterMessage | "caller" {
+  // An email or text asked for by itself has gone: only the bell row is left, and it needs no address or button.
+  const bellOnly = input.requested_channel === "email" || input.requested_channel === "sms";
+  // From the queue already, or a caller that turns to another channel.
+  if (input.queued_at || (input.requested_channel && !input.may_wait && !bellOnly)) return "caller";
+  // A private button cannot be stored. Only the queue's own reader makes these today.
+  if (!bellOnly && (input.email_cta || input.venue_sms_pay_url || input.till_receipt_url)) return "caller";
+  return {
+    userId,
+    brandId: input.brand_id,
+    contact: bellOnly ? null : input.contact,
+    key: input.idempotency_key,
+    // One key for an invitation's email and its push: the push takes the place of the bell row alone.
+    newest: input.requested_channel === "push",
+    message: {
+      category_key: input.category_key,
+      user_id: userId,
+      brand_id: input.brand_id ?? null,
+      payload: input.payload,
+      idempotency_key: input.idempotency_key,
+      country_code: input.country_code ?? null,
+      deep_link: input.deep_link ?? null,
+      requested_channel: bellOnly ? "inapp" : input.requested_channel ?? null,
+    },
+  };
+}
+
 export async function dispatchV2(
   client: MinimalClient,
   input: DispatchV2Input,
@@ -707,65 +758,72 @@ export async function dispatchV2(
     input.category_key,
     input.payload,
   );
-  const inboxData = {
-    ...inboxSafePayload(input.category_key, input.payload),
+  // The push gets ids only; the row keeps the fuller payload as well. Both open the same link.
+  const pushData = {
+    ...(input.brand_id ? { brandId: input.brand_id } : {}),
+    ...providerSafePayload(input.category_key, input.payload),
     category_key: input.category_key,
+    type: input.category_key,
     ...(input.deep_link ? { deepLink: input.deep_link } : {}),
   };
+  // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
+  // the Host app bell.
+  const inappSuppressed = teamInAppSuppressed(input.category_key, input.payload) ||
+    isStaffMomentCategory(input.category_key);
 
   // 3. Idempotent insert into notifications (the inbox). Reuse the existing
   //    23505 UNIQUE(idempotency_key) path. Only when we have a user_id (the
   //    inbox is keyed on user_id NOT NULL).
   let notificationId: string | null = null;
   let duplicate = false;
+  let shown: Extract<InboxRow, { ok: true }>;
+  let sentNow: Deliveries = [];
   if (input.user_id) {
-    const insertRes = await client
-      .from("notifications")
-      .insert({
-        user_id: input.user_id,
-        type: input.category_key,
-        title: rendered.push.title,
-        body: rendered.push.body,
-        data: inboxData,
-        deep_link: input.deep_link ?? null,
-        idempotency_key: input.idempotency_key,
-        ...hostMomentBrand(input.category_key, input.payload),
-        // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
-        // the Host app bell.
-        ...(teamInAppSuppressed(input.category_key, input.payload) ||
-            isStaffMomentCategory(input.category_key)
-          ? { in_app_suppressed_at: new Date().toISOString() }
-          : {}),
-      })
-      // deno-lint-ignore no-explicit-any
-      .select?.("id")
-      .single() as unknown as {
-        data: { id: string } | null;
-        error: { code?: string } | null;
-      };
-    if (insertRes.error) {
-      if (insertRes.error.code === "23505") {
-        const existing = await client.from("notifications").select("*")
-          .eq("idempotency_key", input.idempotency_key).maybeSingle();
-        if (existing.error || !existing.data) {
-          return { success: false, reason: "inbox_unavailable" };
-        }
-        const row = existing.data as Record<string, unknown>;
-        if (
-          row.user_id !== input.user_id || row.type !== input.category_key ||
-          row.idempotency_key !== input.idempotency_key ||
-          (row.deep_link ?? null) !== (input.deep_link ?? null)
-        ) {
-          return { success: false, reason: "inbox_idempotency_collision" };
-        }
-        notificationId = String(row.id);
-        duplicate = true;
-      } else {
-        return { success: false, reason: "notification_insert_failed" };
-      }
-    } else {
-      notificationId = insertRes.data?.id ?? null;
+    const saved = await saveInboxRow(client as unknown as InboxClient, {
+      userId: input.user_id,
+      kind: input.category_key,
+      ...rendered.push,
+      happenedAt: input.queued_at,
+      ...(CUSTOM_ALERT_CATEGORIES.has(input.category_key) ? { sound: input.payload.sound } : {}),
+      data: pushData,
+      keep: inboxSafePayload(input.category_key, input.payload),
+      key: input.idempotency_key,
+      brandId: input.brand_id ?? hostMomentBrand(input.category_key, input.payload).brand_id,
+      suppressed: inappSuppressed,
+      later: laterV2(input, input.user_id),
+      meanwhile: async () => {
+        sentNow = await emailAndTextNow(client, input, cat, rendered);
+      },
+    });
+    if (!saved.ok && saved.reason === "queued") {
+      return { success: true, reason: "queued", notificationId: null, deliveries: sentNow };
     }
+    // The alert is off: no bell row and no push. The email and the text have their own switches.
+    if (!saved.ok && saved.reason === "off") {
+      const rest = await emailAndTextNow(client, input, cat, rendered);
+      const kept = (["inapp", "push"] as const).filter((channel) => cat.default_channels.includes(channel));
+      return {
+        success: true,
+        notificationId: null,
+        deliveries: [...kept.map((channel) => ({ channel, status: "suppressed", providerMessageId: null })), ...rest],
+      };
+    }
+    if (!saved.ok) {
+      return {
+        success: false,
+        reason: saved.reason === "collision"
+          ? "inbox_idempotency_collision"
+          : saved.reason === "private_link"
+          ? "private_link"
+          : saved.reason === "settings"
+          ? "alert_settings_unavailable"
+          : "inbox_unavailable",
+        ...(sentNow.length > 0 ? { deliveries: sentNow } : {}),
+      };
+    }
+    notificationId = saved.id;
+    duplicate = !saved.created;
+    shown = saved;
   } else {
     // Anon/guest: no inbox row (notifications.user_id is NOT NULL). Use the
     // idempotency_key against the outbox-side dedupe (already enforced upstream).
@@ -778,22 +836,13 @@ export async function dispatchV2(
     return await dispatchAnon(client, input, cat, rendered);
   }
 
-  // A successful insert with no id is a contract violation — surface it, never
-  // proceed with a null FK (no silent failure).
-  if (!notificationId) {
-    return { success: false, reason: "notification_insert_no_id" };
-  }
   const nid: string = notificationId;
 
   // 4. ALWAYS establish the in-app delivery before provider I/O. The claim RPC
   // makes this resumable instead of returning early on a duplicate inbox row.
-  const deliveries: NonNullable<DispatchV2Result["deliveries"]> = [];
+  const deliveries: Deliveries = [];
   const inappClaim = await claimChannel(client, nid, "inapp");
   // #4255 W4: a suppressed in-app row is recorded as suppressed, not delivered.
-  const inappSuppressed = teamInAppSuppressed(
-    input.category_key,
-    input.payload,
-  ) || isStaffMomentCategory(input.category_key);
   if (inappClaim.outcome === "claimed") {
     await completeChannel(
       client,
@@ -816,6 +865,70 @@ export async function dispatchV2(
     });
   }
 
+  const requestedChannels = input.requested_channel
+    ? [input.requested_channel]
+    : cat.default_channels;
+  deliveries.push(...await sendChannels(client, input, rendered, nid, requestedChannels, { ...shown, data: pushData }));
+
+  return { success: true, duplicate, notificationId, deliveries };
+}
+
+type Deliveries = NonNullable<DispatchV2Result["deliveries"]>;
+
+// I-4931-UNKNOWN-TEXT-NOT-TWICE (#4931): A text that was handed over without an answer may have gone, and a text has no key that stops a second one. Its delivery stays failed with this reason, and nothing takes it up again: not a later try here, nor issue_3720_claim_notification_channel. An email has such a key, so it is tried again.
+const OUTCOME_UNKNOWN = "delivery_ambiguous";
+
+// I-4931-EMAIL-NEVER-WAITS (#4931): Alert settings decide about the bell and the push only. An email or a text goes at once whatever they say, and never twice however often its alert is tried.
+/** The email and the text of a message whose bell row and push wait, or are off. */
+async function emailAndTextNow(
+  client: MinimalClient,
+  input: DispatchV2Input,
+  cat: CategoryRow,
+  rendered: RenderedMessage,
+): Promise<Deliveries> {
+  const channels = (input.requested_channel ? [input.requested_channel] : cat.default_channels)
+    .filter((channel) => channel === "email" || channel === "sms");
+  if (!input.contact || channels.length === 0) return [];
+  try {
+    // Saved by an earlier try: that row remembers what went.
+    const { data, error } = await client.from("notifications").select("id").eq("idempotency_key", input.idempotency_key).maybeSingle();
+    if (error) throw new Error("saved_row_unreadable");
+    const id = (data as { id?: unknown } | null)?.id;
+    if (typeof id === "string") return await sendChannels(client, input, rendered, id, channels, null);
+    return (await dispatchAnon(client, input, cat, rendered)).deliveries ?? [];
+  } catch (error) {
+    // Nobody knows whether it went. The queued message keeps its address and settles it later.
+    console.error("[notifyV2] email or text not sent now", error instanceof Error ? error.message : "unknown");
+    return channels.map((channel) => ({ channel, status: "failed", providerMessageId: null, untried: true }));
+  }
+}
+
+/** What went before the bell row was saved belongs to that row from now on, so it is not sent again. */
+async function adoptEarlier(client: MinimalClient, key: string, nid: string, channel: string): Promise<void> {
+  // deno-lint-ignore no-explicit-any
+  const change = (to: unknown) => (client as any).from("notification_deliveries").update?.(to)?.eq("idempotency_key", key)?.eq("channel", channel);
+  if (channel === "sms") {
+    // Whoever was sending it stopped halfway: nobody knows whether it went.
+    await change({ status: "failed", failed_reason: OUTCOME_UNKNOWN })?.eq?.("status", "queued")
+      ?.lt?.("attempt_at", new Date(Date.now() - 5 * 60_000).toISOString());
+  }
+  const early = change({ notification_id: nid, contact: null, idempotency_key: null });
+  if (typeof early?.is !== "function") return; // small fake clients
+  const { error } = await early.is("notification_id", null);
+  // Already adopted by a try that ran at the same moment.
+  if (error && (error as { code?: unknown }).code !== "23505") throw new Error("earlier_delivery_unavailable");
+}
+
+/** Every channel but the bell. Without `shown` there is no push among them. */
+async function sendChannels(
+  client: MinimalClient,
+  input: DispatchV2Input,
+  rendered: RenderedMessage,
+  nid: string,
+  requestedChannels: string[],
+  shown: { push: boolean; title: string; body: string; loud?: boolean; data: Record<string, unknown> } | null,
+): Promise<Deliveries> {
+  const deliveries: Deliveries = [];
   // 5. Simultaneous fan-out: for EACH channel in default_channels (besides
   //    inapp), if can_send passes, fire the adapter. ALL fire — no waterfall.
   const contactEmail = isEmail(input.contact) ? input.contact! : null;
@@ -826,18 +939,16 @@ export async function dispatchV2(
 
   const tasks: Array<Promise<void>> = [];
 
-  const requestedChannels = input.requested_channel
-    ? [input.requested_channel]
-    : cat.default_channels;
   // #3988 — the email button for a support or product alert is the Mingla
   // Admin page for the item, derived from the validated link only.
-  const emailCta = input.email_cta ??
-    issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
-    issue4382EmailCta(input.category_key, input.payload) ??
-    issue4111EmailCta(input.category_key, input.payload) ??
-    brandReachEmailCta(input.category_key, input.payload);
+  const emailCta = accountEmailCta(input);
   for (const channel of requestedChannels) {
     if (channel === "inapp") continue;
+    // The team keeps this alert in the bell only.
+    if (channel === "push" && !shown?.push) {
+      deliveries.push({ channel, status: "suppressed", providerMessageId: null });
+      continue;
+    }
     // #3988 — push for a Host reply or a new product signal is decided per
     // recipient by the producer (payload.push). No push attempt otherwise.
     if (
@@ -846,6 +957,11 @@ export async function dispatchV2(
     ) {
       continue;
     }
+    // A push the team wrote is emailed only when they said so.
+    if (channel === "email" && ADMIN_PUSH_CATEGORIES.has(input.category_key) && input.payload.also_email !== true) {
+      continue;
+    }
+    if (input.contact && (channel === "email" || channel === "sms")) await adoptEarlier(client, input.idempotency_key, nid, channel);
     const claim = await claimChannel(client, nid, channel);
     if (claim.outcome !== "claimed") {
       deliveries.push({
@@ -880,7 +996,7 @@ export async function dispatchV2(
         null,
         "can_send_unavailable",
       );
-      deliveries.push({ channel, status: "failed", providerMessageId: null });
+      deliveries.push({ channel, status: "failed", providerMessageId: null, untried: true });
       continue;
     }
     const allowed = allowedData === true;
@@ -910,21 +1026,15 @@ export async function dispatchV2(
       continue;
     }
 
-    if (channel === "push") {
+    if (channel === "push" && shown) {
       tasks.push((async () => {
-        const pushData = {
-          ...(input.brand_id ? { brandId: input.brand_id } : {}),
-          ...providerSafePayload(input.category_key, input.payload),
-          category_key: input.category_key,
-          type: input.category_key,
-          notificationId: nid,
-          ...(input.deep_link ? { deepLink: input.deep_link } : {}),
-        };
         const r = await pushAdapter.send({
           userId: input.user_id!,
-          title: rendered.push.title,
-          body: rendered.push.body,
-          data: pushData,
+          rowId: nid,
+          title: shown.title,
+          body: ADMIN_PUSH_CATEGORIES.has(input.category_key) || CUSTOM_ALERT_CATEGORIES.has(input.category_key) ? lockScreenText(shown.body) : shown.body,
+          loud: shown.loud,
+          data: shown.data,
           routingType: input.category_key,
           ...(input.category_key === "business.brand_group_message" &&
               typeof input.payload.conversation_id === "string"
@@ -998,7 +1108,7 @@ export async function dispatchV2(
           // constant `"twilio"` that no send ever consulted.
           r.provider,
           r.providerMessageId,
-          r.error ?? null,
+          r.outcomeUnknown ? OUTCOME_UNKNOWN : r.error ?? null,
           r.segments,
         );
         deliveries.push({
@@ -1012,6 +1122,7 @@ export async function dispatchV2(
       // Channel allowed but no contact for it — record skipped (no silent drop).
       const missingReason = channel === "email" &&
           (input.category_key === "business.community_announcement" ||
+            input.category_key === "business.mingla_update" ||
             input.category_key === "business.support_new_ticket" ||
             ISSUE_3988_EMAIL_CATEGORIES.includes(input.category_key) ||
             ISSUE_4111_EMAIL_CATEGORIES.includes(input.category_key) ||
@@ -1040,8 +1151,7 @@ export async function dispatchV2(
   }
 
   await Promise.all(tasks);
-
-  return { success: true, duplicate, notificationId, deliveries };
+  return deliveries;
 }
 
 const UUID =
@@ -1132,57 +1242,45 @@ async function dispatchPersistedOfferingPush(
     };
   }
 
-  let notificationId: string | null = null;
-  const inserted = await client.from("notifications").insert({
-    user_id: input.user_id,
-    type: "offering_invitation",
+  const inbox = await saveInboxRow(client as unknown as InboxClient, {
+    userId: input.user_id!,
+    kind: "offering_invitation",
     title: persisted.title,
     body: persisted.body,
     data: { event_id: persisted.eventId, category_key: "offering_invitation" },
-    idempotency_key: internalKey,
-  }).select?.("id").single() as unknown as {
-    data: { id: string } | null;
-    error: { code?: string } | null;
-  };
-  if (inserted.error?.code === "23505") {
-    const existing = await client.from("notifications").select("*")
-      .eq("idempotency_key", internalKey).maybeSingle();
-    if (existing.error) {
-      return { success: false, reason: "inbox_unavailable" };
+    key: internalKey,
+    // Its attempt row is tried again.
+    later: "caller",
+  });
+  const switchedOff = inbox.ok ? !inbox.push : inbox.reason === "off";
+  if (switchedOff) {
+    if (!(await recordOfferingPushResult(client, attemptId, "suppressed", null, null, "can_send_denied", false))) {
+      return { success: false, reason: "push_result_persist_failed" };
     }
-    const row = existing.data as Record<string, unknown> | null;
-    if (
-      !row || row.user_id !== input.user_id ||
-      row.type !== "offering_invitation" || row.idempotency_key !== internalKey
-    ) {
-      const saved = await recordOfferingPushResult(
-        client,
-        attemptId,
-        "definitive_unsent_terminal",
-        null,
-        null,
-        "inbox_idempotency_collision",
-        false,
-      );
-      if (!saved) {
-        return { success: false, reason: "push_result_persist_failed" };
-      }
-      return { success: false, reason: "inbox_idempotency_collision" };
-    }
-    notificationId = String(row.id);
-  } else if (inserted.error || !inserted.data?.id) {
+    return {
+      success: true,
+      ...(inbox.ok ? { notificationId: inbox.id } : {}),
+      deliveries: [{ channel: "push", status: "suppressed", providerMessageId: null }],
+    };
+  }
+  if (!inbox.ok) {
+    // The row could not be read back, so nothing is known yet: record no result.
+    if (inbox.reason === "unread") return { success: false, reason: "inbox_unavailable" };
+    const collision = inbox.reason === "collision";
+    const reason = collision ? "inbox_idempotency_collision" : "inbox_unavailable";
     const saved = await recordOfferingPushResult(
       client,
       attemptId,
-      "definitive_unsent_retryable",
+      collision ? "definitive_unsent_terminal" : "definitive_unsent_retryable",
       null,
       null,
-      "inbox_unavailable",
-      true,
+      reason,
+      !collision,
     );
     if (!saved) return { success: false, reason: "push_result_persist_failed" };
-    return { success: false, reason: "inbox_unavailable" };
-  } else notificationId = inserted.data.id;
+    return { success: false, reason };
+  }
+  const notificationId = inbox.id;
 
   const policy = await client.rpc("can_send", {
     p_user_id: input.user_id,
@@ -1218,8 +1316,10 @@ async function dispatchPersistedOfferingPush(
   try {
     const result = await pushAdapter.send({
       userId: input.user_id!,
+      rowId: notificationId,
       title: persisted.title,
       body: persisted.body,
+      loud: inbox.loud,
       data: {
         event_id: persisted.eventId,
         category_key: "offering_invitation",
@@ -1324,8 +1424,8 @@ export interface SourceRefundChannelInput extends DispatchV2Input {
 }
 
 export interface RsvpChannelInput {
-  /** #4931: which push this is, when the category covers several. The category still decides consent. */
-  push_kind?: "rsvp_approved" | "rsvp_waitlist_promoted";
+  /** #4931: which notification this is, when the category covers several. The category still decides consent. */
+  push_kind?: string;
   channel: "in_app" | "push" | "email" | "sms";
   user_id: string | null;
   contact: string | null;
@@ -1341,6 +1441,8 @@ export interface RsvpChannelInput {
   idempotency_key: string;
   title: string;
   body: string;
+  /** #4931: what the words were made from. */
+  words?: SaidWords;
   sms_body: string;
   deep_link: string;
   /** Issue #4422 — every file the email carries (the calendar file and the
@@ -1359,7 +1461,7 @@ export interface RsvpChannelInput {
 }
 
 /** Issue #1447 + #4422: what one RSVP channel attempt came to. `deferred`
- * (#4422) means held by the Nigerian operator embargo until `nextAttemptAt`;
+ * (#4422) means held by the Nigerian operator embargo until `nextAttemptAt`, or (#4931) waiting for alert settings;
  * every other outcome has `nextAttemptAt: null`. */
 export interface RsvpChannelResult {
   outcome: "sent" | "retryable" | "terminal" | "ambiguous" | "deferred";
@@ -1410,27 +1512,15 @@ export async function dispatchRsvpChannel(
         nextAttemptAt: null,
       };
     }
-    const inserted = await client.from("notifications").insert({
-      user_id: input.user_id,
-      type: input.category_key,
-      title: input.title,
-      body: input.body,
-      data: { ...input.payload, deepLink: input.deep_link },
-      idempotency_key: `${input.idempotency_key}:in_app`,
-    }) as unknown as { error: { code?: string } | null };
-    return !inserted.error || inserted.error.code === "23505"
-      ? {
-        outcome: "sent",
-        providerMessageId: null,
-        safeCode: null,
-        nextAttemptAt: null,
-      }
-      : {
-        outcome: "retryable",
-        providerMessageId: null,
-        safeCode: "dispatch_unavailable",
-        nextAttemptAt: null,
-      };
+    const saved = await saveRsvpRow(client, input, input.user_id);
+    if (!saved.ok && saved.reason === "off") return SWITCHED_OFF;
+    if (!saved.ok && saved.reason === "settings") return settingsUnread();
+    return {
+      outcome: saved.ok ? "sent" : rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
+      providerMessageId: null,
+      safeCode: saved.ok ? null : rowWorthRetrying(saved.reason) ? "dispatch_unavailable" : "dispatch_rejected",
+      nextAttemptAt: null,
+    };
   }
   let result: {
     ok: boolean;
@@ -1448,17 +1538,24 @@ export async function dispatchRsvpChannel(
         nextAttemptAt: null,
       };
     }
+    const saved = await saveRsvpRow(client, input, input.user_id);
+    if (saved.ok ? !saved.push : saved.reason === "off") return SWITCHED_OFF;
+    if (!saved.ok && saved.reason === "settings") return settingsUnread();
+    if (!saved.ok) {
+      return {
+        outcome: rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
+        providerMessageId: null,
+        safeCode: rowWorthRetrying(saved.reason) ? "dispatch_unavailable" : "dispatch_rejected",
+        nextAttemptAt: null,
+      };
+    }
     result = await pushAdapter.send({
       userId: input.user_id,
-      title: input.title,
-      body: input.body,
-      // The kind and the ids only: without them the app cannot open the pass.
-      data: {
-        ...pickIds(input.payload, RSVP_PUSH_IDS),
-        category_key: input.category_key,
-        type: input.push_kind ?? input.category_key,
-        deepLink: input.deep_link,
-      },
+      rowId: saved.id,
+      title: saved.title,
+      body: saved.body,
+      loud: saved.loud,
+      data: rsvpData(input),
       routingType: input.push_kind ?? input.category_key,
       beforeProviderIo: async () => {
         await markRsvpProviderIo(client, input);
@@ -1566,6 +1663,47 @@ export async function dispatchRsvpChannel(
   };
 }
 
+/** The team switched this alert off, or keeps it in the bell only. */
+const SWITCHED_OFF: RsvpChannelResult = {
+  outcome: "terminal",
+  providerMessageId: null,
+  safeCode: "can_send_denied",
+  nextAttemptAt: null,
+};
+
+/** Nobody could read this alert's settings. That is not a try: there are only 8, and it can last longer. */
+const settingsUnread = (): RsvpChannelResult => ({
+  outcome: "deferred",
+  providerMessageId: null,
+  safeCode: "alert_settings_unavailable",
+  nextAttemptAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+});
+
+/** The kind and the ids only: without them the app cannot open the pass. */
+function rsvpData(input: RsvpChannelInput): Record<string, unknown> {
+  return {
+    ...pickIds(input.payload, RSVP_PUSH_IDS),
+    category_key: input.category_key,
+    type: input.push_kind ?? input.category_key,
+    deepLink: input.deep_link,
+  };
+}
+
+/** The push and the bell run as separate steps, in either order. Both ask for the same row. */
+function saveRsvpRow(client: MinimalClient, input: RsvpChannelInput, userId: string) {
+  return saveInboxRow(client as unknown as InboxClient, {
+    userId,
+    kind: input.push_kind ?? input.category_key,
+    title: input.title,
+    body: input.body,
+    words: input.words,
+    data: rsvpData(input),
+    key: `${input.idempotency_key}:in_app`,
+    // Its delivery row is tried again.
+    later: "caller",
+  });
+}
+
 async function markRsvpProviderIo(
   client: MinimalClient,
   input: RsvpChannelInput,
@@ -1634,39 +1772,10 @@ export async function dispatchSourceRefundChannel(
         safeCode: "no_contact",
       };
     }
-    const result = await client.from("notifications").insert({
-      user_id: input.user_id,
-      type: input.category_key,
-      title: rendered.push.title,
-      body: rendered.push.body,
-      data: {
-        ...input.payload,
-        category_key: input.category_key,
-        ...(input.attention_url ? { attention_url: input.attention_url } : {}),
-      },
-      idempotency_key: input.idempotency_key,
-    }) as unknown as { error: { code?: string } | null };
-    if (result.error?.code === "23505") {
-      return {
-        success: true,
-        outcome: "accepted",
-        providerMessageId: null,
-        safeCode: null,
-      };
-    }
-    return result.error
-      ? {
-        success: false,
-        outcome: "definitive_unsent_retryable",
-        providerMessageId: null,
-        safeCode: "dispatch_unavailable",
-      }
-      : {
-        success: true,
-        outcome: "accepted",
-        providerMessageId: null,
-        safeCode: null,
-      };
+    const saved = await saveRefundRow(client, input, input.user_id, rendered);
+    return saved.ok
+      ? { success: true, outcome: "accepted", providerMessageId: null, safeCode: null }
+      : refundRowFailed(saved.reason);
   }
   if (channel === "push") {
     if (!input.user_id) {
@@ -1677,11 +1786,15 @@ export async function dispatchSourceRefundChannel(
         safeCode: "no_contact",
       };
     }
+    const saved = await saveRefundRow(client, input, input.user_id, rendered);
+    if (!saved.ok) return refundRowFailed(saved.reason);
     await markSourceRefundProviderIo(client, input);
     const result = await pushAdapter.send({
       userId: input.user_id,
-      title: rendered.push.title,
-      body: `${rendered.push.body}${actionSuffix}`,
+      rowId: saved.id,
+      title: saved.title,
+      body: `${saved.body}${actionSuffix}`,
+      loud: saved.loud,
       data: {
         ...input.payload,
         ...(input.attention_url ? { attention_url: input.attention_url } : {}),
@@ -1727,6 +1840,37 @@ export async function dispatchSourceRefundChannel(
     },
   });
   return adapterOutcome(result, channel);
+}
+
+/** The push and the bell are separate deliveries of one refund. Both ask for the same row, which
+ *  never holds the private "Continue securely" address. */
+function saveRefundRow(
+  client: MinimalClient,
+  input: SourceRefundChannelInput,
+  userId: string,
+  rendered: RenderedMessage,
+) {
+  return saveInboxRow(client as unknown as InboxClient, {
+    userId,
+    kind: input.category_key,
+    ...rendered.push,
+    data: { ...input.payload, category_key: input.category_key },
+    key: input.idempotency_key.replace(":push:", ":inapp:"),
+    // Its delivery row is tried again.
+    later: "caller",
+  });
+}
+
+const rowWorthRetrying = (reason: string) => ["unavailable", "unread", "refused", "settings"].includes(reason);
+
+function refundRowFailed(reason: string) {
+  const again = rowWorthRetrying(reason);
+  return {
+    success: false,
+    outcome: again ? "definitive_unsent_retryable" as const : "terminal_unsent" as const,
+    providerMessageId: null,
+    safeCode: again ? "dispatch_unavailable" : "dispatch_rejected",
+  };
 }
 
 async function markSourceRefundProviderIo(
@@ -1869,6 +2013,16 @@ function adapterOutcome(result: {
 // UNIQUE(idempotency_key, channel) on guest rows means a duplicated drain tick that
 // re-dispatches the same key gets a 23505 → we skip the provider send entirely (the
 // notifications UNIQUE backstop the user_id path enjoys, now mirrored for guests).
+function accountEmailCta(input: DispatchV2Input) {
+  return input.email_cta ??
+    adminPushEmailCta(input.category_key, input.payload, input.deep_link) ??
+    issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
+    issue4382EmailCta(input.category_key, input.payload) ??
+    issue4111EmailCta(input.category_key, input.payload) ??
+    brandReachEmailCta(input.category_key, input.payload);
+}
+
+/** Email and text only: a guest with no account, or an alert the team switched off. */
 async function dispatchAnon(
   client: MinimalClient,
   input: DispatchV2Input,
@@ -1882,8 +2036,8 @@ async function dispatchAnon(
     input.payload.brand_name ?? input.payload.brand ?? "Mingla",
   );
 
-  for (const channel of cat.default_channels) {
-    if (channel === "inapp" || channel === "push") continue; // no user → no inbox/push
+  for (const channel of input.requested_channel ? [input.requested_channel] : cat.default_channels) {
+    if (channel === "inapp" || channel === "push") continue;
     const contactForChannel = channel === "email"
       ? contactEmail
       : channel === "sms"
@@ -1891,12 +2045,17 @@ async function dispatchAnon(
       : null;
     if (!contactForChannel) continue;
 
-    const { data: allowedData } = await client.rpc("can_send", {
-      p_user_id: null,
+    const { data: allowedData, error: allowedError } = await client.rpc("can_send", {
+      p_user_id: input.user_id ?? null,
       p_category_key: input.category_key,
       p_channel: channel,
       p_contact: contactForChannel,
     });
+    // Not a no. A person's message is tried again from the queue.
+    if (allowedError && input.user_id) {
+      deliveries.push({ channel, status: "failed", providerMessageId: null, untried: true });
+      continue;
+    }
     if (allowedData !== true) {
       // Record the suppression in the ledger too (no silent gap). A dedupe
       // collision here is harmless — the row already exists.
@@ -1938,7 +2097,17 @@ async function dispatchAnon(
       null,
       null,
     );
-    if (claim.duplicate) {
+    if (claim.failed && input.user_id) {
+      // Not remembered, so a later try would send it twice.
+      deliveries.push({ channel, status: "failed", providerMessageId: null, untried: true });
+      continue;
+    }
+    const before = claim.duplicate && input.user_id ? await earlierGuestDelivery(client, input.idempotency_key, channel) : null;
+    if (before && before !== "claimed") {
+      deliveries.push({ channel, status: before, providerMessageId: null });
+      continue;
+    }
+    if (claim.duplicate && before !== "claimed") {
       deliveries.push({
         channel,
         status: "duplicate",
@@ -1952,10 +2121,12 @@ async function dispatchAnon(
         to: contactEmail!,
         ...emailContent(
           rendered,
-          input.email_cta ?? issue4111EmailCta(input.category_key, input.payload) ??
+          (input.user_id ? accountEmailCta(input) : null) ?? input.email_cta ??
+            issue4111EmailCta(input.category_key, input.payload) ??
             // #4514 wave 4: a form request's button is the guest's own form link.
             brandFormEmailCta(input.category_key, input.payload),
         ),
+        idempotencyKey: `${input.idempotency_key}:email`,
       });
       await updateGuestDelivery(
         client,
@@ -1994,7 +2165,7 @@ async function dispatchAnon(
         channel,
         r.status,
         r.providerMessageId ?? null,
-        r.error ?? null,
+        r.outcomeUnknown ? OUTCOME_UNKNOWN : r.error ?? null,
         r.segments,
         // #1537 — reconcile the claim row with the provider the adapter really
         // used, so a guest Nigerian send lands as `termii` rather than
@@ -2027,7 +2198,7 @@ async function insertGuestDelivery(
   failedReason: string | null,
   providerMessageId: string | null,
   segments: number | null,
-): Promise<{ duplicate: boolean }> {
+): Promise<{ duplicate: boolean; failed?: boolean }> {
   const res = (await client.from("notification_deliveries").insert({
     notification_id: null,
     contact: contact.toLowerCase(),
@@ -2043,8 +2214,26 @@ async function insertGuestDelivery(
   if (res?.error) {
     if (res.error.code === "23505") return { duplicate: true };
     console.error("[notifyV2] guest delivery insert failed:", res.error);
+    return { duplicate: false, failed: true };
   }
   return { duplicate: false };
+}
+
+/** What became of the earlier try of an account's email or text. One that failed is taken over, by one caller. */
+async function earlierGuestDelivery(client: MinimalClient, key: string, channel: string): Promise<string> {
+  // deno-lint-ignore no-explicit-any
+  const table = () => (client as any).from("notification_deliveries");
+  const mine = (query: { eq(column: string, value: unknown): unknown }) =>
+    // deno-lint-ignore no-explicit-any
+    (query as any).eq("idempotency_key", key).eq("channel", channel).is("notification_id", null);
+  const taken = await mine(table().update({ status: "queued", failed_reason: null, attempt_at: new Date().toISOString() }))
+    // No reason at all is not "unknown": a plain neq would leave those rows out, as NULL is never unequal.
+    .eq("status", "failed").or(`failed_reason.is.null,failed_reason.neq.${OUTCOME_UNKNOWN}`).select("id");
+  if (taken.error) throw new Error("earlier_delivery_unavailable");
+  if (taken.data?.length > 0) return "claimed";
+  const { data, error } = await mine(table().select("status")).maybeSingle();
+  if (error || typeof data?.status !== "string") throw new Error("earlier_delivery_unavailable");
+  return data.status;
 }
 
 // Reconcile the guest delivery row (claimed 'queued') with the provider result.

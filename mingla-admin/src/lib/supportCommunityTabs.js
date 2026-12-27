@@ -4,8 +4,8 @@
 // Communications screen; what hosts suggest and report becomes a ticket on the
 // Work board.
 //
-// Issue #4383 — what we TELL hosts and explorers (Email, Blog, Links page,
-// Announcements) has its own Communications screens. COMMUNICATIONS_TAB_PAGES
+// Issue #4383 — what we TELL hosts and explorers (Email, Blog, Links page)
+// has its own Communications screens. COMMUNICATIONS_TAB_PAGES
 // below is how an old tab address finds its new screen.
 //
 // Pure module: no React, no Supabase. The Support page, the address redirects
@@ -29,14 +29,13 @@ export const SUPPORT_PAGE_TABS = Object.freeze([]);
  * old `tab` is dropped and every other query value is kept:
  *   "#/support?tab=blog&view=editor&post=X" -> "#/blog?view=editor&post=X"
  * lib/adminRoutes.js TAB_PAGE_REDIRECTS reads this map; do not restate it.
- * #4420: Roadmap left this map (its screen is retired; see
- * RETIRED_TAB_REDIRECTS).
+ * #4420 and #4931: Roadmap and Announcements left this map (their screens
+ * are retired; see RETIRED_TAB_REDIRECTS).
  */
 export const COMMUNICATIONS_TAB_PAGES = Object.freeze({
   email: "email",
   blog: "blog",
   links: "links",
-  announcements: "announcements",
   // #4452 §7.2: Brand groups left Community for its own screen.
   "brand-groups": "brand-groups",
 });
@@ -58,9 +57,11 @@ export function communicationsPageForTab(tabId) {
 //     the Work board lands on Support instead of being turned away.
 //   - Reported enquiries: they arrive in the Support inbox, under Reported.
 //   - Feature guide: moved unchanged to its own Communications screen.
-//   - Roadmap: the screen is retired; what we tell hosts is Announcements.
+//   - Announcements and Roadmap (#4931): what we tell hosts is a push; what was
+//     sent before is in Push, on Sent.
 // #4677: "Support" is the Support panel in Work now.
 const TO_SUPPORT = Object.freeze({ page: "work-board", set: Object.freeze({ support: "open" }), keep: false });
+const TO_SENT_PUSHES = Object.freeze({ page: "push", set: Object.freeze({ tab: "sent" }), keep: false, fallback: "work-board" });
 
 export const RETIRED_TAB_REDIRECTS = Object.freeze({
   ideas: TO_SUPPORT,
@@ -69,7 +70,8 @@ export const RETIRED_TAB_REDIRECTS = Object.freeze({
   product: Object.freeze({ page: "work-board", set: Object.freeze({ type: "tickets" }), keep: false }),
   "enquiry-reports": TO_SUPPORT,
   "feature-guide": Object.freeze({ page: "feature-guide", set: Object.freeze({}), keep: true }),
-  roadmap: Object.freeze({ page: "announcements", set: Object.freeze({}), keep: false, fallback: "work-board" }),
+  announcements: TO_SENT_PUSHES,
+  roadmap: TO_SENT_PUSHES,
   // #4677: the retired Support page's own tabs. The inbox is the Support panel
   // in Work; People and roles moved to Company > Team and roles.
   support: TO_SUPPORT,
@@ -144,9 +146,8 @@ export function consoleRedirectHash(hash) {
 
 /**
  * #4420 — the page an old address falls back to when the person may not open
- * the page it redirects to, or null. The Product board (tickets live on the
- * Work board) and the old Roadmap (Announcements) each fall back to Support;
- * without Support either, the standard "not part of your access" notice shows.
+ * the page it redirects to, or null. The old Announcements and Roadmap (Push,
+ * on Sent) fall back to the Work board; without that either, the standard "not part of your access" notice shows.
  */
 export function consoleRedirectFallback(hash) {
   const tab = queryOf(hash).get("tab") || "";
@@ -154,12 +155,11 @@ export function consoleRedirectFallback(hash) {
 }
 
 /**
- * #4420 — an old Roadmap screen address (#/roadmap, #/roadmap?card=…) opens
- * Announcements; the roadmap card it named has no screen any more.
+ * An old Roadmap (#4420) or Announcements (#4931) address, whatever it named,
+ * opens Push on Sent.
  */
-export function roadmapRedirectHash() {
-  const rule = RETIRED_TAB_REDIRECTS.roadmap;
-  return hashFor(rule.page, rule.set, null);
+export function sentPushesRedirectHash() {
+  return hashFor(TO_SENT_PUSHES.page, TO_SENT_PUSHES.set, null);
 }
 
 /**

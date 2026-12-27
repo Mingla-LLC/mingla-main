@@ -29,6 +29,19 @@ module.exports = {
     ),
   },
   testMatch: [
+    // issue #4931 — the Explorer bell: what the hook may change, and the sheet.
+    "**/__tests__/issue_4931_inbox_own_rows.implementor.render.test.tsx",
+    "**/__tests__/issue_4931_accept_tells_asker.implementor.render.test.tsx",
+    "**/__tests__/issue_4931_notifications_sheet.implementor.render.test.tsx",
+    // issue #4931 — a pair push at the free limit, Back on a sheet with a menu
+    // open, and what a settings switch tells a screen reader.
+    "**/__tests__/issue_4931_push_accept_at_limit.implementor.render.test.tsx",
+    "**/__tests__/issue_4931_back_asks_first.implementor.render.test.tsx",
+    "**/__tests__/issue_4931_switch_says_what_it_is.implementor.render.test.tsx",
+    // issue #4931 — the real shell and Home open the plan page from the bell and a push.
+    "**/__tests__/issue_4931_plan_page_from_the_shell.implementor.render.test.tsx",
+    // issue #4931 with #4943 B11 — a request in the bell re-reads the request lists.
+    "**/__tests__/issue_4931_request_refresh_joined.implementor.render.test.tsx",
     // issue #4943 B11 — the post-visit prompt waits instead of polling, and
     // friend/pair requests refresh from their notification.
     "**/__tests__/issue_4943_b11_visit_timer.implementor.render.test.tsx",

@@ -193,9 +193,11 @@ describe("#4572 retest P1-1 — the composer ends FLUSH on the keyboard (library
     expect(screen).toMatch(
       /<View\s+ref=\{composerHostRef\}\s+style=\{styles\.kav\}\s+onLayout=\{measureComposerHost\}/,
     );
+    // #4931: The view may now shrink, so the box stays on screen
+    // at the largest text (issue_4931_ari_box_above_bar measures it).
     expect(screen).toMatch(/composerHostRef\.current\?\.measureInWindow\(/);
     expect(screen).toMatch(
-      /<KeyboardAvoidingView\s+behavior="padding"\s+keyboardVerticalOffset=\{composerHostWindowY\}\s*>/,
+      /<KeyboardAvoidingView\s+behavior="padding"\s+style=\{styles\.composerFits\}\s+keyboardVerticalOffset=\{composerHostWindowY\}\s*>/,
     );
   });
 });

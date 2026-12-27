@@ -96,8 +96,9 @@ const RETIRED = ["enquiry-reports", "ideas", "moderation", "product", "questions
 // panel and People and roles is Team and roles (team_manage, which the server
 // gives every role that holds admin_console). The "team" panel is compared
 // only where team_manage is held.
-const survivingBefore = (access) => panelsBefore(access).filter((t) => !RETIRED.includes(t) && (t !== "team" || (access?.areas || []).includes(AREA.TEAM_MANAGE)));
-const COMMS_SCREENS = ["email", "blog", "links", "announcements", "brand-groups", "feature-guide"]; // #4452 §7.2: + Brand groups; #4420: + Feature guide
+const survivingBefore = (access) => panelsBefore(access).filter((t) => !RETIRED.includes(t) && (t !== "team" || (access?.areas || []).includes(AREA.TEAM_MANAGE)))
+  .map((t) => (t === "announcements" ? "push" : t)).sort(); // [TEST-MOD #4931] Announcements became Push, for the same people
+const COMMS_SCREENS = ["email", "blog", "links", "push", "brand-groups", "feature-guide"]; // [TEST-MOD #4931] Push holds what Announcements did; #4452 §7.2: + Brand groups; #4420: + Feature guide
 const KNOWN = [...NAV_ITEMS.map((i) => i.id), "home"];
 function panelsAfter(access) {
   const out = new Set();
@@ -172,14 +173,14 @@ describe("X-2 every old address lands on the panel iff the person could open it 
     ["#/support?tab=email", "support", "email", "email"],
     ["#/support?tab=blog&view=editor&post=P1", "support", "blog", "blog"],
     ["#/support?tab=links", "support", "links", "links"],
-    ["#/community?tab=announcements", "community", "announcements", "announcements"],
+    ["#/community?tab=announcements", "community", "push", "push"], // [TEST-MOD #4931] opens Push, Sent
     ["#/community-support?tab=email&view=scheduled", "support", "email", "email"],
     ["#/community-support?tab=blog&post=P2", "support", "blog", "blog"],
     ["#/community-support?tab=links", "support", "links", "links"],
-    ["#/community-support?tab=announcements", "community", "announcements", "announcements"],
+    ["#/community-support?tab=announcements", "community", "push", "push"], // [TEST-MOD #4931] opens Push, Sent
   ];
   // [TEST-MOD #4420] the Roadmap rows left this table: the screen is retired
-  // and its addresses open Announcements (pinned in issue4420_admin_redirects).
+  // and its addresses open Push on Sent (pinned in issue4420_admin_redirects).
   it("for every person and every old address", () => {
     for (const { label, access } of everyone()) {
       // A person with no home page (no role_home, no admin_console) opens
@@ -213,7 +214,7 @@ describe("X-2 every old address lands on the panel iff the person could open it 
   it("other query values survive, in any order", () => {
     assert.equal(redirectHash("#/support?view=editor&tab=blog&post=P1"), "#/blog?view=editor&post=P1");
     assert.equal(redirectHash("#/community?card=C1&tab=feature-guide&x=%20y"), "#/feature-guide?card=C1&x=+y"); // [TEST-MOD #4420] roadmap retired
-    assert.equal(redirectHash("#/community-support?ticket=T&tab=announcements"), "#/announcements?ticket=T");
+    assert.equal(redirectHash("#/community-support?ticket=T&tab=announcements"), "#/push?tab=sent"); // [TEST-MOD #4931] retired: nothing else is carried
     assert.equal(redirectHash("#/support?tab=email&tab=blog"), "#/email", "a repeated tab takes the first and drops the rest");
   });
 });
@@ -233,7 +234,7 @@ describe("X-3 a Founding partner (coordinator assertion)", () => {
   });
   it("sees every Communications screen", () => {
     const menu = menuIds(partner);
-    for (const id of ["communications", "push", "announcements", "email", "blog", "links", "feature-guide"]) assert.ok(menu.includes(id), id); // [TEST-MOD #4420]
+    for (const id of ["communications", "push", "email", "blog", "links", "feature-guide"]) assert.ok(menu.includes(id), id); // [TEST-MOD #4420]
   });
 });
 

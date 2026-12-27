@@ -97,6 +97,8 @@ interface AccountSettingsProps {
   onClose: () => void;
   notificationsEnabled?: boolean;
   onNotificationsToggle?: (enabled: boolean) => void;
+  /** The part that is open when the sheet opens. */
+  initialSection?: SectionId;
 }
 
 /** #4931 — push switches backed by a notification_preferences column. */
@@ -127,7 +129,7 @@ function visiblePrefSections<S extends { rows: MatrixCategoryRow[] }>(sections: 
     .filter((section) => section.rows.length > 0);
 }
 
-export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle }: AccountSettingsProps) {
+export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle, initialSection = "basics" }: AccountSettingsProps) {
   const router = useRouter();
   const { t } = useTranslation(['settings', 'common']);
   const VISIBILITY_LABELS: Record<string, string> = {
@@ -215,9 +217,9 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   // Reset accordion state when sheet opens
   useEffect(() => {
     if (visible) {
-      setExpandedSections(new Set(["basics"]));
+      setExpandedSections(new Set([initialSection]));
     }
-  }, [visible]);
+  }, [visible, initialSection]);
 
   // ── Notification Preferences (V2) ──
   const [notifPrefs, setNotifPrefs] = useState<Partial<NotificationPreferences>>({
@@ -909,6 +911,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       <ActivityIndicator size="small" color="#eb7825" />
                     ) : (
                       <Toggle
+                        label={FRIENDS_REACH_LABEL}
                         value={friendsReachOn}
                         onToggle={handleToggleFriendsReach}
                         disabled={!friendsReachOn && !friendsReach.controlsLive}
@@ -930,7 +933,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       : t('settings:privacy.show_activity_off')}
                   </Text>
                 </View>
-                <Toggle value={showActivity} onToggle={handleToggleShowActivity} />
+                <Toggle label={t('settings:privacy.show_activity')} value={showActivity} onToggle={handleToggleShowActivity} />
               </View>
 
               <View style={styles.rowDivider} />
@@ -942,7 +945,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowLabel}>{t('settings:privacy.analytics')}</Text>
                   <Text style={styles.rowHint}>{t('settings:privacy.analytics_hint')}</Text>
                 </View>
-                <Toggle value={!analyticsOptOut} onToggle={handleToggleAnalytics} />
+                <Toggle label={t('settings:privacy.analytics')} value={!analyticsOptOut} onToggle={handleToggleAnalytics} />
               </View>
 
               <View style={styles.rowDivider} />
@@ -954,6 +957,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:privacy.notifications_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:privacy.notifications')}
                   value={notificationsEnabled}
                   onToggle={() => onNotificationsToggle?.(!notificationsEnabled)}
                 />
@@ -974,6 +978,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:notifications.push_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:notifications.push_notifications')}
                   value={notifPrefs.push_enabled ?? true}
                   onToggle={() => updateNotifPref('push_enabled', !notifPrefs.push_enabled)}
                 />
@@ -988,6 +993,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                     <Text style={styles.rowHint}>{t(hint)}</Text>
                   </View>
                   <Toggle
+                    label={t(label)}
                     value={notifPrefs[column] ?? true}
                     onToggle={() => updateNotifPref(column, !(notifPrefs[column] ?? true))}
                   />
@@ -1001,6 +1007,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:notifications.friends_going_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:notifications.friends_going')}
                   value={notifPrefs.friends_going ?? true}
                   onToggle={() => updateNotifPref('friends_going', !(notifPrefs.friends_going ?? true))}
                 />

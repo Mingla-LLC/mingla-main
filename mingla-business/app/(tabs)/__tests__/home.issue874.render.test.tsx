@@ -241,6 +241,11 @@ jest.mock("../../../src/components/ui/GlassCard", () => ({
 jest.mock("../../../src/components/notifications/LazyPushOffBanner", () => ({
   LazyPushOffBanner: "LazyPushOffBanner",
 }));
+let mockFontScale = 1;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 375, height: 667, scale: 2, fontScale: mockFontScale }),
+}));
 jest.mock("../../../src/components/ui/Icon", () => ({ Icon: "Icon" }));
 jest.mock("../../../src/components/ui/KpiTile", () => ({ KpiTile: "KpiTile" }));
 jest.mock("../../../src/components/ui/Pill", () => {
@@ -297,6 +302,7 @@ const findNodes = (
 
 describe("issue #874 Home integration real render", () => {
   beforeEach(() => {
+    mockFontScale = 1;
     mockIsWideDesktop = false;
     mockRecentState = "populated";
     mockUpcoming = {
@@ -458,5 +464,16 @@ describe("issue #874 Home integration real render", () => {
       queryKey: ["traffic-analytics", "brand", mockBrand.id, "all"],
     });
     expect(mockRecentRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["normal text", 1, 0],
+    ["largest text", 3.57, 1],
+  ])("#4931: at %s the notifications-off card is there once, and scrolls with the page when it is large", async (_, size, inside) => {
+    mockFontScale = size;
+    const screen = await render(<HomeTab />);
+    const card = (root: TestNode): number => findNodes(root, (node) => node.type === "LazyPushOffBanner").length;
+    expect(card(screen.root as unknown as TestNode)).toBe(1);
+    expect(card(screen.getByTestId("home-mobile-scroll") as unknown as TestNode)).toBe(inside);
   });
 });

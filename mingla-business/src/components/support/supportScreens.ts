@@ -16,6 +16,8 @@ export { SupportThread } from "./SupportThread";
 export { installSupportChatKit } from "./supportChatKit";
 export { SupportInboxScreen } from "./SupportInboxScreen";
 export { SupportPersonPane } from "./SupportPersonPane";
+// #4931: Messages says what My requests says about a payment dispute.
+export { supportListLabel } from "./supportRequestModel";
 export { listOwnSupportTickets } from "../../services/supportService";
 export {
   HandoverError,

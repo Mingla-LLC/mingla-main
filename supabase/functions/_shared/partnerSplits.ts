@@ -38,6 +38,7 @@ import type { StripeClient } from "./stripe.ts";
 // push so the partner sees the win in real time.
 import { dispatchNotification, formatMoneyCents } from "./stripeEdgeAuth.ts";
 import { StripeWebhookRetryableError } from "./stripeWebhookRetry.ts";
+import { say } from "./push/words.ts";
 
 // 10% of the 1.5% application fee = 0.15% of GMV.
 // The instalment fee rate lives in installments/installmentFeeRate.ts (#3645, #4130)
@@ -701,15 +702,13 @@ export async function handleChargeSucceeded(
         }
 
         const amount = formatMoneyCents(partnerShareCents, currency);
-        const bodySuffix = eventTitle
-          ? ` from ${eventTitle}. Tap to see your ledger.`
-          : ". Tap to see your ledger.";
         await dispatchNotification({
           userId: partnerAccountId,
           brandId,
           type: "business.partner_first_split",
-          title: `Your first split from ${brandName}!`,
-          body: `${amount}${bodySuffix}`,
+          ...(eventTitle
+            ? say("business.partner_first_split", "event", { brand: `${brandName}`, amount, event: `${eventTitle}` })
+            : say("business.partner_first_split", "plain", { brand: `${brandName}`, amount })),
           data: {
             brandName,
             eventTitle: eventTitle ?? undefined,

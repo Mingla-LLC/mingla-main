@@ -16,8 +16,8 @@
 //     /partner/earnings deepLink, and contains NO stale strings.
 //   * VC delivery-target (load-bearing): a sendPush({ app:"business" }) stubbed
 //     fetch captures the BUSINESS app_id, never the consumer one.
-//   * VC emit-shape (source): both venue_claim_review + venue_claim_feedback
-//     sendPush payloads in admin-review-venue-claim include app: "business".
+//   * VC emit-shape (source): both notices in admin-review-venue-claim go through
+//     notify-dispatch under a business.* kind, which routes to the Host app.
 //
 // Run: deno test --allow-env --allow-read \
 //   supabase/functions/admin-review-venue-claim/__tests__/orch_1082_push_app_routing.test.ts
@@ -103,13 +103,14 @@ Deno.test("VC: an organiser-targeted app:business push hits the BUSINESS app_id,
   const restore = stubFetch(captured);
   try {
     const { sendPush } = await import("../../_shared/push-utils.ts");
-    // Mirrors the venue_claim_review / venue_claim_feedback call shape.
+    // An organiser-targeted push.
     const ok = await sendPush({
       targetUserId: "organiser-account-id",
+      rowId: "49310000-0000-4000-8000-0000000000c1",
       title: "Venue claim approved",
       body: "Your venue is now live.",
       data: {
-        type: "venue_claim_review",
+        type: "business.claim_decision",
         brand_id: "brand-1",
         deepLink: "mingla-business://brand/brand-1/listing",
       },
@@ -132,16 +133,15 @@ Deno.test("VC: an organiser-targeted app:business push hits the BUSINESS app_id,
 });
 
 // ── VC: emit-shape source assertion ─────────────────────────────────────────
-Deno.test("VC: both venue_claim sendPush calls carry app: business", async () => {
+Deno.test("VC: both venue_claim notices go by a business.* name, which routes to the Host app", async () => {
+  const { resolveOneSignalApp } = await import("../../_shared/push-utils.ts");
   const src = await Deno.readTextFile(VENUE);
-  // Both organiser-targeted direct sendPush calls must opt into the business app.
-  assertStringIncludes(src, "venue_claim_review");
-  assertStringIncludes(src, "venue_claim_feedback");
-  const appBusinessCount = (src.match(/app:\s*"business"/g) ?? []).length;
-  assert(
-    appBusinessCount >= 2,
-    `expected >=2 app:"business" direct sendPush opt-ins, found ${appBusinessCount}`,
-  );
+  for (const kind of ["business.venue_claim_feedback", "business.claim_decision"]) {
+    assertStringIncludes(src, `type: "${kind}"`);
+    assertEquals(resolveOneSignalApp(kind), "business");
+  }
+  // #4931: no push goes out here without its saved notification, and a decision sends one, not two.
+  assert(!/sendPush|venue_claim_review"/.test(src), "every notice goes through notify-dispatch");
 });
 
 // Reference the shared module path so a moved file fails loudly.

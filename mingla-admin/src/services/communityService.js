@@ -25,89 +25,7 @@ function throwRpc(error) {
   throw new Error(msg);
 }
 
-// ── Announcements ────────────────────────────────────────────────────────────
-
-export async function listAnnouncements() {
-  const { data, error } = await supabase
-    .from("community_announcements")
-    .select(
-      "id, title, body_md, status, published_at, author_user_id, created_at, updated_at",
-    )
-    .order("updated_at", { ascending: false });
-  if (error) throw error;
-  return data ?? [];
-}
-
-export async function upsertAnnouncement({ id = null, title, bodyMd, actionLine = null, roadmapCardId = null }) {
-  let { data, error } = await supabase.rpc("issue_3720_admin_upsert_announcement", {
-    p_id: id,
-    p_title: title,
-    p_body_md: bodyMd,
-    p_action_line: actionLine,
-    p_roadmap_card_id: roadmapCardId,
-  });
-  if (error?.code === "PGRST202") {
-    ({ data, error } = await supabase.rpc("community_upsert_announcement", {
-      p_id: id,
-      p_title: title,
-      p_body_md: bodyMd,
-    }));
-  }
-  throwRpc(error);
-  return data;
-}
-
-export async function publishAnnouncement(id) {
-  const { data, error } = await supabase.rpc("community_publish_announcement", {
-    p_id: id,
-  });
-  throwRpc(error);
-  return data;
-}
-
-export async function getAnnouncementNotificationStatus(campaignId = null) {
-  const { data, error } = await supabase.rpc(
-    "community_get_announcement_notification_status",
-    { p_campaign_id: campaignId },
-  );
-  throwRpc(error);
-  return data;
-}
-
-export async function listAnnouncementDeliveries() {
-  const { data, error } = await supabase.rpc(
-    "issue_3720_admin_announcement_deliveries",
-  );
-  throwRpc(error);
-  return data ?? [];
-}
-
-export async function retryAnnouncementDelivery(campaignId) {
-  const { data, error } = await supabase.rpc(
-    "issue_3720_admin_retry_announcement",
-    { p_campaign_id: campaignId },
-  );
-  throwRpc(error);
-  return Number(data ?? 0);
-}
-
-export async function archiveAnnouncement(id) {
-  const { data, error } = await supabase.rpc("community_archive_announcement", {
-    p_id: id,
-  });
-  throwRpc(error);
-  return data;
-}
-
 // ── Roadmap ──────────────────────────────────────────────────────────────────
-
-// Internal notes are staff-only: the table grants signed-in users every column
-// except internal_note, so Admin reads cards through this Admin-checked RPC.
-export async function listRoadmapCards() {
-  const { data, error } = await supabase.rpc("issue_3720_admin_list_roadmap_cards");
-  if (error) throw error;
-  return data ?? [];
-}
 
 export async function upsertRoadmapCard({
   id = null,
@@ -343,15 +261,6 @@ export async function countOpenSupportTickets() {
     .from("support_tickets")
     .select("id", { count: "exact", head: true })
     .in("status", ["new", "open", "pending"]);
-  if (error) throw error;
-  return count ?? 0;
-}
-
-export async function countDraftAnnouncements() {
-  const { count, error } = await supabase
-    .from("community_announcements")
-    .select("id", { count: "exact", head: true })
-    .eq("status", "draft");
   if (error) throw error;
   return count ?? 0;
 }

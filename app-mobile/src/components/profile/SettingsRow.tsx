@@ -55,7 +55,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
         {description && <Text style={styles.description}>{description}</Text>}
       </View>
       {toggle && onToggle && (
-        <Toggle value={!!toggleValue} onToggle={onToggle} />
+        <Toggle label={label} value={!!toggleValue} onToggle={onToggle} />
       )}
       {value != null && (
         <View style={styles.valueRow}>

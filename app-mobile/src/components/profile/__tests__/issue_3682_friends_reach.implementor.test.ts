@@ -181,10 +181,6 @@ Deno.test("#3682 received brand invites read with the true reason", async () => 
     { body: "Hello.", reason: null, reasonCode: null }, "no duplicate or invented reason");
 
   assert(isBrandReachType("brand_offering_invite") && isBrandReachType("brand_campaign_push"), "types");
-  const list = await read("../../NotificationsSheet.tsx");
-  assert(list.includes("brand_offering_invite: { name: 'ticket-outline'"), "invite icon");
-  assert(list.includes("brand_campaign_push: { name: 'storefront'"), "campaign icon");
-  assert(/if \(isActionable \|\| isBrandReachType\(notification\.type\)\) \{/.test(list),
-    "brand rows are kept as read on tap, never deleted");
+  const list = await read("../../notifications/NotificationRow.tsx");
   assert(list.includes("notification-reason-"), "reason line rendered");
 });

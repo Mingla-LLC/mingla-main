@@ -32,6 +32,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { showAlert } from "../ui/showAlert";
 import { useBusinessMediaTranslation } from "../../i18n";
@@ -81,6 +82,7 @@ import {
   MAX_SUPPORT_IMAGES,
   addSupportImages,
   composerEnterSends,
+  disputeProofBanner,
   formatTicketNumber,
   isDesktopWebPointer,
   supportBannerTitle,
@@ -95,6 +97,7 @@ import {
   type SupportPickedImage,
   type SupportProductStage,
 } from "./supportRequestModel";
+import { LARGE_TEXT, balancedProps, balancedStyle } from "../ui/balancedText";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 import {
   claimSupportTicket,
@@ -103,7 +106,7 @@ import {
   type SupportFnResult,
   type SupportHandOffResult,
   getSupportTicketHolder,
-  getSupportRequesterName,
+  listSupportHostNames,
   listSupportHolderNames,
 } from "../../services/supportStaffService";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
@@ -142,9 +145,14 @@ interface ThreadData {
   /** #4677: staff view only: who has this conversation, and their name. */
   holderId?: string | null;
   holderName?: string | null;
-  /** #4677 polish: staff view only: the host's name, over the host's own messages. */
-  requesterName?: string | null;
+  /** #4677 polish, #4931: the host team's names, over their messages. */
+  hostNames?: Record<string, string>;
 }
+
+/** What stays above the messages grows with the reader's text only this far, so the messages keep their room. */
+const PINNED_TEXT = { ...balancedProps, maxFontSizeMultiplier: 1.6 } as const;
+/** A subject longer than this is set smaller: it can be a whole sentence, and it is shown whole. */
+const LONG_SUBJECT = 60;
 
 const OUTBOX_PREFIX = "outbox:";
 
@@ -167,18 +175,22 @@ function outboxMessage(item: HostChatOutboxItem<SupportOutboxPayload>, userId: s
   };
 }
 
+/** What the lists show of a request: its words, its dot and its place. */
+const listedFacts = (ticket: SupportTicket): string =>
+  JSON.stringify([ticket.subject, ticket.status, ticket.last_sender_kind, ticket.last_message_at, ticket.dispute_proof]);
+
 async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadData> {
   const ticket = await getOwnSupportTicket(ticketId);
   if (ticket === null) return { ticket: null, messages: [], signed: {}, productStage: null };
   let holderId: string | null = null;
   let holderName: string | null = null;
-  let requesterName: string | null = null;
   if (staffMode) {
-    requesterName = await getSupportRequesterName(ticket.requester_user_id);
     holderId = await getSupportTicketHolder(ticket.id);
     if (holderId !== null) holderName = (await listSupportHolderNames([holderId]))[holderId] ?? null;
   }
   const messages = await listSupportThread(ticket);
+  const hostNames = await listSupportHostNames(messages.flatMap((m) =>
+    m.sender_id !== null && !m.sender_role_snapshot && !m.sender_display_name_snapshot ? [m.sender_id] : []));
   const paths = messages.flatMap((message) =>
     message.attachments.filter((a) => a.kind === "image").map((a) => a.storage_path),
   );
@@ -198,7 +210,7 @@ async function loadThread(ticketId: string, staffMode: boolean): Promise<ThreadD
       console.warn("[support] reading the Product stage failed", err instanceof Error ? err.message : err);
     }
   }
-  return { ticket, messages, signed, productStage, holderId, holderName, requesterName };
+  return { ticket, messages, signed, productStage, holderId, holderName, hostNames };
 }
 
 export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
@@ -234,7 +246,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     };
   }, []);
 
-  const { data, isLoading, isError, error, refetch } = useQuery<ThreadData>({
+  const { data, dataUpdatedAt, isLoading, isError, error, refetch } = useQuery<ThreadData>({
     queryKey: threadKey,
     queryFn: () => loadThread(ticketId, staffMode),
     staleTime: 15 * 1000,
@@ -245,15 +257,51 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   const productStage = data?.productStage ?? null;
   const signed = data?.signed ?? {};
 
+  const dataRef = useRef<ThreadData | undefined>(data);
+  dataRef.current = data;
+
+  // #4931: the lists (Help & Support, Messages with its dots and counts) stay mounted under this
+  // screen. Whatever changed the request (a send, a status, Mingla, the bank), this thread's re-read
+  // shows it, and lists that say something else are read again: once per change.
+  useEffect(() => {
+    if (ticket === null) return;
+    const behind = (): boolean =>
+      queryClient.getQueriesData<SupportTicket[]>({ queryKey: supportTicketKeys.all }).some(([, rows]) => {
+        const row = rows?.find((candidate) => candidate.id === ticket.id);
+        return row !== undefined && listedFacts(row) !== listedFacts(ticket);
+      });
+    // A cached thread can be older than the lists: its own re-read decides then.
+    const listsReadAt = Math.max(0, ...queryClient.getQueryCache().findAll({ queryKey: supportTicketKeys.all }).map((query) => query.state.dataUpdatedAt));
+    if (listsReadAt > dataUpdatedAt) return;
+    void (async () => {
+      // The second read is for lists that were already being read when the change came.
+      for (let read = 0; read < 2 && dataRef.current?.ticket === ticket && behind(); read += 1) {
+        await queryClient.invalidateQueries({ queryKey: supportTicketKeys.all }, { cancelRefetch: false });
+      }
+    })();
+    // `ticket` keeps its identity until the request itself changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticket, queryClient]);
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const refresh = useCallback(async (): Promise<void> => {
-    await queryClient.invalidateQueries({ queryKey: supportTicketKeys.thread(ticketId) });
+    const queryKey = supportTicketKeys.thread(ticketId);
+    await queryClient.invalidateQueries({ queryKey });
+    // Left before the send was through, or the re-read failed: nothing above compares the lists.
+    if (!mounted.current || queryClient.getQueryState(queryKey)?.status === "error") {
+      void queryClient.invalidateQueries({ queryKey: supportTicketKeys.all });
+    }
   }, [queryClient, ticketId]);
 
   // #4734 gap 4: what you send shows at once; a failed send stays with Retry.
   // Every try sends the outbox key, so support-send posts it once; staff sends
   // ask the server to check who has the chat (D13). Photos are uploaded once.
-  const dataRef = useRef<ThreadData | undefined>(data);
-  dataRef.current = data;
   const currentUserIdRef = useRef<string | null>(currentUserId);
   currentUserIdRef.current = currentUserId;
   const supportDeliver: SupportDeliver = useMemo(() => {
@@ -528,7 +576,23 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
     setImages([]);
   }, [composer, images, ticket, sendingNote, outbox]);
 
-  const banner = ticket ? supportStatusBanner(ticket) : null;
+  // #4931: when the time to send proof ends, the line over the chat stops asking, with the screen still open.
+  const proofBefore = ticket?.dispute_proof?.before ?? null;
+  const [, setProofEnded] = useState<string | null>(null);
+  useEffect(() => {
+    if (proofBefore === null) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = (): void => {
+      const left = Date.parse(proofBefore) - Date.now();
+      // A timer cannot be longer than this; it then waits again.
+      if (left > 0) timer = setTimeout(wait, Math.min(left, 2 ** 31 - 1));
+      else setProofEnded(proofBefore);
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [proofBefore]);
+  const proof = staffMode ? null : disputeProofBanner(ticket?.dispute_proof, messages);
+  const banner = ticket ? supportStatusBanner(ticket, undefined, proof) : null;
   const composerMode = supportComposerMode(ticket?.status);
   const canSend = composer.trim().length > 0 || images.length > 0;
   const renderRow = (row: HostChatRow<SupportThreadMessage>): React.ReactElement | null => {
@@ -550,7 +614,8 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
             senderRole: message.sender_role_snapshot,
             senderId: message.sender_id,
             requesterId: ticket?.requester_user_id ?? null,
-            requesterName: data?.requesterName ?? null,
+            shared: ticket?.visibility === "brand",
+            hostNames: data?.hostNames ?? {},
             staffMode,
             agentLabel: SUPPORT_HOST_FACING_AGENT,
           })
@@ -597,42 +662,51 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   // "Ticket" details pane beside it (mockup support-ticket__thread). Phone
   // and narrow web keep the single column.
   const showDetailsPane = isWideDesktop && ticket !== null && !isLoading && !isError && !embedded;
-  const details = ticket !== null ? supportTicketDetails(ticket, { staffMode }) : [];
+  const details = ticket !== null ? supportTicketDetails(ticket, { staffMode, proof }) : [];
+  const subject = ticket?.subject ?? SUPPORT_HOST_FACING_AGENT;
+  const largeText = useWindowDimensions().fontScale >= LARGE_TEXT;
+  const headerCopy = (
+    <View style={largeText ? null : styles.headerCopy}>
+      <Text {...PINNED_TEXT} accessibilityRole="header" style={[styles.title, balancedStyle, subject.length > LONG_SUBJECT && styles.titleLong]}>
+        {subject}
+      </Text>
+      <Text {...PINNED_TEXT} style={[styles.subtitle, balancedStyle]}>
+        {header || supportCopy("thread.agent_line", { agent: SUPPORT_HOST_FACING_AGENT })}
+        {staffMode && ticket?.origin === "staff"
+          ? ` · ${supportCopy("staff.staff_chip", { visibility: supportCopy(`staff.visibility_${ticket.visibility ?? "person"}`) })}`
+          : ""}
+      </Text>
+    </View>
+  );
   const threadColumn = (
     <>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={embedded ? supportCopy("person.past") : supportCopy("thread.back")}
-          onPress={handleBack}
-          style={styles.iconButton}
-        >
-          <Icon name="chevL" size={20} color={color.text1} />
-        </Pressable>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title} numberOfLines={1}>
-            {ticket?.subject ?? SUPPORT_HOST_FACING_AGENT}
-          </Text>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {header || supportCopy("thread.agent_line", { agent: SUPPORT_HOST_FACING_AGENT })}
-            {staffMode && ticket?.origin === "staff"
-              ? ` · ${supportCopy("staff.staff_chip", { visibility: supportCopy(`staff.visibility_${ticket.visibility ?? "person"}`) })}`
-              : ""}
-          </Text>
-        </View>
-        {staffMode && ticket !== null ? (
+        <View style={styles.headerRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Manage this chat"
-            onPress={() => { handAfterManage.cancel(); setManageOpen(true); }}
+            accessibilityLabel={embedded ? supportCopy("person.past") : supportCopy("thread.back")}
+            onPress={handleBack}
             style={styles.iconButton}
-            testID="support-thread-manage"
+            testID="support-thread-back"
           >
-            <Icon name="moreH" size={20} color={color.text1} />
+            <Icon name="chevL" size={20} color={color.text1} />
           </Pressable>
-        ) : (
-          <View style={styles.iconButtonSpacer} />
-        )}
+          {/* Large text: the words go under the buttons, where they have the whole width. */}
+          {largeText ? <View style={styles.headerCopy} /> : headerCopy}
+          {staffMode && ticket !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Manage this chat"
+              onPress={() => { handAfterManage.cancel(); setManageOpen(true); }}
+              style={styles.iconButton}
+              testID="support-thread-manage"
+            >
+              <Icon name="moreH" size={20} color={color.text1} />
+            </Pressable>
+          ) : null}
+        </View>
+        {/* While the host types they give their room to the message box: a long subject would push it off a small phone. */}
+        {largeText && !chrome.collapseBanner ? headerCopy : null}
       </View>
 
       {isLoading ? (
@@ -663,24 +737,24 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               accessibilityRole="summary"
               testID="support-thread-status"
             >
-              <Text style={styles.statusTitle}>{supportBannerTitle(banner.kind)}</Text>
+              <Text {...PINNED_TEXT} style={[styles.statusTitle, balancedStyle]}>{supportBannerTitle(banner.kind)}</Text>
               {chrome.collapseBanner ? null : banner.nextUpdateAt !== null ? (
-                <Text style={styles.statusBody} numberOfLines={2}>
+                <Text {...PINNED_TEXT} style={[styles.statusBody, balancedStyle]}>
                   {supportCopy("thread.banner_next_update", { when: kit.chatTimeLabel(banner.nextUpdateAt) })}
                 </Text>
               ) : banner.kind === "resolved" && !staffMode ? (
-                <Text style={styles.statusBody} numberOfLines={2}>{supportCopy("thread.banner_resolved_body")}</Text>
+                <Text {...PINNED_TEXT} style={[styles.statusBody, balancedStyle]}>{supportCopy("thread.banner_resolved_body")}</Text>
               ) : banner.kind === "closed" ? (
-                <Text style={styles.statusBody} numberOfLines={2}>{supportCopy("thread.banner_closed_body")}</Text>
+                <Text {...PINNED_TEXT} style={[styles.statusBody, balancedStyle]}>{supportCopy("thread.banner_closed_body")}</Text>
               ) : null}
             </View>
           ) : null}
 
           {productStage !== null && !isInternalTicket ? (
             <View style={[styles.statusLine, styles.statusLineProduct]} accessibilityRole="summary">
-              <Text style={styles.statusTitle}>{supportCopy(supportProductBannerKeys(productStage).title)}</Text>
+              <Text {...PINNED_TEXT} style={[styles.statusTitle, balancedStyle]}>{supportCopy(supportProductBannerKeys(productStage).title)}</Text>
               {chrome.collapseBanner ? null : (
-                <Text style={styles.statusBody} numberOfLines={2}>{supportCopy(supportProductBannerKeys(productStage).body)}</Text>
+                <Text {...PINNED_TEXT} style={[styles.statusBody, balancedStyle]}>{supportCopy(supportProductBannerKeys(productStage).body)}</Text>
               )}
             </View>
           ) : null}
@@ -714,7 +788,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                 style={[styles.closedBox, { paddingBottom: Math.max(insets.bottom, 0) + space[6] }]}
                 testID="support-staff-read-only"
               >
-                <Text style={styles.stateText}>
+                <Text {...PINNED_TEXT} style={[styles.stateText, balancedStyle]}>
                   {`${heldByWords(data?.holderName)}. Take over to reply or add a note.`}
                 </Text>
                 <Button label="Take over" variant="secondary" onPress={() => setAskTakeOver(true)} />
@@ -723,7 +797,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
               <>
               {claimBar === "claim" ? (
                 <View style={styles.claimBar} testID="support-claim-bar">
-                  <Text style={styles.claimText}>Nobody has this yet. You can reply first; claiming makes it yours.</Text>
+                  <Text {...PINNED_TEXT} style={[styles.claimText, balancedStyle]}>Nobody has this yet. You can reply first; claiming makes it yours.</Text>
                   <Button label="Claim" size="sm" variant="secondary" loading={claiming} onPress={() => void handleClaim()} testID="support-claim" />
                 </View>
               ) : null}
@@ -758,6 +832,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
                             accessibilityRole="radio"
                             accessibilityLabel={note ? supportCopy("thread.mode_note") : supportCopy("thread.mode_reply")}
                             accessibilityState={{ selected: noteMode === note }}
+                            testID={note ? "support-mode-note" : "support-mode-reply"}
                             style={[styles.modeChip, noteMode === note && (note ? styles.modeChipNote : styles.modeChipReply)]}
                           >
                             <Text style={styles.modeText}>
@@ -818,7 +893,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
             testID="support-ticket-details"
           >
             <Text style={styles.detailsTitle}>{supportCopy("details.title")}</Text>
-            <KeyValue items={details} style={styles.detailsBody} />
+            <KeyValue items={details} style={styles.detailsBody} wrapValues />
           </View>
         </View>
       ) : (
@@ -916,28 +991,27 @@ const styles = StyleSheet.create({
     gap: space[3],
   },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
     gap: space[2],
     paddingHorizontal: space[4],
     paddingVertical: space[4],
     borderBottomWidth: 1,
     borderBottomColor: color.line,
   },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+  },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: color.fill.inset,
     borderWidth: 1,
     borderColor: color.line,
-  },
-  iconButtonSpacer: {
-    width: 40,
-    height: 40,
   },
   headerCopy: {
     flex: 1,
@@ -946,6 +1020,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "700",
     color: color.text1,
+  },
+  titleLong: {
+    fontSize: 15,
   },
   subtitle: {
     marginTop: 2,
@@ -1032,9 +1109,14 @@ const styles = StyleSheet.create({
   },
   modeRow: {
     flexDirection: "row",
+    // Large text: "Internal note" goes under "Reply" and wraps, never off the edge.
+    flexWrap: "wrap",
     gap: space[1],
   },
   modeChip: {
+    minHeight: 44,
+    maxWidth: "100%",
+    justifyContent: "center",
     paddingHorizontal: space[4],
     paddingVertical: space[1],
     borderRadius: radius.full,

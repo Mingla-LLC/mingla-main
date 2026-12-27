@@ -116,8 +116,9 @@ export const SEED_SCRIPTS = [
 // holds them (lib/adminRoutes.js), My agent and Guide moved to the header.
 // #4130 + #3872: the Creator Program pages (Creators, Gigs, Mingla Locals,
 // Disputes) sit under Hosts and creators in Outreach: 31 entries.
-// #4383: the Communications group (Overview, Push, Announcements, Roadmap,
-// Email, Blog, Links page) sits after Support.
+// #4383: the Communications group (Overview, Push, Email, Blog, Links page)
+// sits after Support. #4931: a push is the one kind of message from the team,
+// so Announcements left the menu; past ones are in Push, Sent.
 
 export const NAV_GROUPS = [
   {
@@ -156,15 +157,14 @@ export const NAV_GROUPS = [
   // redirects (lib/adminRoutes.js).
   {
     // #4383: everything we tell hosts and explorers, each its own screen.
-    // Email, Blog and Links page came out of Support, Announcements (and
-    // #4420's Feature guide) out of Community; each keeps exactly the access its tab had
+    // Email, Blog and Links page came out of Support and #4420's Feature
+    // guide out of Community; each keeps exactly the access its tab had
     // (lib/access.js). Old tab addresses redirect (lib/adminRoutes.js).
     label: "Communications",
     items: [
       { id: "communications",            label: "Overview",           icon: "RadioTower" },
       { id: "push",                      label: "Push",               icon: "Send" },
-      { id: "announcements",             label: "Announcements",      icon: "BellRing" },
-      // #4420: the Roadmap screen is retired (#/roadmap opens Announcements).
+      // #4931: Announcements and Roadmap are retired; their addresses open Push on Sent.
       { id: "email",                     label: "Email",              icon: "Mail" },
       { id: "blog",                      label: "Blog",               icon: "Newspaper" },
       { id: "links",                     label: "Links page",         icon: "Link" },

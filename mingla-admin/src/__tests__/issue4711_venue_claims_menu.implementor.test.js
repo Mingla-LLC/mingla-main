@@ -130,7 +130,7 @@ describe("#4711 4 — the Dashboard to-do", () => {
   it("the page passes the count, its Retry and the button's words", () => {
     const page = stripComments(read("pages/OverviewPage.jsx"));
     assert.ok(page.includes("const claims = useVenueClaimsWaiting();"));
-    assert.ok(page.includes("announcements: isAdmin ? pushes : undefined, claims });"));
+    assert.ok(page.includes("pushes: isAdmin ? pushes : undefined, claims });"));
     assert.ok(page.includes("claims: () => claims.refetch?.()"));
     assert.ok(page.includes('{item.actionLabel || "Open"}'));
   });

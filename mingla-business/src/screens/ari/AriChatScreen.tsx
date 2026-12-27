@@ -24,6 +24,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -48,6 +49,7 @@ import {
   AriEmptyStateLayoutContext,
   EmptyState,
 } from "../../components/ari/EmptyState";
+import { ComposerColumn } from "../../components/ari/ComposerColumn";
 import { InputBar } from "../../components/ari/InputBar";
 import { MessageList } from "../../components/ari/MessageList";
 import {
@@ -77,6 +79,7 @@ import {
   ariRenditionCopyText,
   buildAriRenditionSubmission,
 } from "../../components/ari/renditions/ariRenditionProtocol";
+import { HUGE_TEXT } from "../../components/ui/balancedText";
 import { Toast } from "../../components/ui/Toast";
 // #4389 AB — Ari's one top bar composes the shared brand chip (never a brand
 // TopBar with rightSlot=, I-37).
@@ -426,6 +429,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     typeof sitesBrandId === "string" &&
     sitesBrandId.length > 0;
   const insets = useSafeAreaInsets();
+  const hugeText = useWindowDimensions().fontScale >= HUGE_TEXT;
   // #4599 — the Ari screen's light / dark theme (dark on phones until a
   // build follows the device; see ariTheme.ts).
   const ariTheme = useResolvedAriTheme();
@@ -1609,15 +1613,14 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   const composerBlock = recovery ? (
     <RecoveryPanel recovery={recovery} onAction={handleRecovery} />
   ) : (
-    <View
-      style={styles.composerColumn}
+    <ComposerColumn
       onLayout={(event) => {
         const next = Math.round(event.nativeEvent.layout.height);
         setComposerContentHeight((previous) =>
           previous === next ? previous : next,
         );
       }}
-    >
+      above={<>
       {sensitiveHidden ? (
         <AriSensitiveNotice
           onOpen={() => {
@@ -1776,6 +1779,8 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           {ARI_TURN_COPY.composerHint}
         </Text>
       ) : null}
+      </>}
+    >
       <InputBar
         onSend={handleComposerSend}
         value={draftText}
@@ -1826,7 +1831,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           else setAttachmentSourceOpen(true);
         }}
       />
-    </View>
+    </ComposerColumn>
   );
 
   if (legacySetupRoute) {
@@ -2219,6 +2224,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               <View style={styles.flexSpacer} pointerEvents="none" />
             </>
           ) : (
+            <View style={[styles.flexSpacer, hugeText && styles.threadRoom]}>
             <MessageList
               conversationId={chat.conversationId}
               messages={chat.messages}
@@ -2446,6 +2452,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                 chat.clearPendingAction();
               }}
             />
+            </View>
           )}
 
           {firstRunCentred ? null : (
@@ -2462,6 +2469,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               View and the web padding below is the same as before. */}
               <KeyboardAvoidingView
                 behavior="padding"
+                style={styles.composerFits}
                 keyboardVerticalOffset={composerHostWindowY}
               >
                 <View
@@ -2760,14 +2768,19 @@ const styles = StyleSheet.create({
   flexSpacer: {
     flex: 1,
   },
+  // #4931 R4-1 — too much for the room there is: the cards over the box give way, never the box.
+  composerFits: { flexShrink: 1, minHeight: 0 },
+  // At the largest text a card leaves the conversation some room.
+  threadRoom: { minHeight: "35%" },
   inputWrap: {
+    flexShrink: 1,
+    minHeight: 0,
     paddingHorizontal: space[4],
     paddingTop: space[2],
     width: "100%",
     maxWidth: ariThread.threadMaxWidth,
     alignSelf: "center",
   },
-  composerColumn: { width: "100%" },
   composerHelper: {
     color: color.text3,
     fontSize: 12,

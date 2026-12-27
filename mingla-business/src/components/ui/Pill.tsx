@@ -40,6 +40,8 @@ export interface PillProps {
   variant: PillVariant;
   children: React.ReactNode;
   livePulse?: boolean;
+  /** #4931: the words wrap and the pill grows with them, instead of a tail ellipsis. */
+  wrap?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -76,6 +78,7 @@ export const Pill: React.FC<PillProps> = ({
   variant,
   children,
   livePulse = false,
+  wrap = false,
   testID,
   style,
 }) => {
@@ -128,6 +131,7 @@ export const Pill: React.FC<PillProps> = ({
           backgroundColor: tokens.background,
           borderColor: tokens.border,
         },
+        wrap && styles.containerWraps,
         style,
       ]}
     >
@@ -141,7 +145,9 @@ export const Pill: React.FC<PillProps> = ({
             color: tokens.text,
           },
         ]}
-        numberOfLines={1}
+        numberOfLines={wrap ? undefined : 1}
+        // Past three times its size a long word is wider than a 320 screen's pill and would break inside.
+        maxFontSizeMultiplier={wrap ? 3 : undefined}
         ellipsizeMode="tail"
       >
         {children}
@@ -163,6 +169,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minWidth: 0,
   },
+  // "auto", not undefined: on web an undefined height leaves the 24 in place.
+  containerWraps: { height: "auto", minHeight: 24, maxWidth: "100%", paddingVertical: 3, borderRadius: 12 },
   dot: {
     width: DOT_SIZE,
     height: DOT_SIZE,

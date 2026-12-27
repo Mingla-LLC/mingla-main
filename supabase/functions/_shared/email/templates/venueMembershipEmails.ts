@@ -17,6 +17,7 @@ import { venueAppLinkDisplay } from "./venueBookingEmails.ts";
 // numbers, one button, no raw codes, no payment-provider names.
 // ===========================================================================
 import { venueEmailDate, venueEmailMoney } from "./venueBookingEmails.ts";
+import { type SaidWords, say } from "../../push/words.ts";
 
 export const VENUE_MEMBERSHIP_CATEGORIES = new Set([
   "venue_membership_renewal",
@@ -44,7 +45,7 @@ const memberCode = (v: unknown): string => {
 };
 
 export interface VenueMembershipMessage {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 }
@@ -118,10 +119,7 @@ export function renderVenueMembershipMessage(
         total ? ` ${total}` : ""
       } from your member page and it starts again at once.`;
     return {
-      push: {
-        title: `Your ${plan} is paused`,
-        body: `Pay${total ? ` ${total}` : ""} to start again at ${venue}.`,
-      },
+      push: say("venue_membership_lapsed", "all", { plan, amount: total, venue }),
       email: { subject: `Your ${plan} at ${venue} is paused`, body },
       sms: `${venue}: your ${plan} is paused until ${thisPeriod} is paid.`,
     };
@@ -136,10 +134,7 @@ export function renderVenueMembershipMessage(
           paidThrough ? ` and your membership runs until ${paidThrough}` : ""
         }.\n\nYour member pass is on your member page: show its code at the front desk.${codeLine}\n\nBefore each new ${period} we'll email you a link to pay for it. Nothing renews by itself, and you can leave any time from your member page.`;
       return {
-        push: {
-          title: `Welcome to ${plan}`,
-          body: `Your member pass for ${venue} is ready.`,
-        },
+        push: say("venue_membership_paid", "first", { plan, venue }),
         email: { subject: `Welcome to ${plan} at ${venue}`, body },
         sms: venueAppLinkDisplay(payload)
           ? `Mingla: welcome to ${plan} at ${venue}. Your pass is in the Mingla app: ${
@@ -154,10 +149,9 @@ export function renderVenueMembershipMessage(
       paidThrough ? ` You're a member until ${paidThrough}.` : ""
     }${codeLine}`;
     return {
-      push: {
-        title: `Your ${plan} is paid`,
-        body: paidThrough ? `Member until ${paidThrough}.` : `Thank you.`,
-      },
+      push: paidThrough
+        ? say("venue_membership_paid", "until", { plan, date: paidThrough })
+        : say("venue_membership_paid", "plain", { plan }),
       email: {
         subject: `Your ${plan} is paid${
           paidThrough ? ` until ${paidThrough}` : ""
@@ -173,10 +167,7 @@ export function renderVenueMembershipMessage(
       const body =
         `${hi}${venue} can't take you on ${plan} right now. No payment was taken.`;
       return {
-        push: {
-          title: `Your ${plan} request`,
-          body: `${venue} can't take you on this plan right now.`,
-        },
+        push: say("venue_membership_ended", "declined", { plan, venue }),
         email: { subject: `Your ${plan} request at ${venue}`, body },
         sms:
           `${venue}: we can't take you on ${plan} right now. No payment was taken.`,
@@ -187,10 +178,9 @@ export function renderVenueMembershipMessage(
         endsOn ? ` Your membership ends on ${endsOn};` : ""
       } until then your pass works as usual and nothing more is owed.\n\nChanged your mind? You can stay on from your member page.`;
       return {
-        push: {
-          title: `You're leaving ${plan}`,
-          body: endsOn ? `Your membership ends on ${endsOn}.` : venue,
-        },
+        push: endsOn
+          ? say("venue_membership_ended", "leaving", { plan, date: endsOn })
+          : say("venue_membership_ended", "leaving_plain", { plan, venue }),
         email: {
           subject: `You're leaving ${plan}${endsOn ? ` on ${endsOn}` : ""}`,
           body,
@@ -201,10 +191,7 @@ export function renderVenueMembershipMessage(
     const body =
       `${hi}Your ${plan} membership at ${venue} has ended. Thank you for being a member.`;
     return {
-      push: {
-        title: `Your ${plan} has ended`,
-        body: `Thank you, from ${venue}.`,
-      },
+      push: say("venue_membership_ended", "ended", { plan, venue }),
       email: { subject: `Your ${plan} at ${venue} has ended`, body },
       sms: `${venue}: your ${plan} has ended.`,
     };
@@ -218,10 +205,7 @@ export function renderVenueMembershipMessage(
       period === "year" ? " for your first year" : ""
     } within 3 days to start.${money}${codeLine}\n\nNothing renews or is charged by itself.`;
     return {
-      push: {
-        title: `You're approved for ${plan}`,
-        body: `Pay within 3 days to start at ${venue}.`,
-      },
+      push: say("venue_membership_renewal", "approval", { plan, venue }),
       email: { subject: `You're approved for ${plan} at ${venue}`, body },
       sms: `${venue}: you're approved for ${plan}. Pay within 3 days to start.`,
     };
@@ -234,10 +218,7 @@ export function renderVenueMembershipMessage(
         total ? ` ${total}` : ""
       } from your member page to keep your place.${codeLine}`;
     return {
-      push: {
-        title: `Your ${plan} payment is due`,
-        body: `Pay${total ? ` ${total}` : ""} to keep your place at ${venue}.`,
-      },
+      push: say("venue_membership_renewal", "due", { plan, amount: total, venue }),
       email: { subject: `Your ${plan} payment is due today`, body },
       sms: `${venue}: your ${plan} payment is due today.`,
     };
@@ -250,12 +231,9 @@ export function renderVenueMembershipMessage(
           : "Your membership pauses soon if it isn't paid."
       }${codeLine}`;
     return {
-      push: {
-        title: `Reminder: pay for your ${plan}`,
-        body: graceEnds
-          ? `Pay by ${graceEnds} to keep your place.`
-          : "Pay soon to keep your place.",
-      },
+      push: graceEnds
+        ? say("venue_membership_renewal", "reminder_date", { plan, date: graceEnds })
+        : say("venue_membership_renewal", "reminder", { plan }),
       email: {
         subject: `Reminder: pay for your ${plan}${
           graceEnds ? ` by ${graceEnds}` : ""
@@ -275,19 +253,13 @@ export function renderVenueMembershipMessage(
       renewsOn ? ` on ${renewsOn}` : " soon"
     }. Pay before then to keep your place.${money}${codeLine}\n\nNothing is charged by itself: you pay from your member page. If you'd rather stop, you can leave there too.`;
   return {
-    push: {
-      // Spec 06 §6 (renewal push): "Your {plan} renews on {date}" /
-      // "Pay {amount} to keep it. Tap to see your pass." (push opens the
-      // member pass in the app).
-      title: restart
-        ? `Start your ${plan} again`
-        : `${yearlyReminder ? "Reminder: " : ""}Your ${plan} renews${
-          renewsOn ? ` on ${renewsOn}` : " soon"
-        }`,
-      body: restart
-        ? `Pay${total ? ` ${total}` : ""} from your member page.`
-        : `Pay${total ? ` ${total}` : ""} to keep it. Tap to see your pass.`,
-    },
+    push: restart
+      ? say("venue_membership_renewal", "restart", { plan, amount: total })
+      : say("venue_membership_renewal", yearlyReminder ? "yearly" : "renews", {
+        plan,
+        amount: total,
+        when: renewsOn ? `on ${renewsOn}` : "soon",
+      }),
     email: {
       subject: restart
         ? `Start your ${plan} at ${venue} again`

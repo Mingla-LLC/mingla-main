@@ -13,7 +13,7 @@ import {
   type EventUpdateChange,
   type EventUpdateKind,
   eventUpdateReplyTo,
-  eventUpdateShortLine,
+  eventUpdateWhat,
   renderEventUpdatedEmail,
 } from "../_shared/email/eventUpdatedEmail.ts";
 import type { RsvpChannelInput } from "../_shared/notifyV2.ts";
@@ -22,6 +22,7 @@ import type { ClaimLinkAdmin } from "../_shared/claimLink.ts";
 import { eventLinkExpiry, resolveBuyerLink } from "../_shared/messageLinks.ts";
 import { formatMessageTime } from "../_shared/messageTime.ts";
 import { renderChangeSms } from "../_shared/sms/buyerSms.ts";
+import { type Said, say } from "../_shared/push/words.ts";
 
 interface QueryError {
   code?: string | null;
@@ -274,9 +275,7 @@ export function createNoticeLoader(admin: NoticeAdminClient): NoticeLoader {
   };
 }
 
-export interface EventUpdateDispatch {
-  title: string;
-  body: string;
+export interface EventUpdateDispatch extends Said {
   sms: string;
   link: string;
   emailOverride: NonNullable<RsvpChannelInput["email_override"]>;
@@ -354,7 +353,6 @@ export async function buildEventUpdateDispatch(
     venueName: context.venueName,
   });
   const eventName = cleanLine(context.eventName, 120);
-  const short = eventUpdateShortLine(context.kind, context.brandName, context.changes);
   const smsLink = !withSms
     ? ""
     : links && context.eventId
@@ -366,8 +364,10 @@ export async function buildEventUpdateDispatch(
     })).display
     : context.eventUrl.replace(/^https:\/\//, "");
   return {
-    title: `Plans changed: ${eventName}`,
-    body: short,
+    ...say("rsvp_event_updated", "what", {
+      event: eventName,
+      ...eventUpdateWhat(context.kind, context.brandName, context.changes),
+    }),
     sms: withSms ? changeSms(context, smsLink) : "",
     link: context.eventUrl,
     emailOverride: {

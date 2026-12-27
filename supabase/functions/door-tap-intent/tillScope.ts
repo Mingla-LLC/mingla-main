@@ -22,6 +22,7 @@ import { isUuid } from "../_shared/doorPay.ts";
 import { isMissingTillPaymentColumn } from "../_shared/tillMigrationCompat.ts";
 import { resolveTillActor } from "../_shared/venueTillStaffSession.ts";
 import type { DoorTapIntentDeps } from "./index.ts";
+import { say } from "../_shared/push/words.ts";
 
 type Body = Record<string, unknown>;
 // deno-lint-ignore no-explicit-any
@@ -622,12 +623,9 @@ export async function sweepTillUnfinished(
         type: paid
           ? "business.venue_till_tap_paid_unseen"
           : "business.venue_till_tap_not_completed",
-        title: paid
-          ? "Till card payment went through"
-          : "Till payment not finished",
-        body: paid
-          ? "A Tap to Pay payment on the Till went through. It's on the check. Don't take this payment again."
-          : "A Tap to Pay payment on the Till wasn't approved. No money was taken. Open the Till to take it again.",
+        ...(paid
+          ? say("business.venue_till_tap_paid_unseen", "all", {})
+          : say("business.venue_till_tap_not_completed", "all", {})),
         data: { venueId, paymentId: row.till_payment_id },
         relatedId: String(row.id),
         relatedType: "door_tap_intent",

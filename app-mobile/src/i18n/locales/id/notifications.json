@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Notifikasi",
-    "unread": "{{count}} belum dibaca",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Hapus semua",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Tandai semua sudah dibaca",
+    "more": "Lainnya"
   },
   "timeAgo": {
-    "justNow": "Baru saja"
+    "justNow": "Baru saja",
+    "m": "{{n}} mnt",
+    "h": "{{n}} j",
+    "d": "{{n}} hr",
+    "w": "{{n}} mgg"
   },
   "dateGroups": {
+    "needsYou": "Menunggumu",
     "today": "Hari Ini",
     "yesterday": "Kemarin",
     "thisWeek": "Minggu Ini",
@@ -20,21 +22,24 @@
     "accept": "Terima",
     "decline": "Tolak",
     "join": "Bergabung",
-    "upgrade": "Upgrade",
-    "review": "Tinjau",
-    "actionFailed": "Tindakan gagal. Ketuk untuk coba lagi."
+    "failed": "Tidak berhasil.",
+    "undo": "Urungkan",
+    "remove": "Hapus",
+    "clearRead": "Hapus yang dibaca",
+    "settings": "Pengaturan notifikasi",
+    "fold": "Lipat",
+    "unread": "Belum dibaca"
   },
   "emptyState": {
-    "title": "Semua sudah terbaca",
-    "subtitle": "Aktivitas baru akan muncul di sini."
+    "title": "Semua sudah kamu lihat",
+    "subtitle": "Tiket, rencana, dan pesan akan muncul di sini."
   },
   "errorState": {
-    "title": "Terjadi kesalahan",
-    "subtitle": "Tidak bisa memuat notifikasi.",
+    "title": "Notifikasimu tidak bisa dimuat",
     "tryAgain": "Coba Lagi"
   },
   "offline": {
-    "banner": "Anda offline — menampilkan notifikasi tersimpan"
+    "banner": "Kamu sedang offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "Rencana itu sudah tidak ada di kalendermu",
     "visit_gone": "Kunjungan itu sudah tidak ada di kalendermu",
     "visit_reviewed": "Kamu sudah bercerita tentang kunjungan itu"
+  },
+  "removed": {
+    "one": "Dihapus",
+    "nothing": "Tidak ada yang bisa dihapus",
+    "failed": "Tidak bisa dihapus. Coba lagi.",
+    "count_other": "{{count}} dihapus"
+  },
+  "news": {
+    "title": "Dari Mingla",
+    "line": "Tips dan kabar untuk nanti",
+    "updates_other": "{{count}} kabar"
+  },
+  "settled": {
+    "friend": "Kamu dan {{name}} terhubung",
+    "pair": "Kamu dan {{name}} berpasangan",
+    "plan": "Kamu bergabung ke {{name}}",
+    "declined": "Permintaan ditolak"
+  },
+  "buttons": {
+    "viewTicket": "Lihat tiket",
+    "viewOrder": "Lihat pesanan",
+    "viewPass": "Lihat pas",
+    "viewBooking": "Lihat booking",
+    "viewSpot": "Lihat tempatmu",
+    "viewMembership": "Lihat keanggotaan",
+    "viewEvent": "Lihat acara",
+    "viewExperience": "Lihat pengalaman",
+    "viewTrip": "Lihat perjalanan",
+    "viewProfile": "Lihat profil",
+    "seeRequests": "Lihat permintaan",
+    "openChat": "Buka chat",
+    "openPlan": "Buka rencana",
+    "openCalendar": "Buka kalender",
+    "openGig": "Buka pekerjaan",
+    "viewEarnings": "Lihat penghasilan",
+    "openReply": "Buka balasan",
+    "openDiscover": "Buka Temukan",
+    "openLikes": "Buka Suka",
+    "viewHost": "Lihat penyelenggara",
+    "payoutDetails": "Detail pembayaran",
+    "openCreators": "Buka Creators",
+    "openLocals": "Buka Locals",
+    "fillForm": "Isi sekarang",
+    "viewPurchases": "Lihat pembelian",
+    "getHelp": "Minta bantuan",
+    "viewPlace": "Lihat tempat",
+    "seeMore": "Lihat lainnya",
+    "upgrade": "Upgrade",
+    "review": "Tinjau"
   }
 }

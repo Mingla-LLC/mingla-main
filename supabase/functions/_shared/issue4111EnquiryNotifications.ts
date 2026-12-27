@@ -5,6 +5,8 @@
 // the outbox drain and the templates learn about these categories. Pure: no
 // env reads, no I/O.
 
+import { type SaidWords, say } from "./push/words.ts";
+
 export const ISSUE_4111_ENQUIRY_CATEGORIES = [
   "business.brand_enquiry_new",
   "business.brand_enquiry_message",
@@ -93,7 +95,7 @@ function excerpt(value: unknown, max = 180): string {
 export function renderIssue4111Message(
   category: Issue4111EnquiryCategory,
   payload: Record<string, unknown>,
-): { push: { title: string; body: string }; email: { subject: string; body: string }; sms: string } {
+): { push: { title: string; body: string; words?: SaidWords }; email: { subject: string; body: string }; sms: string } {
   const brand = text(payload.brand_name, "your brand");
   const guest = text(payload.guest_name, "A guest");
   const topic = text(payload.topic_label, "a question");
@@ -101,19 +103,23 @@ export function renderIssue4111Message(
   switch (category) {
     case "business.brand_enquiry_new":
       return {
-        push: { title: `New enquiry for ${brand}`, body: `${guest} · ${topic}${body ? `: ${body}` : ""}` },
+        push: body
+          ? say("business.brand_enquiry_new", "message", { brand, guest, topic, message: body })
+          : say("business.brand_enquiry_new", "plain", { brand, guest, topic }),
         email: { subject: `New enquiry for ${brand}`, body: `${guest} asked about ${topic}.` },
         sms: `Mingla: New enquiry for ${brand} from ${guest}.`,
       };
     case "business.brand_enquiry_message":
       return {
-        push: { title: `${guest} replied`, body: body || `New message about ${topic}` },
+        push: body
+          ? say("business.brand_enquiry_message", "message", { guest, message: body })
+          : say("business.brand_enquiry_message", "plain", { guest, topic }),
         email: { subject: `${guest} replied`, body: body || `New message about ${topic}.` },
         sms: `Mingla: ${guest} replied to ${brand}.`,
       };
     case "business.brand_enquiry_nudge":
       return {
-        push: { title: `${guest} is waiting for a reply`, body: `${brand} · ${topic}` },
+        push: say("business.brand_enquiry_nudge", "all", { guest, brand, topic }),
         email: {
           subject: `${guest} is waiting for a reply from ${brand}`,
           body: `${guest} sent ${brand} a message about ${topic} a day ago and has not had a reply yet.`,

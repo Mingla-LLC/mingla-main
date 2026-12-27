@@ -7,6 +7,7 @@ export { subscribeStripeStatus } from "./stripeStatusChannel";
 export {
   joinBusinessNotificationsLive,
   notePostgresNotification,
+  patchRows,
   stopNotificationsLive,
 } from "./businessNotificationsLive";
 export { joinConversationLive, stopAllConversationLive } from "./businessChatLive";

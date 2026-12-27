@@ -220,7 +220,11 @@ export function isTicketClosed(status: string | null | undefined): boolean {
  * need anything else."; after the host's own message: "Waiting on Mingla".
  * There is no "Waiting on you".
  */
-export type SupportBannerKind = "waiting_mingla" | "mingla_replied" | "resolved" | "closed";
+export type SupportBannerKind = "waiting_mingla" | "mingla_replied" | DisputeProofBanner | "resolved" | "closed";
+/** What a payment dispute's own line can say. */
+export type DisputeProofBanner =
+  | "send_proof" | "send_proof_again" | "send_more_proof"
+  | "dispute_review" | "dispute_late" | "dispute_won" | "dispute_lost" | "dispute_closed";
 
 export interface SupportBanner {
   kind: SupportBannerKind;
@@ -232,6 +236,7 @@ export interface SupportBanner {
 export function supportStatusBanner(
   ticket: { status: string; next_update_at?: string | null; last_sender_kind?: string | null },
   nowMs: number = Date.now(),
+  proof: DisputeProofBanner | null = null,
 ): SupportBanner {
   const next =
     typeof ticket.next_update_at === "string" && Date.parse(ticket.next_update_at) > nowMs
@@ -244,10 +249,51 @@ export function supportStatusBanner(
       return { kind: "resolved", nextUpdateAt: null };
     default:
       return {
-        kind: ticket.last_sender_kind === "staff" ? "mingla_replied" : "waiting_mingla",
+        // Only "send more" follows who spoke last: the host has answered the ask.
+        kind: proof !== null && proof !== "send_more_proof" ? proof
+          : ticket.last_sender_kind !== "staff" ? "waiting_mingla" : proof ?? "mingla_replied",
         nextUpdateAt: next,
       };
   }
+}
+
+/** #4931: where a payment dispute stands, as the server keeps it on its request. */
+export interface SupportDisputeProof {
+  wanted: boolean;
+  /** Until when an answer can be sent (null: no deadline). */
+  before: string | null;
+  state: "needs_answer" | "review" | "late" | "won" | "lost" | "closed";
+  /** The `created_at` of the latest ask's own line. */
+  asked_at: string | null;
+}
+
+/** What the dispute's line needs to know of a message: whose it is, and when. */
+export interface SupportSpokenLine {
+  sender_id: string | null;
+  sender_role_snapshot: string | null;
+  is_internal: boolean;
+  created_at: string;
+}
+
+/**
+ * #4931: what a payment dispute's request says to the host, or null when it says
+ * nothing. The server's field decides, never the words or the order of lines. An
+ * ask stands until the host's side writes after it. Mingla's replies carry a
+ * role, the host's do not, and the server's own lines have no sender.
+ */
+export function disputeProofBanner(
+  asked: SupportDisputeProof | null | undefined,
+  messages: readonly SupportSpokenLine[],
+  nowMs: number = Date.now(),
+): DisputeProofBanner | null {
+  if (!asked) return null;
+  if (asked.state !== "needs_answer") return `dispute_${asked.state}`;
+  if (!asked.wanted) return null;
+  if (asked.before !== null && Date.parse(asked.before) <= nowMs) return "dispute_late";
+  const fromHost = messages.filter((m) => !m.is_internal && m.sender_id !== null && !m.sender_role_snapshot);
+  if (fromHost.length === 0) return "send_proof";
+  const askedAt = asked.asked_at === null ? Infinity : Date.parse(asked.asked_at);
+  return fromHost.some((m) => Date.parse(m.created_at) > askedAt) ? "send_more_proof" : "send_proof_again";
 }
 
 /** The banner's words for each kind. */
@@ -257,6 +303,18 @@ export function supportBannerTitle(kind: SupportBannerKind): string {
       return supportCopy("thread.banner_waiting_mingla");
     case "mingla_replied":
       return supportCopy("thread.banner_mingla_replied");
+    case "send_proof":
+      return supportCopy("thread.banner_send_proof");
+    case "send_more_proof":
+      return supportCopy("thread.banner_send_more_proof");
+    case "send_proof_again":
+      return supportCopy("thread.banner_send_proof_again");
+    case "dispute_review":
+    case "dispute_late":
+    case "dispute_won":
+    case "dispute_lost":
+    case "dispute_closed":
+      return supportCopy(`thread.banner_${kind}`);
     case "resolved":
       return supportCopy("thread.banner_resolved");
     case "closed":
@@ -268,12 +326,35 @@ export function supportBannerTitle(kind: SupportBannerKind): string {
   }
 }
 
-/** The host's request list label: the same who-spoke-last rule as the banner. */
-export function supportListStatusKey(ticket: { status: string; last_sender_kind?: string | null }): string {
-  if (ticket.status === "closed") return "status.closed";
-  if (ticket.status === "resolved") return "status.resolved";
-  return ticket.last_sender_kind === "staff" ? "status.mingla_replied" : "status.open";
+/**
+ * The host's request list label. The banner decides it, so the list and the chat
+ * never disagree: a payment dispute says the chat's own line, and every other
+ * request its short form.
+ */
+export function supportListStatusKey(
+  ticket: {
+    status: string;
+    last_sender_kind?: string | null;
+    dispute_proof?: SupportDisputeProof | null;
+    dispute_messages?: readonly SupportSpokenLine[];
+  },
+  nowMs: number = Date.now(),
+): string {
+  const { kind } = supportStatusBanner(ticket, nowMs, disputeProofBanner(ticket.dispute_proof, ticket.dispute_messages ?? [], nowMs));
+  switch (kind) {
+    case "closed":
+    case "resolved":
+    case "mingla_replied":
+      return `status.${kind}`;
+    case "waiting_mingla":
+      return "status.open";
+    default:
+      return `thread.banner_${kind}`;
+  }
 }
+
+/** The words of that label. */
+export const supportListLabel = (ticket: Parameters<typeof supportListStatusKey>[0]): string => supportCopy(supportListStatusKey(ticket));
 
 /**
  * #4677 round 2: system lines the host never sees. "Reopened automatically"
@@ -336,30 +417,37 @@ export function isDesktopWebPointer(
 }
 
 /**
- * #4677 polish: the name over a message that is not the signed-in person's own
- * (their own carry no name). The sender's saved name and role first; with
- * neither, the host's own message reads with the host's name ("The host" when
- * it is not known), never "You". A teammate's reply with no saved name reads
- * "A teammate" in the staff view and "Mingla Support" to a host.
+ * #4677 polish, #4931: the name over a message that is not the signed-in
+ * person's own (their own carry no name). The message itself says which side it
+ * is from: Mingla's carry a role, a host's never do. A host's reads with the
+ * host's name, or "Your team" to hosts and "Host team" to Mingla ("The host" for
+ * the one who asked), never "You" and never as Mingla.
  */
 export function supportMessageSenderLabel(input: {
   senderName: string | null;
   senderRole: string | null;
   senderId: string | null;
   requesterId: string | null;
-  requesterName: string | null;
+  /** Shared with the whole brand: any of the host's teammates may write. */
+  shared: boolean;
+  /** Names by user id, for the messages with no saved name. */
+  hostNames: Readonly<Record<string, string>>;
   staffMode: boolean;
   agentLabel: string;
 }): string {
   const name = (input.senderName ?? "").trim();
   const role = (input.senderRole ?? "").trim();
-  if (name) return `${name} · ${role || input.agentLabel}`;
-  if (role) return role;
-  if (!input.staffMode) return input.agentLabel;
-  if (input.senderId !== null && input.senderId === input.requesterId) {
-    return (input.requesterName ?? "").trim() || "The host";
+  if (role) return name && name !== role ? `${name} · ${role}` : role;
+  if (name) return name;
+  if (input.senderId === null) return input.agentLabel;
+  // Only the requester writes on a request that is not shared. Mingla's oldest replies there carry no role.
+  if (!input.shared && input.requesterId !== null && input.senderId !== input.requesterId) {
+    return input.staffMode ? "A teammate" : input.agentLabel;
   }
-  return "A teammate";
+  const known = (input.hostNames[input.senderId] ?? "").trim();
+  if (known) return known;
+  if (!input.staffMode) return supportCopy("thread.your_team");
+  return input.senderId === input.requesterId ? "The host" : supportCopy("thread.host_team");
 }
 
 /** One label–value line of the desktop Ticket details pane. */
@@ -385,13 +473,13 @@ export function supportTicketDetails(
     last_message_at: string;
     next_update_at?: string | null;
   },
-  options: { staffMode?: boolean; nowMs?: number } = {},
+  options: { staffMode?: boolean; nowMs?: number; proof?: DisputeProofBanner | null } = {},
 ): SupportTicketDetail[] {
   const date = (iso: string): string => {
     const ms = Date.parse(iso);
     return Number.isFinite(ms) ? new Date(ms).toLocaleDateString() : "";
   };
-  const banner = supportStatusBanner(ticket, options.nowMs);
+  const banner = supportStatusBanner(ticket, options.nowMs, options.proof);
   // #4734: staff see the plain ticket status (as in Manage), never the host-facing sentence.
   const staffStatusKey = ticket.status === "new" ? "open" : ticket.status;
   const status = options.staffMode

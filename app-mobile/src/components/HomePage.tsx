@@ -9,11 +9,10 @@ import { LinearGradient } from "expo-linear-gradient";
 import { s, vs, ms } from "../utils/responsive";
 import SwipeableCards from "./SwipeableCards";
 import { useCoachMark } from "../hooks/useCoachMark";
-import NotificationsSheet from "./NotificationsSheet";
+import NotificationsSheet from "./notifications/NotificationsSheet";
 import { GlassTopBar } from "./GlassTopBar";
 import FriendRequestsModal from "./FriendRequestsModal";
-import { useNotifications, ServerNotification } from "../hooks/useNotifications";
-import { parseDeepLink, executeDeepLink, NavigationHandlers } from "../services/deepLinkService";
+import { useNotifications } from "../hooks/useNotifications";
 import { clearNotificationBadge } from '../services/oneSignalService';
 import { FinishSetupGate } from './home/FinishSetupGate';
 
@@ -40,7 +39,11 @@ interface HomePageProps {
   refreshKey?: number | string;
   /** @deprecated ORCH-0589 v2 — no header to highlight. Kept in interface for backwards-compat with callers; ignored. */
   isHighlightingHeader?: boolean;
-  onNotificationNavigate?: (notification: ServerNotification) => void;
+  /** #4931 — a row of the notifications list, as the one notification resolver reads it. */
+  onNotificationNavigate: (data: Record<string, unknown>) => void;
+  onOpenNotificationSettings: () => void;
+  /** #4931 — the plan page the Friends screen opens at the free pair limit. */
+  onOpenPairingPlan: () => void;
   // New V2 props
   userId?: string;
   onFriendAccepted?: () => void;
@@ -65,6 +68,8 @@ function HomePage({
   refreshKey,
   isHighlightingHeader: _isHighlightingHeader, // ORCH-0589 v2: deprecated, see interface.
   onNotificationNavigate,
+  onOpenNotificationSettings,
+  onOpenPairingPlan,
   userId,
   onFriendAccepted,
   finishSetupRequired = false,
@@ -83,30 +88,10 @@ function HomePage({
   const [showFriendRequestsModal, setShowFriendRequestsModal] = useState(false);
 
   // V2 server-synced notifications hook
-  const {
-    notifications,
-    unreadCount: unreadNotificationCount,
-    isLoading: isLoadingNotifications,
-    isError: isErrorNotifications,
-    markAsRead,
-    markAllAsRead,
-    clearAll,
-    deleteNotification,
-    refresh: refreshNotifications,
-    loadMore: loadMoreNotifications,
-    hasMore: hasMoreNotifications,
-    acceptFriendRequest,
-    declineFriendRequest,
-    acceptPairRequest,
-    declinePairRequest,
-    acceptCollaborationInvite,
-    declineCollaborationInvite,
-    acceptLinkRequest,
-    declineLinkRequest,
-    pendingActions,
-  } = useNotifications(userId, {
+  const inbox = useNotifications(userId, {
     onCollaborationInviteResolved: undefined,
   });
+  const unreadNotificationCount = inbox.unreadCount;
 
   const asyncNoop = useMemo(() => async (_card: any): Promise<boolean> => false, []);
 
@@ -121,28 +106,15 @@ function HomePage({
     setShowNotificationsModal(false);
   }, []);
 
-  // Handle notification tap — navigate via deep link or fallback
-  const handleNotificationTap = useCallback(
-    (notification: ServerNotification) => {
-      const deepLink = notification.data?.deepLink as string | undefined;
-      if (deepLink) {
-        const action = parseDeepLink(deepLink);
-        if (action) {
-          // Build navigation handlers from the parent callback
-          if (onNotificationNavigate) {
-            onNotificationNavigate(notification);
-          }
-          return;
-        }
-      }
+  const handleOpenNotificationSettings = useCallback(() => {
+    setShowNotificationsModal(false);
+    onOpenNotificationSettings();
+  }, [onOpenNotificationSettings]);
 
-      // Fallback: use onNotificationNavigate with the notification data
-      if (onNotificationNavigate) {
-        onNotificationNavigate(notification);
-      }
-    },
-    [onNotificationNavigate]
-  );
+  const handleOpenPairingPlan = useCallback(() => {
+    setShowNotificationsModal(false);
+    onOpenPairingPlan();
+  }, [onOpenPairingPlan]);
 
   // ORCH-0635: coach marks re-wired post-ORCH-0589 glass chrome refresh.
   // Step 1: forwarded into SwipeableCards.cardContainer via coachDeckRef so the
@@ -218,27 +190,10 @@ function HomePage({
         <NotificationsSheet
           visible={showNotificationsModal}
           onClose={handleCloseNotifications}
-          notifications={notifications}
-          unreadCount={unreadNotificationCount}
-          isLoading={isLoadingNotifications}
-          isError={isErrorNotifications}
-          onMarkAllRead={markAllAsRead}
-          onClearAll={clearAll}
-          onMarkAsRead={markAsRead}
-          onDeleteNotification={deleteNotification}
-          onNotificationTap={handleNotificationTap}
-          onAcceptFriendRequest={acceptFriendRequest}
-          onDeclineFriendRequest={declineFriendRequest}
-          onAcceptPairRequest={acceptPairRequest}
-          onDeclinePairRequest={declinePairRequest}
-          onAcceptCollaborationInvite={acceptCollaborationInvite}
-          onDeclineCollaborationInvite={declineCollaborationInvite}
-          onAcceptLinkRequest={acceptLinkRequest}
-          onDeclineLinkRequest={declineLinkRequest}
-          onRefresh={refreshNotifications}
-          onLoadMore={loadMoreNotifications}
-          hasMore={hasMoreNotifications}
-          pendingActions={pendingActions}
+          inbox={inbox}
+          onNavigate={onNotificationNavigate}
+          onOpenSettings={handleOpenNotificationSettings}
+          onOpenPairingPlan={handleOpenPairingPlan}
         />
 
         {/* Friend Requests Modal - Opens on top of Notifications Modal */}

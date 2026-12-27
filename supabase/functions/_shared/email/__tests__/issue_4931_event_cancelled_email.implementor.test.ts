@@ -14,10 +14,21 @@ import { finalSmsLength, renderCancelledSms } from "../../sms/buyerSms.ts";
 import {
   type EventCancelledEmailInput,
   type EventCancelledMoney,
-  eventCancelledShortLine,
+  eventCancelledName,
+  eventCancelledSentence,
+  eventCancelledShortMoney,
   eventCancelledTitle,
   renderEventCancelledEmail,
 } from "../eventCancelledEmail.ts";
+import { say } from "../../push/words.ts";
+
+/** The push and in-app message, the way rsvp-notify says it. */
+const eventCancelledShortLine = (facts: EventCancelledEmailInput, money: EventCancelledMoney, now: Date) =>
+  say("buyer_event_cancelled", "full", {
+    "event and date": eventCancelledName(facts, now),
+    "what was cancelled": eventCancelledSentence(facts, now),
+    "about your money": eventCancelledShortMoney(money),
+  }).body;
 
 Deno.env.set("DENO_TESTING", "1");
 const NOW = new Date("2026-12-01T12:00:00.000Z");

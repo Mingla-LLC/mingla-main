@@ -130,40 +130,36 @@ describe("#4130 INT-2 Competitor watch in Settings", () => {
   });
 });
 
-describe("#4130 INT-3 Needs you today: failed announcement pushes", () => {
-  const rows = [
-    { id: "a1", title: "Payouts in 24 hours", published_at: "2026-10-20T10:00:00Z",
-      delivery: { campaign_id: "c1", channels: { push_failed: 3, push_accepted: 17, push_retrying: 0 } } },
-    { id: "a0", title: "Older", published_at: "2026-10-01T10:00:00Z",
-      delivery: { campaign_id: "c0", channels: { push_failed: 1, push_accepted: 9 } } },
-    { id: "a2", title: "All fine", published_at: "2026-10-22T10:00:00Z",
-      delivery: { campaign_id: "c2", channels: { push_failed: 0, push_accepted: 20 } } },
-  ];
-  it("names the latest failure, counts the older ones, and links to Announcements", () => {
-    const items = needsYouToday({ announcements: { status: "ready", data: rows } });
-    const item = items.find((i) => i.id === "announcement-push-failed");
+// [TEST-MOD #4931] announcements are pushes now, so the Dashboard reads the Push page's own list.
+describe("#4130 INT-3 Needs you today: pushes that need a look", () => {
+  const missed = { kind: "push", id: "p1", title: "Payouts in 24 hours", problem: "push_failed", detail: {}, at: "2026-10-20T10:00:00Z", campaign_id: "c1" };
+  const failed = { kind: "push", id: "p0", title: "Older", problem: "failed", detail: "boom", at: "2026-10-01T10:00:00Z", campaign_id: null };
+  const ready = (attention) => ({ pushes: { status: "ready", data: { attention } } });
+  it("names the latest, counts the others, and opens Push on Sent where Retry is", () => {
+    const item = needsYouToday(ready([missed, failed])).find((i) => i.id === "push-attention");
     assert.ok(item);
-    assert.equal(item.title, "3 of 20 announcement pushes failed");
-    assert.match(item.detail, /"Payouts in 24 hours"/);
-    assert.match(item.detail, /1 older announcement has failed pushes too/);
-    // #4383: Announcements is its own Communications screen.
-    assert.equal(item.href, "#/announcements");
+    assert.equal(item.title, "“Payouts in 24 hours” missed some phones");
+    assert.match(item.detail, /1 more push needs a look too/);
+    assert.equal(item.href, "#/push?tab=sent");
     assert.equal(item.tone, "bad");
   });
+  it("one that never went out opens Push itself", () => {
+    assert.equal(needsYouToday(ready([failed]))[0].href, "#/push");
+  });
   it("a failed read is its own item with Retry; nothing to report is no item", () => {
-    const failedItems = needsYouToday({ announcements: { status: "error", error: new Error("x") } });
-    assert.equal(failedItems[0].id, "announcements-failed");
-    assert.equal(failedItems[0].retry, "announcements");
-    assert.equal(needsYouToday({ announcements: { status: "ready", data: [rows[2]] } }).length, 0);
+    const failedItems = needsYouToday({ pushes: { status: "error", error: new Error("x") } });
+    assert.equal(failedItems[0].id, "pushes-failed");
+    assert.equal(failedItems[0].retry, "pushes");
+    assert.equal(needsYouToday(ready([])).length, 0);
+    assert.equal(needsYouToday({ pushes: { status: "ready", data: null } }).length, 0, "not an admin: nothing was read");
     assert.equal(needsYouToday({}).length, 0);
   });
-  it("the Dashboard reads it for admins only, through Wave 6's service", () => {
+  it("the Dashboard reads it for admins only", () => {
     const page = stripComments(read("pages/OverviewPage.jsx"));
     assert.match(page, /const isAdmin = Array\.isArray\(access\?\.areas\) && access\.areas\.includes\(AREA\.ADMIN_CONSOLE\);/);
-    assert.match(page, /isAdmin \? listAnnouncementDeliveries\(\) : Promise\.resolve\(null\)/);
-    assert.match(page, /announcements: isAdmin \? pushes : undefined/);
-    assert.match(page, /announcements: pushes\.retry/);
-    assert.match(stripComments(read("lib/dashboardToday.js")), /announcementsWithFailedPushes\(announcements\.data\)/);
+    assert.match(page, /isAdmin \? getPushHome\(\) : Promise\.resolve\(null\)/);
+    assert.match(page, /pushes: isAdmin \? pushes : undefined/);
+    assert.match(page, /pushes: pushes\.retry/);
   });
 });
 

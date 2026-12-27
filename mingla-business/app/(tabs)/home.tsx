@@ -35,6 +35,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -47,6 +48,7 @@ import { Toast } from "../../src/components/ui/Toast";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { TopBar } from "../../src/components/ui/TopBar";
 import { LazyPushOffBanner } from "../../src/components/notifications/LazyPushOffBanner";
+import { LARGE_TEXT } from "../../src/components/ui/balancedText";
 // RecentRow is Home's rendering boundary for Recent covers and owns the shared
 // video-capable EventCoverMedia presentation; Home must not reimplement it.
 import { RECENT_TILE_HEIGHT } from "../../src/constants/desktopLayout";
@@ -249,6 +251,8 @@ export default function HomeTab(): React.ReactElement {
   const router = useRouter();
   const params = useLocalSearchParams<{ recent?: string; toast?: string }>();
   const { isWideDesktop } = useResponsiveLayout();
+  const bannerScrolls = useWindowDimensions().fontScale >= LARGE_TEXT && !isWideDesktop;
+  const pushOffBanner = <LazyPushOffBanner testID="home-push-off-banner" />;
   // #4969: Recent uses the Hub's column rule (min 320 px per tile, max 4), not a fixed 25%.
   const recentGrid = useHubGridColumns();
   const { user } = useAuth();
@@ -1015,8 +1019,9 @@ export default function HomeTab(): React.ReactElement {
       </View>
 
       {/* #4931 §5.7 — "Notifications are off" with its fix (hidden on web,
-          when push works, and for 7 days after Not now). */}
-      {currentBrand !== null ? <LazyPushOffBanner testID="home-push-off-banner" /> : null}
+          when push works, and for 7 days after Not now). At large text it can
+          be taller than the screen, so there it scrolls with the page. */}
+      {currentBrand !== null && !bannerScrolls ? pushOffBanner : null}
 
       {/* #4304 — "Ask Ari to do something…" sits under the top bar, outside
           the scroll containers (it is a text field; ORCH-0892 / #1841). */}
@@ -1174,6 +1179,7 @@ export default function HomeTab(): React.ReactElement {
           )}
           ListHeaderComponent={
             <>
+              {bannerScrolls ? pushOffBanner : null}
               <View style={styles.todoWrap}>
                 <BusinessTodoToggle
                   todos={todos}

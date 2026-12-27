@@ -31,6 +31,7 @@ import {
   requireUserId,
   serviceRoleClient,
 } from "../_shared/stripeEdgeAuth.ts";
+import { say } from "../_shared/push/words.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -136,8 +137,7 @@ serve(async (req) => {
     userId,
     brandId: null,
     type: "stripe.partner_detach_completed",
-    title: "Stripe disconnected",
-    body: "Your partner Stripe account is no longer linked. Reconnect anytime from Partner Earnings.",
+    ...say("stripe.partner_detach_completed", "all", {}),
     relatedId: stripeAccountId,
     relatedType: "partner_stripe_connect_account",
     idempotencyKey: `stripe.partner_detach_completed:${stripeAccountId}:${userId}`,

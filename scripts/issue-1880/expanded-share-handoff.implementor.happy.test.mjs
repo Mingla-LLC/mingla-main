@@ -47,7 +47,7 @@ test('H1 native modal acknowledgements are real RN Modal callbacks and default-o
   const modal = read(FILES.modal);
   assert.match(base, /onNativeShow\?: \(\) => void/);
   assert.match(base, /onNativeDismiss\?: \(\) => void/);
-  const nativeModal = base.slice(base.indexOf('<RNModal', base.indexOf('if (wrapInRNModal)')), base.indexOf('>', base.indexOf('<RNModal', base.indexOf('if (wrapInRNModal)'))) + 1);
+  const nativeModal = base.slice(base.indexOf('<RNModal', base.indexOf('if (wrapInRNModal)'))).match(/^<RNModal[\s\S]*?[^=]>/)[0]; // the tag's own end, not the > of an arrow
   assert.match(nativeModal, /onShow=\{onNativeShow\}/);
   assert.match(nativeModal, /onDismiss=\{onNativeDismiss\}/);
   assert.doesNotMatch(base, /onNative(?:Show|Dismiss)\s*=\s*\(\)\s*=>\s*setTimeout/);

@@ -5,6 +5,8 @@
 // rsvp_guest_notices, filled by the claim sweep and the anonymous-RSVP
 // attach), so the words, type and idempotency key are the same.
 
+import { type SaidWords, say } from "./push/words.ts";
+
 /** One in-app notice the submit asks for (submit_event_rsvp guestNotices). */
 export interface GuestNotice {
   kind?: unknown;
@@ -33,6 +35,7 @@ export function guestNoticeDispatch(notice: GuestNotice): {
   type: string;
   title: string;
   body: string;
+  words: SaidWords;
   data: { eventId: string };
   relatedId: string;
   relatedType: "event";
@@ -44,7 +47,7 @@ export function guestNoticeDispatch(notice: GuestNotice): {
   const eventId = noticeText(notice.eventId);
   if (userId === null || guestId === null || eventId === null) return null;
   const title = noticeText(notice.eventTitle);
-  const forEvent = title !== null ? ` for ${title}` : "";
+  const forEvent = title !== null ? `for ${title}` : "";
   const common = {
     userId,
     data: { eventId },
@@ -60,8 +63,7 @@ export function guestNoticeDispatch(notice: GuestNotice): {
     return {
       ...common,
       type: "rsvp_guest_released",
-      title: "Your guest's spot is free",
-      body: `${who} RSVPed${forEvent} on their own, so they don't need your spot.`,
+      ...say("rsvp_guest_released", "own", { name: who, "for event": forEvent }),
       idempotencyKey: `rsvp_guest_own_rsvp:${guestId}`,
     };
   }
@@ -70,8 +72,7 @@ export function guestNoticeDispatch(notice: GuestNotice): {
     return {
       ...common,
       type: "rsvp_guest_pass_removed",
-      title: "Your guest pass was cancelled",
-      body: `${inviter} is no longer bringing you${forEvent}, so your guest pass was cancelled. You can still RSVP yourself.`,
+      ...say("rsvp_guest_pass_removed", "all", { name: inviter, "for event": forEvent }),
       idempotencyKey: `rsvp_guest_pass_removed:${guestId}`,
     };
   }

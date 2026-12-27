@@ -53,7 +53,7 @@ export function brandGroupUnreadForBrand(
  * Another brand's alerts are not counted.
  */
 export function brandScopedUnreadCount(
-  notifications: ReadonlyArray<{ brand_id: string | null; read_at: string | null }>,
+  notifications: ReadonlyArray<ScopedNotification & { read_at: string | null }>,
   brandId: string | null,
 ): number {
   return notifications.filter((n) => n.read_at === null && notificationInBrandScope(n, brandId)).length;
@@ -62,10 +62,34 @@ export function brandScopedUnreadCount(
 /**
  * #4677 D — the ONE brand-scope rule for alerts, shared by the bell and the
  * notifications list: the selected brand's alerts plus Mingla-wide ones
- * (brand_id null), which show on every brand.
+ * (brand_id null), which show on every brand. #4931: so do the ones sent to the
+ * person, below. Every other row of a brand they are not on stays out.
  */
-export function notificationInBrandScope(n: { brand_id: string | null }, brandId: string | null): boolean {
-  return n.brand_id === null || n.brand_id === brandId;
+export function notificationInBrandScope(n: ScopedNotification, brandId: string | null): boolean {
+  return n.brand_id === null || n.brand_id === brandId || sentToThePerson(n);
+}
+
+interface ScopedNotification {
+  brand_id: string | null;
+  type?: string;
+  data?: Record<string, unknown> | null;
+}
+
+/**
+ * I-4931-SENT-TO-THE-PERSON (#4931): The one list of Host kinds whose row names a brand the person may not be on: invited, taken off, on the door only, a partner, Mingla support. A new Host kind is decided in issue_4931_sent_to_the_person.
+ */
+export const PERSON_KINDS: readonly string[] = [
+  "business.brand_invite_pending",
+  "business.role_removed",
+  "business.door_duty",
+  "business.partner_first_split",
+  "business.partner_transfer_completed",
+  "business.support_new_ticket",
+];
+
+/** Support also tells a whole brand's team about a request, under the same kind: that row is the brand's. */
+export function sentToThePerson(n: Pick<ScopedNotification, "type" | "data">): boolean {
+  return PERSON_KINDS.includes(n.type ?? "") && n.data?.audience !== "brand";
 }
 
 /** "now", "5m", "2h", "1d", "3w" — how long the guest has been waiting. */

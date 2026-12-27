@@ -1,40 +1,45 @@
 {
   "header": {
     "title": "Notifications",
-    "unread": "{{count}} unread",
     "markAllRead": "Mark all as read",
-    "clearAll": "Clear all",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "more": "More"
   },
   "timeAgo": {
-    "justNow": "Just now"
+    "justNow": "Just now",
+    "m": "{{n}}m",
+    "h": "{{n}}h",
+    "d": "{{n}}d",
+    "w": "{{n}}w"
   },
   "dateGroups": {
+    "needsYou": "Needs you",
     "today": "Today",
     "yesterday": "Yesterday",
-    "thisWeek": "This Week",
+    "thisWeek": "This week",
     "earlier": "Earlier"
   },
   "actions": {
     "accept": "Accept",
     "decline": "Decline",
     "join": "Join",
-    "upgrade": "Upgrade",
-    "review": "Review",
-    "actionFailed": "Action failed. Tap to retry."
+    "failed": "That didn’t go through.",
+    "undo": "Undo",
+    "remove": "Remove",
+    "clearRead": "Clear read",
+    "settings": "Notification settings",
+    "fold": "Fold",
+    "unread": "Unread"
   },
   "emptyState": {
-    "title": "You're all caught up",
-    "subtitle": "New activity will show up here."
+    "title": "You’re all caught up",
+    "subtitle": "Tickets, plans and messages will land here."
   },
   "errorState": {
-    "title": "Something went wrong",
-    "subtitle": "Couldn't load notifications.",
-    "tryAgain": "Try Again"
+    "title": "Couldn’t load your notifications",
+    "tryAgain": "Try again"
   },
   "offline": {
-    "banner": "You're offline — showing cached notifications"
+    "banner": "You’re offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "That plan isn't on your calendar anymore",
     "visit_gone": "That visit isn't on your calendar anymore",
     "visit_reviewed": "You've already told us about that visit"
+  },
+  "removed": {
+    "one": "Removed",
+    "nothing": "Nothing read to clear",
+    "failed": "Couldn’t remove that. Try again.",
+    "count_one": "{{count}} cleared",
+    "count_other": "{{count}} cleared"
+  },
+  "news": {
+    "title": "From Mingla",
+    "line": "Tips and news to read later",
+    "updates_one": "{{count}} update",
+    "updates_other": "{{count}} updates"
+  },
+  "settled": {
+    "friend": "You and {{name}} are connected",
+    "pair": "You and {{name}} are paired",
+    "plan": "You joined {{name}}",
+    "declined": "Request declined"
+  },
+  "buttons": {
+    "viewTicket": "View ticket",
+    "viewOrder": "View order",
+    "viewPass": "View pass",
+    "viewBooking": "View booking",
+    "viewSpot": "View your spot",
+    "viewMembership": "View membership",
+    "viewEvent": "View event",
+    "viewExperience": "View experience",
+    "viewTrip": "View trip",
+    "viewProfile": "View profile",
+    "seeRequests": "See requests",
+    "openChat": "Open chat",
+    "openPlan": "Open plan",
+    "openCalendar": "Open calendar",
+    "openGig": "Open gig",
+    "viewEarnings": "View earnings",
+    "openReply": "Open reply",
+    "openDiscover": "Open Discover",
+    "openLikes": "Open Likes",
+    "viewHost": "View host",
+    "payoutDetails": "Payout details",
+    "openCreators": "Open Creators",
+    "openLocals": "Open Locals",
+    "fillForm": "Fill it in",
+    "viewPurchases": "View purchases",
+    "getHelp": "Get help",
+    "viewPlace": "View place",
+    "seeMore": "See more",
+    "upgrade": "Upgrade",
+    "review": "Review"
   }
 }

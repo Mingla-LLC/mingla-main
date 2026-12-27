@@ -469,6 +469,17 @@ test("#4114 A-2b D16 by phone: a Mingla user found by number, at the limit, stil
   });
 });
 
+test("#4931 R5-3 asking a friend to pair: the alert carries the asker's name, so the answer can say who", async () => {
+  await withHarness({ ng: true, us: true, fixtures: fx({ allowed: true, friends: true }) }, async () => {
+    const res = await pairRequest.handler(pairReq({ friendUserId: TARGET_ID }));
+    assertEquals(res.status, 200);
+    const alerts = captures.filter((c) => c.url.endsWith("/functions/v1/notify-dispatch")).map((c) => JSON.parse(c.body));
+    assertEquals(alerts.map((a) => a.type), ["pair_request_received"]);
+    assertEquals(alerts[0].data.senderName, "Ada");
+    assertStringIncludes(alerts[0].title, alerts[0].data.senderName);
+  });
+});
+
 test("#4114 A-3 at the limit, pairing with an existing friend is still refused", async () => {
   await withHarness({ ng: true, us: true, fixtures: fx({ allowed: false, friends: true }) }, async () => {
     const res = await pairRequest.handler(pairReq({ friendUserId: TARGET_ID }));
@@ -574,6 +585,7 @@ for (const body of [{ friendUserId: TARGET_ID }, { phoneE164: "+12015550199" }])
         assertEquals(writesTo(table).length, 0, table);
       }
       assertEquals(providerCalls().length, 0);
+      assertEquals(captures.filter((c) => c.url.includes("notify-dispatch")).length, 0, "#4931 and tells nobody");
     });
   });
 }

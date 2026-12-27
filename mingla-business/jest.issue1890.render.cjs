@@ -66,6 +66,9 @@ module.exports = {
     // the first-run greeting, chips and top bar by stage. Same harness, so it
     // rides this already-wired config rather than adding a new one.
     "**/__tests__/issue_4304_first_run_ari.implementor.test.ts",
+    // #4931 — the same mount, laid out: Ari's message box stays above Android's
+    // button bar and the keyboard at the largest text.
+    "**/__tests__/issue_4931_ari_box_above_bar.implementor.test.tsx",
   ],
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|@react-native-community|@testing-library|test-renderer|react-clone-referenced-element|@react-native-async-storage|expo|@expo|react-native-safe-area-context|@gorhom)",

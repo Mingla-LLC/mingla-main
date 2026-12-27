@@ -75,7 +75,9 @@ Deno.test("notify drain requires the exact service-role bearer before every priv
       processed: 0,
       failed: 0,
     });
-    assertEquals(calls.length, 4);
+    // #4931: the dispute tickets run after the queue's own claims.
+    assertEquals(calls.length, 5);
+    assertStringIncludes(calls[4], "/rest/v1/rpc/dispute_ticket_sweep_v1");
     assertStringIncludes(calls[0], "/rest/v1/rpc/claim_notification_outbox");
     assertStringIncludes(
       calls[1],

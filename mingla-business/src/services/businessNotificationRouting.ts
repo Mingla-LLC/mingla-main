@@ -7,8 +7,8 @@
  * per-type NAV_TARGETS resolver) so every one of the 11 v1 types — plus the
  * existing `stripe.*` compliance types — lands on a real business screen.
  *
- * On tap: mark the `notifications` row read + `push_clicked` (fire-and-forget
- * UPDATE), Mixpanel-track, then navigate.
+ * On tap: mark the `notifications` row read and its push tapped (fire-and-forget),
+ * Mixpanel-track, then navigate.
  *
  * Pure (`resolveBusinessNavTarget`) so the routing map is unit-testable
  * without a router/store; the impure `processBusinessNotification` wires the
@@ -49,11 +49,14 @@ import { useCurrentBrandStore } from "../store/currentBrandStore";
 import { routeForEventRow, type EventTypeForRouting } from "../utils/routeForEventRow";
 import {
   HELP_AND_SUPPORT_ROUTE,
-  helpSupportAnnouncementRoute,
+  NOTIFICATIONS_NEWS_ROUTE,
+  NOTIFICATIONS_ROUTE,
+  notificationsUpdateRoute,
 } from "../constants/supportHostFacing";
 
-/** #4420 — an announcement link whose id is not a real one: the list. */
-const HELP_SUPPORT_ANNOUNCEMENTS_ROUTE = `${HELP_AND_SUPPORT_ROUTE}?tab=announcements`;
+/** An announcement by its id; one whose id is not a real one opens "From Mingla". */
+const announcementTarget = (id: unknown): string =>
+  UUID_RE.test(String(id)) ? notificationsUpdateRoute(String(id)) : NOTIFICATIONS_NEWS_ROUTE;
 
 export interface BusinessPushData {
   type?: string;
@@ -258,18 +261,13 @@ export function parseBusinessDeepLink(
       const conversationId = rest[0];
       return conversationId ? `/messages/${conversationId}` : "/messages";
     }
-    // #4420 — Community left the Host app. Its old links open Help & Support:
-    // an announcement opens in place; roadmap, idea and question links land
-    // on the screen's default (unread news first, then Support).
-    case "community": {
-      const sub = rest[0];
-      if (sub === "announcement" && rest[1]) {
-        return UUID_RE.test(rest[1])
-          ? helpSupportAnnouncementRoute(rest[1])
-          : HELP_SUPPORT_ANNOUNCEMENTS_ROUTE;
-      }
-      return HELP_AND_SUPPORT_ROUTE;
-    }
+    // #4420/#4931 — Community left the Host app. An announcement opens in the
+    // notifications list; roadmap, idea and question links open the list.
+    // On its own it is "Help & Support", a place Admin can send a push to.
+    case "community":
+      return rest[0] === "announcement"
+        ? announcementTarget(rest[1])
+        : rest[0] ? NOTIFICATIONS_ROUTE : HELP_AND_SUPPORT_ROUTE;
     // Issue #1791 (#1767 Phase 3, SPEC #1788 P-54): the venue head. BEFORE this
     // case existed, `mingla-business://venue/{id}/orders` returned null and fell
     // through to the ACCOUNT TAB — so an order-arrived push would have dumped a
@@ -335,6 +333,8 @@ export function resolveBusinessNavTarget(
     if (parsed) {
       // #4734: a staff-audience support push opens the thread in staff view.
       const support = /^\/support\/([^/?#]+)(?:[?#].*)?$/.exec(parsed);
+      // #4931: the retired Community's own notices never meant Help & Support.
+      if (parsed === HELP_AND_SUPPORT_ROUTE && type.startsWith("business.community_")) return NOTIFICATIONS_ROUTE;
       return support ? supportThreadTarget(support[1], type) : parsed;
     }
   }
@@ -465,17 +465,14 @@ export function resolveBusinessNavTarget(
         : ACCOUNT_FALLBACK;
     }
 
-    case "business.community_announcement": {
-      const announcementId = (data.announcementId ?? data.announcement_id) as
-        string | undefined;
-      return announcementId && UUID_RE.test(announcementId)
-        ? helpSupportAnnouncementRoute(announcementId)
-        : HELP_SUPPORT_ANNOUNCEMENTS_ROUTE;
-    }
+    case "business.community_announcement":
+      return announcementTarget(data.announcementId ?? data.announcement_id);
 
-    // #4420 — the roadmap left the Host app; the screen's default instead.
+    // #4420/#4931 — the roadmap, ideas and questions left the Host app: the list.
     case "business.community_roadmap_updated":
-      return HELP_AND_SUPPORT_ROUTE;
+    case "business.community_new_reply":
+    case "business.community_answer":
+      return NOTIFICATIONS_ROUTE;
 
     // META-ORCH-1104: support reply / new-ticket → the support thread. The
     // ticket id rides data.ticketId (notify-support payload) or relatedId.
@@ -540,33 +537,14 @@ export function resolveBusinessNavTarget(
   }
 }
 
-/**
- * Mark a notification row read + push_clicked (fire-and-forget). Targets by
- * `id` only (I-PROPOSED-W exempts modifying ops).
- */
+/** Mark a notification row read and its push tapped (fire-and-forget), through the inbox functions (#4931). */
 function markRowClicked(notificationId: string): void {
-  const nowIso = new Date().toISOString();
-  // I-PROPOSED-I: chain `.select("id")` so the update returns affected rows and
-  // we verify exactly one was touched (a 0-row result means RLS blocked it or
-  // the id was stale — surfaced, never silently swallowed).
-  void supabase
-    .from("notifications")
-    .update({ read_at: nowIso, push_clicked: true, push_clicked_at: nowIso })
-    .eq("id", notificationId)
-    .select("id")
-    .then(({ data, error }) => {
-      if (error) {
-        console.warn(
-          "[businessNotificationRouting] markRowClicked failed:",
-          error.message,
-        );
-      } else if (!data || data.length === 0) {
-        console.warn(
-          "[businessNotificationRouting] markRowClicked: no row updated for",
-          notificationId,
-        );
-      }
-    });
+  void supabase.rpc("inbox_read_v1", { p_app: "host", p_ids: [notificationId], p_brand: null }).then(({ error }) => {
+    if (error) console.warn("[businessNotificationRouting] mark read failed:", error.message);
+  });
+  void supabase.rpc("inbox_push_tapped_v1", { p_id: notificationId }).then(({ error }) => {
+    if (error) console.warn("[businessNotificationRouting] recording the tap failed:", error.message);
+  });
 }
 
 type ExpoRouter = ReturnType<typeof useRouter>;

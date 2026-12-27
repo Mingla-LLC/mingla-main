@@ -75,6 +75,8 @@ export function resolveOneSignalApp(
 
 export interface PushPayload {
   targetUserId: string; // Supabase UUID — maps to OneSignal external_id
+  // I-4931-PUSH-HAS-ITS-ROW (#4931): A push cannot be sent without the id of its saved notification (saveInboxRow in push/inboxRow.ts); a sender without one does not compile, and sendPush refuses it.
+  rowId: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
@@ -105,6 +107,8 @@ export interface PushPayload {
   beforeProviderIo?: () => Promise<void>;
   // #4931: arrives without sound (a chat at night). Only our own sender can do this.
   silent?: boolean;
+  // #4931: the team chose Sound or Quiet for this alert. Left out, its kind decides.
+  loud?: boolean;
   // #4931: our own sender only. A chat that already made a sound in the last 5 minutes updates
   // quietly, unless this message is meant for this person (a tag or a reply to them).
   alwaysSound?: boolean;
@@ -244,24 +248,23 @@ export function ownSenderMessage(
   const linked = linkedData(raw);
   const kind = linked.kind;
   // recipientId lets the app ignore an old notification left on a phone someone else now uses.
-  const data = { ...linked.data, recipientId: payload.targetUserId };
+  const data = { ...linked.data, notificationId: payload.rowId, recipientId: payload.targetUserId };
   const row = pushKind(kind);
+  const loud = payload.loud ?? row.loud === "pop";
   const picture = row.picture?.(data) ?? null;
   const key = (offering ? undefined : (payload as PushPayload).dedupeKey) ??
     payload.oneSignalIdempotencyKey ??
-    (typeof raw.notificationId === "string" ? raw.notificationId : null) ??
-    crypto.randomUUID();
+    payload.rowId;
   return {
     title: payload.title,
     body: payload.body,
     data,
     kind,
     purpose: row.purpose,
-    urgent: row.loud === "pop",
+    urgent: loud,
     channel: row.channel,
     dedupe_key: offering ? `offering:${key}` : key,
-    silent: (!offering && (payload as PushPayload).silent === true) ||
-      row.loud === "quiet",
+    silent: (!offering && (payload as PushPayload).silent === true) || !loud,
     picture,
     wide_picture: picture?.of === "event",
     group: payload.threadId ?? row.group?.(data) ?? null,
@@ -329,6 +332,12 @@ export async function sendPush(
     safeCode: "provider_outcome_unknown",
     retryable: false,
   });
+
+  // The type asks for the row too, but the deploy does not check types.
+  if (typeof payload.rowId !== "string" || payload.rowId.trim() === "") {
+    console.error("[push-utils] refused: a push without its saved notification", { app: appType, type: payload.data?.type });
+    return offering ? failed("push_row_missing", false) : rejectGeneric("push_row_missing");
+  }
 
   // #4931: one sender per person per app. While our own sender is switched off (or its migration is
   // not applied) the route is always "provider" and everything below runs as it always has.
@@ -409,7 +418,7 @@ export async function sendPush(
     },
     headings: { en: payload.title },
     contents: { en: payload.body },
-    data: phoneData,
+    data: { ...phoneData, notificationId: payload.rowId },
     ...(payload.launchUrl && { url: payload.launchUrl }),
     ...(payload.oneSignalIdempotencyKey && {
       idempotency_key: payload.oneSignalIdempotencyKey,
@@ -589,11 +598,11 @@ export async function sendPush(
 }
 
 /**
- * Sends a push to multiple users. Fires in parallel, never throws.
- * Returns an array of booleans (one per user) indicating success/failure.
+ * Sends a push to several people, each with their own saved row. Fires in parallel, never throws.
+ * Returns an array of booleans (one per person) indicating success/failure.
  */
 export async function sendPushToMany(
-  userIds: string[],
+  recipients: ReadonlyArray<{ userId: string; rowId: string }>,
   title: string,
   body: string,
   data?: Record<string, unknown>,
@@ -603,9 +612,10 @@ export async function sendPushToMany(
   app?: OneSignalAppType,
 ): Promise<boolean[]> {
   return Promise.all(
-    userIds.map((userId) =>
+    recipients.map(({ userId, rowId }) =>
       sendPush({
         targetUserId: userId,
+        rowId,
         title,
         body,
         data,
