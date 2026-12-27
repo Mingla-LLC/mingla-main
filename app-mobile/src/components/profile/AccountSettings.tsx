@@ -80,7 +80,7 @@ const LANGUAGE_SNAP: string[] = ["70%"];
 const BIRTHDAY_SNAP: string[] = ["60%"];
 
 // --- Accordion section IDs ---
-type SectionId = "basics" | "privacy" | "notifications" | "quietHours" | "appInfo";
+type SectionId = "basics" | "privacy" | "notifications" | "appInfo";
 
 // Smooth spring-like animation config for accordions
 const ACCORDION_ANIM = {
@@ -97,9 +97,39 @@ interface AccountSettingsProps {
   onClose: () => void;
   notificationsEnabled?: boolean;
   onNotificationsToggle?: (enabled: boolean) => void;
+  /** The part that is open when the sheet opens. */
+  initialSection?: SectionId;
 }
 
-export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle }: AccountSettingsProps) {
+/** #4931 — push switches backed by a notification_preferences column. */
+const FLAT_PUSH_SWITCHES = [
+  { column: 'messages', label: 'settings:notifications.messages', hint: 'settings:notifications.messages_hint' },
+  { column: 'friend_requests', label: 'settings:notifications.friends_pairing', hint: 'settings:notifications.friends_pairing_hint' },
+  { column: 'collaboration_invites', label: 'settings:notifications.sessions', hint: 'settings:notifications.sessions_hint' },
+  { column: 'reminders', label: 'settings:notifications.prefs.cat.reminders', hint: 'settings:notifications.prefs.cat.reminders_hint' },
+  { column: 'marketing', label: 'settings:notifications.tips_reengagement', hint: 'settings:notifications.tips_hint' },
+] as const;
+
+/**
+ * #4931 — the matrix rows that only wrote a preference no sender reads are
+ * replaced by the switches above; the tips row keeps its email and text chips.
+ */
+const REPLACED_BY_FLAT_SWITCH = new Set(['messages', 'friend_requests', 'collaboration_invites', 'reminders']);
+
+function visiblePrefSections<S extends { rows: MatrixCategoryRow[] }>(sections: readonly S[]): S[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      rows: section.rows
+        .filter((row) => !REPLACED_BY_FLAT_SWITCH.has(row.key))
+        .map((row) => row.key === 'marketing'
+          ? { ...row, channels: row.channels.filter((cell) => cell.channel !== 'push') }
+          : row),
+    }))
+    .filter((section) => section.rows.length > 0);
+}
+
+export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle, initialSection = "basics" }: AccountSettingsProps) {
   const router = useRouter();
   const { t } = useTranslation(['settings', 'common']);
   const VISIBILITY_LABELS: Record<string, string> = {
@@ -187,9 +217,9 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   // Reset accordion state when sheet opens
   useEffect(() => {
     if (visible) {
-      setExpandedSections(new Set(["basics"]));
+      setExpandedSections(new Set([initialSection]));
     }
-  }, [visible]);
+  }, [visible, initialSection]);
 
   // ── Notification Preferences (V2) ──
   const [notifPrefs, setNotifPrefs] = useState<Partial<NotificationPreferences>>({
@@ -199,9 +229,9 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     messages: true,
     collaboration_invites: true,
     marketing: true,
+    reminders: true,
     friends_going: true,
   });
-  const [dmBypassQuietHours, setDmBypassQuietHours] = useState(false);
   const [isLoadingNotifPrefs, setIsLoadingNotifPrefs] = useState(false);
 
   // META-ORCH-1161 Sub-A — per-category × per-channel matrix (granular layer
@@ -355,10 +385,10 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
             messages: data.messages ?? true,
             collaboration_invites: data.collaboration_invites ?? true,
             marketing: data.marketing ?? true,
+            reminders: (data as { reminders?: boolean | null }).reminders ?? true,
             // #4508 2.3 — absent on a server without the column: on (the default).
             friends_going: (data as { friends_going?: boolean | null }).friends_going ?? true,
           });
-          setDmBypassQuietHours((data as any).dm_bypass_quiet_hours ?? false);
         }
       })
       .then(() => setIsLoadingNotifPrefs(false), () => setIsLoadingNotifPrefs(false));
@@ -380,23 +410,6 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     if (error) {
       setNotifPrefs(prev);
       Alert.alert(t('common:error'), t('settings:notifications.error_update'));
-    }
-  };
-
-  const updateDmBypass = async (value: boolean) => {
-    if (!user?.id) return;
-    const prev = dmBypassQuietHours;
-    setDmBypassQuietHours(value);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const { error } = await supabase
-      .from('notification_preferences')
-      .upsert(
-        { user_id: user.id, dm_bypass_quiet_hours: value, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' }
-      );
-    if (error) {
-      setDmBypassQuietHours(prev);
-      Alert.alert(t('common:error'), t('settings:quiet_hours.error_update'));
     }
   };
 
@@ -898,6 +911,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       <ActivityIndicator size="small" color="#eb7825" />
                     ) : (
                       <Toggle
+                        label={FRIENDS_REACH_LABEL}
                         value={friendsReachOn}
                         onToggle={handleToggleFriendsReach}
                         disabled={!friendsReachOn && !friendsReach.controlsLive}
@@ -919,7 +933,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       : t('settings:privacy.show_activity_off')}
                   </Text>
                 </View>
-                <Toggle value={showActivity} onToggle={handleToggleShowActivity} />
+                <Toggle label={t('settings:privacy.show_activity')} value={showActivity} onToggle={handleToggleShowActivity} />
               </View>
 
               <View style={styles.rowDivider} />
@@ -931,7 +945,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowLabel}>{t('settings:privacy.analytics')}</Text>
                   <Text style={styles.rowHint}>{t('settings:privacy.analytics_hint')}</Text>
                 </View>
-                <Toggle value={!analyticsOptOut} onToggle={handleToggleAnalytics} />
+                <Toggle label={t('settings:privacy.analytics')} value={!analyticsOptOut} onToggle={handleToggleAnalytics} />
               </View>
 
               <View style={styles.rowDivider} />
@@ -943,6 +957,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:privacy.notifications_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:privacy.notifications')}
                   value={notificationsEnabled}
                   onToggle={() => onNotificationsToggle?.(!notificationsEnabled)}
                 />
@@ -963,10 +978,27 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:notifications.push_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:notifications.push_notifications')}
                   value={notifPrefs.push_enabled ?? true}
                   onToggle={() => updateNotifPref('push_enabled', !notifPrefs.push_enabled)}
                 />
               </View>
+
+              {/* #4931 — the kinds whose switch the server reads from
+                  notification_preferences. */}
+              {FLAT_PUSH_SWITCHES.map(({ column, label, hint }) => (
+                <View key={column} style={[styles.row, styles.rowMultiline]} testID={`issue-4931-switch-${column}`}>
+                  <View style={styles.rowLabelWrap}>
+                    <Text style={styles.rowLabel}>{t(label)}</Text>
+                    <Text style={styles.rowHint}>{t(hint)}</Text>
+                  </View>
+                  <Toggle
+                    label={t(label)}
+                    value={notifPrefs[column] ?? true}
+                    onToggle={() => updateNotifPref(column, !(notifPrefs[column] ?? true))}
+                  />
+                </View>
+              ))}
 
               {/* #4508 2.3 — "{Name} is going to {event}" pushes from close friends. */}
               <View style={[styles.row, styles.rowMultiline]} testID="issue-4508-friends-going-row">
@@ -975,6 +1007,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   <Text style={styles.rowHint}>{t('settings:notifications.friends_going_hint')}</Text>
                 </View>
                 <Toggle
+                  label={t('settings:notifications.friends_going')}
                   value={notifPrefs.friends_going ?? true}
                   onToggle={() => updateNotifPref('friends_going', !(notifPrefs.friends_going ?? true))}
                 />
@@ -1005,7 +1038,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   ))}
                 </View>
               ) : (
-                prefSections.map((sec) => (
+                visiblePrefSections(prefSections).map((sec) => (
                   <View key={sec.section}>
                     <View style={styles.prefSectionHeader}>
                       <Text
@@ -1062,36 +1095,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
               ) : null}
             </AccordionCard>
 
-            {/* Section 4: Quiet Hours (accordion) */}
-            <AccordionCard
-              icon="moon"
-              title={t('settings:quiet_hours.title')}
-              expanded={expandedSections.has("quietHours")}
-              onToggle={() => toggleSection("quietHours")}
-            >
-              <View style={[styles.row, styles.rowMultiline]}>
-                <View style={styles.rowLabelWrap}>
-                  <Text style={styles.rowLabel}>{t('settings:quiet_hours.label')}</Text>
-                  <Text style={styles.rowHint}>{t('settings:quiet_hours.schedule')}</Text>
-                </View>
-                <Text style={styles.rowValueMuted}>{t('settings:quiet_hours.active')}</Text>
-              </View>
-
-              <View style={styles.rowDivider} />
-
-              <View style={[styles.row, styles.rowMultiline]}>
-                <View style={styles.rowLabelWrap}>
-                  <Text style={styles.rowLabel}>{t('settings:quiet_hours.messages_label')}</Text>
-                  <Text style={styles.rowHint}>{t('settings:quiet_hours.messages_hint')}</Text>
-                </View>
-                <Toggle
-                  value={dmBypassQuietHours}
-                  onToggle={() => updateDmBypass(!dmBypassQuietHours)}
-                />
-              </View>
-            </AccordionCard>
-
-            {/* Section 5: App Information (accordion) */}
+            {/* Section 4: App Information (accordion) */}
             <AccordionCard
               icon="information-circle"
               title={t('settings:app_info.title')}
@@ -1144,7 +1148,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
               </View>
             ) : null}
 
-            {/* Section 6: The Red Zone (NOT collapsible — always visible) */}
+            {/* Section 5: The Red Zone (NOT collapsible — always visible) */}
             <View style={[styles.card, styles.dangerCard]}>
               <View style={styles.cardHeaderStatic}>
                 <Icon name="trash" size={20} color="#ef4444" />

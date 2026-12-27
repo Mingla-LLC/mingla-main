@@ -79,6 +79,9 @@ interface ProfilePageProps {
     active?: boolean;
   };
   onFinishSetup?: () => void;
+  /** #4931 — open Account settings on its Notifications part (from the notifications list). */
+  openSettingsAtNotifications?: boolean;
+  onSettingsOpened?: () => void;
 }
 
 function ProfilePage({
@@ -94,6 +97,8 @@ function ProfilePage({
   onNotificationsToggle,
   userIdentity,
   onFinishSetup,
+  openSettingsAtNotifications = false,
+  onSettingsOpened,
 }: ProfilePageProps) {
   const router = useRouter();
   // ORCH-0679 Wave 2A: Dev-only render counter (I-TAB-PROPS-STABLE verification).
@@ -157,6 +162,13 @@ function ProfilePage({
   const [showBioSheet, setShowBioSheet] = useState(false);
   const [showInterestsSheet, setShowInterestsSheet] = useState(false);
   const [showAccountSettings, setShowAccountSettings] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<'basics' | 'notifications'>('basics');
+  useEffect(() => {
+    if (!openSettingsAtNotifications) return;
+    setSettingsSection('notifications');
+    setShowAccountSettings(true);
+    onSettingsOpened?.();
+  }, [openSettingsAtNotifications, onSettingsOpened]);
   const [showBillingSheet, setShowBillingSheet] = useState(false);
   // #4265: the Account and Billing sheets mount on first open, not with the tab.
   // Closed, they still mounted every visit — Billing's subscription, server-tier
@@ -720,7 +732,11 @@ function ProfilePage({
           user={user}
           onSignOut={onSignOut}
           visible={showAccountSettings}
-          onClose={() => setShowAccountSettings(false)}
+          onClose={() => {
+            setShowAccountSettings(false);
+            setSettingsSection('basics');
+          }}
+          initialSection={settingsSection}
           notificationsEnabled={notificationsEnabled}
           onNotificationsToggle={onNotificationsToggle}
         />

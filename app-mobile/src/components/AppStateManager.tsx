@@ -807,6 +807,17 @@ export function useAppState() {
       setShowShareModal(false);
       setShowOnboardingFlow(false);
 
+      // #4931 — a tap held while this person was signed in leaves with them.
+      if (user?.id) {
+        try {
+          const { heldTaps } =
+            require('../services/push/pushRuntime') as typeof import('../services/push/pushRuntime');
+          void heldTaps.clearOnSignOut(user.id);
+        } catch (error) {
+          console.warn('[push] held tap clear failed:', error);
+        }
+      }
+
       await performPrivateAuthCleanup({
         reason: 'AppStateManager.handleSignOut',
         previousUserId: user?.id,

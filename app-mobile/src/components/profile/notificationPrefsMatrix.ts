@@ -108,7 +108,17 @@ export const CONSUMER_SECTION_ORDER: readonly string[] = [
   'Reminders',
   'Marketing',
   'Social',
+  // #4931 — buyer pushes that have a server preference and had no switch.
+  'RSVP',
+  'Venue bookings',
+  'Messages',
 ] as const;
+
+/** #4931 — Host-side categories that sit in a section buyers also use. */
+const HOST_ONLY_CATEGORY_KEYS: readonly string[] = [
+  'source_refund_brand_state',
+  'venue_request_action_needed',
+];
 
 /**
  * Audience predicate — TRUE iff this category belongs in the CONSUMER app's
@@ -123,6 +133,7 @@ export const CONSUMER_SECTION_ORDER: readonly string[] = [
  * is the fix and its single chokepoint.
  */
 export function isConsumerCategory(cat: NotificationCategoryRow): boolean {
+  if (cat.key.startsWith('business.') || HOST_ONLY_CATEGORY_KEYS.includes(cat.key)) return false;
   return (CONSUMER_SECTION_ORDER as readonly string[]).includes(cat.section);
 }
 

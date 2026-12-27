@@ -15,7 +15,8 @@
  * invite". Stored v1 values have no kind and stay phone invites.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { supabase, trackedInvoke } from "./supabase";
+import { supabase } from "./supabase";
+import { tellAsker } from "./tellAsker";
 import { refreshChatListAfterConversationChange } from "./chatListRefresh";
 import {
   claimRpcForPendingInvite,
@@ -162,9 +163,7 @@ export async function claimPendingFriendInvite(): Promise<ClaimFriendInviteResul
       const { data: session } = await supabase.auth.getSession();
       const body = shareJoinedNotificationBody(session.session?.user.id, claim);
       if (body) {
-        trackedInvoke("send-friend-accepted-notification", { body }).catch((notifyErr: unknown) => {
-          console.warn("[pendingFriendInvite] share joined notification failed:", notifyErr);
-        });
+        void tellAsker("send-friend-accepted-notification", body);
       }
       return {
         status: "claimed",

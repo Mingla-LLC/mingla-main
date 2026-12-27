@@ -25,6 +25,8 @@ export interface NotificationPreferences {
   marketing: boolean;
   /** #4508 2.3 — "{Name} is going to {event}" pushes (default on). */
   friends_going?: boolean;
+  /** #4931 — calendar, visit and birthday reminders. */
+  reminders?: boolean;
   created_at?: string;
   updated_at?: string;
 }

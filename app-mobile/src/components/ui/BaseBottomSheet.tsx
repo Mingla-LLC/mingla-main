@@ -106,6 +106,7 @@ export { BottomSheetFlatList };
 
 import { glass } from '../../constants/designSystem';
 import { EnclosingWindowClosingContext, useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
+import { subscribeCloseOnTop } from '../../services/push/closeOnTop';
 
 // ── Snap/settle motion: STOCK gorhom default ────────────────────────────────
 // META-ORCH-0991 Wave A REWORK (operator decision 2026-05-29): the custom
@@ -311,6 +312,12 @@ interface BaseBottomSheetSheetProps extends BaseBottomSheetCommonProps {
    * touch-capturing footprint over the sheet). Painted AFTER `{sheet}` → above it.
    */
   overlay?: ReactNode;
+  /**
+   * #4931 — Android's Back, asked before the sheet closes. Return true when it was
+   * used for something on top (an open menu), and the sheet stays. Swipes, the
+   * backdrop and close buttons don't ask.
+   */
+  onBack?: () => boolean;
   /**
    * #4832 rework 7 (Seth's pick A) — the user's close (pan-down, backdrop,
    * Android back, and a caller's own close control through `instantCloseRef`)
@@ -668,6 +675,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     backdropPressBehavior = 'close',
     // ORCH-1315: additive viewport-fixed overlay slot (default undefined → nothing).
     overlay,
+    onBack,
   } = props;
 
   const effectiveBackdropOpacity = useEffectiveBackdropOpacity(theme, backdropOpacity);
@@ -747,11 +755,11 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   useEffect(() => {
     if (wrapInRNModal || !visible) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
+      if (!onBack?.()) onClose();
       return true;
     });
     return () => sub.remove();
-  }, [wrapInRNModal, visible, onClose]);
+  }, [wrapInRNModal, visible, onClose, onBack]);
 
   // #4456 safety net: a modal-wrapped, dynamically sized sheet whose body
   // gorhom cannot measure never reaches an open snap point, while its RN Modal
@@ -760,6 +768,11 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   const openedRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // #4931 — a notification tap closes what is on top, as a swipe-down would.
+  useEffect(() => {
+    if (!visibleProp) return undefined;
+    return subscribeCloseOnTop(() => onCloseRef.current());
+  }, [visibleProp]);
   useEffect(() => {
     if (!visible) {
       openedRef.current = false;
@@ -1316,7 +1329,9 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
             visible={visible}
             transparent
             animationType="none"
-            onRequestClose={onClose}
+            onRequestClose={() => {
+              if (!onBack?.()) onClose();
+            }}
             onShow={onNativeShow}
             onDismiss={onNativeDismiss}
             statusBarTranslucent

@@ -1,5 +1,6 @@
 import { supabase, trackedInvoke } from "./supabase";
 import { getSessionUser } from "./sessionUser";
+import { tellAsker } from "./tellAsker";
 import { extractFunctionError } from "../utils/edgeFunctionError";
 import { generateInitials } from "../utils/stringUtils";
 import { getDisplayName } from "../utils/getDisplayName";
@@ -443,11 +444,22 @@ export async function acceptPairRequest(
     if (error.message?.startsWith("pairing_limit_reached")) {
       throw new PairingLimitError(parsePairingLimitUserId(error.message));
     }
-    throw new Error(error.message);
+    // #4931: the code says whether trying again can work.
+    throw Object.assign(new Error(error.message), { code: error.code });
   }
 
   // The RPC returns a JSON result — parse if it's a string
   const result = typeof data === "string" ? JSON.parse(data) : data;
+
+  // #4931: every accept (friends sheet, bell, push) tells the asker here. The server refuses a
+  // second accept above, and nobody waits for the push.
+  void getCurrentUserId()
+    .then((accepterId) => tellAsker("send-pair-accepted-notification", {
+      accepterId,
+      senderId: result.paired_with_user_id,
+      requestId,
+    }))
+    .catch((failure) => console.warn("[pairingService] the asker was not told of the pair:", failure));
 
   return {
     pairingId: result.pairing_id,
