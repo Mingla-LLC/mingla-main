@@ -121,8 +121,12 @@ export const DOOR_CARD_TAX_REFUSAL =
  */
 export const DOOR_EVENT_CLOSED = "This event is cancelled, so it can't take door sales.";
 
-/** issue #4271 — every refusal says what happened; nothing was charged yet. */
-export const doorPayCodeCreateErrorCopy = (code: string): string => {
+/**
+ * The words for each refusal the server names when it won't make a pay code,
+ * or null when it named none (no connection, a server error). One list, so the
+ * door's sale sheet, Tap to Pay and "Show a new code" can't drift apart.
+ */
+export const doorPayCodeRefusalCopy = (code: string): string | null => {
   switch (code) {
     case "door_ticket_capacity_exceeded":
       return "Not enough tickets left for this sale.";
@@ -139,9 +143,21 @@ export const doorPayCodeCreateErrorCopy = (code: string): string => {
     case "door_event_unavailable":
       return DOOR_EVENT_CLOSED;
     default:
-      return "Couldn't make a pay code. Check your connection and try again.";
+      return null;
   }
 };
+
+/** issue #4271 — every refusal says what happened; nothing was charged yet. */
+export const doorPayCodeCreateErrorCopy = (code: string): string =>
+  doorPayCodeRefusalCopy(code) ?? "Couldn't make a pay code. Check your connection and try again.";
+
+/**
+ * issue #3281 — "Show a new code" on an ended code: a refusal the server named
+ * (the event was cancelled, the tickets sold out) says so instead of "Try again",
+ * which could never work.
+ */
+export const doorPayNewCodeErrorCopy = (code: string | null): string =>
+  (code === null ? null : doorPayCodeRefusalCopy(code)) ?? "Couldn't make a new code. Try again.";
 
 export const DOOR_PAY_CODE_BUYER_NOTE = "They type their own details on their phone.";
 

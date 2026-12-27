@@ -346,6 +346,47 @@ describe("#4271 host Scan to pay screen", () => {
     });
     expect(mockReplace).toHaveBeenCalledWith("/event/event-1/door/pay/code-2");
   });
+
+  // #3281 — a refusal the server named is said in its own words; "Try again" is
+  // kept for the failures it didn't name. FAILS-ON-REVERT: put the fixed "Couldn't
+  // make a new code. Try again." back in handleNewCode and the first two fail.
+  test("Show a new code on a cancelled event says the event is cancelled", async () => {
+    const { DoorPayCodeError } = jest.requireMock("../../../services/doorPayCodeService") as {
+      DoorPayCodeError: new (code: string, status: number) => Error;
+    };
+    mockRow = row("expired");
+    mockMutateAsync.mockRejectedValue(new DoorPayCodeError("door_event_unavailable", 400));
+    const tree = mount();
+    await pressByLabel(tree, "Show a new code");
+    expect(screenText(tree)).toContain("This event is cancelled, so it can't take door sales.");
+    expect(screenText(tree)).not.toContain("Try again.");
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test("Show a new code with no tickets left says so", async () => {
+    const { DoorPayCodeError } = jest.requireMock("../../../services/doorPayCodeService") as {
+      DoorPayCodeError: new (code: string, status: number) => Error;
+    };
+    mockRow = row("expired");
+    mockMutateAsync.mockRejectedValue(new DoorPayCodeError("door_ticket_capacity_exceeded", 400));
+    const tree = mount();
+    await pressByLabel(tree, "Show a new code");
+    expect(screenText(tree)).toContain("Not enough tickets left for this sale.");
+    expect(screenText(tree)).not.toContain("Try again.");
+  });
+
+  test("Show a new code that fails without a named reason still says to try again", async () => {
+    const { DoorPayCodeError } = jest.requireMock("../../../services/doorPayCodeService") as {
+      DoorPayCodeError: new (code: string, status: number | null) => Error;
+    };
+    mockRow = row("expired");
+    for (const failure of [new DoorPayCodeError("network", null), new DoorPayCodeError("server_error", 500), new Error("boom")]) {
+      mockMutateAsync.mockRejectedValue(failure);
+      const tree = mount();
+      await pressByLabel(tree, "Show a new code");
+      expect(screenText(tree)).toContain("Couldn't make a new code. Try again.");
+    }
+  });
 });
 
 // #4271 door polish (design item 6): amount first, one status pill, door tones.
