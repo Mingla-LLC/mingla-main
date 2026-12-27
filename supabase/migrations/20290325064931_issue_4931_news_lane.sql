@@ -249,6 +249,7 @@ $new$  -- The news lane, when it is on (#4931).
 END
 $edit$;
 SELECT pg_temp.issue_4931_edit();
+DROP FUNCTION pg_temp.issue_4931_edit();
 
 REVOKE ALL ON FUNCTION public.claim_notification_news_v1(integer), private.push_news_kinds_v1(), private.push_pace_v1(), private.push_switch_kind_v1(text),
   private.push_master_off_v1(uuid, text),

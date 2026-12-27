@@ -346,6 +346,7 @@ SELECT pg_temp.issue_4931_edit('public.host_moment_run_disputes_v1(timestamptz)'
   $new$'finance_manager']) u WHERE public.dispute_remind_key_v1(r.id, r.brand_id, u, r.due, p_now) IS NOT NULL LOOP$new$);
 SELECT pg_temp.issue_4931_edit('public.host_moment_run_disputes_v1(timestamptz)', $was$r.brand_id, v_user, r.id, 'all'$was$,
   $new$r.brand_id, v_user, public.dispute_remind_key_v1(r.id, r.brand_id, v_user, r.due, p_now), 'all'$new$);
+DROP FUNCTION pg_temp.issue_4931_edit(text, text, text);
 
 -- What the apps read. Whole seconds, so every app can read the time.
 -- asked_at is written the way the API writes a message's created_at, so the two can be compared.

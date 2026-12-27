@@ -171,6 +171,7 @@ $new$    'alerts', v_alerts, 'push_ready', true);$new$)
 END
 $edit$;
 SELECT pg_temp.issue_4931_edit();
+DROP FUNCTION pg_temp.issue_4931_edit();
 
 REVOKE ALL ON FUNCTION private.push_valid_v1(public.admin_push_campaigns), private.push_test_queue_v1(public.admin_push_campaigns, uuid),
   public.admin_push_test_v1(jsonb), public.admin_push_draft_delete_v1(uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;

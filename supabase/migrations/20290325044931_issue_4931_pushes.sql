@@ -375,6 +375,7 @@ $new$RAISE EXCEPTION '%', (SELECT private.push_closed_v1(p) FROM public.admin_pu
 END
 $edit$;
 SELECT pg_temp.issue_4931_edit();
+DROP FUNCTION pg_temp.issue_4931_edit();
 
 DROP FUNCTION public.issue_4383_publish_announcement_internal(uuid, uuid);
 

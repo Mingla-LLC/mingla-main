@@ -50,6 +50,8 @@ REVOKE ALL ON FUNCTION public.host_moment_say_v1(text, uuid, uuid, text, text, j
   public.guest_moment_say_v1(text, uuid, timestamptz, text, text, text, jsonb, jsonb, text, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 
+-- 20290318004931 leaves its helper of this name behind when one session runs every file.
+DROP FUNCTION IF EXISTS pg_temp.issue_4931_edit();
 CREATE FUNCTION pg_temp.issue_4931_edit() RETURNS void LANGUAGE plpgsql AS $edit$
 DECLARE
   e record;
@@ -396,5 +398,6 @@ $new$CASE WHEN v_money THEN 'sales_' ELSE '' END || CASE WHEN v_n.came > 0 THEN 
 END
 $edit$;
 SELECT pg_temp.issue_4931_edit();
+DROP FUNCTION pg_temp.issue_4931_edit();
 
 COMMIT;

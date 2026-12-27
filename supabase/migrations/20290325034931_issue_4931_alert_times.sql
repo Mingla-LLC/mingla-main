@@ -221,6 +221,7 @@ $new$)
 END
 $edit$;
 SELECT pg_temp.issue_4931_edit();
+DROP FUNCTION pg_temp.issue_4931_edit();
 
 -- A timer that already went today must not go again from its new place.
 INSERT INTO public.push_alert_runs (alert_id, day)

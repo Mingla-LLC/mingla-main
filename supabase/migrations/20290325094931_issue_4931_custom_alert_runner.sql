@@ -653,6 +653,7 @@ $was$, $new$$new$)
 END
 $edit$;
 SELECT pg_temp.issue_4931_edit();
+DROP FUNCTION pg_temp.issue_4931_edit();
 
 DO $access$
 DECLARE f regprocedure;

@@ -22,7 +22,11 @@
 -- The migration is re-applied first so this suite always runs the current
 -- bodies, whatever an earlier suite in the shared lane database left behind.
 \set ON_ERROR_STOP on
+-- #4931: the re-apply holds an older defer_rsvp_notification_delivery and stays for
+-- every later suite, so the current one is put back at once and tested here too.
+SELECT pg_get_functiondef('public.defer_rsvp_notification_delivery(uuid,uuid,text,timestamptz)'::regprocedure) AS defer_now \gset
 \ir ../20280705004422_issue_4422_transactional_delivery_truth.sql
+:defer_now;
 
 BEGIN;
 

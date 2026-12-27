@@ -50,7 +50,6 @@
 \ir ../20280403034261_issue_4261_friend_share_and_group_links.sql
 -- Issue #4423: the re-apply above recreates five policies that Wave 4b later
 -- rewrote; restore their current form for every suite that runs after this one.
-\ir ../20280707304423_issue_4423_w4b_rls_batch1_messaging.sql
 -- TEST-MOD-APPROVED #4943: re-running all of 20280707334423 (batch 4) is no longer
 -- possible after 20290311014943 (dead-feature removal), which drops tables that file
 -- alters (_archive_card_pool, board_cards, leaderboard_presence, tag_along_requests,
@@ -58,9 +57,18 @@
 -- statements touch the policies the re-apply above recreates; they are copied
 -- verbatim from 20280707334423 (lines 587-591 and 664-668), so the restore is
 -- exactly what the full \ir did for them, and no dropped table is touched.
+-- #4931: re-running all of 20280707304423 (batch 1) also put back the older
+-- text of three access rules that #4931 narrows later (support conversations and
+-- messages, deleting notifications), and left it for every later suite. Of batch 1
+-- only messages_history_visible_from is recreated above; copied verbatim
+-- (lines 152-155).
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL search_path = public;
+ALTER POLICY "messages_history_visible_from" ON public."messages"
+  USING ((NOT (EXISTS ( SELECT 1
+   FROM conversation_participants cp
+  WHERE ((cp.conversation_id = messages.conversation_id) AND (cp.user_id = ( SELECT auth.uid() AS uid)) AND (cp.history_visible_from IS NOT NULL) AND (messages.created_at < cp.history_visible_from))))));
 ALTER POLICY "friend_share_claims_party_read" ON public."friend_share_claims"
   USING (((owner_id = ( SELECT auth.uid() AS uid)) OR (claimant_id = ( SELECT auth.uid() AS uid))));
 ALTER POLICY "friend_share_links_owner_read" ON public."friend_share_links"

@@ -533,6 +533,7 @@ SELECT pg_temp.issue_4931_swap('public.pgrst_pre_request()',
 $w$, $w$    PERFORM pg_catalog.set_config('statement_timeout', '3s', true);
     IF v_path = '/rpc/admin_custom_alert_count_v1' THEN PERFORM pg_catalog.set_config('statement_timeout', '2500ms', true); END IF;
 $w$);
+DROP FUNCTION pg_temp.issue_4931_swap(regprocedure, text[]);
 
 DO $access$
 DECLARE f regprocedure; v_missing text;

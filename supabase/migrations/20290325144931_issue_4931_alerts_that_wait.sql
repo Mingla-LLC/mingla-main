@@ -129,5 +129,6 @@ SELECT pg_temp.issue_4931_swap('public.admin_push_home_v1()',
           'title', CASE w.waiting WHEN 1 THEN '1 alert is' ELSE w.waiting || ' alerts are' END || ' waiting because alert settings cannot be read',
           'detail', NULL, 'at', w.since, 'campaign_id', NULL, 'emails_held', w.emails_held)
         FROM private.alerts_waiting_v1() w WHERE w.since < now() - interval '10 minutes') x));$w$);
+DROP FUNCTION pg_temp.issue_4931_swap(regprocedure, text[]);
 
 COMMIT;
