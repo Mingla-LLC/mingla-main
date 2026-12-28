@@ -6,7 +6,7 @@ import { withPushLink } from "../push/pushKinds.ts";
 import { providerSafePayload } from "../notifyV2.ts";
 import { renderCategoryMessage } from "../notifyTemplates.ts";
 import { renderTillReceiptEmailBody } from "../email/tillReceiptEmail.ts";
-import { buildTillReceiptPdf } from "../ticketPdf.ts";
+import { buildDayClosePdf, buildTillReceiptPdf } from "../ticketPdf.ts";
 import { processGenericOutcome } from "../../notify-outbox-drain/index.ts";
 import { createAdminSourceRefundActionHandler } from "../../admin-source-refund-action/index.ts";
 import { dayCloseInput, tillReceiptInput } from "../../venue-floor-pdf/index.ts";
@@ -143,4 +143,26 @@ Deno.test("#5022 the printed day says what was given back, and every movement si
     ["Refunds", 900], ["Card refunds", -900], ["Refunds that didn't go through", 900], ["Cash refunds", -900],
   ]);
   assertEquals(lines({ refunds: { count: 1, amountMinor: 900, byMethod: [m("own_machine")] } }), [["Refunds", 900]]);
+});
+
+Deno.test("#5022 the printed day says a refund didn't go through: open, closed, and learned after the close", async () => {
+  const refunds = { count: 1, amountMinor: 900, byMethod: [{ method: "scan_card", count: 1, amountMinor: 900, tipMinor: 0 }] };
+  const back = { count: 1, amountMinor: 900 };
+  const close = { closedAtLocal: "28/12/2026 23:00", cashExpectedMinor: 0, cashCountedMinor: 0, differenceMinor: 0 };
+  const print = async (over: Any) => {
+    const pdf = await buildDayClosePdf(dayCloseInput({ currency: "USD", businessDate: "2026-12-28", venueName: "Harmattan Kitchen", ...over }));
+    return (await wordsOf(pdf.contentBase64)).split("\n");
+  };
+  const line = "Refunds that didn't go through (1)";
+  const has = (words: string[], label: string) => words.flatMap((w, i) => w === label ? [words[i + 1]] : []);
+  for (const over of [{ state: "open" }, { state: "closed", close }]) {
+    assertEquals(has(await print({ ...over, totals: { refunds, refundsReturned: back } }), line), ["USD 9.00"]);
+  }
+  // Closed while it was on its way, then it failed: under Late, on its own.
+  const late = await print({ state: "closed", close, totals: { refunds, refundsReturned: { count: 0, amountMinor: 0 } }, late: { payments: [], refundsReturned: back } });
+  assertEquals([has(late, line), late.indexOf(line) > late.indexOf("Late payments since close"), late.includes("Late payments since close")], [["USD 9.00"], true, true]);
+  // And beside cash given back since, and Mingla's fee.
+  const more = await print({ state: "closed", close, totals: { refunds }, late: { payments: [], refundCount: 1, refundMinor: 900, refundsReturned: back, minglaFeesReturnedMinor: 19 } });
+  assertEquals([has(more, "Refunded since close (1)"), has(more, line), has(more, "Mingla fees given back")], [["-USD 9.00"], ["USD 9.00"], ["USD 0.19"]]);
+  assertFalse((await print({ state: "closed", close, totals: { refunds }, late: { payments: [], refundCount: 0, refundMinor: 0 } })).includes("Late payments since close"));
 });

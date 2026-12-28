@@ -71,7 +71,7 @@ Deno.test("#5023 what the results do not show is dropped or marked", () => {
   assertEquals(kept({ category: "Concert" }).category, "concert");
   assertEquals(kept({ category: "gig" }).category, "other");
   assertEquals(kept({ ends_on: "2027-06-01" }), undefined); // a months-long run is not an event
-  const running = acceptEvents(job(), opened(hit("Flytime Fest 2026", "https://tix.africa/flytime", "Until 30 December")), { events: [event({ starts_on: "2026-12-20", ends_on: "2026-12-30" })] });
+  const running = acceptEvents(job(), opened(hit("Flytime Fest 2026", "https://tix.africa/flytime", "Until 30 December")), { events: [event({ category: "festival", starts_on: "2026-12-20", ends_on: "2026-12-30" })] });
   assertEquals(running[0].ends_on, "2026-12-30"); // still running
 });
 
@@ -451,7 +451,7 @@ Deno.test("#5023 the AI never picks an event's day itself", () => {
   for (const words of ["Sat 26 Dec", "December 26, 2026", "26th of December", "Dec 24, 25 & 26", "26 et 27 décembre", "2026-12-26", "26/12/2026", "26.12.2026", "Sat 26, 7pm", "DATESaturday, 26 ..."]) assertEquals(shown(words), "one_source", words);
   assertEquals(shown("12/26/2026", "2026-12-26", {}, raleigh), "one_source");
   for (const words of ["Boxing Day at the Dome", "18 Dec - 3 Jan", "Every Saturday from 9pm"]) assertEquals(shown(words), "needs_check", words);
-  assertEquals([shown("New Year's Eve party", "2026-12-31"), shown("NYE at the Dome", "2026-12-31"), shown("Until 3 January", "2026-12-26", { ends_on: "2027-01-03" })], ["needs_check", "needs_check", "needs_check"]);
+  assertEquals([shown("New Year's Eve party", "2026-12-31"), shown("NYE at the Dome", "2026-12-31"), shown("Until 3 January", "2026-12-26", { ends_on: "2027-01-03", category: "arts" })], ["needs_check", "needs_check", "needs_check"]);
   for (const words of ["Dec 3", "Saturday 2 January", "26 people, doors 7:26pm", "December 2026", "Dec 31, 2025 and Jan 26", "Sunday 26"]) assertEquals(shown(words), undefined, words);
   // The search's own date is when the page was written, not when the event is.
   assertEquals(check(london, hit("Harbour Night 2026", "https://a.example/x", "Harbour Night is coming", "Dec 26, 2026"), "Harbour Night", "2026-12-26"), undefined);
@@ -668,4 +668,52 @@ Deno.test("#5023 a night that ends after midnight is on the day it starts", () =
   assertEquals(read("Craft Fair / Sat, 2 Jan 2027 – Sun, 3 Jan 2027 / Hall", { title: "Craft Fair", category: "festival", starts_on: "2027-01-02", ends_on: "2027-01-03" }), [["2027-01-02", "2027-01-03"]]);
   assertEquals(read("Winter Village / 5 Dec 2026 – 3 Jan 2027 / Park", { title: "Winter Village", category: "nightlife", starts_on: "2026-12-28", ends_on: "2027-01-03" }), [["2026-12-28", "2027-01-03"]]);
   assertEquals(read("Hood Jersey Party / Sun, 27 Dec – Mon, 28 Dec 2026 / Ojota / Kyma Holiday / Mon, 28 Dec 2026, 19:00 / Kyma Beach", { title: "Kyma Holiday", category: "nightlife", starts_on: "2026-12-28" }), [["2026-12-28", null]]);
+});
+
+// The faults left after the evening scan of 28 Dec 2026 ----------------------------------------------------------------
+
+Deno.test("#5023 0:00 on a page is no hour, and a midnight somebody meant is one", () => {
+  const read = (hours: string) => acceptEvents(job(), opened(hit("Midnight Pulse", "https://list.example/lagos", `Loud Lagos / Wed, 30 Dec ${hours}`)), { events: [event({ title: "Midnight Pulse", venue: "Loud Lagos", starts_on: "2026-12-30", start_time: "00:00", price: null })] }).map((e) => [e.starts_on, e.start_time]);
+  assertEquals([read("· 0:00 From ₦5,000"), read("12:00 AM")], [[["2026-12-30", null]], [["2026-12-30", null]]]);
+  assertEquals([read("00:00 - 06:00"), read("0:00, from midnight"), read("12:00 AM - 6:00 AM")], [[["2026-12-30", "00:00"]], [["2026-12-30", "00:00"]], [["2026-12-30", "00:00"]]]);
+  assertEquals([read("0:00 / fireworks at midnight"), read("0:00 / 22h à minuit")], [[["2026-12-30", null]], [["2026-12-30", null]]]);
+});
+
+Deno.test("#5023 a page about another country's town of the same name is left out", () => {
+  const place = (text: string, title = "LAC Open Day in Lagos | Discover Lagos", j = job()) => pagePlace(j, "https://www.discoverlagos.com/en/events/lac", title, text);
+  assertEquals([place("Change Language / Português / Source: Câmara Municipal de Lagos"), place("A weekend in the Algarve")], ["elsewhere", "elsewhere"]);
+  assertEquals([place("Victoria Island / NGN5,000 / Afro Nation Portugal"), pagePlace(job(), "https://events.com.ng/lagos", "Events in Lagos", "Português")], ["here", "here"]);
+  // Nigeria's Lagos stays, also on a travel site that is offered in Portuguese.
+  assertEquals([place("Victoria Island / 30 Dec"), place("Português / Tickets from ₦5,000"), place("Português / Lagos, Nigeria"), place("Português / fado night", "Lagos events", job({ city: "Abuja" }))], ["here", "here", "here", "mentions"]);
+});
+
+Deno.test("#5023 a concert with only a last day is on no night we know; an exhibition is", () => {
+  const read = (category: string, text: string) => acceptEvents(job(), opened(hit("Candle Songs", "https://list.example/x", text)), { events: [event({ title: "Candle Songs", venue: null, category, starts_on: "2027-01-01", ends_on: "2027-01-20", start_time: null, price: null })] }).length;
+  assertEquals([read("concert", "Showing until Jan 20, 2027"), read("arts", "Showing until Jan 20, 2027"), read("concert", "28 Dec 2026 - 20 Jan 2027"), read("concert", "1 Jan 2027 - 20 Jan 2027"), read("nightlife", "Every night until 20 January 2027")], [0, 1, 1, 1, 1]);
+});
+
+Deno.test("#5023 a resale copy under another name is the seller's own event", () => {
+  const own = (name: string, over = {}) => show(name, "2026-12-28", { id: "vv9", url: "https://tickets.hall.example/1", ...over });
+  const copy = (name: string, over = {}) => show(name, "2026-12-28", { id: "Z7r9", url: "https://www.ticketmaster.com/event/Z7r9", ...over });
+  const hour = (localTime: string) => ({ dates: { start: { localDate: "2026-12-28", localTime }, status: { code: "onsale" } } });
+  const names = (...raw: unknown[]) => cleanListings(raleigh(), raw as never).map((l) => [l.title, l.start_time, l.link.url.includes("Z7r9")]);
+  // Whichever comes first, and whichever name is longer.
+  assertEquals(names(copy("Chris Fleming"), own("Chris Fleming Live")), [["Chris Fleming Live", "19:30", false]]);
+  assertEquals(names(own("Six"), copy("Six: The Musical")), [["Six", "19:30", false]]);
+  // The copy of the first show of the day gives the day's hour, once the names share enough.
+  assertEquals(names(own("Blue Man Group - A New Surprise"), copy("Blue Man Group", hour("14:00:00"))), [["Blue Man Group - A New Surprise", "14:00", false]]);
+  // Another hour with one word in common, another room, two events of the seller's own, and two names that differ stay two.
+  assertEquals(names(own("Six"), copy("Six: The Musical", hour("14:00:00"))).length, 2);
+  assertEquals(names(own("Asha Bell"), copy("Asha Bell Trio", at("The Loft", "35.78", "-78.64"))).length, 2);
+  assertEquals(names(own("Asha Bell"), own("Asha Bell After Dark")).length, 2);
+  assertEquals(names(own("Comedy Night with Asha"), copy("Comedy Night with Bode")).length, 2);
+  assertEquals(names(own("Duke Blue Devils Womens Basketball vs Pittsburgh Panthers", hour("13:00:00")), copy("Duke Blue Devils vs Pittsburgh Panthers")).length, 2);
+  assertEquals(names(own("Asha Bell Harbour Tour"), copy("Asha Bell Harbour Tour After Party", hour("23:30:00"))).length, 2);
+  // A cancelled copy does not take the seller's own event with it.
+  assertEquals(names(own("Asha Bell"), copy("Asha Bell Live", { dates: { start: { localDate: "2026-12-28", localTime: "19:30:00" }, status: { code: "cancelled" } } })).length, 2);
+});
+
+Deno.test("#5023 a shop that is open and lessons that run for weeks are not events", () => {
+  for (const title of ["Thrift Shopping at St. Ambrose Church Thrift Store", "Wheel Throwing Pottery: 4-Week Course", "Canvas Painting Class for Beginners at Mingo"]) assert(isJunk(title, "Hall"), title);
+  for (const title of ["Second Class Citizens", "Thrift Fest Lagos", "Fashion Week", "Yoga on the Beach", "World Class Boxing", "2-Week Notice: The Comedy"]) assert(!isJunk(title, "Hall"), title);
 });

@@ -11,7 +11,7 @@
 --    * A Till card refund on Stripe now names the payment the way the other two
 --      makers do (the payment intent first), which is what Stripe reports back.
 -- source_refunds.settled_elsewhere_at is the mark for a refund that the venue
--- gave back another way; nothing sets it yet (see 20290406001000).
+-- gave back another way; nothing sets it yet (see 20290409001000).
 --
 -- Production has no refund of these kinds. One made earlier with the smaller
 -- fee keeps its numbers: the fee check stops it where the venue and Mingla see

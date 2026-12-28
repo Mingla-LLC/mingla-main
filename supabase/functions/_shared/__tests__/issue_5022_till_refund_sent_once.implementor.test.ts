@@ -3,6 +3,7 @@
 // HTTP answers and for the database functions (proved in the SQL suites).
 import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
+import { enqueueSourceRefundNotifications } from "../sourceRefundNotifications.ts";
 import { recordSourceRefundNews, type RefundNews } from "../sourceRefundProvider.ts";
 import { routeStripeEvent } from "../stripeWebhookRouter.ts";
 import { handlePaystackRefundEvent } from "../paystackRefundRouter.ts";
@@ -300,6 +301,37 @@ Deno.test("#5022 Paystack waits for the guest: the database says when their link
     await runSourceRefundOperation(db.client, op());
     assertEquals([db.ended, told(db)], [[], ["guest 1 provider_pending paystack_verified_refund"]]);
   });
+});
+
+Deno.test("#5022 only the guest is asked for their bank details; the venue hears if that does not work", async () => {
+  const before = Deno.env.get("AD_CONVERSION_TOKENS");
+  Deno.env.set("AD_CONVERSION_TOKENS", JSON.stringify(Object.fromEntries(["ATTENTION_TOKEN", "ATTENTION_IP", "NOTIFICATION_RECIPIENT"]
+    .flatMap((k, i) => [[`SOURCE_REFUND_${k}_CURRENT_KID`, `k${i}`], [`SOURCE_REFUND_${k}_CURRENT_KEY_B64`, btoa("abc"[i].repeat(32))]]))));
+  const asked = async (sourceType: string) => {
+    const categories: string[] = [];
+    const client = {
+      from: (table: string) => {
+        const answer = { data: table === "brands" ? { name: "Harmattan Club", contact_email: "club@example.test" } : table === "brand_team_members" ? [{ user_id: ID }] : { id: 1 }, error: null };
+        const b: Any = { then: (done: Any) => Promise.resolve(table === "notifications" ? { data: [], count: 0, error: null } : answer).then(done), maybeSingle: () => Promise.resolve(answer), single: () => Promise.resolve(answer) };
+        for (const m of ["select", "eq", "is", "not", "in", "like", "gte", "limit", "order"]) b[m] = () => b;
+        b.upsert = (row: Any) => (table === "notification_outbox" && categories.push(row.category_key), b);
+        return b;
+      },
+      rpc: () => Promise.resolve({ data: { deliverable: true }, error: null }),
+    };
+    await enqueueSourceRefundNotifications(client, {
+      refundId: ID, state: "needs_attention", eventId: 1, attentionGeneration: 1, buyerEmail: "guest@example.test", brandId: ID,
+      amountLabel: "NGN 5,000.00", sourceLabel: "Refund", sourceType, refundKind: "x",
+    });
+    return [...new Set(categories)];
+  };
+  try {
+    assertEquals(await asked("venue_menu_order"), ["source_refund_buyer_state"]);
+    // Every other kind of refund as before.
+    assertEquals(await asked("venue_reservation"), ["source_refund_buyer_state", "source_refund_brand_state"]);
+  } finally {
+    before === undefined ? Deno.env.delete("AD_CONVERSION_TOKENS") : Deno.env.set("AD_CONVERSION_TOKENS", before);
+  }
 });
 
 Deno.test("#5022 before a second request the provider is asked what it already did", async () => {

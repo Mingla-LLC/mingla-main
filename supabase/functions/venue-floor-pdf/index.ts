@@ -253,6 +253,7 @@ export function dayCloseInput(summary: Source): DayClosePdfInput {
   drawer.push(pair("Cash refunds", -num(cash.cashRefundsMinor)), pair("Paid out", -num(cash.paidOutMinor)),
     pair("Expected in the drawer", num(close?.cashExpectedMinor ?? cash.expectedMinor)));
   const late = (summary.late ?? {}) as Source;
+  const lateBack = (late.refundsReturned ?? {}) as Source;
   return {
     paper: floorPaperFrom(summary.paper),
     venueName: str(summary.venueName),
@@ -279,8 +280,16 @@ export function dayCloseInput(summary: Source): DayClosePdfInput {
     cash: drawer,
     countedMinor: state === "closed" && close ? num(close.cashCountedMinor) : null,
     differenceMinor: state === "closed" && close ? num(close.differenceMinor) : null,
-    late: rowsOf(late.payments).map((p) => pair(`${DAY_METHOD_LABEL[str(p.method)] ?? "Other"} ${str(p.paidAtLocal)}`,
-      num(p.amountMinor) + num(p.tipMinor), str(p.checkLabel) || null)),
+    late: [
+      ...rowsOf(late.payments).map((p) => pair(`${DAY_METHOD_LABEL[str(p.method)] ?? "Other"} ${str(p.paidAtLocal)}`,
+        num(p.amountMinor) + num(p.tipMinor), str(p.checkLabel) || null)),
+      // #5022: as on the Till's close screen, on their own or beside the rest.
+      ...[
+        pair("Refunded since close", -num(late.refundMinor), `${num(late.refundCount)}`),
+        pair("Refunds that didn't go through", num(lateBack.amountMinor), `${num(lateBack.count)}`),
+        pair("Mingla fees given back", num(late.minglaFeesReturnedMinor)),
+      ].filter((r) => r.amountMinor !== 0),
+    ],
     printedAtLocal: str(summary.printedAtLocal),
   };
 }
