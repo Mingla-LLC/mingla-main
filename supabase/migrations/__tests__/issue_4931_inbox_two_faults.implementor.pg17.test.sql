@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4931-SUPPORT-ENDS-WITH-TEAM | issue #4931 | Support access ends with a place on the team (admin_team_set_member). Coming back does not bring it back; a change of role keeps it.
 -- MINGLA-INVARIANT: I-4931-ANSWERED-ASK-SETTLES | issue #4931 | When nobody an RSVP alert asked about waits any more, the alert is settled for the whole team by an update of its row, which reaches open lists live. When one waits again it is put back.
--- issue #4931: two faults in the inbox (20290403004931_issue_4931_inbox_two_faults.sql).
+-- issue #4931: two faults in the inbox (20290405004931_issue_4931_inbox_two_faults.sql).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- FAILS-ON-REVERT: T-2 with the older admin_team_set_member; A-1 to A-7 without the two triggers;
 -- B-1 when a row comes back read; C-1 when the work runs per guest; C-3 to C-5 when it queues for a lock; D-1
