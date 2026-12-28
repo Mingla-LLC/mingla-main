@@ -36,6 +36,7 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
 import { sheetFitHeight } from "../ui/sheetFitHeight";
+import { useMenuHandoff } from "../ui/useMenuHandoff";
 
 import { deriveEventPhase } from "../../utils/eventLifecycle";
 import type { EventCardStatus } from "./EventListCard";
@@ -138,6 +139,9 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
   onPromote,
 }) => {
   const isRsvp = isRsvpManageTarget(event);
+  // #4764 — every choice waits until this menu has really gone (iPhone refuses
+  // a share sheet or dialog opened while it is still sliding away).
+  const { leaveThen, sheetProps } = useMenuHandoff(visible, onClose);
 
   const actions = useMemo<MenuAction[]>((): MenuAction[] => {
     const list: MenuAction[] = [];
@@ -153,10 +157,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "edit",
         label: status === "past" ? "View details" : "Edit details",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onEdit();
-        },
+        onPress: () => leaveThen(onEdit),
       });
     }
 
@@ -167,10 +168,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "eye",
         label: "View public page",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onViewPublic();
-        },
+        onPress: () => leaveThen(onViewPublic),
       });
     }
 
@@ -181,10 +179,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "qr",
         label: "Open scanner",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onTransitionalToast("Scanner lands Cycle 11.");
-        },
+        onPress: () => leaveThen(() => onTransitionalToast("Scanner lands Cycle 11.")),
       });
     }
 
@@ -195,10 +190,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "ticket",
         label: "Orders",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onOpenOrders();
-        },
+        onPress: () => leaveThen(onOpenOrders),
       });
     }
 
@@ -209,10 +201,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "rocket",
         label: "Promote",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onPromote();
-        },
+        onPress: () => leaveThen(onPromote),
       });
     }
 
@@ -225,10 +214,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "share",
           label: "Share RSVP",
           tone: "default",
-          onPress: () => {
-            onClose();
-            onShare();
-          },
+          onPress: () => leaveThen(onShare),
         });
       } else {
         list.push({
@@ -236,10 +222,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "share",
           label: "Share event",
           tone: "default",
-          onPress: () => {
-            onClose();
-            onShare();
-          },
+          onPress: () => leaveThen(onShare),
         });
       }
     }
@@ -253,10 +236,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "check",
           label: "Publish RSVP",
           tone: "accent",
-          onPress: () => {
-            onClose();
-            onEdit();
-          },
+          onPress: () => leaveThen(onEdit),
         });
       } else {
         list.push({
@@ -264,10 +244,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "check",
           label: "Publish event",
           tone: "accent",
-          onPress: () => {
-            onClose();
-            onEdit(); // Routes to wizard; final step has Publish CTA
-          },
+          onPress: () => leaveThen(onEdit),
         });
       }
     }
@@ -280,10 +257,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "close",
         label: "End ticket sales",
         tone: "warn",
-        onPress: () => {
-          onClose();
-          onEndSales();
-        },
+        onPress: () => leaveThen(onEndSales),
       });
     }
 
@@ -306,10 +280,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "trash",
           label: "Cancel RSVP",
           tone: "danger",
-          onPress: () => {
-            onClose();
-            onCancelEvent();
-          },
+          onPress: () => leaveThen(onCancelEvent),
         });
       } else {
         list.push({
@@ -317,10 +288,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "trash",
           label: "Cancel event",
           tone: "danger",
-          onPress: () => {
-            onClose();
-            onCancelEvent();
-          },
+          onPress: () => leaveThen(onCancelEvent),
         });
       }
     }
@@ -332,10 +300,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "copy",
         label: "Duplicate",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onDuplicate();
-        },
+        onPress: () => leaveThen(onDuplicate),
       });
       if (isRsvp) {
         list.push({
@@ -343,10 +308,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "close",
           label: "Return RSVP to draft",
           tone: "warn",
-          onPress: () => {
-            onClose();
-            onUnpublish();
-          },
+          onPress: () => leaveThen(onUnpublish),
         });
       } else {
         list.push({
@@ -354,10 +316,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
           icon: "close",
           label: "Unpublish to draft",
           tone: "warn",
-          onPress: () => {
-            onClose();
-            onUnpublish();
-          },
+          onPress: () => leaveThen(onUnpublish),
         });
       }
     }
@@ -371,10 +330,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "trash",
         label: "Delete draft",
         tone: "danger",
-        onPress: () => {
-          onClose();
-          onDeleteDraft();
-        },
+        onPress: () => leaveThen(onDeleteDraft),
       });
     }
 
@@ -384,23 +340,14 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
         icon: "refund",
         label: "Issue refunds",
         tone: "default",
-        onPress: () => {
-          onClose();
-          // Cycle 9c — past-event refunds happen via the Orders ledger
-          // (no separate "issue refunds" screen). Same destination as the
-          // Orders action above — operator picks the order and refunds.
-          onOpenOrders();
-        },
+        onPress: () => leaveThen(onOpenOrders),
       });
       list.push({
         key: "duplicate-as-new",
         icon: "copy",
         label: "Duplicate as new",
         tone: "default",
-        onPress: () => {
-          onClose();
-          onDuplicate();
-        },
+        onPress: () => leaveThen(onDuplicate),
       });
     }
 
@@ -409,7 +356,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
     isRsvp,
     event,
     status,
-    onClose,
+    leaveThen,
     onEdit,
     onViewPublic,
     onShare,
@@ -437,7 +384,7 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
   void brand;
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint={sheetFitHeight(bodyHeight, insets.bottom)}>
+    <Sheet {...sheetProps} snapPoint={sheetFitHeight(bodyHeight, insets.bottom)}>
       <View style={styles.body} onLayout={(event) => setBodyHeight(event.nativeEvent.layout.height)}>
         <Text style={styles.heading}>
           {isRsvp ? "Manage RSVP" : "Manage event"}

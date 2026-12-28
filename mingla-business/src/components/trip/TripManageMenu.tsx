@@ -27,6 +27,7 @@ import {
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
+import { useMenuHandoff } from "../ui/useMenuHandoff";
 
 export interface TripManageMenuProps {
   visible: boolean;
@@ -86,8 +87,10 @@ export const TripManageMenu: React.FC<TripManageMenuProps> = ({
   canCancelTrip = true,
   canOpenPublicPage = true,
 }) => {
+  // #4764 — each choice waits until this menu has really gone.
+  const { leaveThen, sheetProps } = useMenuHandoff(visible, onClose);
   return (
-    <Sheet visible={visible} onClose={onClose} testID="trip-manage-menu">
+    <Sheet {...sheetProps} testID="trip-manage-menu">
       <View style={styles.host}>
         <Text style={styles.heading}>Trip options</Text>
         <View style={styles.divider} />
@@ -96,19 +99,13 @@ export const TripManageMenu: React.FC<TripManageMenuProps> = ({
             <Row
               icon="eye"
               label="View public page"
-              onPress={() => {
-                onClose();
-                onViewPublic();
-              }}
+              onPress={() => leaveThen(onViewPublic)}
               testID="trip-manage-view-public"
             />
             <Row
               icon="share"
               label="Share trip link"
-              onPress={() => {
-                onClose();
-                onShare();
-              }}
+              onPress={() => leaveThen(onShare)}
               testID="trip-manage-share"
             />
           </>
@@ -116,10 +113,7 @@ export const TripManageMenu: React.FC<TripManageMenuProps> = ({
         <Row
           icon="edit"
           label="Edit trip"
-          onPress={() => {
-            onClose();
-            onEdit();
-          }}
+          onPress={() => leaveThen(onEdit)}
           testID="trip-manage-edit"
         />
         {canCancelTrip ? (
@@ -129,10 +123,7 @@ export const TripManageMenu: React.FC<TripManageMenuProps> = ({
               icon="close"
               label="Cancel trip"
               destructive
-              onPress={() => {
-                onClose();
-                onCancelTrip();
-              }}
+              onPress={() => leaveThen(onCancelTrip)}
               testID="trip-manage-cancel"
             />
           </>

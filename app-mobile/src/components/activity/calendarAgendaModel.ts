@@ -80,6 +80,8 @@ export interface AgendaRsvpInput {
   masterDateUtc: string | null;
   masterDateEndUtc: string | null;
   approvalStatus: string;
+  /** "cancelled" once the event is (#4764). */
+  status?: string;
   venue: { locationText: string | null };
 }
 
@@ -427,6 +429,7 @@ export function buildUnifiedRows<S extends AgendaSources>(
   for (const rsvp of input.rsvps) {
     const startMs = parseMs(rsvp.masterDateUtc);
     const effectiveEndTs = eventEffectiveEndTs(rsvp.masterDateUtc, rsvp.masterDateEndUtc);
+    const cancelled = rsvp.status === "cancelled";
     const pending = rsvp.approvalStatus === "pending";
     rows.push({
       kind: "rsvp",
@@ -434,14 +437,14 @@ export function buildUnifiedRows<S extends AgendaSources>(
       tag: "ticket",
       startMs,
       effectiveEndMs: effectiveEndTs,
-      isPast: Number.isFinite(effectiveEndTs) && effectiveEndTs < nowMs,
+      isPast: cancelled || (Number.isFinite(effectiveEndTs) && effectiveEndTs < nowMs),
       dayKey: dayKeyOfMs(startMs),
       title: rsvp.eventTitle,
       place: nonEmpty(rsvp.venue.locationText) ?? nonEmpty(rsvp.brandName),
       imageUrl: nonEmpty(rsvp.coverMediaUrl),
       mediaType: rsvp.coverMediaType ?? null,
-      hasTicket: !pending,
-      statusNote: pending ? "awaitingApproval" : null,
+      hasTicket: !pending && !cancelled,
+      statusNote: cancelled ? "cancelled" : pending ? "awaitingApproval" : null,
       stopCount: 0,
       partySize: 0,
       rsvp,

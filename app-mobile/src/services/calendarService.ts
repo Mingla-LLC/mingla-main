@@ -168,6 +168,7 @@ export interface ConsumerRsvpRow {
   guestId: string | null;
   role: "primary" | "guest";
   qrCode: string | null;
+  /** The guest's answer, or "cancelled" once the event is (#4764). */
   status: string;
   approvalStatus: string;
   // The primary's plus-one display names (empty for now — the RPC is flat).
