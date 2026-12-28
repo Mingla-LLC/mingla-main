@@ -90,6 +90,8 @@ const fold = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g
 const key = (text: string) => fold(text).replace(/[([][^)\]]*[)\]]/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** "National Theatre-DC" and "The National Theatre" are one place. */
 const placeWords = (venue: string) => key(venue).split(" ").filter((w) => !/^(the|at|of|and|ny|nyc|dc|nc|md|va|nj|fl|uk|london)$/.test(w));
+/** One of these in one name only makes it another event: the women's game, the party after the show. */
+const APART = /^(women|womens|ladies|girls|after|afterparty|pre|junior|jr|kids|u\d\d|under)$/;
 const nameWords = (name: string) => [...new Set(name.split(" ").filter((w) => !/^(the|a|an|live)$/.test(w)))];
 const samePlace = (a: string[], b: string[]) => {
   const [few, many] = a.length <= b.length ? [a, b] : [b, a];
@@ -182,6 +184,7 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
       const own = sameDay.find((entry) => {
         if (entry.resale || entry.cancelled || !entry.place.length || !samePlace(entry.place, copy.place)) return false;
         const [few, many] = [nameWords(entry.name), nameWords(copy.name)].sort((a, b) => a.length - b.length);
+        if (many.some((w) => APART.test(w) && !few.includes(w))) return false;
         return few.length > 0 && few.every((w) => many.includes(w)) && (few.length >= 3 || (entry.start_time !== null && entry.start_time === copy.start_time));
       });
       if (!own) continue;

@@ -396,7 +396,7 @@ const STATE_NAMES: Record<string, string> = { washington: "WA", "new york": "NY"
 
 /** Another country's town of the same name, and what only its pages say. A page that also speaks of this country is ours. */
 const NAMESAKES: Record<string, { theirs: RegExp; ours: RegExp }> = {
-  "NG lagos": { theirs: /\b(portugal|algarve|portugues|camara municipal)\b/, ours: /\bnigerian?\b|₦|\bngn\b|\bnaira\b/ },
+  "NG lagos": { theirs: /\b(portugal|algarve|portugues|camara municipal)\b/, ours: /\bnigerian?\b|₦|\bngn(?![a-z])|\bnaira\b/ },
 };
 
 /**
@@ -419,7 +419,7 @@ export function pagePlace(job: CityReportJob, link: string, title: string, text:
   }
   const namesake = NAMESAKES[`${job.country_code} ${fold(job.city)}`];
   const said = namesake && fold(`${all} ${own}`);
-  if (namesake?.theirs.test(said) && !namesake.ours.test(said)) return "elsewhere";
+  if (namesake?.theirs.test(said) && !namesake.ours.test(said) && !new URL(link).hostname.endsWith(`.${String(job.country_code).toLowerCase()}`)) return "elsewhere";
   return namesCity(job, own) || own.replace(/[^a-z0-9]+/g, "").includes(fold(job.city).replace(/[^a-z0-9]+/g, "")) ? "here" : "mentions";
 }
 
@@ -459,8 +459,8 @@ const telling = (title: string) => {
   return named.length >= 2 && named.some((w) => !COMMON.test(w));
 };
 
-/** A start at midnight that somebody meant: "00:00 - 06:00", "from midnight". */
-const MIDNIGHT = /(?<![\d:.])0?0[:.h]00\s*(?:-|–|—|to|a)\s*0?[2-9](?:[:.h]\d\d|h|\s?am)|\b(?:from|at|12) midnight\b|\b(?:des|a) minuit\b/;
+/** A start at midnight that somebody meant: "00:00 - 06:00", "12:00 am - 6:00 am", "from midnight". "Fireworks at midnight" is no start. */
+const MIDNIGHT = /(?<![\d:.])(?:0?0[:.h]00|12(?:[:.]00)?\s?am)\s*(?:-|–|—|to|a)\s*0?[2-9](?:[:.h]\d\d|h|\s?am)|\bfrom (?:12 )?midnight\b|\bdes minuit\b/;
 
 /** The AI's answer. One that ran out of room keeps its whole events, big ones first, and loses only the one it was writing. */
 export function readAnswer(text: string, stopReason: string | null): unknown {
@@ -528,7 +528,7 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
     const shown = dayShown(beside.join(" \n "), starts, ends, monthFirst);
     if (shown === "no" || elsewhere(job, home, used, raw.town, raw.in_area, venueShown ? venue : null) || isJunk(title, venueShown ? venue : null)) continue;
     // "Showing until 20 February" gives a last day only. An exhibition is on till then; a concert is on some nights nobody named.
-    if (ends && shown === "maybe" && ["concert", "comedy", "nightlife", "sports"].includes(String(raw.category).toLowerCase()) && dayShown(beside.join(" \n "), starts, null, monthFirst) === "no") continue;
+    if (ends && shown === "maybe" && !/\b(every|each) (night|day|evening)\b|\b(nightly|daily)\b|\btous les (soirs|jours)\b/.test(text) && ["concert", "comedy", "nightlife", "sports"].includes(String(raw.category).toLowerCase()) && dayShown(beside.join(" \n "), starts, null, monthFirst) === "no") continue;
 
     // Its night is the one it starts on. A list opened on the 28th still shows the party of the 27th that ended at 5am.
     const spans = beside.map((part) => overnight(part, starts, monthFirst, String(raw.category).toLowerCase() === "nightlife" || (starts.slice(5) === "12-31" || starts.slice(5) === "01-01") && /\b(countdown|new year|nye|party)\b/.test(fold(title))));

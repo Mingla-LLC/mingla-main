@@ -26,26 +26,27 @@ BEGIN
   -- One night, whatever its page says of the hours after midnight: New Year's Eve, and an opening.
   UPDATE public.city_report_events e SET ends_on = e.starts_on WHERE e.report_id = p_report AND e.proof IS NOT NULL AND e.ends_on >= p_from AND e.ends_on > e.starts_on
      AND (to_char(e.starts_on, 'MM-DD') = '12-31' AND e.ends_on = e.starts_on + 1 AND (e.category = 'nightlife' OR e.title_norm ~ '\m(countdown|new years?|nye|party)\M')
-       OR e.title_norm ~ '\mopening (night|concert|party|ceremony|gala)\M');
+       OR e.title_norm ~ '\w \mopening (concert|party|ceremony|gala)\M' AND e.ends_on <= e.starts_on + 14);
   -- One site's date, with no place and nobody to confirm it, for an act that others put on another night close by.
   UPDATE public.city_report_events e SET proof = NULL
-   WHERE e.report_id = p_report AND e.proof = 'page' AND e.listing IS NULL AND e.ends_on >= p_from AND e.ends_on = e.starts_on AND e.venue IS NULL AND e.confidence = 'needs_check'
+   WHERE e.report_id = p_report AND e.proof = 'page' AND e.listing IS NULL AND e.ends_on >= p_from AND e.ends_on = e.starts_on AND e.venue IS NULL AND e.confidence = 'needs_check' AND e.category IN ('concert', 'comedy')
      AND (SELECT count(DISTINCT l ->> 'name') FROM jsonb_array_elements(e.links) l) = 1
      AND EXISTS (SELECT 1 FROM public.city_report_events k, LATERAL (SELECT public.city_report_name_words(e.title_norm) AS a, public.city_report_name_words(k.title_norm) AS b) w
                   WHERE k.report_id = p_report AND k.proof IS NOT NULL AND k.id <> e.id AND k.confidence = 'confirmed' AND k.venue IS NOT NULL
                     AND k.starts_on <= e.starts_on + 14 AND k.ends_on >= e.starts_on - 14 AND NOT e.starts_on BETWEEN k.starts_on AND k.ends_on
                     AND (w.a <@ w.b OR w.b <@ w.a) AND least(public.city_report_common(w.a), public.city_report_common(w.b)) >= 1
                     AND NOT public.city_report_unlike(e.title_norm, k.title_norm));
-  -- A run whose every night is also here by itself, under one fuller name: the nights stay, for each has its own hour.
+  -- A run whose every night is also here by itself, under one fuller name: the nights stay, for each has its own hour. A check of one
+  -- date starts at that date, so the nights are counted from the run's first day still to come, not from p_from.
   FOR p IN
-    SELECT r.id AS keep, n.ids FROM public.city_report_events r, LATERAL (
+    SELECT r.id AS keep, n.ids FROM public.city_report_events r JOIN public.city_reports c ON c.id = r.report_id, LATERAL (
         SELECT array_agg(x.id) AS ids FROM public.city_report_events x
-         WHERE x.report_id = p_report AND x.proof IS NOT NULL AND x.ends_on = x.starts_on AND x.starts_on BETWEEN greatest(r.starts_on, p_from) AND r.ends_on
+         WHERE x.report_id = p_report AND x.proof IS NOT NULL AND x.ends_on = x.starts_on AND x.starts_on BETWEEN greatest(r.starts_on, least(p_from, (now() AT TIME ZONE c.timezone)::date)) AND r.ends_on
            AND public.city_report_name_words(r.title_norm) <@ public.city_report_name_words(x.title_norm) AND NOT public.city_report_unlike(r.title_norm, x.title_norm)
            AND public.city_report_place(x.venue) IS NOT NULL AND public.city_report_venue_fits(r.venue, x.venue)
-         GROUP BY x.title_norm HAVING count(DISTINCT x.starts_on) = r.ends_on - greatest(r.starts_on, p_from) + 1 LIMIT 1) n
+         GROUP BY x.title_norm HAVING count(DISTINCT x.starts_on) = r.ends_on - greatest(r.starts_on, least(p_from, (now() AT TIME ZONE c.timezone)::date)) + 1 LIMIT 1) n
      WHERE r.report_id = p_report AND r.proof IS NOT NULL AND r.ends_on >= p_from AND r.ends_on BETWEEN r.starts_on + 1 AND r.starts_on + 14
-       AND r.ends_on > greatest(r.starts_on, p_from) AND public.city_report_common(public.city_report_name_words(r.title_norm)) >= 1 AND public.city_report_place(r.venue) IS NOT NULL LOOP
+       AND r.ends_on > greatest(r.starts_on, least(p_from, (now() AT TIME ZONE c.timezone)::date)) AND public.city_report_common(public.city_report_name_words(r.title_norm)) >= 1 AND public.city_report_place(r.venue) IS NOT NULL LOOP
     UPDATE public.city_report_events x SET proof = NULL WHERE x.id = p.keep;
     INSERT INTO public.city_report_hidden (brand_id, report_id, item_key) SELECT h.brand_id, h.report_id, 'w:' || i FROM public.city_report_hidden h, unnest(p.ids) i WHERE h.report_id = p_report AND h.item_key = 'w:' || p.keep ON CONFLICT DO NOTHING;
   END LOOP;

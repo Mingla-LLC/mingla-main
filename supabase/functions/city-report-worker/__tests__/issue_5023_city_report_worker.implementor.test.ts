@@ -675,19 +675,21 @@ Deno.test("#5023 a night that ends after midnight is on the day it starts", () =
 Deno.test("#5023 0:00 on a page is no hour, and a midnight somebody meant is one", () => {
   const read = (hours: string) => acceptEvents(job(), opened(hit("Midnight Pulse", "https://list.example/lagos", `Loud Lagos / Wed, 30 Dec ${hours}`)), { events: [event({ title: "Midnight Pulse", venue: "Loud Lagos", starts_on: "2026-12-30", start_time: "00:00", price: null })] }).map((e) => [e.starts_on, e.start_time]);
   assertEquals([read("· 0:00 From ₦5,000"), read("12:00 AM")], [[["2026-12-30", null]], [["2026-12-30", null]]]);
-  assertEquals([read("00:00 - 06:00"), read("0:00, doors at midnight")], [[["2026-12-30", "00:00"]], [["2026-12-30", "00:00"]]]);
+  assertEquals([read("00:00 - 06:00"), read("0:00, from midnight"), read("12:00 AM - 6:00 AM")], [[["2026-12-30", "00:00"]], [["2026-12-30", "00:00"]], [["2026-12-30", "00:00"]]]);
+  assertEquals([read("0:00 / fireworks at midnight"), read("0:00 / 22h à minuit")], [[["2026-12-30", null]], [["2026-12-30", null]]]);
 });
 
 Deno.test("#5023 a page about another country's town of the same name is left out", () => {
   const place = (text: string, title = "LAC Open Day in Lagos | Discover Lagos", j = job()) => pagePlace(j, "https://www.discoverlagos.com/en/events/lac", title, text);
   assertEquals([place("Change Language / Português / Source: Câmara Municipal de Lagos"), place("A weekend in the Algarve")], ["elsewhere", "elsewhere"]);
+  assertEquals([place("Victoria Island / NGN5,000 / Afro Nation Portugal"), pagePlace(job(), "https://events.com.ng/lagos", "Events in Lagos", "Português")], ["here", "here"]);
   // Nigeria's Lagos stays, also on a travel site that is offered in Portuguese.
   assertEquals([place("Victoria Island / 30 Dec"), place("Português / Tickets from ₦5,000"), place("Português / Lagos, Nigeria"), place("Português / fado night", "Lagos events", job({ city: "Abuja" }))], ["here", "here", "here", "mentions"]);
 });
 
 Deno.test("#5023 a concert with only a last day is on no night we know; an exhibition is", () => {
   const read = (category: string, text: string) => acceptEvents(job(), opened(hit("Candle Songs", "https://list.example/x", text)), { events: [event({ title: "Candle Songs", venue: null, category, starts_on: "2027-01-01", ends_on: "2027-01-20", start_time: null, price: null })] }).length;
-  assertEquals([read("concert", "Showing until Jan 20, 2027"), read("arts", "Showing until Jan 20, 2027"), read("concert", "28 Dec 2026 - 20 Jan 2027"), read("concert", "1 Jan 2027 - 20 Jan 2027")], [0, 1, 1, 1]);
+  assertEquals([read("concert", "Showing until Jan 20, 2027"), read("arts", "Showing until Jan 20, 2027"), read("concert", "28 Dec 2026 - 20 Jan 2027"), read("concert", "1 Jan 2027 - 20 Jan 2027"), read("nightlife", "Every night until 20 January 2027")], [0, 1, 1, 1, 1]);
 });
 
 Deno.test("#5023 a resale copy under another name is the seller's own event", () => {
@@ -705,6 +707,8 @@ Deno.test("#5023 a resale copy under another name is the seller's own event", ()
   assertEquals(names(own("Asha Bell"), copy("Asha Bell Trio", at("The Loft", "35.78", "-78.64"))).length, 2);
   assertEquals(names(own("Asha Bell"), own("Asha Bell After Dark")).length, 2);
   assertEquals(names(own("Comedy Night with Asha"), copy("Comedy Night with Bode")).length, 2);
+  assertEquals(names(own("Duke Blue Devils Womens Basketball vs Pittsburgh Panthers", hour("13:00:00")), copy("Duke Blue Devils vs Pittsburgh Panthers")).length, 2);
+  assertEquals(names(own("Asha Bell Harbour Tour"), copy("Asha Bell Harbour Tour After Party", hour("23:30:00"))).length, 2);
   // A cancelled copy does not take the seller's own event with it.
   assertEquals(names(own("Asha Bell"), copy("Asha Bell Live", { dates: { start: { localDate: "2026-12-28", localTime: "19:30:00" }, status: { code: "cancelled" } } })).length, 2);
 });
