@@ -149,6 +149,8 @@ const JUNK = [
   /^(the |les )?(top |best )?\d{1,3} (\S+ ){0,3}?(things|ways|places|events|spots|ideas|experiences|idees|sorties|lieux)\b.* (to (do|see|try|visit|spend|go|attend|explore|enjoy|celebrate)|a (faire|vivre|voir|visiter|decouvrir|tester|ne pas))\b/,
   /\b(application days?|application fees?|fee waive[dr]|application waived)\b/, /^(\d{4} )?(nigerian? )?(presidential|governorship|gubernatorial|national assembly|general)( (and|&) [a-z ]+)? elections?( \d{4})?$/,
   /[([](cancell?ed|postponed|annulee?|reportee?)[)\]]/,
+  // A shop that is open, and lessons that run for weeks.
+  /\bthrift (shopping|store|shop)\b/, /\b\d{1,2}[- ]week (course|class|classes|program|programme)\b|\bclass(es)? for beginners\b/,
 ];
 /** Named like an event, but nothing a host would plan around. */
 export function isJunk(title: string, venue: string | null): boolean {
@@ -392,6 +394,11 @@ const STATE = /, ?(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[
 
 const STATE_NAMES: Record<string, string> = { washington: "WA", "new york": "NY" };
 
+/** Another country's town of the same name, and what only its pages say. A page that also speaks of this country is ours. */
+const NAMESAKES: Record<string, { theirs: RegExp; ours: RegExp }> = {
+  "NG lagos": { theirs: /\b(portugal|algarve|portugues|camara municipal)\b/, ours: /\bnigerian?\b|₦|\bngn\b|\bnaira\b/ },
+};
+
 /**
  * What a page we found has to do with this city. "here": its name or address is the city's. "mentions": its events must
  * name the city themselves. "elsewhere": it is about another state, such as Seattle's list for Washington, DC.
@@ -410,6 +417,9 @@ export function pagePlace(job: CityReportJob, link: string, title: string, text:
     const other = STATE_NAMES[fold(job.city)];
     if (other && other !== job.region && !new RegExp(`\\b${job.region.split("").join("\\.?")}\\b`).test(`${all} ${own.toUpperCase()}`)) return "elsewhere";
   }
+  const namesake = NAMESAKES[`${job.country_code} ${fold(job.city)}`];
+  const said = namesake && fold(`${all} ${own}`);
+  if (namesake?.theirs.test(said) && !namesake.ours.test(said)) return "elsewhere";
   return namesCity(job, own) || own.replace(/[^a-z0-9]+/g, "").includes(fold(job.city).replace(/[^a-z0-9]+/g, "")) ? "here" : "mentions";
 }
 
@@ -448,6 +458,9 @@ const telling = (title: string) => {
   const named = words(title);
   return named.length >= 2 && named.some((w) => !COMMON.test(w));
 };
+
+/** A start at midnight that somebody meant: "00:00 - 06:00", "from midnight". */
+const MIDNIGHT = /(?<![\d:.])0?0[:.h]00\s*(?:-|–|—|to|a)\s*0?[2-9](?:[:.h]\d\d|h|\s?am)|\b(?:from|at|12) midnight\b|\b(?:des|a) minuit\b/;
 
 /** The AI's answer. One that ran out of room keeps its whole events, big ones first, and loses only the one it was writing. */
 export function readAnswer(text: string, stopReason: string | null): unknown {
@@ -514,6 +527,8 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
     // The AI must never pick the day itself: on 26 Dec 2026 it gave six early-December gigs that day's date.
     const shown = dayShown(beside.join(" \n "), starts, ends, monthFirst);
     if (shown === "no" || elsewhere(job, home, used, raw.town, raw.in_area, venueShown ? venue : null) || isJunk(title, venueShown ? venue : null)) continue;
+    // "Showing until 20 February" gives a last day only. An exhibition is on till then; a concert is on some nights nobody named.
+    if (ends && shown === "maybe" && ["concert", "comedy", "nightlife", "sports"].includes(String(raw.category).toLowerCase()) && dayShown(beside.join(" \n "), starts, null, monthFirst) === "no") continue;
 
     // Its night is the one it starts on. A list opened on the 28th still shows the party of the 27th that ended at 5am.
     const spans = beside.map((part) => overnight(part, starts, monthFirst, String(raw.category).toLowerCase() === "nightlife" || (starts.slice(5) === "12-31" || starts.slice(5) === "01-01") && /\b(countdown|new year|nye|party)\b/.test(fold(title))));
@@ -532,7 +547,9 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
     const years = [...new Set(text.match(/(?<!\d)20[1-4]\d(?!\d)/g) ?? [])];
     if (years.length && years.every((y) => y < job.today.slice(0, 4))) continue;
     const dated = (!years.length || years.includes(starts.slice(0, 4))) && raw.date_certain === true && shown === "yes";
-    const time = typeof raw.start_time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.start_time) && timeShown(raw.start_time, text) ? raw.start_time : null;
+    // Sites print 0:00 when they were given no hour. Read as midnight, it moved six Lagos events to the evening before on 28 Dec 2026.
+    const noHour = raw.start_time === "00:00" && !MIDNIGHT.test(text);
+    const time = typeof raw.start_time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.start_time) && !noHour && timeShown(raw.start_time, text) ? raw.start_time : null;
     const price = typeof raw.price === "string" ? cut(raw.price, 60) : "";
     const amounts = (price.match(/\d[\d.,]*/g) ?? []).map((n) => n.replace(/\D/g, ""));
     const priced = amounts.length ? amounts.every((n) => text.replace(/(\d)[.,\s](?=\d)/g, "$1").includes(n)) : /free|gratuit/i.test(price) && /free|gratuit/.test(text);

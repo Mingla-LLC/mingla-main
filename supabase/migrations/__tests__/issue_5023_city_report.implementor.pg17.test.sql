@@ -329,6 +329,33 @@ SELECT l.id, x.n, public.city_report_norm(x.n), 'The Dome', 'theatre', t.d + x.f
   FROM lagos l, t, (VALUES ('Winter Lights', 6, 20, NULL), ('The Winter Lights', 2, 9, NULL), ('Slow Harbour Songs', 22, 22, '20:30'), ('The Slow Harbour Songs', 22, 22, '17:00')) x(n, f, u, h);
 SELECT public.city_report_tidy(l.id, t.d) FROM lagos l, t;
 SELECT pg_temp.ok(pg_temp.shown() ~ '^Winter Lights 2>20, (The )?Slow Harbour Songs 22$' AND (SELECT count(*) = 1 FROM public.city_report_events WHERE proof IS NOT NULL AND start_time = '17:00'), 'one run from its first day, one night from its first show');
+-- One night stays one night, a lone doubtful date loses to a confirmed one, and a run gives way to its own nights.
+CREATE FUNCTION pg_temp.put(p jsonb) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO public.city_report_events (id, report_id, title, title_norm, venue, category, starts_on, ends_on, start_time, confidence, links, proof)
+  SELECT COALESCE(x.id, gen_random_uuid()), l.id, x.n, public.city_report_norm(x.n), x.v, COALESCE(x.c, 'concert'), x.f, COALESCE(x.u, x.f), x.h, COALESCE(x.cf, 'needs_check'), jsonb_build_array(jsonb_build_object('name', 'a', 'url', 'https://a.example/x')), 'page'
+    FROM lagos l, jsonb_to_recordset(p) x(id uuid, n text, v text, c text, f date, u date, h time, cf text) $f$;
+DELETE FROM public.city_report_events;
+SELECT pg_temp.put(jsonb_build_array(
+  jsonb_build_object('n', 'The Countdown - New Year''s Eve', 'v', 'Casa 45 Night Club', 'c', 'festival', 'f', y.e, 'u', y.e + 1), jsonb_build_object('n', 'The Countdown New Year''s Eve Lituation', 'v', 'Casa 45 Night Club', 'c', 'nightlife', 'f', y.e),
+  jsonb_build_object('n', 'Winter Paintings', 'v', 'Old Mill', 'c', 'arts', 'f', y.e, 'u', y.e + 1), jsonb_build_object('n', 'Harbour Grand Opening Concert', 'v', 'Pier', 'f', t.d + 2, 'u', t.d + 9))) FROM t, (SELECT make_date(extract(year FROM d)::int, 12, 31) AS e FROM t) y;
+SELECT public.city_report_tidy(l.id, t.d) FROM lagos l, t;
+SELECT pg_temp.ok((SELECT string_agg(split_part(title, ' ', 2) || ':' || ends_on - starts_on, ',' ORDER BY title) = 'Grand:0,Countdown:0,Paintings:1' FROM public.city_report_events WHERE proof IS NOT NULL), 'New Year''s Eve and an opening are one night, under one name; an exhibition keeps its days');
+DELETE FROM public.city_report_events;
+SELECT pg_temp.put(jsonb_build_array(
+  jsonb_build_object('n', 'Asha Bell: Out of Nowhere', 'v', 'The Dome', 'f', d + 5, 'cf', 'confirmed'), jsonb_build_object('n', 'Asha Bell', 'f', d + 11), jsonb_build_object('n', 'Asha Bell', 'v', 'Pier', 'f', d + 6), jsonb_build_object('n', 'Asha Bell', 'f', d + 7, 'cf', 'one_source'), jsonb_build_object('n', 'Asha Bell', 'f', d + 25),
+  jsonb_build_object('n', 'New Year Party', 'v', 'The Dome', 'f', d + 5, 'cf', 'confirmed'), jsonb_build_object('n', 'Party', 'f', d + 9), jsonb_build_object('n', 'Bode Cole', 'f', d + 9))) FROM t;
+SELECT public.city_report_tidy(l.id, t.d) FROM lagos l, t;
+SELECT pg_temp.ok(pg_temp.shown() = 'Asha Bell: Out of Nowhere 5, New Year Party 5, Asha Bell 6, Asha Bell 7, Bode Cole 9, Party 9, Asha Bell 25', 'only a date with no place, no second site and a confirmed night close by goes');
+DELETE FROM public.city_report_events; DELETE FROM public.city_report_hidden;
+SELECT pg_temp.put(jsonb_build_array(
+  jsonb_build_object('id', pg_temp.u(961), 'n', 'Harbour Songs', 'v', 'The Dome', 'c', 'theatre', 'f', d + 5, 'u', d + 6, 'h', '20:00'), jsonb_build_object('id', pg_temp.u(962), 'n', 'Harbour Songs with Asha Bell', 'v', 'The Dome', 'c', 'theatre', 'f', d + 5, 'h', '18:00'), jsonb_build_object('n', 'Harbour Songs with Asha Bell', 'v', 'The Dome', 'c', 'theatre', 'f', d + 6, 'h', '20:00'),
+  jsonb_build_object('n', 'Big Something', 'v', 'Pier', 'f', d + 8, 'u', d + 9), jsonb_build_object('n', 'Big Something with Wolph', 'v', 'Pier', 'f', d + 8), jsonb_build_object('n', 'Big Something with Jacoozy', 'v', 'Pier', 'f', d + 9),
+  jsonb_build_object('n', 'Slow Tide', 'v', 'Pier', 'f', d + 12, 'u', d + 14), jsonb_build_object('n', 'Slow Tide with Bode Cole', 'v', 'Pier', 'f', d + 12), jsonb_build_object('n', 'Slow Tide with Bode Cole', 'v', 'Pier', 'f', d + 13))) FROM t;
+SELECT public.city_report_hide_item(pg_temp.u(11), (SELECT id FROM lagos), 'w:' || pg_temp.u(961), true);
+SELECT public.city_report_tidy(l.id, t.d) FROM lagos l, t;
+SELECT pg_temp.ok(pg_temp.shown() = 'Harbour Songs with Asha Bell 5, Harbour Songs with Asha Bell 6, Big Something 8>9, Big Something with Wolph 8, Big Something with Jacoozy 9, Slow Tide 12>14, Slow Tide with Bode Cole 12, Slow Tide with Bode Cole 13', 'a run goes when one fuller name fills its every night, and only then');
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.city_report_hidden WHERE brand_id = pg_temp.u(11) AND item_key = 'w:' || pg_temp.u(962)), 'and its nights stay hidden for the host who hid it');
+SELECT pg_temp.ok((SELECT away @> ARRAY['Aula Magna', 'Ferme du Biéreau'] FROM public.city_reports WHERE country_code = 'BE' AND name = 'Brussels') IS NOT FALSE AND public.city_report_venue_fits('Detty Festival Stage', 'Detty December Village'), 'two halls out of town, and one ground under two names');
 -- A town is told from a street.
 DELETE FROM public.city_report_events;
 UPDATE public.city_reports SET away = ARRAY['Wavre', 'Raleigh'] WHERE id = (SELECT id FROM lagos);

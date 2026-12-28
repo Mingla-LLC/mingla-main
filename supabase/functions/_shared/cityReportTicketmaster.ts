@@ -90,6 +90,7 @@ const fold = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g
 const key = (text: string) => fold(text).replace(/[([][^)\]]*[)\]]/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** "National Theatre-DC" and "The National Theatre" are one place. */
 const placeWords = (venue: string) => key(venue).split(" ").filter((w) => !/^(the|at|of|and|ny|nyc|dc|nc|md|va|nj|fl|uk|london)$/.test(w));
+const nameWords = (name: string) => [...new Set(name.split(" ").filter((w) => !/^(the|a|an|live)$/.test(w)))];
 const samePlace = (a: string[], b: string[]) => {
   const [few, many] = a.length <= b.length ? [a, b] : [b, a];
   return few.length === 0 || few.every((w) => many.includes(w));
@@ -173,10 +174,27 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
     if (at && (!known.start_time || at < known.start_time)) known.start_time = at;
     known.price ??= entry.price;
   }
+  // A resale site lists the same show under a name of its own: "Six" and "Six: The Musical", "Chris Fleming" and "Chris Fleming Live".
+  // One room, one hour (or most of a name) and nothing in one name the other lacks: the seller's own listing stays.
+  const resold = new Set<Entry>();
+  for (const sameDay of byDay.values()) {
+    for (const copy of sameDay.filter((entry) => entry.resale && !entry.cancelled && entry.place.length)) {
+      const own = sameDay.find((entry) => {
+        if (entry.resale || entry.cancelled || !entry.place.length || !samePlace(entry.place, copy.place)) return false;
+        const [few, many] = [nameWords(entry.name), nameWords(copy.name)].sort((a, b) => a.length - b.length);
+        return few.length > 0 && few.every((w) => many.includes(w)) && (few.length >= 3 || (entry.start_time !== null && entry.start_time === copy.start_time));
+      });
+      if (!own) continue;
+      resold.add(copy);
+      if (copy.start_time && (!own.start_time || copy.start_time < own.start_time)) own.start_time = copy.start_time;
+      own.price ??= copy.price;
+    }
+  }
   const days = new Map<string, Set<string>>();
   const run = (entry: Entry) => `${entry.name}|${entry.place.join(" ")}`;
   for (const entry of out) days.set(run(entry), (days.get(run(entry)) ?? new Set()).add(entry.starts_on));
   return out.flatMap((entry) => {
+    if (resold.has(entry)) return [];
     const standing = days.get(run(entry))!.size > STANDING_DAYS;
     // A museum or an attraction with a slot every day is not an event.
     if (standing && entry.misc) return [];
