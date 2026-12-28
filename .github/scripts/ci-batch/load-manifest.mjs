@@ -780,10 +780,11 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5022 (discount money): migrations 20290401000000-20290401090000 registered after 20290321003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290321003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists. Migration 20290402007000 (the Feature Guide entry) registered after them; it only adds one row to the #3720 guide tables, which both filtered replays build, so neither skips it; its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #5023 City report faults: migration 20290403005023_issue_5023_city_report_faults registered after 20290402007000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it builds on the City report tables of 20290320004023, which those replays skip).
+// #5023 City report leftovers: migration 20290405005023_issue_5023_city_report_leftovers registered after 20290403005023 in the same three inventories and skipped by EXACT filename in both filtered replays, for the same reason.
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
-// #5022 Till checks: migration 20290405120000_issue_5022_till_close_empty registered after 20290403005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
-export const BOOTSTRAP_SHA256 = "031093f827143e34dbd14c154c7c29d1cb47e2c376ae0d269cf375294e2324b9";
+// #5022 Till checks: migration 20290408000000_issue_5022_till_close_empty registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
+export const BOOTSTRAP_SHA256 = "4747f7faa635900e8f11907eb14357e49f8331703f60f5c8771b1604095e8b6b";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

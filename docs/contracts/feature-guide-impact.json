@@ -6535,6 +6535,7 @@
         "supabase/migrations/20290324005023_issue_5023_city_report_page_reading.sql",
         "supabase/migrations/20290326005023_issue_5023_city_report_proof.sql",
         "supabase/migrations/20290403005023_issue_5023_city_report_faults.sql",
+        "supabase/migrations/20290405005023_issue_5023_city_report_leftovers.sql",
         "supabase/functions/city-report-worker/index.ts",
         "supabase/functions/_shared/cityReportPages.ts",
         "supabase/functions/_shared/cityReportScan.ts",
@@ -7510,7 +7511,7 @@
         "mingla-business/src/hooks/useVenueOrderPad.ts",
         "mingla-business/src/utils/venueStaffRefusal.ts",
         "supabase/migrations/20290401090000_issue_5022_stock_take_lock.sql",
-        "supabase/migrations/20290405120000_issue_5022_till_close_empty.sql",
+        "supabase/migrations/20290408000000_issue_5022_till_close_empty.sql",
         "supabase/functions/_shared/orderMoneyLines.ts"
       ]
     },
