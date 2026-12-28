@@ -236,28 +236,146 @@ BEGIN
 END
 $f$;
 
-DO $edits$
+-- The scanner is told which towns are away, and a finished scan keeps each Ticketmaster link and tidies up.
+CREATE OR REPLACE FUNCTION public.city_report_claim(p_now timestamptz DEFAULT now())
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $f$
 DECLARE
-  v record;
-  v_body text;
+  j public.city_report_jobs;
+  v_cost bigint;
 BEGIN
-  FOR v IN SELECT * FROM (VALUES
-      ('city_report_claim', '''region'', r.region,', '''region'', r.region, ''away'', to_jsonb(r.away),'),
-      ('city_report_finish', E'  v_norm text;\n', E'  v_norm text;\n  v_listing text;\n  -- Two links are two events only while both are listed: a night with two shows can change its link.\n  v_listed text[] := ARRAY(SELECT x -> ''links'' -> 0 ->> ''url'' FROM jsonb_array_elements(p_events) x WHERE x ->> ''proof'' = ''ticketmaster'');\n'),
-      ('city_report_finish', 'v_norm := left(e.norm, 160);', 'v_norm := left(e.norm, 160); v_listing := CASE WHEN e.proof = ''ticketmaster'' THEN v_links -> 0 ->> ''url'' END;'),
-      ('city_report_finish', 'AND x.ends_on = v_last AND public.city_report_venue_fits(x.venue, e.venue)', 'AND x.ends_on = v_last AND (x.listing IS NULL OR x.listing = v_listing OR x.title_norm = v_norm OR (NOT x.listing = ANY (v_listed) AND NOT EXISTS (SELECT 1 FROM public.city_report_events o WHERE o.report_id = r.id AND o.proof IS NOT NULL AND o.starts_on = v_day AND (o.listing = v_listing OR o.title_norm = v_norm)))) AND public.city_report_venue_fits(x.venue, e.venue)'),
-      ('city_report_finish', 'WHEN x.proof = ''ticketmaster'' AND e.proof = ''ticketmaster'' THEN false', 'WHEN x.listing <> v_listing AND x.listing = ANY (v_listed) THEN false'),
-      ('city_report_finish', 'links, proof, first_seen_at', 'links, proof, listing, first_seen_at'),
-      ('city_report_finish', 'v_links, e.proof, v_new, p_now', 'v_links, e.proof, v_listing, v_new, p_now'),
-      ('city_report_finish', 'links = v_links, proof = e.proof,', 'links = v_links, proof = e.proof, listing = v_listing,'),
-      ('city_report_finish', 'proof = CASE WHEN ''page'' IN (x.proof, e.proof)', 'listing = COALESCE(v_listing, x.listing), proof = CASE WHEN ''page'' IN (x.proof, e.proof)'),
-      ('city_report_finish', '  UPDATE public.city_report_jobs SET state = ''done'',', E'  PERFORM public.city_report_tidy(r.id, greatest(v_from, (p_now AT TIME ZONE r.timezone)::date));\n  UPDATE public.city_report_jobs SET state = ''done'',')) x(fn, was, now) LOOP
-    SELECT pg_get_functiondef(p.oid) INTO STRICT v_body FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = v.fn;
-    IF array_length(string_to_array(v_body, v.was), 1) <> 2 THEN RAISE EXCEPTION 'issue_5023: % does not read as expected', v.fn; END IF;
-    EXECUTE replace(v_body, v.was, v.now);
-  END LOOP;
+  PERFORM pg_advisory_xact_lock(hashtextextended('city_report_spend', 0));
+  SELECT x.* INTO j FROM public.city_report_jobs x JOIN public.city_reports r ON r.id = x.report_id
+   WHERE x.state = 'queued' AND x.run_after <= p_now AND ((r.state = 'active' AND r.is_on) OR x.kind = 'try') AND public.city_report_can_afford(x.kind, p_now, r.id)
+     AND (x.week_start = public.city_report_week(r.timezone, p_now) OR x.target_date >= (p_now AT TIME ZONE r.timezone)::date)
+   ORDER BY (x.kind = 'try') DESC, (x.kind = 'weekly'), x.created_at, x.target_date, x.id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
+  IF j.id IS NULL THEN RETURN NULL; END IF;
+  SELECT CASE WHEN j.kind IN ('date', 'try') THEN c.date_reserve_microusd ELSE public.city_report_scan_cost(j.report_id, false) END INTO v_cost FROM public.city_report_settings c;
+  UPDATE public.city_report_jobs SET state = 'running', attempts = attempts + 1, lease_until = p_now + interval '8 minutes', error = NULL WHERE id = j.id;
+  INSERT INTO public.city_report_spend (month, job_id, attempt, kind, reserved_microusd) VALUES (date_trunc('month', p_now AT TIME ZONE 'UTC')::date, j.id, j.attempts + 1, j.kind, v_cost);
+  RETURN (SELECT jsonb_build_object('id', j.id, 'kind', j.kind, 'attempt', j.attempts + 1, 'reserved_microusd', v_cost, 'target_date', j.target_date,
+            'city', r.name, 'country_code', r.country_code, 'timezone', r.timezone, 'today', (p_now AT TIME ZONE r.timezone)::date,
+            'window_start', CASE WHEN j.kind = 'date' THEN j.target_date ELSE greatest(j.week_start, (p_now AT TIME ZONE r.timezone)::date) END,
+            'window_end', CASE WHEN j.kind = 'date' THEN j.target_date ELSE j.week_start + 27 END,
+            'language', s.language, 'site', j.site, 'lat', r.center_lat, 'lng', r.center_lng, 'region', r.region, 'away', to_jsonb(r.away),
+            'neighbours', (SELECT COALESCE(jsonb_agg(jsonb_build_object('lat', n.center_lat, 'lng', n.center_lng)), '[]') FROM public.city_reports n
+                            WHERE n.id <> r.id AND public.city_report_km(n.center_lat, n.center_lng, r.center_lat, r.center_lng) <= 65),
+            'searches', CASE WHEN j.kind = 'try' THEN jsonb_build_array('site:' || COALESCE((SELECT p.q FROM public.city_report_platform(j.site) p), j.site) || ' ' || replace((public.city_report_slots(j.site))[1], '{place}', COALESCE(s.place, '{city}')))
+                             ELSE public.city_report_searches(s, j.kind = 'date') END,
+            'page_search', CASE WHEN j.kind NOT IN ('date', 'try') THEN CASE s.language WHEN 'fr' THEN '{city} agenda concerts et soirées {m1} liste dates lieux' ELSE '{city} concerts and events {m1} full list dates venues' END END,
+            'pages', r.pages, 'sites', (SELECT COALESCE(jsonb_agg(e ->> 'host'), '[]') FROM jsonb_array_elements(s.sites) e))
+            FROM public.city_reports r JOIN public.city_report_search_sets s ON s.key = r.search_set WHERE r.id = j.report_id);
 END
-$edits$;
+$f$;
+
+CREATE OR REPLACE FUNCTION public.city_report_finish(p_job uuid, p_attempt integer, p_events jsonb, p_actual_microusd bigint, p_searches integer DEFAULT 0, p_pages jsonb DEFAULT NULL, p_now timestamptz DEFAULT now(), p_listed boolean DEFAULT false)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $f$
+DECLARE
+  j public.city_report_jobs;
+  r public.city_reports;
+  e record;
+  v_from date;
+  v_to date;
+  v_id uuid;
+  v_day date;
+  v_last date;
+  v_links jsonb;
+  v_ids uuid[] := '{}';
+  v_norm text;
+  v_listing text;
+  -- Two links are two events only while both are listed: a night with two shows can change its link.
+  v_listed text[] := ARRAY(SELECT x -> 'links' -> 0 ->> 'url' FROM jsonb_array_elements(p_events) x WHERE x ->> 'proof' = 'ticketmaster');
+  v_start date;
+  v_new timestamptz := p_now;
+BEGIN
+  -- One result at a time for a city, so two scans that found the same event never both add it.
+  SELECT x.* INTO r FROM public.city_reports x WHERE x.id = (SELECT y.report_id FROM public.city_report_jobs y WHERE y.id = p_job) FOR NO KEY UPDATE;
+  SELECT x.* INTO j FROM public.city_report_jobs x WHERE x.id = p_job AND x.attempts = p_attempt AND x.state IN ('running', 'waiting') AND x.kind <> 'try' FOR UPDATE;
+  IF j.id IS NULL THEN RETURN NULL; END IF;
+  -- The scanner before this one sends no proof. Its answer is refused, so the scan is tried again by the new one.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_events) x WHERE NOT x ? 'proof') THEN RAISE EXCEPTION 'city_report_old_scanner' USING ERRCODE = '22023'; END IF;
+  -- The first scan that proves its events makes none of them new.
+  IF r.proven_since IS NULL THEN v_new := least(r.created_at, p_now); END IF;
+  v_from := COALESCE(j.target_date, j.week_start);
+  v_to := COALESCE(j.target_date, j.week_start + 27);
+  FOR e IN SELECT btrim(x.title) AS title, public.city_report_norm(x.title) AS norm, NULLIF(btrim(x.venue), '') AS venue, x.category, x.starts_on, COALESCE(x.ends_on, x.starts_on) AS ends_on,
+                  x.start_time, NULLIF(btrim(x.price), '') AS price, x.confidence, COALESCE(x.big, false) AS big, x.links, x.proof, COALESCE(x.cancelled, false) AS cancelled
+             FROM jsonb_to_recordset(p_events) AS x(title text, venue text, category text, starts_on date, ends_on date, start_time time, price text, confidence text, big boolean, links jsonb, proof text, cancelled boolean) LOOP
+    CONTINUE WHEN e.proof IS NULL OR e.norm = '' OR e.ends_on < e.starts_on;
+    -- Search text is untrusted: only plain https links are kept.
+    SELECT jsonb_agg(jsonb_build_object('name', left(l ->> 'name', 40), 'url', l ->> 'url')) INTO v_links
+      FROM (SELECT l FROM jsonb_array_elements(e.links) l WHERE l ->> 'url' ~ '^https://[^\s"<>]+$' AND char_length(l ->> 'url') BETWEEN 12 AND 900 AND l ->> 'name' <> '' LIMIT 6) k;
+    CONTINUE WHEN v_links IS NULL;
+    v_norm := left(e.norm, 160); v_listing := CASE WHEN e.proof = 'ticketmaster' THEN v_links -> 0 ->> 'url' END; v_day := e.starts_on; v_last := e.ends_on;
+    IF e.start_time < '03:00' THEN
+      IF v_last = v_day THEN v_last := v_last - 1; END IF;
+      v_day := v_day - 1;
+    END IF;
+    v_last := least(v_last, v_day + 60);
+    CONTINUE WHEN v_day > v_to OR v_last < v_from;
+    IF e.cancelled THEN
+      UPDATE public.city_report_events x SET proof = NULL WHERE x.report_id = r.id AND x.proof IS NOT NULL AND x.starts_on = v_day AND x.ends_on = v_last AND (x.listing IS NULL OR x.listing = v_listing OR x.title_norm = v_norm OR (NOT x.listing = ANY (v_listed) AND NOT EXISTS (SELECT 1 FROM public.city_report_events o WHERE o.report_id = r.id AND o.proof IS NOT NULL AND o.starts_on = v_day AND (o.listing = v_listing OR o.title_norm = v_norm)))) AND public.city_report_venue_fits(x.venue, e.venue)
+         AND public.city_report_repeat(x.title_norm, x.venue, x.start_time, v_norm, e.venue, e.start_time);
+      CONTINUE;
+    END IF;
+    -- The same night under a slightly different name is the same event, and so is a night inside a run of the same name, or
+    -- the same run with another first day: a page that only says "until 3 January" gives each scan a new one.
+    -- Ticketmaster's own nights arrive once each, so two of them are only compared by name.
+    SELECT x.id INTO v_id FROM public.city_report_events x
+     WHERE x.report_id = r.id AND x.proof IS NOT NULL AND x.starts_on <= v_last AND x.ends_on >= v_day
+       AND (x.starts_on = v_day OR x.ends_on > x.starts_on OR v_last > v_day)
+       AND CASE WHEN x.title_norm = v_norm AND x.starts_on = v_day THEN true
+             WHEN x.ends_on > x.starts_on AND v_last = v_day THEN public.city_report_of_run(v_norm, e.venue, e.start_time, x.title_norm, x.venue, x.start_time)
+             WHEN v_last > v_day AND x.ends_on = x.starts_on THEN public.city_report_of_run(x.title_norm, x.venue, x.start_time, v_norm, e.venue, e.start_time)
+             WHEN v_last > v_day THEN public.city_report_venue_fits(x.venue, e.venue) AND public.city_report_repeat(x.title_norm, x.venue, x.start_time, v_norm, e.venue, e.start_time)
+             WHEN x.listing <> v_listing AND x.listing = ANY (v_listed) THEN false
+             ELSE public.city_report_repeat(x.title_norm, x.venue, x.start_time, v_norm, e.venue, e.start_time) END
+     ORDER BY extensions.similarity(x.title_norm, v_norm) DESC, x.starts_on, x.id LIMIT 1;
+    IF v_id IS NULL THEN
+      -- One an earlier scan could not prove takes its place back.
+      SELECT x.id INTO v_id FROM public.city_report_events x WHERE x.report_id = r.id AND x.proof IS NULL AND x.starts_on = v_day AND x.title_norm = v_norm ORDER BY x.first_seen_at, x.id LIMIT 1;
+      IF v_id IS NULL THEN
+        INSERT INTO public.city_report_events (report_id, title, title_norm, venue, category, starts_on, ends_on, start_time, price, confidence, big, links, proof, listing, first_seen_at, last_seen_at)
+        VALUES (r.id, left(e.title, 160), v_norm, left(e.venue, 160), e.category, v_day, v_last, e.start_time, left(e.price, 60), e.confidence, e.big, v_links, e.proof, v_listing, v_new, p_now) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.city_report_events x SET title = left(e.title, 160), venue = left(e.venue, 160), category = e.category, ends_on = v_last, start_time = e.start_time, price = left(e.price, 60),
+               confidence = e.confidence, big = e.big, links = v_links, proof = e.proof, listing = v_listing, last_seen_at = p_now WHERE x.id = v_id;
+      END IF;
+    ELSE
+      -- A run keeps its earliest first day, unless another event of that name already starts then.
+      SELECT CASE WHEN v_day < x.starts_on AND NOT EXISTS (SELECT 1 FROM public.city_report_events o WHERE o.report_id = r.id AND o.proof IS NOT NULL AND o.starts_on = v_day AND o.title_norm = x.title_norm)
+               THEN v_day ELSE x.starts_on END INTO v_start FROM public.city_report_events x WHERE x.id = v_id;
+      UPDATE public.city_report_events x SET last_seen_at = p_now, venue = COALESCE(left(e.venue, 160), x.venue), start_time = COALESCE(e.start_time, x.start_time), price = COALESCE(left(e.price, 60), x.price),
+             category = e.category, big = e.big OR x.big, listing = COALESCE(v_listing, x.listing), proof = CASE WHEN 'page' IN (x.proof, e.proof) THEN 'page' ELSE 'ticketmaster' END,
+             starts_on = v_start, ends_on = least(greatest(x.ends_on, v_last), v_start + 60),
+             -- Two sites confirm an event, also when each half of a scan, or each week, found only one of them.
+             confidence = CASE WHEN 'confirmed' IN (e.confidence, x.confidence) THEN 'confirmed'
+               WHEN e.confidence = 'one_source' AND x.confidence = 'one_source' AND (SELECT count(DISTINCT l ->> 'name') FROM jsonb_array_elements(v_links || x.links) l) > 1 THEN 'confirmed'
+               WHEN x.last_seen_at = p_now AND x.confidence = 'one_source' THEN 'one_source'
+               ELSE e.confidence END,
+             links = (SELECT jsonb_agg(u.v) FROM (SELECT DISTINCT ON (k.v ->> 'url') k.v FROM jsonb_array_elements(v_links || x.links) WITH ORDINALITY k(v, o) ORDER BY k.v ->> 'url', k.o LIMIT 6) u)
+       WHERE x.id = v_id;
+    END IF;
+    -- Nights saved one by one before their run was known are now part of it.
+    IF v_last > v_day THEN
+      UPDATE public.city_report_events x SET proof = NULL FROM public.city_report_events run WHERE run.id = v_id AND x.id <> v_id AND x.report_id = r.id AND x.proof IS NOT NULL
+         AND x.starts_on >= run.starts_on AND x.ends_on <= run.ends_on AND public.city_report_of_run(x.title_norm, x.venue, x.start_time, run.title_norm, run.venue, run.start_time);
+    END IF;
+    IF NOT v_id = ANY (v_ids) THEN v_ids := v_ids || v_id; END IF;
+  END LOOP;
+  -- What only Ticketmaster vouched for, and it no longer lists on that day, has moved or gone.
+  IF p_listed THEN
+    UPDATE public.city_report_events x SET proof = NULL WHERE x.report_id = r.id AND x.proof = 'ticketmaster' AND x.last_seen_at < p_now
+       AND x.starts_on BETWEEN greatest(v_from, (p_now AT TIME ZONE r.timezone)::date) AND v_to;
+  END IF;
+  PERFORM public.city_report_tidy(r.id, greatest(v_from, (p_now AT TIME ZONE r.timezone)::date));
+  UPDATE public.city_report_jobs SET state = 'done', events_found = (SELECT count(*) FROM public.city_report_events x WHERE x.id = ANY (v_ids) AND x.proof IS NOT NULL), searches_used = searches_used + p_searches, candidates = NULL, error = NULL, lease_until = NULL, finished_at = p_now WHERE id = j.id;
+  UPDATE public.city_report_spend SET actual_microusd = p_actual_microusd WHERE job_id = j.id AND attempt = p_attempt;
+  IF j.kind <> 'date' THEN
+    UPDATE public.city_reports SET proven_since = COALESCE(proven_since, p_now), last_scanned_at = p_now, pages_read = COALESCE(p_pages, '[]'), covered_through = greatest(COALESCE(covered_through, v_to), v_to) WHERE id = r.id;
+  END IF;
+  RETURN (SELECT count(*) FROM public.city_report_events x WHERE x.id = ANY (v_ids) AND x.proof IS NOT NULL);
+END
+$f$;
 
 REVOKE ALL ON FUNCTION public.city_report_unlike(text, text), public.city_report_team(text, text), public.city_report_place(text), public.city_report_act(text), public.city_report_common(text[]), public.city_report_match(text, text), public.city_report_tidy(uuid, date) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.city_report_unlike(text, text), public.city_report_team(text, text), public.city_report_place(text), public.city_report_act(text), public.city_report_common(text[]), public.city_report_match(text, text), public.city_report_tidy(uuid, date) TO service_role;

@@ -346,8 +346,10 @@ UPDATE public.city_report_jobs SET state = 'done';
 -- The busiest city, 1,200 events twice over, inside the database's 8 seconds for one call.
 CREATE TEMP TABLE clock AS SELECT clock_timestamp() AS s;
 SELECT pg_temp.scan(918, (SELECT jsonb_agg(pg_temp.tm((ARRAY['Jazz','Comedy','Winter','Late','Sunday','Brooklyn','Live','Club'])[1 + g % 8] || ' ' || (ARRAY['Night','Quartet','Sessions','Party','Festival','Trio','Show'])[1 + g % 7] || ' with ' || left(md5((g % 400)::text), 6) || ' ' || left(md5(g::text), 5), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 1200) g), now(), true);
+INSERT INTO clock VALUES (clock_timestamp());
 SELECT pg_temp.scan(919, (SELECT jsonb_agg(pg_temp.web((ARRAY['Jazz','Comedy','Winter','Late'])[1 + g % 4] || ' Night with ' || left(md5((g % 400)::text), 6), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 150) g) || (SELECT jsonb_agg(pg_temp.tm((ARRAY['Jazz','Comedy','Winter','Late','Sunday','Brooklyn','Live','Club'])[1 + g % 8] || ' ' || (ARRAY['Night','Quartet','Sessions','Party','Festival','Trio','Show'])[1 + g % 7] || ' with ' || left(md5((g % 400)::text), 6) || ' ' || left(md5(g::text), 5), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 1200) g), now(), true);
-SELECT pg_temp.ok(clock_timestamp() - s < interval '8 seconds', 'a busy city saves in time: two scans in ' || (clock_timestamp() - s)) FROM clock;
+SELECT pg_temp.ok(max(took) < interval '8 seconds', 'a busy city saves in time: the slower of two scans in ' || max(took))
+  FROM (SELECT lead(s, 1, clock_timestamp()) OVER (ORDER BY s) - s AS took FROM clock) x;
 ROLLBACK TO SAVEPOINT proof;
 
 -- 14. Nights, not calendar days
