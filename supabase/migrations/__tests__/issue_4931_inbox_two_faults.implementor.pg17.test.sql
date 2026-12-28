@@ -15,6 +15,8 @@ CREATE FUNCTION pg_temp.be(n int) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN
   PERFORM set_config('request.jwt.claim.sub', COALESCE(pg_temp.id(n)::text, ''), true);
 END $f$;
 
+-- The plain image has the older auth.users.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz, ADD COLUMN IF NOT EXISTS deleted_at timestamptz, ADD COLUMN IF NOT EXISTS banned_until timestamptz;
 SET LOCAL session_replication_role = replica;
 INSERT INTO auth.users (id, email, email_confirmed_at) SELECT pg_temp.id(n), 'Two' || n || '@Example.test', now() FROM generate_series(1, 9) n;
 
