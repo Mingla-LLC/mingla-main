@@ -4,12 +4,18 @@
 --    calls it, and it runs once here. Everyone on the team keeps what they have.
 -- 2. rsvp_asks_follow_v1: when a request to join an RSVP is answered, or the guest takes it back, the
 --    alert that asked for it is settled for the whole team, as an answered request is in Explorer.
---    That update is the live message an open list was missing. inbox_still_open_v1 alone still says
---    whether an alert waits: when the guest asks again on the same RSVP, the alert is put back as it was.
+--    That update is the live message an open list was missing. When the guest takes the request up
+--    again, the alert is put back as it was, unread if nobody had read it. A guest who was answered
+--    and asks again gets a new alert, and only that one waits. An alert that arrives after its guests
+--    were answered arrives settled.
+--    The answer waits 2 seconds at most for all of this. What is left over, push_sweep_v1 (every
+--    minute, already there) settles.
 --
 -- Nothing here reads or writes a payment.
--- Undo: restore admin_team_set_member from 20280712004452, then drop the two triggers, the two new
--- functions and the index.
+-- Undo: restore admin_team_set_member from 20280712004452, take the marked line out of
+-- inbox_still_open_v1 (asked_again_at) and push_sweep_v1 (rsvp_asks_late_v1), then drop the four
+-- triggers named rsvp_asks_* and notifications_rsvp_ask_arrives, the seven new functions, the table
+-- private.rsvp_asks_late, the column event_rsvps.asked_again_at and the index.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -196,38 +202,114 @@ SELECT private.team_support_off_v1(s.user_id, NULL) FROM public.support_staff s 
 CREATE INDEX notifications_rsvp_ask_4931_idx ON public.notifications (brand_id, created_at)
   WHERE type = 'business.rsvp_approval_requested';
 
--- Runs at commit, so everything the same change answered is seen at once. One event at a time: two
--- people answering the last two guests together would each still see the other's guest waiting.
-CREATE FUNCTION public.rsvp_asks_follow_v1() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $$
-DECLARE v_brand uuid;
+-- When a guest who had been answered asked again. That request has an alert of its own, so the older
+-- alert no longer waits for them. Empty: they asked when the row was made.
+ALTER TABLE public.event_rsvps ADD COLUMN asked_again_at timestamptz;
+
+-- Events whose alerts could not be settled with the answer. push_sweep_v1 settles them within a minute.
+-- No unique event: two answers at once would wait for each other here.
+CREATE TABLE private.rsvp_asks_late (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  event_id uuid NOT NULL,
+  made_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE private.rsvp_asks_late ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.rsvp_asks_late FROM PUBLIC, anon, authenticated, service_role;
+
+-- The oldest request of an event that still waits. An alert made since then waits with it.
+CREATE FUNCTION private.rsvp_first_ask_v1(p_event uuid) RETURNS timestamptz
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT min(COALESCE(r.asked_again_at, r.created_at)) FROM public.event_rsvps r
+   WHERE r.event_id = p_event AND r.approval_status = 'pending' AND r.rsvp_status = 'going'
+$$;
+
+-- Settles or puts back every alert of one event that says the wrong thing. It never queues for a lock:
+-- it looks again until p_wait ms have passed. Gives back what is left of them; null when alerts are left.
+-- One event at a time: two people answering the last two guests together would each still see the
+-- other's guest waiting.
+-- `settled` keeps the line the row had while it waited ("Waiting for your approval"), and
+-- `settledUnread` that nobody had read it, so a row that comes back is as it was.
+CREATE FUNCTION private.rsvp_asks_settle_v1(p_event uuid, p_wait integer) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '500ms' AS $$
+DECLARE
+  v_until timestamptz := clock_timestamp() + p_wait * interval '1 millisecond';
+  v_brand uuid;
+  v_mine boolean := false;
+  v_first timestamptz;
+  v_wrong uuid[];
 BEGIN
-  SELECT e.brand_id INTO v_brand FROM public.events e WHERE e.id = OLD.event_id;
-  IF v_brand IS NULL THEN RETURN NULL; END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rsvp_asks:' || OLD.event_id, 0));
-  -- `settled` keeps the line the row had while it waited ("Waiting for your approval").
-  UPDATE public.notifications n
-     SET read_at = CASE WHEN w.waits THEN n.read_at ELSE COALESCE(n.read_at, now()) END,
-         short_line = CASE WHEN w.waits THEN NULLIF(n.data->>'settled', '') END,
-         data = CASE WHEN w.waits THEN n.data - 'settled'
-                     ELSE n.data || jsonb_build_object('settled', COALESCE(n.short_line, '')) END
-    FROM (SELECT x.id, EXISTS (
-                   SELECT 1 FROM public.event_rsvps r
-                    WHERE r.event_id = OLD.event_id AND r.approval_status = 'pending' AND r.rsvp_status = 'going'
-                      AND r.created_at <= x.created_at) AS waits
-            FROM public.notifications x
-           WHERE x.type = 'business.rsvp_approval_requested' AND x.brand_id = v_brand
-             AND COALESCE(x.data->>'eventId', x.data->>'event_id') = OLD.event_id::text) w
-   WHERE n.id = w.id AND w.waits = (n.data ? 'settled');
-  RETURN NULL;
-EXCEPTION WHEN OTHERS THEN
-  -- Never in the way of the answer itself.
-  RAISE WARNING 'rsvp_asks_follow_v1 failed for event %: % (%)', OLD.event_id, SQLERRM, SQLSTATE;
+  SELECT e.brand_id INTO v_brand FROM public.events e WHERE e.id = p_event;
+  IF v_brand IS NULL THEN RETURN p_wait; END IF;
+  LOOP
+    v_mine := v_mine OR pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('rsvp_asks:' || p_event, 0));
+    IF v_mine THEN
+      v_first := private.rsvp_first_ask_v1(p_event);
+      SELECT array_agg(x.id) INTO v_wrong FROM public.notifications x
+       WHERE x.type = 'business.rsvp_approval_requested' AND x.brand_id = v_brand
+         AND COALESCE(x.data->>'eventId', x.data->>'event_id') = p_event::text
+         AND COALESCE(v_first <= x.created_at, false) = (x.data ? 'settled');
+      IF v_wrong IS NULL THEN RETURN GREATEST(0, extract(epoch FROM v_until - clock_timestamp()) * 1000)::integer; END IF;
+      UPDATE public.notifications n
+         SET read_at = CASE WHEN NOT n.data ? 'settled' THEN COALESCE(n.read_at, now())
+                            WHEN NOT n.data ? 'settledUnread' THEN n.read_at END,
+             is_read = CASE WHEN n.data ? 'settledUnread' THEN false WHEN n.data ? 'settled' THEN n.is_read ELSE true END,
+             short_line = CASE WHEN n.data ? 'settled' THEN NULLIF(n.data->>'settled', '') END,
+             data = CASE WHEN n.data ? 'settled' THEN n.data - 'settled' - 'settledUnread'
+                         ELSE n.data || jsonb_build_object('settled', COALESCE(n.short_line, ''))
+                              || CASE WHEN n.read_at IS NULL AND n.is_read IS NOT TRUE THEN '{"settledUnread": true}'::jsonb ELSE '{}'::jsonb END END
+       WHERE n.id IN (SELECT x.id FROM public.notifications x WHERE x.id = ANY (v_wrong) FOR UPDATE SKIP LOCKED)
+         AND COALESCE(v_first <= n.created_at, false) = (n.data ? 'settled');
+      CONTINUE WHEN FOUND;
+    END IF;
+    IF clock_timestamp() >= v_until THEN RETURN NULL; END IF;
+    PERFORM pg_catalog.pg_sleep(0.025);
+  END LOOP;
+END;
+$$;
+
+-- With each change of a guest: when they ask again, and that the event's alerts are to be looked at.
+CREATE FUNCTION public.rsvp_asks_note_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_todo text := COALESCE(current_setting('mingla.rsvp_asks_todo', true), '');
+BEGIN
+  IF TG_OP = 'INSERT' THEN NEW.asked_again_at := NULL; RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' THEN
+    -- Only ever set here: a guest can write their own row.
+    NEW.asked_again_at := CASE WHEN NEW.approval_status = 'pending' AND OLD.approval_status <> 'pending'
+                               THEN clock_timestamp() ELSE OLD.asked_again_at END;
+  END IF;
+  IF strpos(v_todo, OLD.event_id::text) = 0 THEN
+    PERFORM set_config('mingla.rsvp_asks_todo', v_todo || OLD.event_id || ' ', true);
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+-- Runs at commit, so everything the same change answered is seen at once, and once per event however
+-- many guests it answered. Everything one change waits for, over all its events, is 2 seconds at most.
+CREATE FUNCTION public.rsvp_asks_follow_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_todo text := COALESCE(current_setting('mingla.rsvp_asks_todo', true), '');
+  v_left integer := COALESCE(NULLIF(current_setting('mingla.rsvp_asks_wait', true), ''), '2000')::integer;
+BEGIN
+  IF strpos(v_todo, OLD.event_id::text) = 0 THEN RETURN NULL; END IF;
+  PERFORM set_config('mingla.rsvp_asks_todo', replace(v_todo, OLD.event_id || ' ', ''), true);
+  BEGIN
+    v_left := private.rsvp_asks_settle_v1(OLD.event_id, v_left);
+  EXCEPTION WHEN OTHERS THEN
+    -- Never in the way of the answer itself.
+    RAISE WARNING 'rsvp_asks_follow_v1 failed for event %: % (%)', OLD.event_id, SQLERRM, SQLSTATE;
+    v_left := NULL;
+  END;
+  IF v_left IS NULL THEN INSERT INTO private.rsvp_asks_late (event_id) VALUES (OLD.event_id); END IF;
+  PERFORM set_config('mingla.rsvp_asks_wait', COALESCE(v_left, 0)::text, true);
   RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.rsvp_asks_follow_v1() FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE TRIGGER rsvp_asks_note BEFORE INSERT OR UPDATE OR DELETE ON public.event_rsvps
+  FOR EACH ROW EXECUTE FUNCTION public.rsvp_asks_note_v1();
 CREATE CONSTRAINT TRIGGER rsvp_asks_follow_changed AFTER UPDATE OF approval_status, rsvp_status ON public.event_rsvps
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN ((OLD.approval_status = 'pending' AND OLD.rsvp_status = 'going')
@@ -237,4 +319,75 @@ CREATE CONSTRAINT TRIGGER rsvp_asks_follow_removed AFTER DELETE ON public.event_
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (OLD.approval_status = 'pending' AND OLD.rsvp_status = 'going')
   EXECUTE FUNCTION public.rsvp_asks_follow_v1();
+
+-- An alert can wait in the queue while its guests are answered. It then arrives settled, and
+-- inboxRow.ts sends no push for a row that arrives read. It is kept, not dropped: a guest who cancels
+-- and asks again gets no new alert, so this row has to be there to come back.
+CREATE FUNCTION public.rsvp_asks_arrive_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $$
+DECLARE
+  v_text text := COALESCE(NEW.data->>'eventId', NEW.data->>'event_id');
+  v_event uuid;
+BEGIN
+  IF v_text IS NULL OR NOT pg_input_is_valid(v_text, 'uuid') OR NEW.data ? 'settled' THEN RETURN NEW; END IF;
+  SELECT e.id INTO v_event FROM public.events e WHERE e.id = v_text::uuid AND e.brand_id = NEW.brand_id;
+  IF v_event IS NULL THEN RETURN NEW; END IF;
+  BEGIN
+    -- An answer being saved right now either is seen here or sees this row.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rsvp_asks:' || v_event, 0));
+  EXCEPTION WHEN lock_not_available THEN
+    INSERT INTO private.rsvp_asks_late (event_id) VALUES (v_event);
+  END;
+  IF COALESCE(private.rsvp_first_ask_v1(v_event) <= NEW.created_at, false) THEN RETURN NEW; END IF;
+  NEW.data := NEW.data || jsonb_build_object('settled', COALESCE(NEW.short_line, ''), 'settledUnread', true);
+  NEW.short_line := NULL;
+  NEW.read_at := now();
+  NEW.is_read := true;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER notifications_rsvp_ask_arrives BEFORE INSERT ON public.notifications
+  FOR EACH ROW WHEN (NEW.type = 'business.rsvp_approval_requested')
+  EXECUTE FUNCTION public.rsvp_asks_arrive_v1();
+
+CREATE FUNCTION private.rsvp_asks_late_v1() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v record;
+BEGIN
+  FOR v IN SELECT l.event_id, array_agg(l.id) AS ids FROM private.rsvp_asks_late l GROUP BY 1 ORDER BY min(l.id) LIMIT 200 LOOP
+    BEGIN
+      IF private.rsvp_asks_settle_v1(v.event_id, 0) IS NOT NULL THEN
+        DELETE FROM private.rsvp_asks_late l WHERE l.id = ANY (v.ids);
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'rsvp_asks_late_v1 failed for event %: % (%)', v.event_id, SQLERRM, SQLSTATE;
+    END;
+  END LOOP;
+  DELETE FROM private.rsvp_asks_late l WHERE l.made_at < now() - interval '1 day';
+END;
+$$;
+REVOKE ALL ON FUNCTION private.rsvp_first_ask_v1(uuid), private.rsvp_asks_settle_v1(uuid, integer), private.rsvp_asks_late_v1(),
+  public.rsvp_asks_note_v1(), public.rsvp_asks_follow_v1(), public.rsvp_asks_arrive_v1() FROM PUBLIC, anon, authenticated, service_role;
+
+-- Two functions change by a line each, from what is live.
+DO $edit$
+DECLARE v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.inbox_still_open_v1(uuid, text, uuid, text, jsonb, timestamptz, boolean)'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, 'AND r.created_at <= p_made)', ''))) <> length('AND r.created_at <= p_made)') THEN
+    RAISE EXCEPTION 'issue_4931: inbox_still_open_v1 is not the one this was written for';
+  END IF;
+  EXECUTE replace(v_def, 'AND r.created_at <= p_made)', 'AND COALESCE(r.asked_again_at, r.created_at) <= p_made)');
+
+  v_def := pg_get_functiondef('public.push_sweep_v1()'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, '  -- Nothing on our sender and nothing queued: one cheap read and out.', '')))
+     <> length('  -- Nothing on our sender and nothing queued: one cheap read and out.') THEN
+    RAISE EXCEPTION 'issue_4931: push_sweep_v1 is not the one this was written for';
+  END IF;
+  EXECUTE replace(v_def, '  -- Nothing on our sender and nothing queued: one cheap read and out.',
+    '  -- RSVP alerts that could not be settled with the answer. It never waits and never raises.
+  PERFORM private.rsvp_asks_late_v1();
+  -- Nothing on our sender and nothing queued: one cheap read and out.');
+END $edit$;
 COMMIT;
+-- MINGLA-INVARIANT: I-4931-SETTLE-NEVER-HOLDS-AN-ANSWER | issue #4931 | Settling RSVP alerts runs once per event in a change and waits 2 seconds at most in all. Events left over are in private.rsvp_asks_late, which push_sweep_v1 empties.
