@@ -22,7 +22,7 @@ export const TILL_ERROR_COPY = {
   till_payment_in_progress: "A guest is paying right now. Try again in a few minutes.",
   till_nothing_to_pay: "There's nothing left to pay on this check.",
   till_close_not_covered: "Only a check the deposit fully pays can be closed. Take a payment instead.",
-  till_check_not_empty: "Something is still on this check. Look in Orders too, then close it.",
+  till_check_not_empty: "Something is still on it. Look in Orders too.",
   till_amount_over_due: "That's more than they still owe. Lower the amount.",
   till_tip_invalid: "That tip can't be taken. Pick another tip or No tip.",
   till_payment_too_large:

@@ -292,7 +292,7 @@ describe("#5022: Close check on a check with nothing left on it", () => {
   });
 
   test.each([
-    ["till_check_not_empty", "Something is still on this check. Look in Orders too, then close it."],
+    ["till_check_not_empty", "Something is still on it. Look in Orders too."],
   ])("%s: the refusal is said, the check is read again and stays on screen", async (code, words) => {
     mockState.sale = EMPTY_SALE;
     mockState.refuse = code;
