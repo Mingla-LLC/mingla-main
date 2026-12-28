@@ -15,14 +15,14 @@ DECLARE
   v_def text := pg_get_functiondef(
     'public.biz_guest_roster_list(uuid, text, text, text, jsonb, integer)'::regprocedure);
   v_old constant text := E'''all'',v_count,\n';
-  v_new constant text := E'''all'',(SELECT count(*) FROM jsonb_array_elements(v_all) x WHERE x->>''primaryStatus'' IS DISTINCT FROM ''removed''),\n';
 BEGIN
-  IF position(v_new IN v_def) > 0 THEN
+  IF position(E'''all'',(SELECT count(*) FROM jsonb_array_elements(v_all) x WHERE x->>''primaryStatus'' IS DISTINCT FROM ''removed'')' IN v_def) > 0 THEN
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
     RAISE EXCEPTION '#4931: biz_guest_roster_list summary.all anchor not found exactly once';
   END IF;
-  EXECUTE replace(v_def, v_old, v_new);
+  EXECUTE replace(v_def, v_old,
+    E'''all'',(SELECT count(*) FROM jsonb_array_elements(v_all) x WHERE x->>''primaryStatus'' IS DISTINCT FROM ''removed''),\n');
 END
 $roster$;

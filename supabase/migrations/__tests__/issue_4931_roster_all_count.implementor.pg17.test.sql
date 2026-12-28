@@ -6,6 +6,10 @@
 --
 -- FAILS-ON-REVERT: without the migration summary.all is 3 and A-1 fails.
 
+-- The lane shares one database, and an older roster suite re-applies its own
+-- migration: put this one back first (running it twice is safe).
+\ir ../20290404004931_issue_4931_roster_all_count.sql
+
 BEGIN;
 
 INSERT INTO auth.users(id) VALUES ('49310404-0000-4000-8000-000000000001');
