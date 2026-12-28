@@ -22,7 +22,7 @@ import {
   type RsvpGuest,
   type SetRsvpStatusResult,
 } from "../services/rsvpApprovals";
-import { brandFormKeys } from "./brandFormKeys";
+import { rosterAnswersKey } from "./rosterAnswersKey";
 
 export const rsvpGuestKeys = {
   all: ["rsvp-guests"] as const,
@@ -37,7 +37,7 @@ export const rsvpGuestKeys = {
 function refreshAfterDecision(queryClient: QueryClient, eventId: string | null): void {
   if (eventId === null || eventId.length === 0) return;
   void queryClient.invalidateQueries({ queryKey: rsvpGuestKeys.list(eventId) });
-  void queryClient.invalidateQueries({ queryKey: brandFormKeys.rosterAnswers(eventId) });
+  void queryClient.invalidateQueries({ queryKey: rosterAnswersKey(eventId) });
 }
 
 export function useRsvpGuestList(eventId: string | null, enabled = true) {

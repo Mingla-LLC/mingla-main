@@ -11,7 +11,7 @@ import { createGuestRosterRefresher } from "../utils/guestRosterRefresh";
 import { joinHostRealtime } from "../realtime/lazyRealtime";
 import type { DoorLive } from "../realtime/doorLive";
 import type { GuestRosterFilter, GuestRosterSort } from "../types/guestRoster";
-import { brandFormKeys } from "./brandFormKeys";
+import { rosterAnswersKey } from "./rosterAnswersKey";
 import { guestRosterKeys } from "./useGuestRoster";
 
 export function useGuestRoster(input: {
@@ -113,7 +113,7 @@ export function useGuestRoster(input: {
     if (!enabled || input.eventId === null) return;
     refresher.flush();
     // #4931: Approve, Deny and Remove change who is asked and who answered ("a of n answered").
-    void queryClient.invalidateQueries({ queryKey: brandFormKeys.rosterAnswers(input.eventId) });
+    void queryClient.invalidateQueries({ queryKey: rosterAnswersKey(input.eventId) });
   }, [enabled, input.eventId, queryClient, refresher]);
 
   useEffect(() => {
