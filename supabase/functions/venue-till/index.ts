@@ -49,6 +49,8 @@
 //                  by_item shares = [{ items:[{ orderItemId, units } | { lineId, units:1 }] }]
 //   close_covered  { saleId, expectedVersion } — 08-O4 fix 1 (O4-T2): a check the table
 //                  deposit fully pays is closed with no payment (no money moves)
+//   close_empty    { saleId, expectedVersion } — #5022: a check with nothing left on it
+//                  (every item voided, or nothing added) is closed and its table freed
 //   pay_cash / pay_own_machine / pay_tap_start / pay_code_create take an
 //                  optional shareId: the share pays exactly its amount (the
 //                  body's amountMinor must equal it) through the same path.
@@ -150,6 +152,8 @@ export const TILL_SAFE_CODES = [
   "till_payment_in_progress",
   "till_nothing_to_pay",
   "till_close_not_covered",
+  // #5022: Close check on a check with something still in its sitting.
+  "till_check_not_empty",
   "till_amount_over_due",
   "till_payment_too_large",
   "till_tip_invalid",
@@ -1362,6 +1366,19 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         }
         if (!(await loadSale())) return json(404, { code: "till_sale_not_found" });
         const r = await rpc("issue_4490_till_close_covered", {
+          p_sale_id: saleId,
+          p_actor: actor,
+          p_expected_version: expectedVersion,
+        });
+        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+      }
+
+      case "close_empty": {
+        if (!UUID.test(saleId) || expectedVersion === null) {
+          return json(400, { code: "till_invalid_payload" });
+        }
+        if (!(await loadSale())) return json(404, { code: "till_sale_not_found" });
+        const r = await rpc("issue_5022_till_close_empty", {
           p_sale_id: saleId,
           p_actor: actor,
           p_expected_version: expectedVersion,

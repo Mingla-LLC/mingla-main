@@ -1503,6 +1503,10 @@ function mapQueueRpcError(message: string): Response {
   if (message.includes("transition_not_allowed")) {
     return fail("transition_not_allowed");
   }
+  // Issue #5022 — the order is on an open Till check: it is voided there.
+  if (message.includes("order_on_open_check")) {
+    return fail("order_on_open_check");
+  }
   // Issue #5022 — the guest can pay a bill with this round on it right now.
   if (message.includes("round_on_sent_bill")) {
     return fail("round_on_sent_bill");

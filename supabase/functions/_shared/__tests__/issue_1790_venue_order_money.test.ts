@@ -234,6 +234,7 @@ Deno.test("P-29: the error table is verbatim, with its exact statuses", () => {
     ["counter_pickup_unavailable", 409, "Scan the code on your table to order.", "Counter pickup is off for this venue."],
     ["refund_window_closed", 409, "This order's already been served — message the venue and they'll sort you out.", null],
     ["transition_not_allowed", 409, null, "That order has already moved on. Pull to refresh."],
+    ["order_on_open_check", 409, null, "This order is on an open check. Void it in the Till."],
     ["tab_not_open", 409, null, "That tab is already closed."],
     ["too_many_orders", 429, "That's a lot of orders very quickly. Give it a moment.", null],
     ["pdf_render_failed", 502, null, "The sheet didn't render. Try again."],

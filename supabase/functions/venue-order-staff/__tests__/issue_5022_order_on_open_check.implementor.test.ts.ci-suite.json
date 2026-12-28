@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/venue-order-staff/__tests__/issue_5022_order_on_open_check.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-5022-order-on-open-check",
+  "profile": "deno-1.46-stripe"
+}
