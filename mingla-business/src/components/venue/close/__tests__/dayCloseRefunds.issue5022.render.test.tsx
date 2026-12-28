@@ -140,10 +140,10 @@ const render = async (summary: unknown): Promise<RenderTree> => {
 };
 const find = (t: RenderTree, testID: string): RenderTreeNode | undefined => t.root.findAll((n) => n.props.testID === testID)[0];
 /** What a screen reader says for a line. */
-const spoken = (t: RenderTree, testID: string): unknown =>
-  t.root.findAll((n) => n.props.testID === testID && n.props.accessible === true)[0]?.props.accessibilityLabel;
+const spoken = (t: RenderTree, testID: string): string =>
+  String(t.root.findAll((n) => n.props.testID === testID && n.props.accessible === true)[0]?.props.accessibilityLabel).replace(/\u00a0/g, " ");
 const words = (t: RenderTree, testID: string): string[] =>
-  (find(t, testID)?.findAll((n) => n.type === Text) ?? []).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join(""));
+  (find(t, testID)?.findAll((n) => n.type === Text) ?? []).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join("").replace(/\u00a0/g, " "));
 
 jest.setTimeout(30_000);
 
@@ -194,7 +194,7 @@ describe("#5022: the day's refunds", () => {
     const t = await render(day({ ...CLOSED, late }));
     const said = (): string => t.root.findAll((n) => n.type === Text).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join("")).join("\n");
     expect(said().includes("one row per payment")).toBe(onePerPayment);
-    expect(said()).toContain("Reopen needs money rights and your PIN again, within 7 days.");
+    expect(said().replace(/\u00a0/g, " ")).toContain("Reopen needs money rights and your PIN again, within 7 days.");
     await TestRenderer.act(async () => {
       (find(t, "day-close-export")?.props.onPress as () => void)();
     });

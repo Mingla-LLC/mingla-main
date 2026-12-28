@@ -89,7 +89,7 @@ export const CLOSE_COPY = {
   print: "Print",
   reopen: "Reopen this day", // S
   reopenHint: "Export is one row per payment. Reopen needs money rights and your PIN again, within 7 days.",
-  reopenHintWithRefunds: "Reopen needs money rights and your PIN again, within 7 days.",
+  reopenHintWithRefunds: "Reopen needs money rights and your PIN again, within\u00a07\u00a0days.",
   reopenTitle: "Reopen this day",
   reopenReason: "Reason",
   reopenReasonPlaceholder: "Like: miscounted the float",
