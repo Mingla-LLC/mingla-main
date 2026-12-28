@@ -137,16 +137,18 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
     // Without a map point nothing shows it is in this city.
     if (!venue?.location?.latitude || !venue?.location?.longitude || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
     const site = typeof event.url === "string" ? siteOf(event.url) : null;
-    const title = cut(event.name.replace(NOTE, " "), 160);
+    const cancelled = /^(cancel|postpone)/i.test(event.dates?.status?.code ?? "");
+    // A cancelled one goes through, under its own name, to take the event out.
+    const title = cut(event.name.replace(NOTE, " ").replace(cancelled ? /\s*[([](cancell?ed|postponed)[)\]]/gi : "", ""), 160);
     const name = key(title);
-    if (!site || title.length < 2 || !name || isJunk(title, "known")) continue;
+    if (!site || title.length < 2 || !name || (!cancelled && isJunk(title, "known"))) continue;
     const at = event.dates.start.timeTBA === true || event.dates.start.noSpecificTime === true ? null : /^([01]\d|2[0-3]):[0-5]\d/.exec(event.dates.start.localTime ?? "")?.[0] ?? null;
     const place = typeof venue.name === "string" ? cut(venue.name, 160) : "";
     const category = categoryOf(event);
     const entry: Entry = {
       title, name, venue: place || null, place: placeWords(place), category, starts_on: day, start_time: at, price: priceOf(event),
       big: BIG_PLACE.test(place) && ["concert", "sports", "comedy", "family"].includes(category), standing: false,
-      cancelled: /^(cancel|postpone)/i.test(event.dates?.status?.code ?? ""), lat, lng, state: typeof venue.state?.stateCode === "string" ? venue.state.stateCode : null,
+      cancelled, lat, lng, state: typeof venue.state?.stateCode === "string" ? venue.state.stateCode : null,
       town: typeof venue.city?.name === "string" ? venue.city.name : null,
       link: { name: site.name, url: event.url }, resale: /^Z/.test(event.id ?? ""), pass: PASS.test(event.name),
       misc,

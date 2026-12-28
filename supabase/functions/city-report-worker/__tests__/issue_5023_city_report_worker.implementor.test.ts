@@ -2,7 +2,7 @@
 // Issue #5023: City report scanner. No network: every outside call is a stand-in.
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { PAGE_CHARS, pageLines, pageText, readCityPage, robotsAllow } from "../../_shared/cityReportPages.ts";
-import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, isJunk, isTicketOrSocial, mergeHits, pagePlace, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
+import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, isAway, isJunk, isTicketOrSocial, mergeHits, pagePlace, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
 import { bestOfEachNight, cleanListings, inCity, listingEvents, readListings, regionOf } from "../../_shared/cityReportTicketmaster.ts";
 import { aiParams, type AiAnswer, type CityReportDeps, runCityReportWorker, split } from "../../_shared/cityReportWorker.ts";
 import { handleCityReportWorker } from "../index.ts";
@@ -627,6 +627,7 @@ Deno.test("#5023 a nearby town outside the limits is left out, and the city's ow
   const page: SearchHit = { title: "Broward shows", link: "https://browardcenter.example/events", page: true, here: true, snippet: "Matilda Jr. / January 9, 2027 3:00 pm / Aventura Arts & Cultural Center / Swan Lake / January 9, 2027 8:00 pm / Parker Playhouse / Pink Martini / January 9, 2027 8:00 pm / The Stage" };
   const one = (title: string, venue: string, place: string | null) => event({ title, venue, town: place, starts_on: "2027-01-09", start_time: null, price: null });
   assertEquals(acceptEvents(fort, [page], { events: [one("Matilda Jr.", "Aventura Arts & Cultural Center", null), one("Swan Lake", "Parker Playhouse", "Fort Lauderdale"), one("Pink Martini", "The Stage", "Miami, FL")] }).map((e) => e.title), ["Swan Lake"]);
+  assertEquals(["Chaussée de Wavre 150, Ixelles", "Théâtre 140, Chaussée de Louvain", "Porte de Louvain", "1201 Miami Rd", "Hall Polyvalent, Wavre", "Miami Beach Bandshell"].map((v) => isAway({ ...fort, away: ["Wavre", "Louvain", "Miami"] }, null, v)), [false, false, false, false, true, true]);
 });
 
 Deno.test("#5023 bulk conferences, application drives, entry tickets and headlines are not events", () => {
@@ -634,7 +635,9 @@ Deno.test("#5023 bulk conferences, application drives, entry tickets and headlin
   for (const link of ["https://lagosconference.example/x", "https://www.nidp.com/x", "https://conferencecentre.example/events"]) assert(siteOf(link), link);
   for (const title of ["10 expériences immersives à vivre à Paris cet hiver", "Top 15 Things To Do in Lagos this weekend", "Big Bus Paris : Visite guidée Hop-on Hop-off + Croisière", "Château de Versailles : Billet d'entrée valable 2 jours", "Australia Application Days - Nigeria", "Apply to top UK universities & get your UCAS Application waived - Nigeria", "Canada Early Application Days: Get Your Application Fee Waived", "Presidential and National Assembly Election", "Rabah Asma (cancelled)"]) assert(isJunk(title, "Somewhere"), title);
   assert(isJunk("International Conference on Medical Law and Healthcare Regulation", null));
-  for (const title of ["12 Days", "Sherlock Holmes and the 12 Days of Christmas", "10 Things I Hate About You", "50 Ways", "International Conference on Jazz", "Before You Say I Do Conference", "Hopkins on Stage", "The Election Night Comedy Show", "Candlelight: Hip-Hop on Strings", "DJ SMALL CHANGE Sushi Reservations", "Live Music New Year General Admission Ticket"]) assert(!isJunk(title, "The Hall"), title);
+  for (const title of ["10 Things I Hate About You in Concert", "50 Ways to Leave Your Lover: The Paul Simon Songbook", "7 Ways to Die: a Murder Mystery", "Big Bus Comedy Tour", "General Election Night Comedy Special", "12 Days", "Sherlock Holmes and the 12 Days of Christmas", "10 Things I Hate About You", "50 Ways", "International Conference on Jazz", "Before You Say I Do Conference", "Hopkins on Stage", "The Election Night Comedy Show", "Candlelight: Hip-Hop on Strings", "DJ SMALL CHANGE Sushi Reservations", "Live Music New Year General Admission Ticket"]) assert(!isJunk(title, "The Hall"), title);
+  // A cancelled one still goes through, to take the event out.
+  assertEquals(cleanListings(raleigh(), [show("Rabah Asma (Cancelled)", "2026-12-28", { dates: { start: { localDate: "2026-12-28", localTime: "20:00:00" }, status: { code: "cancelled" } } })] as never).map((l) => [l.title, l.cancelled]), [["Rabah Asma", true]]);
   const extra = (name: string) => cleanListings(raleigh(), [show(name, "2026-12-28")] as never).length;
   assertEquals(["Brooklyn Nets v. Chicago Bulls: Pre-Game Pass (Watch Warm-Ups)", "Brooklyn Nets v. Chicago Bulls Post-Game Free Throw Opportunity", "Twist Museum - London's Home of Illusions STANDARD", "Brooklyn Nets v. Chicago Bulls", "The Jazz Standard"].map(extra), [0, 0, 0, 1, 1]);
 });
@@ -653,6 +656,10 @@ Deno.test("#5023 a night that ends after midnight is on the day it starts", () =
   assertEquals([hours("December 27 @ 7:00 pm - December 28 @ 2:00 am"), hours("December 27 @ 10:00 am - December 28 @ 6:00 pm")], [[["2026-12-27", null]], [["2026-12-27", "2026-12-28"]]]);
   // New Year's Eve ends in the new year.
   assertEquals(read("The Countdown / Thu, 31 Dec 2026 – Fri, 1 Jan 2027 / Casa 45", { title: "The Countdown", category: "other", starts_on: "2026-12-31", ends_on: "2027-01-01" }), [["2026-12-31", null]]);
+  // With no end shown, two nights of a concert or a comedy run stay two, and so does a festival that says when it opens.
+  const pair = (category: string, text: string, starts_on: string, start?: string) => read(`The Twins / ${text} / Hall`, { title: "The Twins", category, starts_on }, start);
+  assertEquals([pair("concert", "Jan 8, 2027 - Jan 9, 2027", "2027-01-08"), pair("comedy", "27 Dec - 28 Dec 2026", "2026-12-28", "2026-12-28"), pair("festival", "Jan 15, 2027 6:00 PM - Jan 16, 2027", "2027-01-15")],
+    [[["2027-01-08", "2027-01-09"]], [["2026-12-27", "2026-12-28"]], [["2027-01-15", "2027-01-16"]]]);
   // Two nights, a two-day fair, a longer run and another event's dates stay as they are.
   assertEquals(read("The Twins / 8-9 January 2027 8pm / Hall", { title: "The Twins", category: "concert", starts_on: "2027-01-08", ends_on: "2027-01-09" }), [["2027-01-08", "2027-01-09"]]);
   assertEquals(read("Craft Fair / Sat, 2 Jan 2027 – Sun, 3 Jan 2027 / Hall", { title: "Craft Fair", category: "festival", starts_on: "2027-01-02", ends_on: "2027-01-03" }), [["2027-01-02", "2027-01-03"]]);

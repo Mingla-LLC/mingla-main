@@ -289,7 +289,11 @@ SELECT pg_temp.ok(pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' (' || CO
 SELECT pg_temp.ok(NOT pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' (' || COALESCE(va, '-') || ') is not ' || b) FROM (VALUES
   ('Duke Women''s Basketball vs California', NULL, '14:00', 'Duke Blue Devils vs. California Golden Bears', 'Cameron Indoor Stadium', '14:15'), ('Duke vs. Virginia', 'Cameron Indoor Stadium', '14:00', 'Duke vs. Clemson', 'Cameron Indoor Stadium', '14:00'),
   ('John Mulaney Live', 'DPAC', '19:00', 'John Mulaney', 'Lenovo Center', '19:00'), ('New Year''s Eve', NULL, '21:00', 'New Year''s Eve at Gusto with DJ Joe', 'Gusto', '21:00'), ('Reggae Fest Popcaan No Borders', 'Barclays Center', '23:00', 'Reggae Fest Popcaan No Borders After Party', 'Barclays Center', '23:00'),
-  ('Candlelight: Coldplay & Imagine Dragons', 'The Sanctuary Church', '20:45', 'Candlelight: Coldplay & Ed Sheeran', 'The Sanctuary Church', '20:45'), ('North Carolina Symphony - Mendelssohn & Strauss', 'Meymandi Concert Hall', '20:00', 'North Carolina Symphony: A Midsummer Night''s Dream', 'Meymandi Concert Hall', '20:00')) x(a, va, ta, b, vb, tb);
+  ('Candlelight: Coldplay & Imagine Dragons', 'The Sanctuary Church', '20:45', 'Candlelight: Coldplay & Ed Sheeran', 'The Sanctuary Church', '20:45'), ('North Carolina Symphony - Mendelssohn & Strauss', 'Meymandi Concert Hall', '20:00', 'North Carolina Symphony: A Midsummer Night''s Dream', 'Meymandi Concert Hall', '20:00'),
+  ('New York Knicks vs. Boston Celtics', 'Madison Square Garden', '19:30', 'New York Rangers vs. Boston Bruins', 'Madison Square Garden', '13:00'), ('Washington Wizards vs. New York Knicks', 'Capital One Arena', NULL, 'Washington Capitals vs. New York Rangers', 'Capital One Arena', NULL),
+  ('Arsenal vs Chelsea', NULL, '15:00', 'Arsenal U21 vs Chelsea U21', NULL, '15:00'), ('North Carolina vs Duke', NULL, NULL, 'NC State vs Duke', NULL, NULL), ('Rivers vs Kano', NULL, '12:00', 'Rivers United vs Kano Pillars', NULL, '19:00'),
+  ('Taylor Swift', 'Wembley Stadium', '19:00', 'Tribute to Taylor Swift', NULL, '19:00'), ('Basketmouth Presents: Comedy Night', NULL, '20:00', 'Alibaba Presents: Comedy Night', 'Eko Hotel', '20:00'), ('Club A presents New Year''s Eve Party', NULL, '22:00', 'Club B presents New Year''s Eve Party', NULL, '22:00'),
+  ('The Cafe Wha? House Band', 'Cafe Wha?', '21:00', 'The Cafe Wha? House Band (late set)', 'Cafe Wha?', '23:45')) x(a, va, ta, b, vb, tb);
 CREATE FUNCTION pg_temp.of_run(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$ SELECT public.city_report_of_run(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) $f$;
 SELECT pg_temp.ok(pg_temp.of_run('Mamma Mia!', 'DPAC', '13:00', 'Mamma Mia! with Greatest Hits of Broadway', 'DPAC', '19:30') AND pg_temp.of_run('North Carolina Symphony - Mendelssohn & Strauss', 'Martin Marietta Center', '20:00', 'Mendelssohn & Strauss', 'Meymandi Concert Hall', NULL)
   AND NOT pg_temp.of_run('Mamma Mia!', 'Novello Theatre', '15:00', 'Mamma Mia! The Party', 'The O2', '15:00') AND NOT pg_temp.of_run('Big Something with Wolph', 'Lincoln Theatre', '20:30', 'Big Something 2026', 'The Lincoln Theatre', '20:30'), 'a run''s matinee is in the run; a night with its own guest is not');
@@ -303,8 +307,29 @@ SELECT pg_temp.scan(930, jsonb_build_array(pg_temp.web('Asha Bell', d + 4))) FRO
 SELECT pg_temp.ok((SELECT string_agg(title || '|' || venue || '|' || confidence || '|' || jsonb_array_length(links), ',') = 'Lagos Lions vs. Kano Pillars|Teslim Balogun Stadium|confirmed|2' FROM public.city_report_events, t WHERE starts_on = t.d + 3 AND proof IS NOT NULL)
   AND (SELECT count(*) = 2 FROM public.city_report_events, t WHERE starts_on = t.d + 3), 'the one with a place stays, with both links; the other is kept but not shown');
 SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.city_report_hidden WHERE brand_id = pg_temp.u(11) AND item_key = 'w:' || pg_temp.u(952)), 'and it stays hidden for the host who hid it');
-SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['city_report_tidy(uuid, date)', 'city_report_match(text, text)', 'city_report_place(text)', 'city_report_act(text)', 'city_report_common(text[])']) f WHERE has_function_privilege('authenticated', 'public.' || f, 'EXECUTE') OR has_function_privilege('anon', 'public.' || f, 'EXECUTE'))
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['city_report_tidy(uuid, date)', 'city_report_unlike(text, text)', 'city_report_team(text, text)', 'city_report_match(text, text)', 'city_report_place(text)', 'city_report_act(text)', 'city_report_common(text[])']) f WHERE has_function_privilege('authenticated', 'public.' || f, 'EXECUTE') OR has_function_privilege('anon', 'public.' || f, 'EXECUTE'))
   AND NOT has_table_privilege('authenticated', 'public.city_report_venue_names', 'SELECT'), 'only the scanner may use these');
+-- Two events at Ticketmaster stay two after a page has shown one of them, scan after scan; and one cancelled takes out only itself.
+DELETE FROM public.city_report_events;
+SELECT pg_temp.scan(932 + n, jsonb_build_array(pg_temp.tm('Asha Bell Live at the Dome', d + 5, '{"venue":"The Dome"}'), pg_temp.tm('Asha Bell Live at the Dome Matinee Special', d + 5, '{"venue":"The Dome"}'), pg_temp.web('Asha Bell at the Dome', d + 5, '{"venue":"The Dome"}'))) FROM t, generate_series(0, 2) n;
+SELECT pg_temp.ok((SELECT count(*) = 2 AND count(DISTINCT listing) = 2 AND count(*) FILTER (WHERE proof = 'page') = 1 FROM public.city_report_events WHERE proof IS NOT NULL), 'two at Ticketmaster are two, whatever a page shows');
+SELECT pg_temp.scan(936, jsonb_build_array(pg_temp.tm('Asha Bell Live at the Dome Matinee Special', d + 5, '{"venue":"The Dome","cancelled":true}'))) FROM t;
+SELECT pg_temp.ok((SELECT count(*) = 1 AND min(title) !~ 'Matinee' FROM public.city_report_events WHERE proof IS NOT NULL), 'and a cancelled one takes out only itself');
+-- Two runs of one name saved apart keep the first day of either, and a night with two shows is at the first.
+DELETE FROM public.city_report_events;
+INSERT INTO public.city_report_events (report_id, title, title_norm, venue, category, starts_on, ends_on, start_time, confidence, links, proof)
+SELECT l.id, x.n, public.city_report_norm(x.n), 'The Dome', 'theatre', t.d + x.f, t.d + x.u, x.h::time, 'one_source', '[{"name":"The Dome","url":"https://dome.example"}]', 'page'
+  FROM lagos l, t, (VALUES ('Winter Lights', 6, 20, NULL), ('The Winter Lights', 2, 9, NULL), ('Slow Harbour Songs', 22, 22, '20:30'), ('The Slow Harbour Songs', 22, 22, '17:00')) x(n, f, u, h);
+SELECT public.city_report_tidy(l.id, t.d) FROM lagos l, t;
+SELECT pg_temp.ok(pg_temp.shown() ~ '^Winter Lights 2>20, (The )?Slow Harbour Songs 22$' AND (SELECT count(*) = 1 FROM public.city_report_events WHERE proof IS NOT NULL AND start_time = '17:00'), 'one run from its first day, one night from its first show');
+-- A town is told from a street.
+DELETE FROM public.city_report_events;
+UPDATE public.city_reports SET away = ARRAY['Wavre', 'Raleigh'] WHERE id = (SELECT id FROM lagos);
+INSERT INTO public.city_report_events (report_id, title, title_norm, venue, category, starts_on, ends_on, confidence, links, proof)
+SELECT l.id, x.n, public.city_report_norm(x.n), x.v, 'concert', t.d + 1, t.d + 1, 'one_source', '[{"name":"The Dome","url":"https://dome.example"}]', 'page'
+  FROM lagos l, t, (VALUES ('Alpha', 'Chaussée de Wavre 150, Ixelles'), ('Bravo', '1201 Raleigh Rd'), ('Charlie', 'Raleigh Improv'), ('Delta', 'Hall Polyvalent, Wavre')) x(n, v);
+SELECT public.city_report_tidy(l.id, t.d) FROM lagos l, t;
+SELECT pg_temp.ok(pg_temp.shown() = 'Alpha 1, Bravo 1', 'a street named after the next town is not in it: ' || COALESCE(pg_temp.shown(), '-'));
 -- The scanner is told which towns to leave out.
 UPDATE public.city_reports SET away = ARRAY['Ibadan'] WHERE id = (SELECT id FROM lagos);
 UPDATE public.city_report_jobs SET state = 'done';

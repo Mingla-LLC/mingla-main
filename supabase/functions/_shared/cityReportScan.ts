@@ -144,10 +144,10 @@ export function siteOf(link: string): { name: string; host: string } | null {
 
 const JUNK = [
   // Tickets to a place that is open every day.
-  /\bhop[- ]on\b.*\bhop[- ]off\b|\bbig bus\b|\bbillets? d.entree\b|\b(entry|entrance) tickets?\b/,
+  /\bhop[- ]on\b.*\bhop[- ]off\b|\bbillets? d.entree\b/,
   // A headline: "10 immersive experiences to try in Paris this winter".
-  /^(the |les )?(top |best )?\d{1,3} (\S+ ){0,3}?(things|ways|places|events|spots|ideas|experiences|idees|sorties|lieux)\b.* (to|a|in|this|cet|cette|ce)\b/,
-  /\b(application days?|application fees?|fee waive[dr]|application waived)\b/, /\b(presidential|governorship|gubernatorial|national assembly|general) elections?\b/,
+  /^(the |les )?(top |best )?\d{1,3} (\S+ ){0,3}?(things|ways|places|events|spots|ideas|experiences|idees|sorties|lieux)\b.* (to (do|see|try|visit|spend|go|attend|explore|enjoy|celebrate)|a (faire|vivre|voir|visiter|decouvrir|tester|ne pas))\b/,
+  /\b(application days?|application fees?|fee waive[dr]|application waived)\b/, /^(\d{4} )?(nigerian? )?(presidential|governorship|gubernatorial|national assembly|general)( (and|&) [a-z ]+)? elections?( \d{4})?$/,
   /[([](cancell?ed|postponed|annulee?|reportee?)[)\]]/,
 ];
 /** Named like an event, but nothing a host would plan around. */
@@ -160,8 +160,10 @@ export function isJunk(title: string, venue: string | null): boolean {
 export function isAway(job: CityReportJob, town: string | null | undefined, venue?: string | null): boolean {
   const plain = (text: string) => fold(text).replace(/[^a-z0-9]+/g, " ").trim();
   const at = plain((town ?? "").split(",")[0]);
-  const place = ` ${plain(venue ?? "")} `;
-  return (job.away ?? []).map(plain).some((name) => name !== "" && (at === name || place.includes(` ${name} `)));
+  const place = plain(venue ?? "");
+  // "Chaussée de Wavre" and "Raleigh Rd" are streets, not towns.
+  return (job.away ?? []).map(plain).some((name) => name !== "" && (at === name ||
+    new RegExp(`(?<!\\b(?:chaussee|rue|avenue|boulevard|porte|place|route|square)(?: de| du| d)? )\\b${name}\\b(?! (?:rd|road|st|street|ave|avenue|blvd|boulevard|dr|drive|ln|lane|hwy|highway|pike|pkwy|parkway|way)\\b)`).test(place)));
 }
 
 /** One list of distinct pages, in search order, trimmed to what the AI needs. */
@@ -323,8 +325,8 @@ const clock = (h: string | undefined, half: string | undefined) => h === undefin
 
 /**
  * "Sun, 27 Dec – Mon, 28 Dec": two whole dates side by side, the second a day after the first. A party that ends after
- * midnight is listed so, and it belongs to its first day. With an early end or a late start shown it is one night; with
- * neither, `late` says whether its kind is. Null when the text gives this day by itself, or no such pair has it.
+ * midnight is listed so, and it belongs to its first day. With an early end shown it is one night; with no
+ * end shown, `late` says whether its kind is. Two nights of a concert are listed the same way, so those stay two. Null when the text gives this day by itself, or no such pair has it.
  */
 function overnight(text: string, day: string, monthFirst: boolean, late: boolean): { first: string; last: string; night: boolean } | null {
   const dates = datesIn(text, monthFirst);
@@ -343,8 +345,7 @@ function overnight(text: string, day: string, monthFirst: boolean, late: boolean
     const start = clock(gap[1], gap[3]);
     const after = new RegExp(`^[\\s,.@·|]*(?:at )?${CLOCK}(?![\\d/])(?=\\s*(?:$|[/|,]))`).exec(text.slice(b.end));
     const end = after && (after[2] || after[3]) ? clock(after[1], after[3]) : null;
-    const known = start !== null || end !== null;
-    found = { first: iso(new Date(utc(pair).getTime() - DAY)), last: pair, night: known ? (start === null || start >= 15) && (end === null || end <= 9) : late || b.days[0] === "01-01" };
+    found = { first: iso(new Date(utc(pair).getTime() - DAY)), last: pair, night: (start === null || start >= 15) && (end !== null ? end <= 9 : late) };
   }
   return found;
 }
@@ -515,7 +516,7 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
     if (shown === "no" || elsewhere(job, home, used, raw.town, raw.in_area, venueShown ? venue : null) || isJunk(title, venueShown ? venue : null)) continue;
 
     // Its night is the one it starts on. A list opened on the 28th still shows the party of the 27th that ended at 5am.
-    const spans = beside.map((part) => overnight(part, starts, monthFirst, ["nightlife", "concert", "comedy"].includes(String(raw.category).toLowerCase())));
+    const spans = beside.map((part) => overnight(part, starts, monthFirst, String(raw.category).toLowerCase() === "nightlife" || (starts.slice(5) === "12-31" || starts.slice(5) === "01-01") && /\b(countdown|new year|nye|party)\b/.test(fold(title))));
     const span = spans.every((found) => found) ? spans[0] : null;
     if (span && (!ends || ends === span.last)) {
       starts = span.first;
