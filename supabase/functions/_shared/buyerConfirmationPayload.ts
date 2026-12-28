@@ -6,6 +6,7 @@ import {
   ticketDaysForOrder,
 } from "./chosenOccurrence.ts";
 import { formatDateRange, formatMessageTime } from "./messageTime.ts";
+import { type OrderMoneyLines, readTicketMoneyLines } from "./orderMoneyLines.ts";
 
 export interface BuyerConfirmationTicket {
   ticketId: string;
@@ -23,6 +24,8 @@ export interface BuyerConfirmationReceipt {
   currency: string;
   dateLine: string | null;
   orderRef: string;
+  /** Issue #5022 — the one money shape. Absent when it can't be read. */
+  moneyLines?: OrderMoneyLines;
 }
 
 /** #3281 3d/3e — who sees a stop's street (experience_stops.address_visibility). */
@@ -535,6 +538,7 @@ export async function buildBuyerConfirmationPayload(
     ];
 
   const extraLines = await readExtraLines(client, orderId, logPrefix);
+  const moneyLines = await readTicketMoneyLines(client, orderId);
 
   if (orderResult.error !== null || orderResult.data === null) {
     console.error(`${logPrefix} order receipt lookup failed`, {
@@ -599,6 +603,7 @@ export async function buildBuyerConfirmationPayload(
           ? receiptDateLine(chosenDays)
           : receiptDateLine(occurrence),
       orderRef: compactOrderRef(orderId),
+      ...(moneyLines === null ? {} : { moneyLines }),
     },
     claim: {
       shortUrl: claim?.url ?? null,

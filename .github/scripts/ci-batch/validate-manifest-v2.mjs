@@ -1029,7 +1029,11 @@ export function phase3dContractDigest(manifest) {
 // #3281 bundle 7f-2 (door code lock order): migration 20290324003281_issue_3281_door_code_lock_order registered after 20290323104995 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards and patches biz_update_live_trip, and adds a trigger on event_dates.status, a column that migrations skipped there add); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #5023 City report proof: migration 20290326005023_issue_5023_city_report_proof registered after 20290324005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it builds on the City report tables of 20290320004023, which they skip); its checks are in the existing City report suite; re-sealed.
 // #4931 notifications: migrations 20290325004931_issue_4931_notification_inbox, 20290325014931_issue_4931_push_alerts, 20290325024931_issue_4931_database_alert_words, 20290325034931_issue_4931_alert_times, 20290325044931_issue_4931_pushes, 20290325054931_issue_4931_push_page, 20290325064931_issue_4931_news_lane, 20290325074931_issue_4931_push_drafts, 20290325084931_issue_4931_custom_alert_rules, 20290325094931_issue_4931_custom_alert_runner, 20290325104931_issue_4931_custom_alerts_switch_shown, 20290325114931_issue_4931_more_alert_words, 20290325124931_issue_4931_custom_alert_sets, 20290325134931_issue_4931_push_tapped, 20290325144931_issue_4931_alerts_that_wait, 20290325154931_issue_4931_payment_alert_words, 20290325164931_issue_4931_host_still_open, 20290325174931_issue_4931_dispute_support_ticket, 20290325184931_issue_4931_paystack_real_dispute_deadline registered after 20290324005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they rewrite push functions those replays skip); pg17 suites issue_4931_alert_settings, issue_4931_alerts_that_wait, issue_4931_custom_alert_rules, issue_4931_custom_alert_runner, issue_4931_database_alert_words, issue_4931_dispute_tickets, issue_4931_friend_again, issue_4931_host_still_open, issue_4931_more_alert_words, issue_4931_news_lane, issue_4931_notification_inbox, issue_4931_payment_alert_words, issue_4931_paystack_dispute_deadline, issue_4931_push_drafts, issue_4931_pushes added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "92ae5760b10e3b9eb87053a0b987b0034a910fc8233c96c868e1c9f8d83fc7bf";
+// #5022 (discount money): migrations 20290401000000-20290401090000 registered after 20290321003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
+// #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290321003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists. Migration 20290402007000 (the Feature Guide entry) registered after them; it only adds one row to the #3720 guide tables, which both filtered replays build, so neither skips it; its pg17 suite and sidecar added to both suite lists; re-sealed.
+// #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
+// #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "78bdf60aad1c24cdbe86edf7dc87f8b94373a7cfe9cf7d0783c0fc87daf65ed0";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1567,15 +1571,17 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // Dependabot PRs #4758-#4761: glob@^13 override ^14.0.2 -> ^14.0.7 in both package.json files;
 // lockfiles take glob 14.0.8, ws 6.2.7, cross-spawn 7.1.2, tar 7.5.24, terser 5.51.4. No majors.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
-  "app-mobile/package.json": "fb5d61441fc8a5244b0c078f8d36bcd67d71c84261d2b11c33b94ffd22c08886",
-  "app-mobile/package-lock.json": "c465d2910b861255de3e5d02ae51edef604070d7a6ab9cf048b47566165dd7c5",
+  "app-mobile/package.json": "2887db6c936bfeb288bc7295722e9f2bd8ffdd0021530c6ddc0592a9ed21bf5b",
+  "app-mobile/package-lock.json": "4afba778cadbc72198d82bce3bea78bbbadc0ac04aec3ab3841fff611b6137cd",
 // [TEST-MOD-APPROVED #4814] Re-banked the two mingla-business files only: "qrcode": "^1.5.4" becomes a direct
 // dependency (already in the lockfile at 1.5.4 via react-native-qrcode-svg; one lock line). app-mobile unchanged.
 // [TEST-MOD-APPROVED #4764] Re-banked the two mingla-business files only: Host declares expo-contacts ~15.0.11
 // (the Expo SDK 54 version, phone contacts to guest list; the lock adds that one package). npm re-sorted four
 // existing dependency keys alphabetically; no other version moved. app-mobile unchanged.
-  "mingla-business/package.json": "5be73aa1cc856ed6cc224bdb05075d411fdeb4da0c228fff517b70883509267b",
-  "mingla-business/package-lock.json": "b111a1feb722c87d4dad1eb4fb1b03bba41ec1bbab4e0f4cf381a92af508edeb",
+// [TEST-MOD-APPROVED #5022] Re-banked all four files after both apps declared the reviewed local
+// `@mingla/loyalty-contract` package (types only), each with its lockfile link. No other entry moved.
+  "mingla-business/package.json": "cb402144345b13c5c63723d6109ac559d9754ccbd126872fd993f7e389074b99",
+  "mingla-business/package-lock.json": "30abd7acbbd09a43cbf30dbaf13750e784ac24b4e849df7ba2bd49c8a1c4a8ba",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other
@@ -2024,7 +2030,7 @@ export function trackedFiles(root) {
 
 const requireFromValidator = createRequire(import.meta.url);
 
-function globToRegExp(glob) {
+export function globToRegExp(glob) {
   let source = "";
   for (let index = 0; index < glob.length; index += 1) {
     const character = glob[index];
@@ -2116,13 +2122,24 @@ function selectFilesByJestConfig(configRelative, cwd, root, commandTestMatch) {
   const configuredRoots = (Array.isArray(config.roots) && config.roots.length ? config.roots : [rootDir])
     .map((configuredRoot) => path.resolve(rootDir, String(configuredRoot).replaceAll("<rootDir>", rootDir)));
 
-  return trackedFiles(root).filter((relative) => {
-    const absolute = path.resolve(root, relative);
-    const normalized = absolute.replaceAll(path.sep, "/");
-    if (!configuredRoots.some((configuredRoot) => absolute === configuredRoot || absolute.startsWith(`${configuredRoot}${path.sep}`))) return false;
+  const rootPrefixes = configuredRoots.map((configuredRoot) => `${configuredRoot}${path.sep}`);
+
+  return trackedPathForms(root).filter(({ absolute, normalized }) => {
+    if (!configuredRoots.some((configuredRoot, index) => absolute === configuredRoot || absolute.startsWith(rootPrefixes[index]))) return false;
     if (ignores.some((ignore) => ignore.test(normalized))) return false;
     return matchers.some((matcher) => matcher.test(normalized)) || regexes.some((regex) => regex.test(normalized));
-  });
+  }).map(({ relative }) => relative);
+}
+
+// [#5022] The absolute and slash-normalized form of every tracked path. Each Jest
+// config used to resolve all of them again: 29 configs over about 25,000 paths in
+// one validation. They follow from the root and the listing alone, so one scope
+// derives them once. Outside a scope every call derives them again.
+function trackedPathForms(root) {
+  return observeOnce(root, "tracked-path-forms", "", () => trackedFiles(root).map((relative) => {
+    const absolute = path.resolve(root, relative);
+    return { relative, absolute, normalized: absolute.replaceAll(path.sep, "/") };
+  }));
 }
 
 export function discoverLiveOrigins(root = DEFAULT_ROOT) {
@@ -2639,10 +2656,43 @@ function filesUnderSuiteCwd(root, cwd) {
   });
 }
 
-function trackedFilesMatchingGlob(root, repositoryFiles, glob) {
+const slashCount = (value) => value.split("/").length - 1;
+
+// [#5022] Which tracked paths a glob could possibly match, read off the glob text.
+// Every distinct glob used to be tested against every tracked path: about 14
+// million regular-expression runs in one validation, nearly all of them for
+// commands' `*word*` tokens that can only name a file at the repository root.
+//   - globToRegExp() anchors the pattern, so the text before the first special
+//     character must open every match.
+//   - `*` and `?` never cross a slash, so without `**`, `[` or `{` a match has
+//     exactly the glob's own number of slashes. Those three CAN cross or vary
+//     slashes, so a glob holding any of them is narrowed by its prefix only.
+// This only skips paths the matcher must refuse. The same matcher still decides
+// every path that is left.
+export function globCandidateBounds(glob) {
+  return {
+    prefix: glob.slice(0, glob.search(/[*?[{]|$/)),
+    slashes: /\*\*|[[{]/.test(glob) ? null : slashCount(glob),
+  };
+}
+
+export function trackedFilesMatchingGlob(root, repositoryFiles, glob) {
   return observeOnce(root, "tracked-glob", glob, () => {
     const matcher = globToRegExp(glob);
-    return [...repositoryFiles].filter((tracked) => matcher.test(tracked.replaceAll(path.sep, "/")));
+    const { prefix, slashes } = globCandidateBounds(glob);
+    const index = observeOnce(root, "tracked-by-slashes", "", () => {
+      const all = [...repositoryFiles].map((tracked) => ({ tracked, normalized: tracked.replaceAll(path.sep, "/") }));
+      const bySlashes = new Map();
+      for (const entry of all) {
+        const count = slashCount(entry.normalized);
+        if (!bySlashes.has(count)) bySlashes.set(count, []);
+        bySlashes.get(count).push(entry);
+      }
+      return { all, bySlashes };
+    });
+    return (slashes === null ? index.all : index.bySlashes.get(slashes) ?? [])
+      .filter(({ normalized }) => normalized.startsWith(prefix) && matcher.test(normalized))
+      .map(({ tracked }) => tracked);
   });
 }
 
@@ -2782,9 +2832,9 @@ export function discoverWorkflowProviders(root = DEFAULT_ROOT) {
     ) continue;
     accounting.eligible += 1;
     const absolute = path.join(root, relative);
-    let source;
+    let bytes;
     try {
-      source = fs.readFileSync(absolute, "utf8");
+      bytes = fs.readFileSync(absolute);
     } catch {
       accounting.skippedUnreadable += 1;
       continue;
@@ -2800,7 +2850,12 @@ export function discoverWorkflowProviders(root = DEFAULT_ROOT) {
     // Both literals are load-bearing: `.yaml` is forward defence for a future
     // `.yaml` workflow and has no falsifiable guard today (there are 165 `.yml`
     // and 0 `.yaml` files in .github/workflows), so no mutant asserts it RED.
-    if (!source.includes(".yml") && !source.includes(".yaml")) continue;
+    // [#5022] The filter looks at the bytes, and only a file that passes is decoded.
+    // UTF-8 never changes, drops or invents an ASCII byte, so the bytes hold a
+    // literal exactly when the text does. Decoding every file, images included, was
+    // about 0.9 s of each 1.3 s discovery.
+    if (!bytes.includes(".yml") && !bytes.includes(".yaml")) continue;
+    const source = bytes.toString("utf8");
     accounting.filesPatternScanned += 1;
     const mentioned = new Set(source.match(/[A-Za-z0-9_.-]+\.ya?ml/g) || []);
     for (const name of mentioned) {

@@ -105,7 +105,7 @@ Deno.test("#3645 only the tab close wraps: handleSettle and the cash close never
   assert(close.includes("tabSessionId: sessionId,"), "the tab close passes its session");
   // The cash arm never reaches the reopen helper or the reprice.
   const cashArm = close.slice(
-    close.indexOf('if (method === "venue_collected") {'),
+    close.indexOf('if (method === "venue_collected" || result.tabState === "closed") {'),
     close.indexOf(WRAP),
   );
   assertEquals(cashArm.includes("billToPhone"), false);

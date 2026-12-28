@@ -39,9 +39,9 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.ops_feature_guide_coverage', 'SELECT') THEN
     RAISE EXCEPTION 'issue4179_internal_coverage_authority_broadened';
   END IF;
-  -- #4294 adds staff-company-tools and #4928 adds checkout-recovery after this reconciliation.
+  -- #4294 adds staff-company-tools, #4928 adds checkout-recovery and #5022 adds loyalty-card after this reconciliation.
   IF (SELECT count(*) FROM public.product_capabilities
-       WHERE capability_key NOT IN ('staff-company-tools', 'checkout-recovery')) <> 159 THEN
+       WHERE capability_key NOT IN ('staff-company-tools', 'checkout-recovery', 'loyalty-card')) <> 159 THEN
     RAISE EXCEPTION 'issue4179_catalog_count:%', (SELECT count(*) FROM public.product_capabilities);
   END IF;
   IF (SELECT count(*) FROM public.product_capabilities

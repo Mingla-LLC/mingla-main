@@ -43,6 +43,8 @@ export interface VenueOrderFinalizeResult {
   status: string;
   orderId?: string;
   brandId?: string | null;
+  /** #5022: the order was cancelled before this payment; it is refunded in full. */
+  orderCancelled?: boolean;
 }
 
 function metadataOf(value: Record<string, unknown>): Record<string, unknown> {
@@ -111,8 +113,9 @@ function providerFeeFromCharge(
 /**
  * #4490 — money the provider took that did not buy what it was billed for: a
  * mismatch (finalize keeps the provider's amount in
- * metadata.provider_money_review) or a tab bill paid after its tab was settled
- * (refunded in full: `lateRefund`). Order and refund ids only, never contact
+ * metadata.provider_money_review), a tab bill paid after its tab was settled, or
+ * (#5022) an order paid after it was cancelled (both refunded in full:
+ * `lateRefund`). Order and refund ids only, never contact
  * details.
  */
 export function logVenueOrderMoneyReview(
@@ -129,7 +132,9 @@ export function logVenueOrderMoneyReview(
   const late = r.lateRefund;
   if (late !== null && typeof late === "object") {
     const refund = late as Record<string, unknown>;
-    log("[venue-order-webhook] payment after the tab was settled; refunded in full", {
+    log(`[venue-order-webhook] payment after the ${
+      r.orderCancelled === true ? "order was cancelled" : "tab was settled"
+    }; refunded in full`, {
       orderId,
       provider,
       refundId: typeof refund.refundId === "string" ? refund.refundId : null,
@@ -216,7 +221,8 @@ export async function handleVenueOrderStripeEvent(
   // Issue #1791 (P-53/P-54) — T0 of the alerting ladder. ONLY on the real flip:
   // 'replayed' means a webhook we already processed came back, and a second
   // "new order" push for one order is how staff learn to ignore them.
-  if (result.status === "finalized") {
+  // #5022: an order cancelled before it was paid is no new order.
+  if (result.status === "finalized" && result.orderCancelled !== true) {
     await fireVenueOrderPlacedForOrder(client, orderId);
   }
   return typeof result.brandId === "string" ? result.brandId : null;
@@ -319,7 +325,8 @@ export async function handleVenueOrderPaystackCharge(
   logVenueOrderMoneyReview(result, order.id, "paystack");
   // Issue #1791 — same T0 alert on the Paystack rail, same replay guard. A
   // venue in Lagos must not be the one venue whose queue stays silent.
-  if (result.status === "finalized") {
+  // #5022: an order cancelled before it was paid is no new order.
+  if (result.status === "finalized" && result.orderCancelled !== true) {
     await fireVenueOrderPlacedForOrder(client, order.id);
   }
   return {

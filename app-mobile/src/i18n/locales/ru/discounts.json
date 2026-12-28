@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Полная цена",
+    "discount": "Скидка",
+    "service": "Сервисный сбор",
+    "fees_tax": "Сборы и налог",
+    "tip": "Чаевые",
+    "total": "Итого",
+    "order_total": "Сумма заказа",
+    "you_paid": "Вы заплатили",
+    "paid_so_far": "Оплачено на сегодня",
+    "still_to_pay": "Осталось оплатить",
+    "refunded": "Возвращено",
+    "taken_off": "Убрано после оплаты",
+    "add_on": "Дополнение: {{name}}",
+    "free": "Бесплатно",
+    "full_price_was": "Полная цена {{amount}}",
+    "next_payment": "Следующий платёж {{date}}"
   }
 }

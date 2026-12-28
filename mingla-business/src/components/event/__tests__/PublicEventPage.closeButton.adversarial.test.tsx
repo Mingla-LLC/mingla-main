@@ -590,6 +590,9 @@ const renderPublicEventPage = (
       // #4111 Harness registration only — ADDITION, no assertion changed. The
       // organiser row now pairs Follow with Message; messaging is outside the
       // close-callback contract, so the controller reports "unavailable".
+      // #5022 — the loyalty line has its own suite; here it draws nothing.
+      case "../scanner/loyalty/DoorLoyalty":
+        return { BuyerLoyalty: () => null };
       case "../brandContact/PresentedByActions":
         return {
           PresentedByActions: ({ follow }: { follow: unknown }) => follow,

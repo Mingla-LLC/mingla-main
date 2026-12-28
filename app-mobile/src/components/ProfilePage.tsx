@@ -57,6 +57,7 @@ import { LEGAL_URLS } from "../constants/urls";
 import { useTranslation } from 'react-i18next';
 import { useRouter } from "expo-router";
 import { PurchasesCard } from './profile/PurchasesCard';
+import { LoyaltyCardsRow } from './loyalty/LoyaltyCardsRow';
 import { CreatorProgramsSection } from './profile/CreatorProgramsSection';
 import { AppVersionFooter } from './ui/AppVersionFooter';
 
@@ -588,6 +589,9 @@ function ProfilePage({
               />
             </GlassCard>
           </View>
+
+          {/* #5022 — only for someone who has a loyalty card. */}
+          <LoyaltyCardsRow userId={user?.id} onOpen={() => router.push('/loyalty')} />
 
           {/* 2. Interests card — coach step 9 (scroll + direct measure) */}
           <View ref={interestsRef} collapsable={false} onLayout={handleInterestsLayout}>

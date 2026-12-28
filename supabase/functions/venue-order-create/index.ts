@@ -86,6 +86,7 @@ import {
   markVenueOrderFailed,
   resolveOrderContext,
   routeGuestOrder,
+  takeVenueOrderStock,
 } from "../_shared/venueOrderCore.ts";
 import { venueOrderPaystackReference } from "../_shared/venueOrderWebhook.ts";
 // Issue #1791 — the T0 leg of the notification triple for the one order shape
@@ -134,7 +135,21 @@ function fail(
     venueOrderErrorStatus(code),
   );
 }
-
+/**
+ * Issue #5022: too few left when a free order took its stock. The same code an
+ * item that came off the menu answers, so every installed client shows it.
+ */
+function failSoldOut(answer: { item: string; left: number }): Response {
+  if (answer.left <= 0) return fail("item_not_orderable", { item: answer.item });
+  return jsonResponse(
+    {
+      error: "item_not_orderable",
+      message: `Only ${answer.left} ${answer.item} left.`,
+      left: answer.left,
+    },
+    venueOrderErrorStatus("item_not_orderable"),
+  );
+}
 
 serve(wrapEdgeHandler("venue-order-create", async (req) => {
   if (req.method === "OPTIONS") {
@@ -500,7 +515,10 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
     if (
       data && String(data.venue_id) === ctx.servingVenueId &&
       // #4490 07-D — a counter order never continues a table sitting.
-      !(routed.routedToCounter && data.qr_spot_id !== null)
+      !(routed.routedToCounter && data.qr_spot_id !== null) &&
+      // Issue #5022 — a sitting that is over takes no more: this order starts
+      // a new one. (One whose bill is out refuses the order, below.)
+      data.tab_state !== "closed" && data.tab_state !== "voided"
     ) {
       session = data as Record<string, unknown>;
     }
@@ -745,6 +763,26 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
       venueId: ctx.servingVenueId,
       idempotencyKey,
     });
+    // Issue #5022: a free order whose first request stopped before its stock
+    // was taken is finished here; the database gives a repeat the first answer.
+    if (
+      existing && Number(existing.total_cents) === 0 &&
+      existing.payment_status === "pending"
+    ) {
+      try {
+        const stock = await takeVenueOrderStock(supabase, String(existing.id));
+        if (stock.kind === "sold_out") return failSoldOut(stock);
+        if (stock.kind === "ok") {
+          if (!stock.replayed) {
+            await fireVenueOrderPlacedForOrder(supabase, String(existing.id));
+          }
+          existing.payment_status = "paid";
+        }
+      } catch (err) {
+        console.error("[venue-order-create] free order stock failed", err);
+        return fail("order_total_invalid");
+      }
+    }
     if (existing) {
       const continuation = await resolveVenueOrderPaymentContinuation(
         existing,
@@ -774,6 +812,11 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
       });
     }
   }
+
+  // Issue #5022 — the table's bill is out: nothing joins the sitting now. After
+  // the replay, so an order already placed is never refused; checked again
+  // under the sitting's lock when the order is written.
+  if (session?.tab_state === "settling") return fail("table_bill_sent");
 
   // Issue #3645 (18 Nov payments audit, item 7) — the guest pays `totalCents`
   // (items, venue charge, any passed fees and tax, tip; after discounts and
@@ -914,21 +957,7 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
   );
 
   // ── The sitting. Minted only when the guest did not continue one. ────────
-  let sessionId: string;
-  if (session !== null) {
-    sessionId = String(session.id);
-    const sessionUpdate: Record<string, unknown> = {};
-    if (partySizeClaimed !== null && session.party_size_claimed == null) {
-      sessionUpdate.party_size_claimed = partySizeClaimed;
-    }
-    if (tipBps !== null) sessionUpdate.tip_bps_choice = tipBps;
-    if (Object.keys(sessionUpdate).length > 0) {
-      await supabase.from("venue_order_sessions").update(sessionUpdate).eq(
-        "id",
-        sessionId,
-      );
-    }
-  } else {
+  const mintSitting = async (): Promise<string | null> => {
     const { data: created, error: sessionError } = await supabase
       .from("venue_order_sessions")
       .insert({
@@ -947,10 +976,31 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
       .single();
     if (sessionError || !created) {
       console.error("[venue-order-create] session insert failed", sessionError);
+      return null;
+    }
+    return String((created as Record<string, unknown>).id);
+  };
+  let sessionId: string;
+  if (session !== null) {
+    sessionId = String(session.id);
+    const sessionUpdate: Record<string, unknown> = {};
+    if (partySizeClaimed !== null && session.party_size_claimed == null) {
+      sessionUpdate.party_size_claimed = partySizeClaimed;
+    }
+    if (tipBps !== null) sessionUpdate.tip_bps_choice = tipBps;
+    if (Object.keys(sessionUpdate).length > 0) {
+      await supabase.from("venue_order_sessions").update(sessionUpdate).eq(
+        "id",
+        sessionId,
+      );
+    }
+  } else {
+    const minted = await mintSitting();
+    if (minted === null) {
       await releaseDiscountUses();
       return fail("internal_error");
     }
-    sessionId = String((created as Record<string, unknown>).id);
+    sessionId = minted;
   }
 
   // Counter pickup mints a server-side code. A client-composed code would
@@ -1014,10 +1064,12 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
     referral_attribution_snapshot: referralAttribution,
     provider: routing.provider,
     stripe_account_id: routing.provider === "stripe" ? stripeAccountId : null,
-    // A zero-total order is complete on arrival: nothing to charge, so nothing
-    // to wait for. total_cents = 0 keeps it out of the payout sweep by predicate.
-    payment_status: movesMoney ? "pending" : "paid",
-    confirmed_at: movesMoney ? null : new Date().toISOString(),
+    // Issue #5022: a zero-total order has nothing to charge, but it still has
+    // stock to take. It is written as pending and turned paid in the same
+    // step that takes the stock (insertVenueOrderRow). total_cents = 0
+    // keeps it out of the payout sweep by predicate.
+    payment_status: "pending",
+    confirmed_at: null,
     buyer_status_token_hash: await sha256Hex(buyerStatusToken),
     guest_cancel_token_hash: `v1:${await sha256Hex(guestCancelToken)}`,
     idempotency_key: idempotencyKey,
@@ -1028,12 +1080,37 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
   };
 
   try {
-    await insertVenueOrderRow(
+    let added = await insertVenueOrderRow(
       supabase,
       orderRow,
       discountedCart.lines,
       orderId,
     );
+    if (
+      added.kind === "not_addable" &&
+      (added.tabState === "closed" || added.tabState === "voided")
+    ) {
+      // Issue #5022 — the sitting ended while this order was being priced: it
+      // starts a new one, as it would have a moment later.
+      const minted = await mintSitting();
+      if (minted === null) throw new Error("venue_order_sitting_failed");
+      sessionId = minted;
+      orderRow.session_id = minted;
+      orderRow.reservation_id = null;
+      added = await insertVenueOrderRow(
+        supabase,
+        orderRow,
+        discountedCart.lines,
+        orderId,
+      );
+    }
+    if (added.kind === "not_addable") {
+      await releaseDiscountUses();
+      return fail("table_bill_sent");
+    }
+    // Issue #5022 — a free order takes its stock as it is written; too few
+    // left, the database has cancelled it and given its discount uses back.
+    if (added.kind === "sold_out") return failSoldOut(added);
   } catch (err) {
     console.error("[venue-order-create] order insert failed", err);
     await releaseDiscountUses();

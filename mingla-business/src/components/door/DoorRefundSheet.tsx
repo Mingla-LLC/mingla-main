@@ -36,6 +36,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper. Per SPEC §7.F.
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -50,6 +51,7 @@ import { formatCurrency } from "../../utils/currency";
 import { useDoorRefundQuote, useRefundDoorSale } from "../../hooks/useEventDoorSales";
 import { refundReasonHelper, refundReasonSendGate } from "../../utils/refundReason";
 
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Button } from "../ui/Button";
 import { IconChrome } from "../ui/IconChrome";
 import { Sheet } from "../ui/Sheet";
@@ -279,6 +281,14 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
+          {/* #5022 — what this guest paid and why, before choosing a refund. */}
+          <View style={styles.paidLines}>
+            <LazyHostOrderMoney
+              kind="ticket"
+              id={sale.id}
+              version={`${sale.status}:${sale.refundedAmountGbp}`}
+            />
+          </View>
           {/* Refund line picker */}
           {fullyRefunded ? (
             <View style={styles.lineRow}>
@@ -298,21 +308,21 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                     line.quantity - line.refundedQuantity;
                   const name = line.ticketNameAtSale;
                   return (
-                    <View
+                    <WordRow
                       key={line.ticketTypeId}
                       style={[styles.lineRow, partialState.selectedQty > 0 && styles.lineRowPicked]}
                     >
                       <View style={styles.lineCol}>
-                        <Text style={styles.lineName} numberOfLines={2} accessibilityLabel={name}>
+                        <RowText style={styles.lineName} numberOfLines={2} accessibilityLabel={name}>
                           {name}
-                        </Text>
-                        <Text style={styles.lineSubline}>
+                        </RowText>
+                        <RowText style={styles.lineSubline}>
                           {maxRefundable} left ·{" "}
                           {line.isFreeAtSale
                             ? "Free"
                             : formatCurrency(line.unitPriceGbpAtSale, sale.currency)}{" "}
                           each
-                        </Text>
+                        </RowText>
                       </View>
                       <View style={styles.stepper}>
                         <Pressable
@@ -363,16 +373,16 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
                           <Text style={styles.stepperBtnText}>+</Text>
                         </Pressable>
                       </View>
-                    </View>
+                    </WordRow>
                   );
                 })}
               </View>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
                   {refundTotalLabel}
                 </Text>
-              </View>
+              </WordRow>
 
               {/* Required reason input: the helper line says it's required. */}
               <View style={styles.reasonSection}>
@@ -450,6 +460,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
 const STEPPER_BUTTON = 44;
 
 const styles = StyleSheet.create({
+  paidLines: { marginBottom: space[4] },
   body: {
     // #4420: the Sheet owns the 20 side padding.
     paddingTop: space[4],

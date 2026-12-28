@@ -58,6 +58,43 @@ export const ALLOWED = [
     reason: "#4931: someone taken off a brand while the app was away stops seeing its sales and guests when they come back.",
     stops: "One read of the person's brands per return, and none within 30 seconds of the last.",
   },
+  {
+    file: "app-mobile/src/components/loyalty/LoyaltyHeldPanel.tsx",
+    kind: "setInterval",
+    count: 1,
+    reason: "#5022: the ten-minute countdown a guest shows staff, drawn once a second on the phone; it asks the server nothing.",
+    stops: "At zero, or when the panel closes.",
+  },
+  {
+    file: "app-mobile/src/hooks/useLoyalty.ts",
+    kind: "focusRefetch",
+    count: 2,
+    reason: "#5022: the guest's loyalty cards and one card. Staff change them while the phone is away, and there is no live event for it.",
+    stops: "One read per return to the app, only while something showing the cards is open.",
+  },
+  {
+    file: "app-mobile/src/hooks/useLoyalty.ts",
+    kind: "staleZero",
+    count: 2,
+    reason: "#5022: the list of loyalty cards and one card. A reward staff just handed over must not still look ready to use.",
+    stops: "One read each time the list or a card opens; it never repeats by itself. The profile row and the event line say how old is fine instead.",
+  },
+  {
+    file: "mingla-business/src/components/loyalty/useHeadStartWatch.ts",
+    kind: "setInterval",
+    count: 1,
+    reason: "#5022: a host watches a head start being given to past guests; there is no live event for it.",
+    stops:
+      "Every 5 s for 2 minutes, then every 30 s, and never past 15 minutes. Sooner when the head start is done, a look fails or the screen closes. No looks while the app is in the background or another screen is in front.",
+  },
+  {
+    file: "mingla-business/src/hooks/useLoyaltyHost.ts",
+    kind: "staleZero",
+    count: 1,
+    reason: "#5022: the options the loyalty reads share. Another manager or the door can change a card, and a program is changed from what is on screen.",
+    stops:
+      "One read each time a loyalty screen or sheet opens, one when the host comes back to the card, a program, the regulars, a person or the requests, and the sums again after each edit. None of these repeats on a timer; the head start watch has its own entry.",
+  },
 ];
 
 const strip = (source) => source

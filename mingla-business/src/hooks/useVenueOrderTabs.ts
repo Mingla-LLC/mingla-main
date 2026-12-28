@@ -34,8 +34,12 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
+import { staffError } from "../utils/venueStaffRefusal";
 import { venueOrdersKeys } from "./useVenueOrders";
-import type { OrderPadTab } from "../components/venue/orderPad/venueOrderPad";
+import {
+  parseTabPhoneBill,
+  type OrderPadTab,
+} from "../components/venue/orderPad/venueOrderPad";
 
 /**
  * Tabs poll on the SAME 30-second floor the queue does, and for the same
@@ -57,6 +61,50 @@ export const venueTabKeys = {
     ["venueTabs", brandId, venueId] as const,
 };
 
+/** How long the tab list waits for the status of the bills already sent. */
+export const SENT_BILLS_WAIT_MS = 4_000;
+
+/**
+ * Issue #5022 — how each bill already sent stands, where the server will not
+ * send it again. `issue_3645_tab_send_bill` sends or resumes a bill on the
+ * Mingla rail only while it is pending: a failed or cancelled one is refused,
+ * and so is one paid without closing the tab. Read from the order itself, as
+ * the queue is. No answer in time, or an error, is "unknown" for every tab
+ * asked about: the tabs still show, and nothing is offered that may be refused.
+ */
+const fetchSentBillStates = async (
+  brandId: string,
+  sessionIds: string[],
+): Promise<ReadonlyMap<string, NonNullable<OrderPadTab["phoneBillState"]>>> => {
+  if (sessionIds.length === 0) return new Map();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { data, error } = await Promise.race([
+      supabase
+        .from("venue_orders")
+        .select("session_id,payment_status")
+        .eq("brand_id", brandId)
+        .in("session_id", sessionIds)
+        .eq("metadata->>tab_settlement", "true")
+        .eq("money_path", "mingla")
+        .neq("payment_status", "pending"),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("no answer in time")), SENT_BILLS_WAIT_MS);
+      }),
+    ]);
+    if (error !== null) throw error;
+    return new Map((data ?? []).map((row) => [
+      String(row.session_id),
+      row.payment_status === "failed" || row.payment_status === "cancelled" ? "failed" : "paid",
+    ]));
+  } catch (error) {
+    console.warn("[venue-tabs] sent bills not readable", error);
+    return new Map(sessionIds.map((id) => [id, "unknown"]));
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const fetchVenueTabs = async (
   brandId: string,
   venueId: string | null = null,
@@ -67,7 +115,7 @@ export const fetchVenueTabs = async (
   if (error !== null) throw error as unknown as Error;
   const payload = (data ?? {}) as { tabs?: unknown };
   const rows = Array.isArray(payload.tabs) ? payload.tabs : [];
-  return rows.map((raw): OrderPadTab => {
+  const tabs = rows.map((raw): OrderPadTab => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const state = row.tabState === "settling" ? "settling" : "open";
     return {
@@ -84,10 +132,19 @@ export const fetchVenueTabs = async (
       ),
       outstandingTipCents: Number(row.outstandingTipCents ?? 0),
       outstandingTotalCents: Number(row.outstandingTotalCents ?? 0),
+      phoneBill: parseTabPhoneBill(row.phoneBill),
       openedAt: String(row.openedAt ?? ""),
       lastOrderAt: typeof row.lastOrderAt === "string" ? row.lastOrderAt : null,
     };
   }).filter((tab) => venueId === null || tab.venueId === venueId);
+  const states = await fetchSentBillStates(
+    brandId,
+    tabs.filter((tab) => tab.tabState === "settling").map((tab) => tab.sessionId),
+  );
+  return tabs.map((tab) => {
+    const phoneBillState = states.get(tab.sessionId);
+    return phoneBillState === undefined ? tab : { ...tab, phoneBillState };
+  });
 };
 
 /** Exported as data so the poll floor is provable without a React tree. */
@@ -151,32 +208,6 @@ async function invokeStaff(
   });
   if (error !== null) throw await staffError(error);
   return (data ?? {}) as Record<string, unknown>;
-}
-
-async function staffError(error: unknown): Promise<Error> {
-  const context = (error as { context?: unknown }).context;
-  if (context !== null && typeof context === "object") {
-    const response = context as { json?: () => Promise<unknown> };
-    if (typeof response.json === "function") {
-      try {
-        const parsed = (await response.json()) as {
-          message?: unknown;
-          error?: unknown;
-        };
-        const message = typeof parsed.message === "string" && parsed.message.trim()
-          ? parsed.message.trim()
-          : null;
-        if (message !== null) {
-          const surfaced = new Error(message);
-          surfaced.name = typeof parsed.error === "string" ? parsed.error : "Error";
-          return surfaced;
-        }
-      } catch {
-        // Body already read, or not JSON. Fall through to the SDK's error.
-      }
-    }
-  }
-  return error as Error;
 }
 
 /**

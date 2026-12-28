@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Pełna cena",
+    "discount": "Zniżka",
+    "service": "Opłata za obsługę",
+    "fees_tax": "Opłaty i podatek",
+    "tip": "Napiwek",
+    "total": "Razem",
+    "order_total": "Suma zamówienia",
+    "you_paid": "Zapłacono",
+    "paid_so_far": "Zapłacono do tej pory",
+    "still_to_pay": "Pozostało do zapłaty",
+    "refunded": "Zwrócono",
+    "taken_off": "Usunięto po płatności",
+    "add_on": "Dodatek: {{name}}",
+    "free": "Za darmo",
+    "full_price_was": "Pełna cena {{amount}}",
+    "next_payment": "Następna płatność {{date}}"
   }
 }

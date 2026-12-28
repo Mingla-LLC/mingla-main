@@ -50,6 +50,11 @@ const hooksDir = path.join(root, "mingla-business/src/hooks");
 // ── Auth-scoped hook files (relative to mingla-business/src/hooks). Each MUST
 //    fold isAuthReady into its query `enabled`. (SPEC ORCH-1004 Part 1.)
 const AUTH_SCOPED_HOOK_FILES = [
+  // #5022 — the server's money lines and disputed money for a brand's own orders
+  // (biz_order_money_lines, biz_order_disputes; both answer only for brands the
+  // caller (auth.uid()) can read). Fold isAuthReady into enabled.
+  "useOrderMoney.ts",
+  "useOrderDisputes.ts",
   // #5023: the City report (city_report_read / city_report_hide_item); each checks auth.uid() is on the brand's team.
   "useCityReport.ts",
   // #4928 — the host's unfinished checkouts (biz_unfinished_checkout_summary / _list,
@@ -463,6 +468,10 @@ const AUTH_SCOPED_HOOK_FILES = [
   // and the event manager's own responses). Every query's enabled folds
   // isAuthReady (through useReady) so a pre-auth read is never cached as "no forms".
   "useBrandForms.ts",
+  // #5022 — a brand's loyalty card is read through auth.uid()-scoped RPCs. A
+  // pre-auth read is refused, and a refusal looks like loyalty is switched off;
+  // every query's enabled folds isAuthReady (through useReady).
+  "useLoyaltyHost.ts",
 ];
 
 // ── Public / dual-use hooks. These MUST NOT be gated — buyer-web anon reads

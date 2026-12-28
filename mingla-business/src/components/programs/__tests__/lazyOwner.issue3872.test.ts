@@ -10,7 +10,9 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../../../..");
 
 const PROGRAM = [
-  /^src\/components\/(programs|creators|referrals|gigs)\//,
+  /^src\/components\/(programs|creators|referrals|gigs|loyalty)\//,
+  // #5022 — the host's loyalty screens load with the program, never at boot.
+  /^src\/(services\/loyaltyHostService|hooks\/(useLoyaltyHost|loyaltyHostKeys))\.ts$/,
   /^src\/components\/marketing\/Blast(ProgramTab|PromotionOverview|Redirect)\.tsx$/,
   /^src\/components\/venue\/LocalReviewsManager\.tsx$/,
   /^src\/services\/(creatorGigsService|referralService|promotionOverview|promotionOverviewService|gigHireService|creatorRosterService|promoterReferralService|promoteListingService|creatorProgramContract)\.ts$/,
@@ -120,6 +122,13 @@ describe("#3872 program code loads through one lazy owner", () => {
       "app/promoting/index.tsx",
       "app/(tabs)/marketing/creators/index.tsx",
       "app/(tabs)/marketing/referrals/index.tsx",
+      "app/brand/[id]/loyalty/index.tsx",
+      "app/brand/[id]/loyalty/edit.tsx",
+      "app/brand/[id]/loyalty/requests.tsx",
+      "app/brand/[id]/loyalty/program/[programId].tsx",
+      "app/brand/[id]/loyalty/regulars/index.tsx",
+      "app/brand/[id]/loyalty/regulars/[holderId].tsx",
+      "app/brand/[id]/loyalty/came/[eventId].tsx",
     ]) {
       const src = fs.readFileSync(path.join(ROOT, route), "utf8");
       expect(src).toMatch(/React\.lazy\(/);

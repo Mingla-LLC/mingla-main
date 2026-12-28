@@ -84,7 +84,7 @@ export interface BrandDeleteSheetProps {
 
 /** #4389 D2 — one plain line per blocker (host copy names no provider). */
 export function brandDeleteBlockerCopy(
-  blockers: Array<{ code: string; count?: number }>,
+  blockers: Array<{ code: string; count?: number; message?: string }>,
 ): string {
   const lines = blockers.map((b) => {
     switch (b.code) {
@@ -94,6 +94,9 @@ export function brandDeleteBlockerCopy(
         return BRAND_DELETE_COPY.delete.blockedEvents;
       case "checkout_in_progress":
         return BRAND_DELETE_COPY.delete.blockedPaying;
+      // #5022 — the server writes this one: it names the day the brand can go.
+      case "loyalty_collecting":
+        return b.message ?? BRAND_DELETE_COPY.delete.cantDeleteYet;
       case "partner_payment_in_progress":
         return BRAND_DELETE_COPY.delete.blockedPartner;
       default:

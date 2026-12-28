@@ -33,9 +33,9 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 // ORCH-0892-B v2 sheet-consumer contract: the Sheet primitive owns NO keyboard
 // logic, so a consumer with TextInputs routes its OWN body scroll through this
@@ -62,8 +62,13 @@ import { useCloseVenueTab, useOpenVenueTab } from "../../../hooks/useVenueOrderT
 import { useCurrentBrand } from "../../../hooks/useCurrentBrand";
 import { useVenueListing } from "../../../hooks/useVenueListings";
 import { Button } from "../../ui/Button";
+import { HintInput } from "../../ui/HintInput";
 import { PhoneField, usePhoneEntry } from "../../ui/PhoneField";
+import { usePhoneHintBox } from "../../ui/usePhoneHintBox";
+import { Words } from "../../ui/Words";
 import { Sheet } from "../../ui/Sheet";
+import { useOneClose } from "./useOneClose";
+import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
   ORDER_PAD_MAX_NOTE_CHARS,
   ORDER_PAD_SETTLEMENT_OPTIONS,
@@ -85,10 +90,13 @@ import {
   type OrderPadSettlementMethod,
   type OrderPadSpot,
   type OrderPadTab,
+  tabPhoneBillOffReason,
+  tabPhoneBillToShow,
   tabRoundsLabel,
   type OrderPadVenueRef,
 } from "./venueOrderPad";
 import { newUuid } from "../../../lib/secureId";
+import { staffMoneyErrorWords } from "../../../utils/venueStaffRefusal";
 
 type PadStep = "where" | "build" | "sent";
 
@@ -129,6 +137,8 @@ export function VenueOrderPadSheet({
 }: VenueOrderPadSheetProps): React.ReactElement {
   const resumingTab = resumeTab !== null;
   const billingTab = billTab !== null;
+  // Issue #5022 — a bill that failed is never sent again: no form, no button.
+  const billOffReason = billTab === null ? null : tabPhoneBillOffReason(billTab);
   const [step, setStep] = useState<PadStep>(resumingTab ? "build" : "where");
   const [spotId, setSpotId] = useState<string | null>(resumeTab?.qrSpotId ?? null);
   const [counterPickup, setCounterPickup] = useState(false);
@@ -143,6 +153,8 @@ export function VenueOrderPadSheet({
   const [sentPickupCode, setSentPickupCode] = useState<string | null>(null);
   const [sentSessionId, setSentSessionId] = useState<string | null>(null);
   const [payLink, setPayLink] = useState<string | null>(null);
+  // Issue #5022 — no bill went out: every round was cancelled, so the tab closed.
+  const [tabClosedUnbilled, setTabClosedUnbilled] = useState<boolean>(false);
   const [billContactOpen, setBillContactOpen] = useState(false);
   const [billName, setBillName] = useState("");
   const [billEmail, setBillEmail] = useState("");
@@ -151,6 +163,7 @@ export function VenueOrderPadSheet({
   // server guessed "+1" for ten digits: a Lagos guest's bill went to America.
   const venueForPhone = useVenueListing(venueId).data ?? null;
   const brandForPhone = useCurrentBrand();
+  const phoneHintBox = usePhoneHintBox();
   const billPhone = usePhoneEntry({
     startCountries: [venueForPhone?.countryCode, brandForPhone?.countryCode],
   });
@@ -202,6 +215,7 @@ export function VenueOrderPadSheet({
   const settle = useSettleStaffOrder(brandId);
   const openTab = useOpenVenueTab(brandId);
   const closeTab = useCloseVenueTab(brandId);
+  const closeOnce = useOneClose(closeTab.mutate);
 
   const spotGroups = useMemo(
     () =>
@@ -270,6 +284,7 @@ export function VenueOrderPadSheet({
     setSentPickupCode(null);
     setSentSessionId(null);
     setPayLink(null);
+    setTabClosedUnbilled(false);
     setBillContactOpen(false);
     setBillName("");
     setBillEmail("");
@@ -413,8 +428,8 @@ export function VenueOrderPadSheet({
   }, [sentOrderId, billContact.ready, billName, billEmail, billBuyerPhone, settle]);
 
   const handleSendTabBill = useCallback((): void => {
-    if (billTab === null || !billContact.ready) return;
-    closeTab.mutate(
+    if (billTab === null || billOffReason !== null || !billContact.ready) return;
+    closeOnce(
       {
         sessionId: billTab.sessionId,
         method: "bill_to_phone",
@@ -424,9 +439,25 @@ export function VenueOrderPadSheet({
           ...billBuyerPhone,
         },
       },
-      { onSuccess: (result) => setPayLink(result.authorizationUrl ?? "") },
+      {
+        onSuccess: (result) => {
+          if (result.kind === "tab_closed") {
+            setTabClosedUnbilled(true);
+            return;
+          }
+          setPayLink(result.authorizationUrl ?? "");
+        },
+      },
     );
-  }, [billTab, billContact.ready, billName, billEmail, billBuyerPhone, closeTab]);
+  }, [billTab, billOffReason, billContact.ready, billName, billEmail, billBuyerPhone, closeOnce]);
+
+  const handleTabPaidHere = useCallback((): void => {
+    if (billTab === null) return;
+    closeOnce(
+      { sessionId: billTab.sessionId, method: "venue_collected" },
+      { onSuccess: handleClose },
+    );
+  }, [billTab, closeOnce, handleClose]);
 
   const handleStartTab = useCallback((): void => {
     if (sentSessionId === null) return;
@@ -468,20 +499,36 @@ export function VenueOrderPadSheet({
         {/* ---------------- CLOSE A TAB, BILLED TO THE PHONE ---------------- */}
         {billingTab && billTab !== null ? (
           <View style={styles.stepWrap} testID="venue-order-pad-step-bill-tab">
-            {payLink !== null ? (
+            {tabClosedUnbilled ? (
+              <View style={styles.payBlock} testID="venue-order-pad-tab-closed">
+                <Words style={styles.payTitle}>
+                  Nothing to pay. The tab is closed.
+                </Words>
+                <Button
+                  wrapLabel
+                  label="Done"
+                  onPress={handleClose}
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  testID="venue-order-pad-tab-closed-done"
+                />
+              </View>
+            ) : payLink !== null ? (
               <View style={styles.payBlock} testID="venue-order-pad-tab-pay-link">
-                <Text style={styles.payTitle}>The bill has gone</Text>
-                <Text style={styles.payBody}>
+                <Words style={styles.payTitle}>The bill has gone</Words>
+                <Words style={styles.payBody}>
                   {payLink.length > 0
                     ? "Hand them this link and they pay on their own phone. The tab closes when it lands."
                     : "They pay on their own phone. The tab closes when it lands."}
-                </Text>
+                </Words>
                 {payLink.length > 0 ? (
                   <Text selectable style={styles.payLink}>
                     {payLink}
                   </Text>
                 ) : null}
                 <Button
+                  wrapLabel
                   label="Done"
                   onPress={handleClose}
                   variant="secondary"
@@ -492,80 +539,116 @@ export function VenueOrderPadSheet({
               </View>
             ) : (
               <>
-                <View style={styles.moneyRow}>
-                  <Text style={styles.moneyLabel}>
-                    {tabRoundsLabel(billTab)}
-                  </Text>
-                  <Text style={styles.moneyValue} testID="venue-order-pad-tab-total">
-                    {formatCurrency(
-                      billTab.outstandingTotalCents,
-                      billTab.currency,
-                      true,
-                    )}
-                  </Text>
-                </View>
-                {billTab.outstandingTipCents > 0 ? (
-                  <Text style={styles.helper}>
-                    Includes{" "}
-                    {formatCurrency(
-                      billTab.outstandingTipCents,
-                      billTab.currency,
-                      true,
-                    )}{" "}
-                    tip — yours, untouched.
-                  </Text>
-                ) : null}
-                <Text style={styles.helper}>
-                  Where should it go? They&apos;ll get a receipt and a live
-                  status too.
-                </Text>
-                <TextInput
-                  value={billName}
-                  onChangeText={setBillName}
-                  placeholder="Name"
-                  placeholderTextColor={color.text4}
-                  style={styles.input}
-                  accessibilityLabel="Guest's name"
-                  testID="venue-order-pad-tab-bill-name"
-                />
-                <TextInput
-                  value={billEmail}
-                  onChangeText={setBillEmail}
-                  placeholder="Email"
-                  placeholderTextColor={color.text4}
-                  style={styles.input}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  accessibilityLabel="Guest's email"
-                  testID="venue-order-pad-tab-bill-email"
-                />
-                <PhoneField
-                  entry={billPhone}
-                  required
-                  placeholder="Guest's mobile"
-                  accessibilityLabel="Guest's mobile number"
-                  testID="venue-order-pad-tab-bill-phone"
-                />
-                {billContact.blocker !== null ? (
-                  <Text style={styles.blocker}>{billContact.blocker}</Text>
-                ) : null}
+                {tabPhoneBillToShow(billTab) !== null ? (
+                  <VenueTabPhoneBill tab={billTab} />
+                ) : billOffReason !== null ? null : (
+                  <>
+                    <WordRow style={styles.moneyRow}>
+                      <Text style={styles.moneyLabel}>
+                        {tabRoundsLabel(billTab)}
+                      </Text>
+                      <Text style={styles.moneyValue} testID="venue-order-pad-tab-total">
+                        {formatCurrency(
+                          billTab.outstandingTotalCents,
+                          billTab.currency,
+                          true,
+                        )}
+                      </Text>
+                    </WordRow>
+                    {billTab.outstandingTipCents > 0 ? (
+                      <Words style={styles.helper}>
+                        Includes{" "}
+                        {formatCurrency(
+                          billTab.outstandingTipCents,
+                          billTab.currency,
+                          true,
+                        )}{" "}
+                        tip — yours, untouched.
+                      </Words>
+                    ) : null}
+                  </>
+                )}
+                {billOffReason !== null ? (
+                  <>
+                    <WordRow style={styles.moneyRow}>
+                      <Text style={styles.moneyLabel}>Tab total</Text>
+                      <Text style={styles.moneyValue} testID="venue-order-pad-tab-owed">
+                        {formatCurrency(billTab.outstandingTotalCents, billTab.currency, true)}
+                      </Text>
+                    </WordRow>
+                    <Words style={styles.helper} testID="venue-order-pad-tab-bill-off">
+                      {billOffReason}
+                    </Words>
+                  </>
+                ) : (
+                  <>
+                    <Words style={styles.helper}>
+                      Where should it go? They&apos;ll get a receipt and a live
+                      status too.
+                    </Words>
+                    <HintInput
+                      value={billName}
+                      onChangeText={setBillName}
+                      placeholder="Name"
+                      placeholderTextColor={color.text4}
+                      style={styles.input}
+                      accessibilityLabel="Guest's name"
+                      testID="venue-order-pad-tab-bill-name"
+                    />
+                    <HintInput
+                      value={billEmail}
+                      onChangeText={setBillEmail}
+                      placeholder="Email"
+                      placeholderTextColor={color.text4}
+                      style={styles.input}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      accessibilityLabel="Guest's email"
+                      testID="venue-order-pad-tab-bill-email"
+                    />
+                    <PhoneField
+                      hintBox={phoneHintBox}
+                      entry={billPhone}
+                      required
+                      placeholder="Guest's mobile"
+                      accessibilityLabel="Guest's mobile number"
+                      testID="venue-order-pad-tab-bill-phone"
+                    />
+                    {billContact.blocker !== null ? (
+                      <Words style={styles.blocker}>{billContact.blocker}</Words>
+                    ) : null}
+                  </>
+                )}
                 {closeTab.isError ? (
-                  <Text style={styles.blocker} testID="venue-order-pad-tab-bill-error">
-                    {closeTab.error?.message ??
-                      "That didn't go through. Nothing has been charged — try it again."}
-                  </Text>
+                  <Words style={styles.blocker} testID="venue-order-pad-tab-bill-error">
+                    {staffMoneyErrorWords(closeTab.error)}
+                  </Words>
                 ) : null}
-                <Button
-                  label="Send the bill"
-                  onPress={handleSendTabBill}
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  leadingIcon="send"
-                  disabled={!billContact.ready}
-                  loading={closeTab.isPending}
-                  testID="venue-order-pad-tab-bill-send"
-                />
+                {billOffReason !== null ? (
+                  <Button
+                    wrapLabel
+                    label={billTab.outstandingTotalCents > 0 ? "You took the money" : "Close the tab"}
+                    onPress={handleTabPaidHere}
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    loading={closeTab.isPending}
+                    testID="venue-order-pad-tab-paid-here"
+                  />
+                ) : (
+                  <Button
+                    wrapLabel
+                    label="Send the bill"
+                    onPress={handleSendTabBill}
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    leadingIcon="send"
+                    disabled={!billContact.ready}
+                    loading={closeTab.isPending}
+                    testID="venue-order-pad-tab-bill-send"
+                  />
+                )}
               </>
             )}
           </View>
@@ -574,10 +657,10 @@ export function VenueOrderPadSheet({
         {/* ---------------- STEP 1 — WHERE IS IT GOING? ---------------- */}
         {!billingTab && step === "where" ? (
           <View style={styles.stepWrap} testID="venue-order-pad-step-where">
-            <Text style={styles.helper}>
+            <Words style={styles.helper}>
               The same codes you printed. Pick where the food is going.
-            </Text>
-            <TextInput
+            </Words>
+            <HintInput
               value={spotQuery}
               onChangeText={setSpotQuery}
               placeholder="Find a table or room"
@@ -588,10 +671,10 @@ export function VenueOrderPadSheet({
             />
             <View style={styles.pane}>
               {spotGroups.length === 0 ? (
-                <Text style={styles.helper}>
+                <Words style={styles.helper}>
                   No spots yet. Add tables or rooms and we&apos;ll print their
                   codes.
-                </Text>
+                </Words>
               ) : null}
               {spotGroups.map((group) => (
                 <View key={group.venueId} style={styles.group}>
@@ -639,13 +722,13 @@ export function VenueOrderPadSheet({
                 ]}
                 testID="venue-order-pad-counter-pickup"
               >
-                <Text style={styles.counterTitle}>
+                <Words style={styles.counterTitle}>
                   No table — collecting at the counter
-                </Text>
-                <Text style={styles.counterBody}>
+                </Words>
+                <Words style={styles.counterBody}>
                   We&apos;ll give it a number and put the guest&apos;s name on the
                   ticket.
-                </Text>
+                </Words>
               </Pressable>
             </View>
           </View>
@@ -674,7 +757,7 @@ export function VenueOrderPadSheet({
             </View>
 
             {counterPickup ? (
-              <TextInput
+              <HintInput
                 value={buyerName}
                 onChangeText={setBuyerName}
                 placeholder="Guest's name"
@@ -739,7 +822,7 @@ export function VenueOrderPadSheet({
                       </View>
                     ))}
                   {openItem.allowsNotes ? (
-                    <TextInput
+                    <HintInput
                       value={openNote}
                       onChangeText={setOpenNote}
                       placeholder="Anything for the kitchen?"
@@ -762,6 +845,7 @@ export function VenueOrderPadSheet({
                     <Text style={styles.linkLabel}>Back</Text>
                   </Pressable>
                   <Button
+                    wrapLabel
                     label={openPrompt ?? "Add to the order"}
                     onPress={handleAddOpenItem}
                     variant="primary"
@@ -773,7 +857,7 @@ export function VenueOrderPadSheet({
               </View>
             ) : (
               <>
-                <TextInput
+                <HintInput
                   value={menuQuery}
                   onChangeText={setMenuQuery}
                   placeholder="Find something on the menu"
@@ -786,9 +870,9 @@ export function VenueOrderPadSheet({
                   {menuQueryResult.isLoading ? (
                     <ActivityIndicator />
                   ) : sections.length === 0 ? (
-                    <Text style={styles.helper}>
+                    <Words style={styles.helper}>
                       Nothing orderable on this menu right now.
-                    </Text>
+                    </Words>
                   ) : null}
                   {sections.map((section) => (
                     <View key={section.menuId} style={styles.group}>
@@ -831,7 +915,7 @@ export function VenueOrderPadSheet({
                       </Text>
                     ) : null}
                     {line.notes !== null ? (
-                      <Text style={styles.cartNote}>“{line.notes}”</Text>
+                      <Words style={styles.cartNote}>“{line.notes}”</Words>
                     ) : null}
                   </View>
                   <Pressable
@@ -864,7 +948,7 @@ export function VenueOrderPadSheet({
                 ? (
                   // D-9 — the venue's own charge is ALWAYS its own visible line,
                   // under the venue's own label. Never folded into a total.
-                  <View style={styles.moneyRow}>
+                  <WordRow style={styles.moneyRow}>
                     <Text style={styles.moneyLabel}>
                       {preview.data.serviceChargeLabel}
                     </Text>
@@ -877,14 +961,14 @@ export function VenueOrderPadSheet({
                             true,
                           )}
                     </Text>
-                  </View>
+                  </WordRow>
                 )
                 : null}
               {preview.data !== undefined && preview.data.discountCents > 0 ? (
                 <>
-                  <View style={styles.moneyRow}>
+                  <WordRow style={styles.moneyRow}>
                     <Text style={styles.moneyLabel}>Items</Text>
-                    <View style={styles.discountAmounts}>
+                    <WordRow style={styles.discountAmounts}>
                       <Text style={styles.listPrice}>
                         {previewCurrency === null
                           ? "—"
@@ -903,10 +987,10 @@ export function VenueOrderPadSheet({
                               true,
                             )}
                       </Text>
-                    </View>
-                  </View>
+                    </WordRow>
+                  </WordRow>
                   {preview.data.discounts.map((discount) => (
-                    <View
+                    <WordRow
                       key={discount.id}
                       style={styles.moneyRow}
                       testID={`venue-order-pad-discount-${discount.id}`}
@@ -921,11 +1005,11 @@ export function VenueOrderPadSheet({
                               true,
                             )}`}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                 </>
               ) : null}
-              <View style={styles.moneyRow}>
+              <WordRow style={styles.moneyRow}>
                 <Text style={styles.moneyLabel}>
                   {cartItemCount(lines)} item{cartItemCount(lines) === 1 ? "" : "s"}
                 </Text>
@@ -936,27 +1020,28 @@ export function VenueOrderPadSheet({
                     ? "—"
                     : formatCurrency(totalCents, previewCurrency, true)}
                 </Text>
-              </View>
+              </WordRow>
               {nothingToCharge ? (
-                <Text style={styles.freeOrder} testID="venue-order-pad-free-order">
+                <Words style={styles.freeOrder} testID="venue-order-pad-free-order">
                   Nothing to charge — mark as paid
-                </Text>
+                </Words>
               ) : null}
               {readiness.blocker !== null ? (
-                <Text style={styles.blocker} testID="venue-order-pad-blocker">
+                <Words style={styles.blocker} testID="venue-order-pad-blocker">
                   {readiness.blocker}
-                </Text>
+                </Words>
               ) : null}
               {createOrder.isError ? (
                 // The SERVER's words. "{Item} is 86'd", "Ordering is paused",
                 // "That tab has been closed" — each names the one thing to do
                 // next, which a generic retry line never can.
-                <Text style={styles.blocker} testID="venue-order-pad-send-error">
+                <Words style={styles.blocker} testID="venue-order-pad-send-error">
                   {createOrder.error?.message ??
                     "That didn't send. Nothing has reached the kitchen — try it again."}
-                </Text>
+                </Words>
               ) : null}
               <Button
+                wrapLabel
                 label="Send to kitchen"
                 onPress={handleSend}
                 variant="primary"
@@ -974,26 +1059,27 @@ export function VenueOrderPadSheet({
         {/* ---------------- STEP 3 — SETTLE (D-11) ---------------- */}
         {!billingTab && step === "sent" ? (
           <View style={styles.stepWrap} testID="venue-order-pad-step-sent">
-            <Text style={styles.helper}>
+            <Words style={styles.helper}>
               {sentPickupCode !== null
                 ? `It's on. Collection number ${sentPickupCode}.`
                 : "It's on. How is this one being paid for?"}
-            </Text>
+            </Words>
 
             {payLink !== null ? (
               <View style={styles.payBlock} testID="venue-order-pad-pay-link">
-                <Text style={styles.payTitle}>The bill has gone</Text>
-                <Text style={styles.payBody}>
+                <Words style={styles.payTitle}>The bill has gone</Words>
+                <Words style={styles.payBody}>
                   {payLink.length > 0
                     ? "Hand them this link and they pay on their own phone."
                     : "They pay on their own phone. You'll see it land on the order."}
-                </Text>
+                </Words>
                 {payLink.length > 0 ? (
                   <Text selectable style={styles.payLink}>
                     {payLink}
                   </Text>
                 ) : null}
                 <Button
+                  wrapLabel
                   label="Done"
                   onPress={handleClose}
                   variant="secondary"
@@ -1004,11 +1090,11 @@ export function VenueOrderPadSheet({
               </View>
             ) : billContactOpen ? (
               <View style={styles.stepWrap} testID="venue-order-pad-bill-contact">
-                <Text style={styles.helper}>
+                <Words style={styles.helper}>
                   Where should the bill go? They&apos;ll get a receipt and a live
                   status for the order too.
-                </Text>
-                <TextInput
+                </Words>
+                <HintInput
                   value={billName}
                   onChangeText={setBillName}
                   placeholder="Name"
@@ -1017,7 +1103,7 @@ export function VenueOrderPadSheet({
                   accessibilityLabel="Guest's name"
                   testID="venue-order-pad-bill-name"
                 />
-                <TextInput
+                <HintInput
                   value={billEmail}
                   onChangeText={setBillEmail}
                   placeholder="Email"
@@ -1029,6 +1115,7 @@ export function VenueOrderPadSheet({
                   testID="venue-order-pad-bill-email"
                 />
                 <PhoneField
+                  hintBox={phoneHintBox}
                   entry={billPhone}
                   required
                   placeholder="Guest's mobile"
@@ -1036,17 +1123,18 @@ export function VenueOrderPadSheet({
                   testID="venue-order-pad-bill-phone"
                 />
                 {billContact.blocker !== null ? (
-                  <Text style={styles.blocker} testID="venue-order-pad-bill-blocker">
+                  <Words style={styles.blocker} testID="venue-order-pad-bill-blocker">
                     {billContact.blocker}
-                  </Text>
+                  </Words>
                 ) : null}
                 {settle.isError ? (
-                  <Text style={styles.blocker} testID="venue-order-pad-bill-error">
+                  <Words style={styles.blocker} testID="venue-order-pad-bill-error">
                     {settle.error?.message ??
                       "That didn't go through. Nothing has been charged — try it again."}
-                  </Text>
+                  </Words>
                 ) : null}
                 <Button
+                  wrapLabel
                   label="Send the bill"
                   onPress={handleSendBill}
                   variant="primary"
@@ -1070,12 +1158,12 @@ export function VenueOrderPadSheet({
             ) : (
               <>
                 {nothingToCharge ? (
-                  <Text
+                  <Words
                     style={styles.freeOrder}
                     testID="venue-order-pad-free-settlement"
                   >
                     Nothing to charge — mark as paid
-                  </Text>
+                  </Words>
                 ) : null}
                 {ORDER_PAD_SETTLEMENT_OPTIONS.filter((option) =>
                   !nothingToCharge || option.method === "venue_collected"
@@ -1093,12 +1181,12 @@ export function VenueOrderPadSheet({
                     ]}
                     testID={`venue-order-pad-settle-${option.method}`}
                   >
-                    <Text style={styles.settleTitle}>{option.label}</Text>
-                    <Text style={styles.settleBody}>{option.body}</Text>
+                    <Words style={styles.settleTitle}>{option.label}</Words>
+                    <Words style={styles.settleBody}>{option.body}</Words>
                     {option.unavailableReason !== null ? (
-                      <Text style={styles.settleOffNote}>
+                      <Words style={styles.settleOffNote}>
                         {option.unavailableReason}
-                      </Text>
+                      </Words>
                     ) : null}
                   </Pressable>
                 ))}
@@ -1120,11 +1208,11 @@ export function VenueOrderPadSheet({
                     style={styles.settleRow}
                     testID="venue-order-pad-start-tab"
                   >
-                    <Text style={styles.settleTitle}>Start a tab</Text>
-                    <Text style={styles.settleBody}>
+                    <Words style={styles.settleTitle}>Start a tab</Words>
+                    <Words style={styles.settleBody}>
                       Keep adding rounds and settle the lot at the end. Same as
                       your paper docket — your call, your table.
-                    </Text>
+                    </Words>
                   </Pressable>
                 ) : null}
 
@@ -1136,19 +1224,19 @@ export function VenueOrderPadSheet({
                     style={styles.settleRow}
                     testID="venue-order-pad-keep-on-tab"
                   >
-                    <Text style={styles.settleTitle}>Leave it on the tab</Text>
-                    <Text style={styles.settleBody}>
+                    <Words style={styles.settleTitle}>Leave it on the tab</Words>
+                    <Words style={styles.settleBody}>
                       This round joins the rest. Settle the whole tab when they
                       go.
-                    </Text>
+                    </Words>
                   </Pressable>
                 ) : null}
 
                 {settle.isError ? (
-                  <Text style={styles.blocker} testID="venue-order-pad-settle-error">
+                  <Words style={styles.blocker} testID="venue-order-pad-settle-error">
                     {settle.error?.message ??
                       "That didn't go through. Nothing has been charged — try it again."}
-                  </Text>
+                  </Words>
                 ) : null}
               </>
             )}
@@ -1216,6 +1304,8 @@ const styles = StyleSheet.create({
     gap: space[1],
   },
   chip: {
+    // A long choice in large text wraps inside its chip, never past the edge.
+    maxWidth: "100%",
     paddingHorizontal: space[2],
     paddingVertical: space[1],
     minHeight: 44,
@@ -1354,8 +1444,11 @@ const styles = StyleSheet.create({
     color: color.text1,
     fontWeight: "700",
   },
+  // Wraps rather than cuts: with large text the amount drops under its label.
   moneyRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: space[2],
     alignItems: "center",
     justifyContent: "space-between",
   },
@@ -1364,12 +1457,15 @@ const styles = StyleSheet.create({
     color: color.text2,
   },
   moneyValue: {
+    marginLeft: "auto",
     ...type.body,
     color: color.text1,
     fontWeight: "700",
   },
   discountAmounts: {
+    marginLeft: "auto",
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: space[1],
   },

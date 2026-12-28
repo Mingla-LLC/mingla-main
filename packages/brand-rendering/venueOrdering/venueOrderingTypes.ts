@@ -24,6 +24,8 @@
  * against this phase says a guest at a PAUSED venue must be told the venue
  * paused — not shown a failure.
  */
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+
 export type VenueOrderingState = "on" | "paused" | "off" | "unavailable";
 
 /**
@@ -223,6 +225,8 @@ export interface VenueOrderLiveStatus {
     totalCents: number;
     refundedAmountCents: number;
   };
+  /** Issue #5022 — the order's money, line by line. Null from an older server. */
+  moneyLines?: OrderMoneyLines | null;
 }
 
 /** The guest's contact triple. Validated server-side; mirrored here for UX. */

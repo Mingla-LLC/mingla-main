@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ROW_STACKS_ABOVE, RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   color,
@@ -13,6 +14,7 @@ import {
   formatClearDate,
   isProviderHold,
   PAYOUT_STATE_COPY,
+  payoutSalesLabel,
   waitingForBankCents,
   type HostPayoutState,
   type PayoutMoneyMapDTO,
@@ -78,7 +80,7 @@ const rowTiming = (release: PayoutScreenReleaseDTO): string => {
     case "paid":
       return release.releasedAt === null
         ? PAYOUT_STATE_COPY.paid.detail
-        : `Paid ${formatDate(release.releasedAt)}${release.bankMask === null ? "" : ` to ${release.bankMask}`}`;
+        : `Paid ${formatDate(release.releasedAt)}${release.bankMask ? ` to ${release.bankMask}` : ""}`;
     case "late_on_us":
       return `Was due ${formatDate(release.dueAt)}. Running late on our side`;
     case "scheduled":
@@ -92,7 +94,7 @@ const rowTiming = (release: PayoutScreenReleaseDTO): string => {
           ? "Your first payout takes a few extra days to clear"
           : `Clears ${formatClearDate(release.clearsAt, "row")}, then heads to your bank`;
       }
-      return `Sent${release.bankMask === null ? "" : ` to ${release.bankMask}`}. Usually arrives in minutes, sometimes up to 1 business day`;
+      return `Sent${release.bankMask ? ` to ${release.bankMask}` : ""}. Usually arrives in minutes, sometimes up to 1 business day`;
     default:
       return PAYOUT_STATE_COPY[release.hostState].detail;
   }
@@ -151,29 +153,31 @@ const WaitingRow: React.FC<{ group: WaitingSaleGroupDTO; noBank: boolean }> = ({
   const tone = group.late ? stateTone("late_on_us") : stateTone("scheduled");
   const amount = `${group.feeKnown ? "" : "About "}${formatCurrency(group.netCents, group.currency, true)}`;
   return (
-    <View
+    <WordRow
       style={styles.payoutRow}
       accessible
       accessibilityLabel={`${group.offeringName}, ${pillLabel}, ${amount}`}
       testID="payout-waiting-row"
+      before={(
+        <View style={[styles.stateDot, { backgroundColor: tone.bg }]}>
+          <Icon name="clock" size={16} color={tone.fg} />
+        </View>
+      )}
     >
-      <View style={[styles.stateDot, { backgroundColor: tone.bg }]}>
-        <Icon name="clock" size={16} color={tone.fg} />
-      </View>
       <View style={styles.payoutText}>
-        <Text style={styles.payoutTitle} numberOfLines={1}>{group.offeringName}</Text>
-        <Text style={styles.payoutMeta} numberOfLines={2}>
-          {group.salesCount} {group.salesCount === 1 ? "sale" : "sales"} · sold {formatDate(group.lastSoldAt)}
-        </Text>
-        <Text style={styles.payoutTiming} numberOfLines={2}>{waitingRowTiming(group, noBank)}</Text>
+        <RowText beside={66} style={styles.payoutTitle}>{group.offeringName}</RowText>
+        <RowText beside={66} style={styles.payoutMeta} numberOfLines={2}>
+          {[payoutSalesLabel(group.salesCount), `sold ${formatDate(group.lastSoldAt)}`].filter(Boolean).join(" · ")}
+        </RowText>
+        <RowText beside={66} style={styles.payoutTiming} numberOfLines={2}>{waitingRowTiming(group, noBank)}</RowText>
       </View>
       <View style={styles.amountCol}>
-        <Text style={styles.amount} numberOfLines={1}>{amount}</Text>
+        <RowText beside={66} style={styles.amount} numberOfLines={1}>{amount}</RowText>
         <View style={[styles.statePill, { backgroundColor: tone.bg }]}>
           <Text style={[styles.statePillText, { color: tone.fg }]}>{pillLabel}</Text>
         </View>
       </View>
-    </View>
+    </WordRow>
   );
 };
 
@@ -239,32 +243,31 @@ const WhereYourSalesCard: React.FC<{
   return (
     <GlassCard variant="base" padding={space[4]} testID="payout-money-map">
       <Text style={styles.eyebrow}>WHERE YOUR SALES ARE</Text>
-      <Text style={styles.mapHead}>
+      <RowText style={styles.mapHead}>
         {map.refundedCents > 0
           ? `${money(map.lifetimeCents + map.refundedCents)} paid by buyers`
           : `${money(map.lifetimeCents)} sold`}
-      </Text>
+      </RowText>
       <View style={styles.mapBar}>
         {rows.map((row) => (
           <View key={row.key} style={{ flex: total > 0 ? row.cents / total : 0, backgroundColor: row.tint }} />
         ))}
       </View>
       {rows.map((row) => (
-        <View key={row.key} style={styles.mapRow}>
-          <View style={[styles.mapSwatch, { backgroundColor: row.tint }]} />
+        <WordRow key={row.key} style={styles.mapRow} before={<View style={[styles.mapSwatch, { backgroundColor: row.tint }]} />}>
           <View style={styles.mapLabelCol}>
-            <Text style={styles.mapLabel}>{row.label}</Text>
+            <RowText style={styles.mapLabel}>{row.label}</RowText>
             {row.sub !== undefined ? <Text style={styles.mapSub}>{row.sub}</Text> : null}
           </View>
           <Text style={styles.mapValue}>{money(row.cents)}</Text>
-        </View>
+        </WordRow>
       ))}
-      <View style={styles.mapFoot}>
+      <WordRow style={styles.mapFoot}>
         <Text style={styles.mapSub}>
           {map.refundedCents > 0 ? "Your sales after refunds (as on Home)" : "Your sales (as on Home)"}
         </Text>
-        <Text style={styles.mapLabel}>{money(map.lifetimeCents)}</Text>
-      </View>
+        <RowText style={styles.mapLabel}>{money(map.lifetimeCents)}</RowText>
+      </WordRow>
       {otherLine !== null ? <Text style={styles.body}>{otherLine}</Text> : null}
     </GlassCard>
   );
@@ -278,41 +281,45 @@ const PayoutRow: React.FC<{
   const tone = stateTone(release.hostState);
   const timing = rowTiming(release);
   return (
-    <Pressable
+    <WordRow as={Pressable}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${release.offeringName}, ${copy.label}, ${formatCurrency(amountFor(release), release.currency, true)}`}
       accessibilityHint="Opens this payout's sales and fee breakdown"
       style={({ pressed }) => [styles.payoutRow, pressed ? styles.pressed : null]}
+      before={(
+        <View style={[styles.stateDot, { backgroundColor: tone.bg }]}>
+          <Icon
+            name={release.hostState === "paid" ? "check" : release.hostState === "on_its_way" && !isProviderHold(release) ? "send" : "clock"}
+            size={16}
+            color={tone.fg}
+          />
+        </View>
+      )}
+      after={<Icon name="chevR" size={18} color={color.text3} />}
     >
-      <View style={[styles.stateDot, { backgroundColor: tone.bg }]}>
-        <Icon
-          name={release.hostState === "paid" ? "check" : release.hostState === "on_its_way" && !isProviderHold(release) ? "send" : "clock"}
-          size={16}
-          color={tone.fg}
-        />
-      </View>
       <View style={styles.payoutText}>
-        <Text style={styles.payoutTitle} numberOfLines={1}>{release.offeringName}</Text>
-        <Text style={styles.payoutMeta} numberOfLines={2}>
-          {release.salesCount} {release.salesCount === 1 ? "sale" : "sales"}
-          {release.lastSaleAt === null ? "" : ` · sold ${formatDate(release.lastSaleAt)}`}
-        </Text>
-        <Text style={styles.payoutTiming} numberOfLines={2}>{timing}</Text>
+        <RowText beside={66} style={styles.payoutTitle}>{release.offeringName}</RowText>
+        <RowText beside={66} style={styles.payoutMeta} numberOfLines={2}>
+          {[
+            payoutSalesLabel(release.salesCount),
+            release.lastSaleAt ? `sold ${formatDate(release.lastSaleAt)}` : null,
+          ].filter(Boolean).join(" · ")}
+        </RowText>
+        <RowText beside={66} style={styles.payoutTiming} numberOfLines={2}>{timing}</RowText>
         {release.olderPricing ? (
-          <Text style={styles.olderPricing}>Older pricing</Text>
+          <RowText beside={66} style={styles.olderPricing}>Older pricing</RowText>
         ) : null}
       </View>
       <View style={styles.amountCol}>
-        <Text style={styles.amount} numberOfLines={1}>
+        <RowText beside={66} style={styles.amount} numberOfLines={1}>
           {formatCurrency(amountFor(release), release.currency, true)}
-        </Text>
+        </RowText>
         <View style={[styles.statePill, { backgroundColor: tone.bg }]}>
           <Text style={[styles.statePillText, { color: tone.fg }]}>{copy.label}</Text>
         </View>
       </View>
-      <Icon name="chevR" size={18} color={color.text3} />
-    </Pressable>
+    </WordRow>
   );
 };
 
@@ -333,6 +340,9 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   // #4736 D7 — Disconnect sits behind "…", away from Change.
   const [bankMenuOpen, setBankMenuOpen] = useState(false);
   const { isWideDesktop } = useResponsiveLayout();
+  const { fontScale } = useWindowDimensions();
+  // Half a phone is too narrow for a tile's words at a large text size.
+  const kpi = fontScale > ROW_STACKS_ABOVE ? styles.kpiAlone : styles.kpi;
   const data = query.data ?? null;
   const unpaid = useMemo(
     () => [...(data?.releases.filter((release) =>
@@ -421,7 +431,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const otherLine = otherCurrencyLine(data?.lifetimeSalesCents ?? {}, currency);
   const showMap = map !== null && map.lifetimeCents + map.refundedCents > 0;
   const latestBank = bankAccountLabel ??
-    data?.releases.find((release) => release.bankMask !== null)?.bankMask ?? null;
+    data?.releases.find((release) => Boolean(release.bankMask))?.bankMask ?? null;
   const hasSuccessfulPayout = data?.releases.some((release) => release.hostState === "paid") ?? false;
   const renderMoney = (cents: number): string => currency === null
     ? "—"
@@ -430,9 +440,9 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const heroCard = (
     <GlassCard variant="elevated" padding={space[6]} style={styles.hero}>
       <Text style={styles.eyebrow}>{heroLabel}</Text>
-      <Text style={styles.heroAmount}>
+      <RowText style={styles.heroAmount}>
         {nextWaiting !== null && !nextWaiting.feeKnown ? "About " : ""}{renderMoney(heroAmount)}
-      </Text>
+      </RowText>
       {next !== null ? (
         <Text style={styles.nextDate}>
           {heroTiming(next)}
@@ -443,11 +453,11 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     </GlassCard>
   );
   const kpiTiles = (
-    <View style={[styles.kpis, isWideDesktop ? styles.kpisWideTiles : null]}>
+    <View style={[styles.kpis, fontScale > ROW_STACKS_ABOVE ? styles.kpisStacked : null, isWideDesktop ? styles.kpisWideTiles : null]}>
       {waitingForBank ? null : (
-        <KpiTile label="Total coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Next payout included · after fees" style={styles.kpi} />
+        <KpiTile label="Total coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Next payout included · after fees" style={kpi} />
       )}
-      <KpiTile label="Paid this month" value={renderMoney(data?.paidThisMonthCents ?? 0)} sub="Reached your bank" style={styles.kpi} />
+      <KpiTile label="Paid this month" value={renderMoney(data?.paidThisMonthCents ?? 0)} sub="Reached your bank" style={kpi} />
     </View>
   );
   const rateLine = (
@@ -458,10 +468,10 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   );
   const waitingList = waiting.length > 0 ? (
     <>
-      <View style={styles.headingRow}>
+      <WordRow style={styles.headingRow}>
         <Text style={styles.eyebrow}>WAITING TO BE PAID OUT</Text>
         <Text style={styles.eyebrow}>{renderMoney(waitingTotalCents)}</Text>
-      </View>
+      </WordRow>
       <GlassCard variant="base" padding={0}>
         {waiting.map((group, index) => (
           <View key={`${group.eventId ?? group.surface}:${group.surface}:${group.currency}:${group.expectedAt}`} style={index > 0 ? styles.divider : null}>
@@ -628,10 +638,12 @@ const styles = StyleSheet.create({
   heroWide: { flex: 1.4, minWidth: 0 },
   kpisWideTiles: { flex: 2, minWidth: 0, gap: space[4] },
   kpi: { flex: 1 },
+  kpisStacked: { flexDirection: "column" },
+  kpiAlone: { alignSelf: "stretch" },
   headingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space[1] },
   // #4420 — the fee line is a quiet pane (the mockup), not a dashed box.
   rateLine: { minHeight: 44, paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.card, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: space[2] },
-  rateText: { flex: 1, minWidth: 220, fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, color: color.text2 },
+  rateText: { flexGrow: 1, flexBasis: 220, maxWidth: "100%", fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, color: color.text2 },
   learnText: { fontSize: type.btnSm.fontSize, lineHeight: type.btnSm.lineHeight, fontWeight: type.btnSm.fontWeight, color: color.text1 },
   payoutRow: { minHeight: 88, padding: space[4], flexDirection: "row", alignItems: "center", gap: space[2] },
   pressed: { backgroundColor: color.fill.tile },

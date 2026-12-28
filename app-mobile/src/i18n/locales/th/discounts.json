@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "ราคาเต็ม",
+    "discount": "ส่วนลด",
+    "service": "ค่าบริการ",
+    "fees_tax": "ค่าธรรมเนียมและภาษี",
+    "tip": "ทิป",
+    "total": "รวม",
+    "order_total": "ยอดรวมคำสั่งซื้อ",
+    "you_paid": "คุณจ่าย",
+    "paid_so_far": "จ่ายแล้วจนถึงตอนนี้",
+    "still_to_pay": "ยังต้องจ่าย",
+    "refunded": "คืนเงินแล้ว",
+    "taken_off": "นำออกหลังชำระเงิน",
+    "add_on": "ส่วนเสริม: {{name}}",
+    "free": "ฟรี",
+    "full_price_was": "ราคาเต็ม {{amount}}",
+    "next_payment": "การชำระเงินครั้งถัดไป {{date}}"
   }
 }

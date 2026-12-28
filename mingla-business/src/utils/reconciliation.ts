@@ -31,6 +31,7 @@
  * Per Cycle 13 SPEC §4.2.1.
  */
 
+import type { OrderDisputes, OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { guestListTicketCount, isCompOrder } from "./compOrders";
 import type { DoorSaleRecord } from "../types/doorSales";
 import { isDoorOrder } from "./isDoorOrder";
@@ -38,6 +39,7 @@ import type { OrderRecord } from "../store/orderStore";
 import type { ScanRecord } from "../store/scanStore";
 import { expandDoorTickets } from "./expandDoorTickets";
 import { formatCurrency } from "./currency";
+import { fullPriceCsvLines, summarizeFullPrice, type FullPriceMoney } from "./fullPriceMoney";
 import {
   summarizeEventMoney,
   type CurrencyBreakdown,
@@ -106,6 +108,14 @@ export interface ReconciliationSummary {
   onlineRefunded: number;
   /** Door refund subtotal; for break-down rendering. */
   doorRefunded: number;
+  /**
+   * Issue #5022 — from full price down to what the host gets, one entry per
+   * currency. Null when the server's money lines are not available: the
+   * screen and CSV then show the figures above, as before.
+   */
+  fullPriceMoney: FullPriceMoney[] | null;
+  /** The same figures as CSV lines, so the shared CSV writer stays small. */
+  moneyCsvLines?: string[];
   currenciesPresent: string[];
   currencyBreakdown: CurrencyBreakdown[];
   currencyMismatches: CurrencyMismatch[];
@@ -135,6 +145,9 @@ export interface ReconciliationInputs {
   orderEntries: OrderRecord[];
   doorEntries: DoorSaleRecord[];
   scanEntries: ScanRecord[];
+  /** Issue #5022 — the server's money lines and disputes, keyed by order id. */
+  moneyLines?: ReadonlyMap<string, OrderMoneyLines> | null;
+  disputes?: ReadonlyMap<string, OrderDisputes> | null;
 }
 
 // ---- Constants -------------------------------------------------------
@@ -174,6 +187,7 @@ export const EMPTY_SUMMARY: ReconciliationSummary = {
   doorCardMinglaFee: 0,
   onlineRefunded: 0,
   doorRefunded: 0,
+  fullPriceMoney: null,
   currenciesPresent: [],
   currencyBreakdown: [],
   currencyMismatches: [],
@@ -362,7 +376,17 @@ export const computeReconciliation = (
     });
   }
 
-  for (const mismatch of moneySummary.mismatches) {
+  const fullPriceMoney = summarizeFullPrice({
+    orders: eventSales,
+    doorSales: eventDoorSales,
+    moneyLines: inputs.moneyLines,
+    disputes: inputs.disputes,
+  });
+
+  // #5022 — with the server's money every currency has its own totals, so no
+  // sale is left out. Only the older one-currency totals leave any out.
+  const currencyMismatches = fullPriceMoney === null ? moneySummary.mismatches : [];
+  for (const mismatch of currencyMismatches) {
     discrepancies.push({
       kind: "method_sum_mismatch",
       copy: `${mismatch.actualCurrency} ${mismatch.source === "order" ? "order" : "door sale"} excluded from ${moneySummary.expectedCurrency ?? "unavailable-currency"} totals`,
@@ -411,9 +435,11 @@ export const computeReconciliation = (
     doorCardMinglaFee,
     onlineRefunded: round2(onlineRefunded),
     doorRefunded: round2(doorRefunded),
+    fullPriceMoney,
+    moneyCsvLines: fullPriceCsvLines(fullPriceMoney),
     currenciesPresent: moneySummary.currenciesPresent,
     currencyBreakdown: moneySummary.byCurrency,
-    currencyMismatches: moneySummary.mismatches,
+    currencyMismatches,
     uniqueScannedTickets,
     scanDups,
     scanWrongEvent,

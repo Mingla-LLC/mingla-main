@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Volle prijs",
+    "discount": "Korting",
+    "service": "Servicekosten",
+    "fees_tax": "Kosten en belasting",
+    "tip": "Fooi",
+    "total": "Totaal",
+    "order_total": "Totaal van de bestelling",
+    "you_paid": "Je hebt betaald",
+    "paid_so_far": "Tot nu toe betaald",
+    "still_to_pay": "Nog te betalen",
+    "refunded": "Terugbetaald",
+    "taken_off": "Na betaling verwijderd",
+    "add_on": "Extra: {{name}}",
+    "free": "Gratis",
+    "full_price_was": "Volle prijs {{amount}}",
+    "next_payment": "Volgende betaling {{date}}"
   }
 }

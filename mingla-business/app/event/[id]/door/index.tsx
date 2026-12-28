@@ -31,6 +31,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -299,7 +300,7 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
       // Cycle 13 v2 (D-CYCLE13-IMPL-6): honest toast per export result.
       // Native dismissed = silent (no false-positive success).
       // Loaded on press: the CSV writer stays out of the boot chunk (#3827, orch-1083).
-      const { exportDoorSalesCsv } = await import("../../../../src/utils/guestCsvExport");
+      const { exportDoorSalesCsv } = await import("../../../../src/utils/guestCsvDayOrder");
       const result = await exportDoorSalesCsv({ event, sales: eventSales });
       if (result.method === "downloaded") {
         showToast(`Downloaded ${eventSales.length} door sale(s).`);
@@ -455,59 +456,59 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
             </View>
           ) : null}
 
-          <View style={styles.reconRow}>
+          <WordRow style={styles.reconRow}>
             <Text style={styles.reconLabel}>Cash</Text>
             <Text style={styles.reconValue}>
               {fmtDoor(totalsByMethod.cash)}
             </Text>
-          </View>
-          <View style={styles.reconRow}>
+          </WordRow>
+          <WordRow style={styles.reconRow}>
             <Text style={styles.reconLabel}>{PAYMENT_METHOD_LABELS.pay_code}</Text>
             <Text style={styles.reconValue}>
               {fmtDoor(totalsByMethod.pay_code)}
             </Text>
-          </View>
+          </WordRow>
           {doorDisplayCurrency !== "NGN" || totalsByMethod.tap_to_pay > 0 ? (
-            <View style={styles.reconRow}>
+            <WordRow style={styles.reconRow}>
               <Text style={styles.reconLabel}>{PAYMENT_METHOD_LABELS.tap_to_pay}</Text>
               <Text style={styles.reconValue}>
                 {fmtDoor(totalsByMethod.tap_to_pay)}
               </Text>
-            </View>
+            </WordRow>
           ) : null}
-          <View style={styles.reconRow}>
+          <WordRow style={styles.reconRow}>
             <Text style={styles.reconLabel}>Manual</Text>
             <Text style={styles.reconValue}>
               {fmtDoor(totalsByMethod.manual)}
             </Text>
-          </View>
+          </WordRow>
 
           {cardRevenueTotal > 0 || cardFeeTotal > 0 ? (
-            <View style={styles.reconRow}>
+            <WordRow style={styles.reconRow}>
               <Text style={styles.reconLabel}>Mingla fee (card)</Text>
               <Text style={styles.reconValueWarn}>
                 {doorDisplayCurrency === null
                   ? "—"
                   : `−${formatCurrency(cardFeeTotal, doorDisplayCurrency)}`}
               </Text>
-            </View>
+            </WordRow>
           ) : null}
 
           <View style={styles.reconDivider} />
-          <View style={styles.reconRow}>
+          <WordRow style={styles.reconRow}>
             <Text style={styles.reconLabel}>Refunded</Text>
             <Text style={styles.reconValueWarn}>
               {doorDisplayCurrency === null
                 ? "—"
                 : `−${formatCurrency(refundedTotal, doorDisplayCurrency)}`}
             </Text>
-          </View>
-          <View style={styles.reconRow}>
+          </WordRow>
+          <WordRow style={styles.reconRow}>
             <Text style={styles.reconLabelStrong}>NET</Text>
             <Text style={styles.reconValueStrong}>
               {netTotal === null ? "Confirming" : fmtDoor(netTotal)}
             </Text>
-          </View>
+          </WordRow>
           {hasCardSales ? (
             <Text style={styles.reconLabelHint}>
               Card money is paid out with your online sales.
@@ -545,7 +546,7 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
                 return (
                   <View key={scannerKey} style={styles.scannerCard}>
                     <Text style={styles.scannerName}>{scannerLabel}</Text>
-                    <View style={styles.scannerSubRow}>
+                    <WordRow style={styles.scannerSubRow}>
                       <Text style={styles.scannerSubLabel}>
                         Cash {fmtDoor(totals.cash)} · Manual{" "}
                         {fmtDoor(totals.manual)} · Card {fmtDoor(scannerCard)}
@@ -553,7 +554,7 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
                       <Text style={styles.scannerTotal}>
                         {fmtDoor(scannerTotal)}
                       </Text>
-                    </View>
+                    </WordRow>
                   </View>
                 );
               })

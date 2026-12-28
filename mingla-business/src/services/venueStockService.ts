@@ -147,6 +147,13 @@ export interface SoldOutLine {
   name: string;
   quantity: number;
   lineTotalMinor: number;
+  /**
+   * #5022: what was paid for the line before service charge. Null when the
+   * order's discount is not kept per line, or from an older server.
+   */
+  paidMinor?: number | null;
+  /** #5022: what a swap gives back, keyed by the swap item's id. */
+  swapBackMinor?: Readonly<Record<string, number>> | null;
   /** What a refund of this line returns (what was paid for it + its service charge share). */
   refundPreviewMinor: number;
   station: "kitchen" | "bar" | null;
@@ -180,6 +187,16 @@ export interface OrderSoldOut {
 
 const station = (v: unknown): "kitchen" | "bar" | null => (v === "kitchen" || v === "bar" ? v : null);
 
+const amountsById = (v: unknown): Record<string, number> | null => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const out: Record<string, number> = {};
+  for (const [id, amount] of Object.entries(v)) {
+    const minor = num(amount);
+    if (minor !== null) out[id] = minor;
+  }
+  return out;
+};
+
 export function parseOrderSoldOut(raw: unknown): OrderSoldOut {
   const r = obj(raw);
   return {
@@ -198,6 +215,8 @@ export function parseOrderSoldOut(raw: unknown): OrderSoldOut {
         name: String(l.name ?? ""),
         quantity: num(l.quantity) ?? 1,
         lineTotalMinor: num(l.lineTotalMinor) ?? 0,
+        paidMinor: num(l.paidMinor),
+        swapBackMinor: amountsById(l.swapBackMinor),
         refundPreviewMinor: num(l.refundPreviewMinor) ?? num(l.lineTotalMinor) ?? 0,
         station: station(l.station),
         resolution: l.resolution === "swap" || l.resolution === "refund" ? l.resolution : null,

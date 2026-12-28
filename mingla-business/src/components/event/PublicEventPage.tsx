@@ -128,6 +128,7 @@ import {
   resolvePrimaryRsvpPhoneCountry,
   useBusinessRsvpPhoneField,
 } from "./useBusinessRsvpPhoneField";
+import { BuyerLoyalty } from "../scanner/loyalty/DoorLoyalty";
 import { SHOW_PRE_PURCHASE_APP_BOX } from "./prePurchaseAppBox";
 // ORCH-1342 [web-see-whos-going-funnel] — the buyer-web install gate (DESIGN
 // §3) + its entity payload type; analytics ride the buyer-web PostHog facade
@@ -142,6 +143,8 @@ import {
   type GuestFunnelEntity,
 } from "../../services/guestFunnelLink";
 
+// #5022 — BuyerLoyalty calls this once the page is idle; the page is whole without it.
+const loadLoyaltyLine = () => import("../buyer/BuyerLoyaltyLine");
 // #4518 — loaded on intent (a tap on "Join waitlist"), not at boot: the
 // sheet was in the eager shared chunk of every Host web page.
 // issue #3281 S6 — the RSVP form's free add-on picker and its read, one
@@ -767,6 +770,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   const [rsvpFormHandoff, setRsvpFormHandoff] = useState<
     { formId: string; token: string } | null
   >(null);
+  // #5022 — how many people an approved Going covers; null for any other reply.
+  const [rsvpGoingPeople, setRsvpGoingPeople] = useState<number | null>(null);
   const refetchRsvpBrandForm = rsvpBrandFormQuery.refetch;
   const [rsvpFormAnswers, setRsvpFormAnswers] = useState<RsvpBrandFormAnswers>({});
   const rsvpFormSeenRef = useRef<string | null>(null);
@@ -1215,6 +1220,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   // #4111 — Follow and Message share the organiser row's slot.
   const presentedByFollow =
     presentedByFollowButton === undefined || brand === null || brand === undefined ? undefined : (
+      <>
       <PresentedByActions
         follow={presentedByFollowButton}
         brandName={brand.displayName}
@@ -1231,6 +1237,14 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         }
         testID="public-event-presented-by-message"
       />
+      {/* #5022 — only when this event counts toward the host's loyalty card. */}
+      <BuyerLoyalty
+        load={loadLoyaltyLine}
+        brandId={brand.id}
+        eventId={event.id}
+        colors={palette}
+      />
+      </>
     );
 
   // issue #3281 — unticking a listed ticket's last day takes it out of the cart,
@@ -1901,6 +1915,11 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
           ? (result.brandFormHandoff ?? null)
           : null,
       );
+      setRsvpGoingPeople(
+        result.approvalStatus === "approved" && result.status === "going"
+          ? 1 + input.plusCount
+          : null,
+      );
       captureWeb("rsvp_acknowledgement_viewed", {
         surface: "anonymous_web",
         status: result.status,
@@ -1958,17 +1977,33 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
     );
   // #4541 A3 — the popup hands its own close in: "Later" closes the popup.
   const rsvpFormHandoffNode =
-    rsvpFormHandoff === null
+    rsvpFormHandoff === null && rsvpGoingPeople === null
       ? null
       : (close: () => void): React.ReactNode => (
-          <React.Suspense fallback={null}>
-            <RsvpFormHandoff
-              handoff={rsvpFormHandoff}
-              strip="rsvp"
-              brandName={brand?.displayName ?? null}
-              onClose={close}
-            />
-          </React.Suspense>
+          <>
+            {rsvpFormHandoff !== null ? (
+              <View style={{ marginTop: 12, marginBottom: 4 }}>
+                <React.Suspense fallback={null}>
+                  <RsvpFormHandoff
+                    handoff={rsvpFormHandoff}
+                    strip="rsvp"
+                    brandName={brand?.displayName ?? null}
+                    onClose={close}
+                  />
+                </React.Suspense>
+              </View>
+            ) : null}
+            {/* #5022 — keep this visit, when this event counts. */}
+            {rsvpGoingPeople !== null ? (
+              <BuyerLoyalty
+                load={loadLoyaltyLine}
+                brandId={event.brandId ?? null}
+                eventId={event.id}
+                colors={palette}
+                confirmed={{ people: rsvpGoingPeople }}
+              />
+            ) : null}
+          </>
         );
   // issue #4508 1.2a / 1.8 — the live match under the guest number field. A
   // signed-out visitor learns only whether the number is on Mingla.

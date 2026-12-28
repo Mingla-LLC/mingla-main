@@ -22,6 +22,7 @@
 
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -30,13 +31,17 @@ import {
   type,
 } from "../../../constants/designSystem";
 import { formatCurrency } from "../../../utils/currency";
+import { staffMoneyErrorWords } from "../../../utils/venueStaffRefusal";
 import { useCloseVenueTab } from "../../../hooks/useVenueOrderTabs";
 import { GlassCard } from "../../ui/GlassCard";
+import { useOneClose } from "./useOneClose";
+import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
-  ORDER_PAD_SETTLEMENT_OPTIONS,
   tabAcceptsRounds,
   tabDestinationLabel,
+  tabPhoneBillToShow,
   tabRoundsLabel,
+  tabSettlementOptions,
   venueLocalTabs,
   type OrderPadTab,
 } from "./venueOrderPad";
@@ -71,6 +76,7 @@ export function VenueTabsCard({
   testID,
 }: VenueTabsCardProps): React.ReactElement | null {
   const closeTab = useCloseVenueTab(brandId);
+  const closeOnce = useOneClose(closeTab.mutate);
   const [closing, setClosing] = useState<string | null>(null);
 
   const visible = venueLocalTabs(tabs, venueId);
@@ -81,12 +87,12 @@ export function VenueTabsCard({
 
   const handleVenueCollected = useCallback(
     (tab: OrderPadTab): void => {
-      closeTab.mutate(
+      closeOnce(
         { sessionId: tab.sessionId, method: "venue_collected" },
         { onSuccess: resetChooser },
       );
     },
-    [closeTab, resetChooser],
+    [closeOnce, resetChooser],
   );
 
   if (visible.length === 0) return null;
@@ -110,22 +116,31 @@ export function VenueTabsCard({
             style={styles.row}
             testID={`venue-tab-${tab.sessionId}`}
           >
-            <View style={styles.rowHead}>
+            <WordRow style={styles.rowHead}>
               <View style={styles.rowText}>
-                <Text style={styles.destination}>
+                <RowText style={styles.destination}>
                   {tabDestinationLabel(tab)}
-                </Text>
-                <Text style={styles.meta}>
+                </RowText>
+                <RowText style={styles.meta}>
                   {tabRoundsLabel(tab)}
-                  {tab.tabState === "settling" ? " · bill sent" : ""}
-                </Text>
+                  {tab.phoneBillState === "failed"
+                    ? " · bill didn't go through"
+                    : tab.phoneBillState === "paid"
+                    ? " · bill changed"
+                    : tab.tabState === "settling" ? " · bill sent" : ""}
+                </RowText>
               </View>
-              <Text style={styles.total} testID={`venue-tab-total-${tab.sessionId}`}>
-                {formatCurrency(tab.outstandingTotalCents, tab.currency, true)}
-              </Text>
-            </View>
+              <View style={styles.totalBlock}>
+                <RowText style={styles.meta}>Tab total</RowText>
+                <RowText style={styles.total} testID={`venue-tab-total-${tab.sessionId}`}>
+                  {formatCurrency(tab.outstandingTotalCents, tab.currency, true)}
+                </RowText>
+              </View>
+            </WordRow>
 
-            {tab.outstandingTipCents > 0 ? (
+            <VenueTabPhoneBill tab={tab} canCloseTabs={canCloseTabs} />
+
+            {tab.outstandingTipCents > 0 && tabPhoneBillToShow(tab) === null ? (
               // Tips are shown APART from the sale, everywhere. Mingla takes no
               // cut of one and it never enters a revenue number.
               <Text style={styles.meta}>
@@ -136,22 +151,25 @@ export function VenueTabsCard({
 
             {!isClosing ? (
               <View style={styles.actions}>
-                <Pressable
-                  onPress={() => onAddRound(tab)}
-                  disabled={!tabAcceptsRounds(tab)}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !tabAcceptsRounds(tab) }}
-                  accessibilityLabel={`Add another round to ${tabDestinationLabel(tab)}`}
-                  style={[
-                    styles.actionBtn,
-                    !tabAcceptsRounds(tab) ? styles.actionOff : null,
-                  ]}
-                  testID={`venue-tab-add-round-${tab.sessionId}`}
-                >
-                  <Text style={styles.actionLabel}>
-                    {tabAcceptsRounds(tab) ? "Another round" : "Bill already sent"}
-                  </Text>
-                </Pressable>
+                {/* No round joins a tab whose bill is over, and "sent" would be wrong. */}
+                {tab.phoneBillState === "failed" || tab.phoneBillState === "paid" ? null : (
+                  <Pressable
+                    onPress={() => onAddRound(tab)}
+                    disabled={!tabAcceptsRounds(tab)}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !tabAcceptsRounds(tab) }}
+                    accessibilityLabel={`Add another round to ${tabDestinationLabel(tab)}`}
+                    style={[
+                      styles.actionBtn,
+                      !tabAcceptsRounds(tab) ? styles.actionOff : null,
+                    ]}
+                    testID={`venue-tab-add-round-${tab.sessionId}`}
+                  >
+                    <Text style={styles.actionLabel}>
+                      {tabAcceptsRounds(tab) ? "Another round" : "Bill already sent"}
+                    </Text>
+                  </Pressable>
+                )}
                 {canCloseTabs ? (
                   <Pressable
                     onPress={() => setClosing(tab.sessionId)}
@@ -166,7 +184,7 @@ export function VenueTabsCard({
               </View>
             ) : (
               <View style={styles.chooser} testID={`venue-tab-settle-${tab.sessionId}`}>
-                {ORDER_PAD_SETTLEMENT_OPTIONS.map((option) => (
+                {tabSettlementOptions(tab).map((option) => (
                   <Pressable
                     key={option.method}
                     onPress={() => {
@@ -182,14 +200,15 @@ export function VenueTabsCard({
                     accessibilityRole="button"
                     accessibilityState={{ disabled: !option.available }}
                     accessibilityLabel={option.label}
-                    style={[
-                      styles.settleRow,
-                      !option.available ? styles.actionOff : null,
-                    ]}
+                    style={styles.settleRow}
                     testID={`venue-tab-settle-${option.method}-${tab.sessionId}`}
                   >
-                    <Text style={styles.settleTitle}>{option.label}</Text>
-                    <Text style={styles.settleBody}>{option.body}</Text>
+                    <Text style={[styles.settleTitle, !option.available ? styles.actionOff : null]}>
+                      {option.label}
+                    </Text>
+                    <Text style={[styles.settleBody, !option.available ? styles.actionOff : null]}>
+                      {option.body}
+                    </Text>
                     {option.unavailableReason !== null ? (
                       <Text style={styles.settleOffNote}>
                         {option.unavailableReason}
@@ -199,8 +218,7 @@ export function VenueTabsCard({
                 ))}
                 {closeTab.isError ? (
                   <Text style={styles.warn} testID={`venue-tab-close-error-${tab.sessionId}`}>
-                    {closeTab.error?.message ??
-                      "That didn't go through. Nothing has been charged — try it again."}
+                    {staffMoneyErrorWords(closeTab.error)}
                   </Text>
                 ) : null}
                 <Pressable
@@ -242,14 +260,17 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: color.lineStrong,
   },
+  // With large text a long amount drops under the name instead of splitting it.
   rowHead: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space[2],
   },
   rowText: {
-    flex: 1,
+    flexGrow: 1,
+    maxWidth: "100%",
     gap: 2,
   },
   destination: {
@@ -260,6 +281,11 @@ const styles = StyleSheet.create({
   meta: {
     ...type.caption,
     color: color.text2,
+  },
+  totalBlock: {
+    marginLeft: "auto",
+    alignItems: "flex-end",
+    gap: 2,
   },
   total: {
     ...type.body,
@@ -306,9 +332,10 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: color.text2,
   },
+  // Full strength while the rest of an off choice is dimmed: it says why.
   settleOffNote: {
     ...type.caption,
-    color: color.text3,
+    color: color.text1,
   },
   warn: {
     ...type.caption,

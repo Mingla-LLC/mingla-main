@@ -51,7 +51,7 @@ export function ProgramBackBar({
           color={color.text1}
         />
       </Pressable>
-      <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+      <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.6} accessibilityRole="header">
         {title}
       </Text>
       <View style={styles.right}>{right ?? null}</View>

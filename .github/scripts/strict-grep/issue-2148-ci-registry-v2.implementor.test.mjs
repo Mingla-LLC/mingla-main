@@ -5,14 +5,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   DEFAULT_MANIFEST,
   DEFAULT_ROOT,
   decodeManifestTextRepresentations,
+  discoverExpectedFilesForSuite,
   discoverLiveOrigins,
   discoverWorkflowProviders,
+  globCandidateBounds,
+  globToRegExp,
   inspectWorkflows,
   PROVIDERS_ADDED_SINCE_SEAL,
   SUITES_ADDED_SINCE_SEAL,
@@ -20,7 +25,9 @@ import {
   SUITES_FOLDED_IN_POSTGRES_WAVE,
   SHADOW_PARITY_MARKER,
   SHADOW_PARITY_WRAPPER_NAMES,
+  trackedFilesMatchingGlob,
   validateRegistry,
+  withTrackedFilesScope,
 } from "../ci-batch/validate-manifest-v2.mjs";
 import { loadEffectiveManifest } from "../ci-batch/load-manifest.mjs";
 
@@ -249,4 +256,60 @@ test("#2435 registry v2 proves the complete current topology", () => {
   assert.ok(historicalMetadata("issue-1403-listing-insights-tests").setupActions.includes("./.github/actions/migrated-postgres"), "named-step uses keys must be inventoried");
   assert.ok(historicalMetadata("issue-1403-listing-insights-tests").setupActions.includes("actions/upload-artifact@v4"), "later mapping-key actions must be inventoried");
   assert.ok(historicalMetadata("issue-1995-contact-book-blast").runtimeVersions.includes("node:20"), "flow-style with maps must preserve runtime versions");
+});
+
+// [#5022] Tracked-file globs are tested only against paths that could match. Every
+// answer here is compared with the plain full scan it replaced, over the shapes
+// where the shortcut could be wrong: globs that cross slashes, classes and braces
+// that hold a slash, a special first character, and no special character at all.
+test("#5022 narrowing a glob's candidates never changes which tracked files it selects", () => {
+  const files = [
+    "a.sql", "root_issue_1.sql", "x[1].ts", "supabase/a.sql", "supabase/migrations/a.sql",
+    "supabase/migrations/b.test.sql", "supabase/migrations/__tests__/a.test.sql",
+    "supabase/migrations/__tests__/deep/er/a.test.sql", "supabase/functions/one/index.ts",
+    "supabase/functions/two/index.ts", "supabase/functions/one/lib/index.ts",
+    "app/src/x.test.ts", "app/src/__tests__/x.test.ts", "app/srcx/x.test.ts", "app/src/{x}.ts",
+  ];
+  const globs = [
+    "*", "*.sql", "*_issue_1*", "?.sql", "**", "**/*.sql", "**/a.sql", "supabase/**", "supabase/*",
+    "supabase/**/*.sql", "supabase/migrations/*.sql", "supabase/migrations/**/*.test.sql",
+    "supabase/functions/*/index.ts", "supabase/functions/**/index.ts", "supabase/functions/???/index.ts",
+    "app/src/*.ts", "app/src*/x.test.ts", "app/src/x.test.ts", "app[!x]src/x.test.ts", "app/src[/x]x.test.ts",
+    "app/{src/__tests__,srcx}/x.test.ts", "{app/src,supabase}/*", "x[1].ts", "x[1", "app/src/{x", "supabase/***.sql", "",
+  ];
+  let selected = 0; let skipped = 0;
+  for (const glob of globs) {
+    const matcher = globToRegExp(glob);
+    const expected = files.filter((file) => matcher.test(file));
+    assert.deepEqual(trackedFilesMatchingGlob(DEFAULT_ROOT, new Set(files), glob), expected, `glob ${JSON.stringify(glob)}`);
+    selected += expected.length;
+    if (globCandidateBounds(glob).slashes !== null) skipped += 1;
+  }
+  assert.ok(selected >= 40 && skipped >= 10, `the comparison must select files and exercise the slash bound (${selected}, ${skipped})`);
+  assert.deepEqual(globCandidateBounds("supabase/functions/*/index.ts"), { prefix: "supabase/functions/", slashes: 3 });
+  for (const crossing of ["supabase/**", "app/{a/b,c}/x", "app[!x]src"]) assert.equal(globCandidateBounds(crossing).slashes, null);
+});
+
+// [#5022] Every Jest config in one scope now shares the prepared path forms. Two
+// configs read one after the other must still each apply their own roots, rootDir
+// pattern, regex and ignores, and must ignore a sibling folder that only shares
+// the start of a root's name.
+test("#5022 Jest configs sharing one scope each keep their own roots, patterns and ignores", () => {
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "issue-5022-jest-forms-")));
+  try {
+    const write = (relative, source) => {
+      fs.mkdirSync(path.dirname(path.join(temp, relative)), { recursive: true });
+      fs.writeFileSync(path.join(temp, relative), source);
+    };
+    for (const relative of ["src/a.test.ts", "src/skip/b.test.ts", "src/c.ts", "srcx/d.test.ts", "lib/e.spec.ts", "lib/f.test.ts"]) write(`pkg/${relative}`, "x\n");
+    write("other/src/a.test.ts", "x\n");
+    write("pkg/one.cjs", 'module.exports = { roots: ["<rootDir>/src"], testMatch: ["<rootDir>/**/*.test.ts"], testPathIgnorePatterns: ["<rootDir>/src/skip/"] };\n');
+    write("pkg/two.cjs", 'module.exports = { roots: ["<rootDir>/lib", "<rootDir>/srcx"], testRegex: "/pkg/(lib/.*\\\\.spec|srcx/.*\\\\.test)\\\\.ts$" };\n');
+    execFileSync("git", ["init", "-q"], { cwd: temp });
+    execFileSync("git", ["add", "."], { cwd: temp });
+    const select = (config) => discoverExpectedFilesForSuite({ lifecycle: "batched-active", cwd: "pkg", steps: [{ cwd: "pkg", run: `npx jest --config ${config}` }] }, temp);
+    const expected = [["pkg/one.cjs", "pkg/src/a.test.ts"], ["pkg/lib/e.spec.ts", "pkg/srcx/d.test.ts", "pkg/two.cjs"]];
+    assert.deepEqual(withTrackedFilesScope(temp, () => [select("one.cjs"), select("two.cjs")]), expected);
+    assert.deepEqual([select("one.cjs"), select("two.cjs")], expected, "a scope must not change the answer");
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

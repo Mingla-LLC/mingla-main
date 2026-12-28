@@ -39,6 +39,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper. Per SPEC §7.F.
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
@@ -69,6 +70,7 @@ import {
   refundReasonSendGate,
 } from "../../utils/refundReason";
 
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
@@ -251,36 +253,36 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
       freePreviewQuery.isPending || freePreviewQuery.isFetching || freePreviewQuery.isDebouncing;
     if (outcome === undefined || checking) {
       return (
-        <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
+        <WordRow key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
           <View style={styles.lineCol}>
-            <Text style={styles.lineName} numberOfLines={1}>
+            <RowText style={styles.lineName} numberOfLines={1}>
               {`Free × ${line.quantity}`}
-            </Text>
+            </RowText>
           </View>
           <Text style={styles.freeOutcome}>
             {freePreviewQuery.isError ? "—" : "Checking…"}
           </Text>
-        </View>
+        </WordRow>
       );
     }
     return (
       <React.Fragment key={refundLineKey(line)}>
         {refundFreeRows(outcome).map((row) => (
-          <View
+          <WordRow
             key={`${refundLineKey(line)}-${row.outcome}`}
             style={styles.lineRow}
             testID={`issue-4830-refund-free-${row.outcome}`}
           >
             <View style={styles.lineCol}>
-              <Text style={styles.lineName} numberOfLines={1}>
+              <RowText style={styles.lineName} numberOfLines={1}>
                 {`Free × ${row.quantity}`}
-              </Text>
+              </RowText>
               {row.outcome === "cancelled" ? (
-                <Text style={styles.lineSubline}>
+                <RowText style={styles.lineSubline}>
                   Cancelled with the paid tickets, not refundable.
-                </Text>
+                </RowText>
               ) : row.outcome === "scanned" ? (
-                <Text style={styles.lineSubline}>Already scanned, so it’s kept.</Text>
+                <RowText style={styles.lineSubline}>Already scanned, so it’s kept.</RowText>
               ) : null}
             </View>
             <Text
@@ -291,7 +293,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
             >
               {row.outcome === "cancelled" ? "Cancelled" : "Kept"}
             </Text>
-          </View>
+          </WordRow>
         ))}
       </React.Fragment>
     );
@@ -489,16 +491,24 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
+          {/* #5022 — what this buyer paid and why, before choosing a refund. */}
+          <View style={styles.paidLines}>
+            <LazyHostOrderMoney
+              kind="ticket"
+              id={order.id}
+              version={`${order.status}:${order.refundedAmountGbp}`}
+            />
+          </View>
           {mode === "full" ? (
             <View style={styles.summaryCard}>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
                   {moneyCurrency === null
                     ? "—"
                     : formatCurrency(refundAmount, moneyCurrency)}
                 </Text>
-              </View>
+              </WordRow>
               {freeLines.map(freeLineRows)}
             </View>
           ) : (
@@ -512,12 +522,12 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                 ) ?? { lineKey: refundLineKey(line), selectedQty: 0 };
                 const maxRefundable = line.quantity - line.refundedQuantity;
                 return (
-                  <View key={refundLineKey(line)} style={styles.lineRow}>
+                  <WordRow key={refundLineKey(line)} style={styles.lineRow}>
                     <View style={styles.lineCol}>
-                      <Text style={styles.lineName} numberOfLines={1}>
+                      <RowText style={styles.lineName} numberOfLines={1}>
                         {line.ticketNameAtPurchase}
-                      </Text>
-                      <Text style={styles.lineSubline}>
+                      </RowText>
+                      <RowText style={styles.lineSubline}>
                         {maxRefundable} remaining · Paid{" "}
                         {moneyCurrency === null
                           ? "—"
@@ -526,12 +536,13 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                               moneyCurrency,
                             )}{" "}
                         each
-                        {line.listUnitPriceGbpAtPurchase !== undefined &&
+                        {moneyCurrency !== null &&
+                        line.listUnitPriceGbpAtPurchase !== undefined &&
                         line.listUnitPriceGbpAtPurchase >
                           line.unitPriceGbpAtPurchase
-                          ? ` (was ${formatCurrency(line.listUnitPriceGbpAtPurchase, moneyCurrency ?? "GBP")})`
+                          ? ` (was ${formatCurrency(line.listUnitPriceGbpAtPurchase, moneyCurrency)})`
                           : ""}
-                      </Text>
+                      </RowText>
                     </View>
                     <View style={styles.stepper}>
                       <Pressable
@@ -576,7 +587,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                         <Text style={styles.stepperBtnText}>+</Text>
                       </Pressable>
                     </View>
-                  </View>
+                  </WordRow>
                 );
               })}
               {/* #4830 — free lines are listed, never picked. Which free
@@ -584,7 +595,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                   never a scanned one. */}
               {freeLines.map(freeLineRows)}
               <View style={styles.summaryDivider} />
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Refund total</Text>
                 <Text style={styles.summaryValueBold}>
                   {previewQuery.isPending ||
@@ -595,7 +606,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                       ? "—"
                       : formatCurrency(refundAmount, moneyCurrency)}
                 </Text>
-              </View>
+              </WordRow>
             </View>
           )}
 
@@ -723,6 +734,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
 };
 
 const styles = StyleSheet.create({
+  paidLines: { marginBottom: space[4] },
   body: {
     paddingHorizontal: space[6],
     paddingTop: space[4],

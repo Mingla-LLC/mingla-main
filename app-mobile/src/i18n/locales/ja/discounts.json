@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "通常価格",
+    "discount": "割引",
+    "service": "サービス料",
+    "fees_tax": "手数料と税",
+    "tip": "チップ",
+    "total": "合計",
+    "order_total": "注文の合計",
+    "you_paid": "お支払い額",
+    "paid_so_far": "これまでのお支払い",
+    "still_to_pay": "残りのお支払い",
+    "refunded": "返金済み",
+    "taken_off": "お支払い後に取り消し",
+    "add_on": "追加: {{name}}",
+    "free": "無料",
+    "full_price_was": "通常価格 {{amount}}",
+    "next_payment": "次回のお支払い {{date}}"
   }
 }

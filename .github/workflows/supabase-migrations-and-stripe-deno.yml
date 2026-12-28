@@ -131,6 +131,7 @@ on:
       # re-triggers the guard (not just an edit to the test file).
       - "supabase/functions/mapbox-geocode/**"
       - "packages/location-input/**"
+      - "packages/loyalty-contract/**"
       - "app-mobile/src/components/PreferencesSheet.tsx"
       - "app-mobile/src/components/PreferencesSheet/PreferencesSectionsAdvanced.tsx"
       - "app-mobile/src/components/location/AddressInput.tsx"
@@ -575,6 +576,7 @@ on:
       # ORCH-1361 [location-suggestions] — same guarded trees as the push filter.
       - "supabase/functions/mapbox-geocode/**"
       - "packages/location-input/**"
+      - "packages/loyalty-contract/**"
       - "app-mobile/src/components/PreferencesSheet.tsx"
       - "app-mobile/src/components/PreferencesSheet/PreferencesSectionsAdvanced.tsx"
       - "app-mobile/src/components/location/AddressInput.tsx"

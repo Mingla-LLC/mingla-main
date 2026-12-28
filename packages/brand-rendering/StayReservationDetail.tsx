@@ -7,11 +7,13 @@ import {
   View,
 } from "react-native";
 import type { ThemePalette } from "@mingla/offering-rendering";
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 
 import {
   type StayCancelPreview,
   type StayReservationGroup,
 } from "./stayGuest";
+import type { OrderMoneyReceiptSlot } from "./OrderMoneyReceipt";
 import { formatStayMoney } from "./stayGuestMoney";
 import {
   BrandRenderingReact as React,
@@ -21,6 +23,7 @@ import {
 } from "./PublicVenueTabs";
 import { accentFill, accentOutline } from "@mingla/offering-rendering/themeAccentStyle";
 import { opaqueSurfaceColor } from "@mingla/offering-rendering/themePalette";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 export function StayReservationDetail({
   group,
@@ -28,6 +31,8 @@ export function StayReservationDetail({
   error,
   palette,
   busy = false,
+  moneyLines = null,
+  MoneyReceipt,
   onRetry,
   onPay,
   onCancelPreview,
@@ -38,6 +43,10 @@ export function StayReservationDetail({
   error: string | null;
   palette: ThemePalette;
   busy?: boolean;
+  /** Issue #5022 — the stay's money from the server; null keeps the older rows. */
+  moneyLines?: OrderMoneyLines | null;
+  /** Shows moneyLines; the older rows are its children. */
+  MoneyReceipt: OrderMoneyReceiptSlot;
   onRetry: () => void;
   onPay: (group: StayReservationGroup) => void | Promise<void>;
   onCancelPreview: (
@@ -103,6 +112,37 @@ export function StayReservationDetail({
     }
   };
 
+  // What an older server answers with, and what shows until the lines do.
+  const olderRows = (
+    <>
+      <ReceiptRow
+        label="Rooms and Places"
+        amount={group.sourceSubtotalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+      />
+      <ReceiptRow
+        label="Fees"
+        amount={group.feeTotalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+      />
+      <ReceiptRow
+        label="Taxes"
+        amount={group.taxTotalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+      />
+      <ReceiptRow
+        label="Exact total"
+        amount={group.totalMinor}
+        currency={group.currencyCode}
+        palette={palette}
+        strong
+      />
+    </>
+  );
+
   return (
     <View style={styles.host}>
       <View style={[styles.hero, { backgroundColor: palette.card }]}>
@@ -142,31 +182,20 @@ export function StayReservationDetail({
         <Text style={[styles.sectionTitle, { color: palette.primaryText }]}>
           Reservation receipt
         </Text>
-        <ReceiptRow
-          label="Rooms and Places"
-          amount={group.sourceSubtotalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-        />
-        <ReceiptRow
-          label="Fees"
-          amount={group.feeTotalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-        />
-        <ReceiptRow
-          label="Taxes"
-          amount={group.taxTotalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-        />
-        <ReceiptRow
-          label="Exact total"
-          amount={group.totalMinor}
-          currency={group.currencyCode}
-          palette={palette}
-          strong
-        />
+        {moneyLines !== null ? (
+          <MoneyReceipt
+            money={moneyLines}
+            formatAmount={(minor, currency) =>
+              formatStayMoney(String(minor), currency)}
+            colors={{
+              text: palette.primaryText,
+              muted: palette.secondaryText,
+              line: palette.panelBorder,
+            }}
+          >
+            {olderRows}
+          </MoneyReceipt>
+        ) : olderRows}
         <Text style={[styles.meta, { color: palette.tertiaryText }]}>
           Created {new Date(group.createdAt).toLocaleString()}
         </Text>
@@ -202,7 +231,8 @@ export function StayReservationDetail({
         const lineCanCancel =
           canCancel && !["cancelled", "declined", "expired"].includes(line.state);
         return (
-          <Pressable
+          <WordRow
+            as={Pressable}
             key={line.lineId}
             accessibilityRole={lineCanCancel ? "checkbox" : undefined}
             accessibilityLabel={`${name}, ${line.state.replaceAll("_", " ")}`}
@@ -225,22 +255,22 @@ export function StayReservationDetail({
             ]}
           >
             <View style={styles.flex}>
-              <Text style={[styles.lineName, { color: palette.primaryText }]}>
+              <RowText style={[styles.lineName, { color: palette.primaryText }]}>
                 {name}
-              </Text>
-              <Text style={[styles.meta, { color: palette.secondaryText }]}>
+              </RowText>
+              <RowText style={[styles.meta, { color: palette.secondaryText }]}>
                 {line.kind === "room"
                   ? `${line.roomQuantity ?? 1} room${line.roomQuantity === 1 ? "" : "s"} · ${line.roomCheckIn ?? ""} to ${line.roomCheckOut ?? ""}`
                   : `${line.placeGuests ?? line.adults + line.children} guests`}
-              </Text>
-              <Text style={[styles.meta, { color: palette.tertiaryText }]}>
+              </RowText>
+              <RowText style={[styles.meta, { color: palette.tertiaryText }]}>
                 {line.state.replaceAll("_", " ")}
-              </Text>
+              </RowText>
             </View>
             <Text style={[styles.lineAmount, { color: palette.primaryText }]}>
               {formatStayMoney(line.totalMinor, group.currencyCode)}
             </Text>
-          </Pressable>
+          </WordRow>
         );
       })}
 
@@ -382,7 +412,7 @@ function ReceiptRow({
   strong?: boolean;
 }): BrandRenderingReactElement {
   return (
-    <View style={styles.receiptRow}>
+    <WordRow style={styles.receiptRow}>
       <Text
         style={[
           styles.body,
@@ -401,7 +431,7 @@ function ReceiptRow({
       >
         {formatStayMoney(amount, currency)}
       </Text>
-    </View>
+    </WordRow>
   );
 }
 

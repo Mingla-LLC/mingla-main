@@ -354,6 +354,10 @@ export const formatClearDate = (iso: string, style: "row" | "short"): string => 
     : { day: "numeric", month: "short", timeZone: "UTC" });
 };
 
+/** "3 sales", or null when the count is missing. */
+export const payoutSalesLabel = (count: number | null | undefined): string | null =>
+  typeof count === "number" && Number.isFinite(count) ? `${count} ${count === 1 ? "sale" : "sales"}` : null;
+
 export const PAYOUT_STATE_COPY: Record<HostPayoutState, {
   label: string;
   detail: string;

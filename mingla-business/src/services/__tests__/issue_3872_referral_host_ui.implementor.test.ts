@@ -18,7 +18,12 @@ describe("#3872 B4 Host referral operations", () => {
 
     expect(editor).toContain("Start from a preset");
     expect(editor).toContain("Buyer cash share");
-    expect(editor).toContain("Buyer voucher");
+    // #5022: a new offer gives cash or a perk; an older voucher offer is
+    // explained and can be paused, ended or switched.
+    expect(editor).not.toContain("Buyer voucher");
+    expect(editor).not.toMatch(/value:\s*"voucher"/);
+    expect(editor).toContain("VOUCHER_OFFER_NOTE");
+    expect(home).toContain("VOUCHER_OFFER_NOTE");
     expect(editor).toContain("Invited promoter perk");
     // #3872 walkthrough redesign (approved K-hub): 2×2 stats that scroll
     // away, a segmented control, leaderboard inside Promoters, invite sheet.

@@ -1,0 +1,156 @@
+{
+  "ticket": {
+    "version": 1,
+    "kind": "ticket",
+    "id": "50220000-0000-4000-e000-000000000001",
+    "currency": "USD",
+    "status": "partial_refund",
+    "items": [
+      {"name": "General", "quantity": 2, "listMinor": 10000, "reductionMinor": 3000, "amountMinor": 7000, "addOn": false, "free": false},
+      {"name": "Parking", "quantity": 1, "listMinor": 1200, "reductionMinor": 0, "amountMinor": 1200, "addOn": true, "free": false}
+    ],
+    "listMinor": 11200,
+    "reductions": [
+      {"name": "Harmattan ten", "code": "HARMA10", "amountMinor": 1000},
+      {"name": "Happy hour", "code": null, "amountMinor": 1500},
+      {"name": "Early friends", "code": null, "amountMinor": 500}
+    ],
+    "reductionMinor": 3000,
+    "itemsMinor": 8200,
+    "takenOffMinor": 0,
+    "serviceMinor": 0,
+    "feesAndTaxMinor": 1069,
+    "tipMinor": 0,
+    "totalMinor": 9269,
+    "paidMinor": 9269,
+    "dueMinor": 0,
+    "refundedMinor": 2000,
+    "nextPayment": null
+  },
+  "doorSale": {
+    "version": 1,
+    "kind": "ticket",
+    "id": "50220000-0000-4000-e000-000000000002",
+    "currency": "USD",
+    "status": "paid",
+    "items": [
+      {"name": "Door", "quantity": 3, "listMinor": 6000, "reductionMinor": 0, "amountMinor": 6000, "addOn": false, "free": false},
+      {"name": "Door", "quantity": 1, "listMinor": 0, "reductionMinor": 0, "amountMinor": 0, "addOn": false, "free": true}
+    ],
+    "listMinor": 6000,
+    "reductions": [],
+    "reductionMinor": 0,
+    "itemsMinor": 6000,
+    "takenOffMinor": 0,
+    "serviceMinor": 0,
+    "feesAndTaxMinor": 0,
+    "tipMinor": 0,
+    "totalMinor": 6000,
+    "paidMinor": 6000,
+    "dueMinor": 0,
+    "refundedMinor": 0,
+    "nextPayment": null
+  },
+  "paymentPlan": {
+    "version": 1,
+    "kind": "ticket",
+    "id": "50220000-0000-4000-e000-000000000003",
+    "currency": "USD",
+    "status": "paid",
+    "items": [
+      {"name": "Shared room", "quantity": 1, "listMinor": 120000, "reductionMinor": 12000, "amountMinor": 108000, "addOn": false, "free": false}
+    ],
+    "listMinor": 120000,
+    "reductions": [
+      {"name": "Harmattan ten", "code": "HARMA10", "amountMinor": 12000}
+    ],
+    "reductionMinor": 12000,
+    "itemsMinor": 108000,
+    "takenOffMinor": 0,
+    "serviceMinor": 0,
+    "feesAndTaxMinor": 2400,
+    "tipMinor": 0,
+    "totalMinor": 110400,
+    "paidMinor": 54800,
+    "dueMinor": 55600,
+    "refundedMinor": 0,
+    "nextPayment": {"dueAt": "2029-06-01T09:00:00+00:00", "amountMinor": 27800}
+  },
+  "tableOrder": {
+    "version": 1,
+    "kind": "venue_order",
+    "id": "50220000-0000-4000-e000-000000000031",
+    "currency": "USD",
+    "status": "partial_refund",
+    "items": [
+      {"name": "Cocktail", "quantity": 1, "listMinor": 1400, "reductionMinor": 1400, "amountMinor": 0, "addOn": false, "free": false},
+      {"name": "Meal", "quantity": 1, "listMinor": 2600, "reductionMinor": 260, "amountMinor": 2340, "addOn": false, "free": false}
+    ],
+    "listMinor": 4900,
+    "reductions": [
+      {"name": "Free drink", "code": null, "amountMinor": 1400},
+      {"name": "Harmattan ten", "code": "HARMA10", "amountMinor": 260}
+    ],
+    "reductionMinor": 1660,
+    "itemsMinor": 3240,
+    "takenOffMinor": 900,
+    "serviceMinor": 324,
+    "feesAndTaxMinor": 0,
+    "tipMinor": 500,
+    "totalMinor": 4064,
+    "paidMinor": 4064,
+    "dueMinor": 0,
+    "refundedMinor": 990,
+    "nextPayment": null
+  },
+  "tillCheck": {
+    "version": 1,
+    "kind": "till",
+    "id": "50220000-0000-4000-e000-000000000041",
+    "currency": "USD",
+    "status": "open",
+    "items": [
+      {"name": "Cocktail", "quantity": 2, "listMinor": 2800, "reductionMinor": 560, "amountMinor": 2240, "addOn": false, "free": false},
+      {"name": "Meal", "quantity": 1, "listMinor": 2600, "reductionMinor": 0, "amountMinor": 2600, "addOn": false, "free": false},
+      {"name": "Table 4, 2 hours", "quantity": 1, "listMinor": 6000, "reductionMinor": 0, "amountMinor": 6000, "addOn": false, "free": false}
+    ],
+    "listMinor": 11400,
+    "reductions": [
+      {"name": "Happy hour", "code": null, "amountMinor": 560}
+    ],
+    "reductionMinor": 560,
+    "itemsMinor": 10840,
+    "takenOffMinor": 0,
+    "serviceMinor": 484,
+    "feesAndTaxMinor": 0,
+    "tipMinor": 300,
+    "totalMinor": 11624,
+    "paidMinor": 4100,
+    "dueMinor": 7524,
+    "refundedMinor": 0,
+    "nextPayment": null
+  },
+  "stay": {
+    "version": 1,
+    "kind": "stay",
+    "id": "50220000-0000-4000-e000-000000000011",
+    "currency": "USD",
+    "status": "confirmed",
+    "items": [
+      {"name": "Courtyard room", "quantity": 1, "listMinor": 40000, "reductionMinor": 0, "amountMinor": 40000, "addOn": false, "free": false}
+    ],
+    "listMinor": 40000,
+    "reductions": [],
+    "reductionMinor": 0,
+    "itemsMinor": 40000,
+    "takenOffMinor": 0,
+    "serviceMinor": 0,
+    "feesAndTaxMinor": 5900,
+    "tipMinor": 0,
+    "totalMinor": 45900,
+    "paidMinor": 10000,
+    "dueMinor": 35900,
+    "refundedMinor": 0,
+    "nextPayment": {"dueAt": "2029-06-01T09:00:00+00:00", "amountMinor": 35900}
+  }
+}

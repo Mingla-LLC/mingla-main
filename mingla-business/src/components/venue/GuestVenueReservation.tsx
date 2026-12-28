@@ -82,7 +82,10 @@ import {
   guestVenueTablesKeys,
   TABLE_RACE_CODES,
 } from "@mingla/brand-rendering/venueFloor/guestTableCopy";
+import { readOrderMoneyLines, type OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { LazyBuyerOrderMoney } from "../money/LazyOrderMoney";
 import type { PickMoneyLines } from "@mingla/brand-rendering/venueFloor/guestTables";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import type { VenueGuestScreens } from "./guest/venueGuestOwner";
 // #4490 P5 / #3729 — the seat map (the shared picker) and the waitlist form
 // load only when a guest opens them, from the ONE Guest venue owner
@@ -409,6 +412,8 @@ function GuestVenueReservationBody({
     code: string | null;
     /** #4490 fix 2 (N56): the guest's private manage page (web, free bookings). */
     manageHref?: string | null;
+    /** #5022 — what was paid for the deposit, when there was one. */
+    money?: OrderMoneyLines | null;
   } | null>(null);
 
   const availability = usePublicVenueAvailability(
@@ -981,6 +986,15 @@ function GuestVenueReservationBody({
             {`${venueName ?? "The venue"} confirms large parties. Nothing to pay until they do. We'll email you their answer.`}
           </Text>
         ) : null}
+        {completed.money != null ? (
+          <LazyBuyerOrderMoney
+            money={completed.money}
+            colors={{ text: palette.primaryText, muted: palette.secondaryText, line: palette.panelBorder }}
+            testID="issue-5022-deposit-money"
+          >
+            {null}
+          </LazyBuyerOrderMoney>
+        ) : null}
         <BuyerClaimCard
           kind="booking"
           email={completed.email}
@@ -1044,6 +1058,7 @@ function GuestVenueReservationBody({
           phoneLast4: result.buyerContact?.phoneLast4 ?? null,
           shortUrl: result.claim?.shortUrl ?? null,
           code: result.claim?.code ?? null,
+          money: readOrderMoneyLines(result.moneyLines),
         });
         return;
       }
@@ -1611,7 +1626,7 @@ function GuestVenueReservationBody({
             >
               {activePreview.requiresPayment ? (
                 <>
-                  <View style={styles.priceRow}>
+                  <WordRow style={styles.priceRow}>
                     <Text
                       style={[styles.body, { color: palette.secondaryText }]}
                     >
@@ -1629,9 +1644,9 @@ function GuestVenueReservationBody({
                         activePreview.currency,
                       )}
                     </Text>
-                  </View>
+                  </WordRow>
                   {activePreview.discounts.map((discount) => (
-                    <View key={discount.discountId} style={styles.priceRow}>
+                    <WordRow key={discount.discountId} style={styles.priceRow}>
                       <Text
                         style={[styles.body, { color: palette.secondaryText }]}
                       >
@@ -1644,10 +1659,10 @@ function GuestVenueReservationBody({
                           activePreview.currency,
                         )}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                   {activePreview.feesAndTaxCents > 0 ? (
-                    <View style={styles.priceRow}>
+                    <WordRow style={styles.priceRow}>
                       <Text
                         style={[styles.body, { color: palette.secondaryText }]}
                       >
@@ -1664,9 +1679,9 @@ function GuestVenueReservationBody({
                           activePreview.currency,
                         )}
                       </Text>
-                    </View>
+                    </WordRow>
                   ) : null}
-                  <View style={styles.priceRow}>
+                  <WordRow style={styles.priceRow}>
                     <Text
                       style={[
                         styles.totalLabel,
@@ -1686,7 +1701,7 @@ function GuestVenueReservationBody({
                         activePreview.currency,
                       )}
                     </Text>
-                  </View>
+                  </WordRow>
                   <View style={styles.codeRow}>
                     <Input
                       value={discountDraft}

@@ -36,6 +36,7 @@ import {
   type ResolvedTheme,
   type ThemePalette,
 } from "@mingla/offering-rendering";
+import { readOrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { boldFontFamily, neutralHair, statusOn } from "@mingla/offering-rendering/themePalette";
 import { themeBoldFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { formatVenueMoney } from "@mingla/brand-rendering/venueMoney";
@@ -91,6 +92,8 @@ import {
   EntrySummaryRows,
   entryStyles,
 } from "./EntryUi";
+import { VisitMoney } from "./VisitMoney";
+import { visitReceiptLine } from "./visitReceiptLine";
 import { VenueOfferPassQr } from "./VenueOfferPassQr";
 import { VenueClaimCard, VenuePassInAppBlock, parseVenueHandoff } from "./VenueAppHandoff";
 import { PayModeChoice } from "./PayModeChoice";
@@ -171,6 +174,13 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
       // #4490 P3 — the payment page was left unpaid: that attempt is closed, pay again at once.
       else if (result.outcome === "not_paid") setConfirm("not_paid");
       else setConfirm("idle");
+      // #5022 — the payment answer has no money lines; the booking's own read does.
+      try {
+        const again = await venueOfferGuestService.getWithRaw({ groupId, token });
+        setLoad({ status: "ready", booking: again.booking, raw: again.raw });
+      } catch (caught) {
+        console.warn("[order-money] money lines not available, showing the booking's own rows", caught);
+      }
       return "done";
     } catch (caught) {
       const code = caught instanceof VenueOfferGuestError ? caught.code : "offer_request_failed";
@@ -221,6 +231,10 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
   const hourFacts = useMemo(() => parseHourFacts(load.status === "ready" ? load.raw : null), [load]);
   // #4490 Explorer W1: the app handoff (claim link) and the app-only pass switch.
   const handoff = useMemo(() => parseVenueHandoff(load.status === "ready" ? load.raw : null), [load]);
+  const moneyLines = useMemo(
+    () => readOrderMoneyLines(load.status === "ready" ? (load.raw as { moneyLines?: unknown } | null)?.moneyLines : null),
+    [load],
+  );
   const [withdrawing, setWithdrawing] = useState(false);
   const [payMode, setPayMode] = useState<"deposit" | "full">("deposit");
   const [changeNote, setChangeNote] = useState<string | null>(null);
@@ -518,6 +532,23 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
     );
   }
 
+  const vat = bookingVat(booking, offerVatRatePct);
+  const vatRow = summaryLines([], {
+    currencyCode: booking.currencyCode,
+    exponent,
+    taxMinor: vat.taxMinor,
+    feeMinor: 0,
+    totalMinor: booking.totalMinor,
+    vatMode: booking.vatMode,
+    vatRatePct: vat.ratePct,
+  }).find((line) => line.total !== true);
+  const vatLine = vatRow === undefined ? null : `${vatRow.muted ? "" : "Includes "}${vatRow.label}: ${vatRow.value}`;
+
+  // The same figures as the rows above it: the server's lines when they are shown.
+  const receiptMoney = moneyLines !== null && moneyLines.totalMinor === pkg.totalDueMinor
+    ? moneyLines
+    : { paidMinor: pkg.paidOnlineMinor + pkg.paidAtVenueMinor, dueMinor: pkg.balanceDueMinor };
+
   const summary = (
     <View
       style={[entryStyles.card, { backgroundColor: palette.card, borderColor: palette.panelBorder }]}
@@ -532,6 +563,8 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
       <View style={[styles.rule, { backgroundColor: hair }]} />
       {hire !== null ? (
         <HireFacts
+          moneyLines={moneyLines}
+          vatLine={vatLine}
           hire={hire}
           palette={palette}
           currencyCode={booking.currencyCode}
@@ -546,6 +579,7 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
           timeZone={booking.venue.timezone}
         />
       ) : pkg.offerKind === "group_package" ? null : (
+        <VisitMoney money={moneyLines} bookingTotalMinor={booking.totalMinor} palette={palette} note={vatLine}>
         <EntrySummaryRows
           palette={palette}
           theme={theme}
@@ -562,6 +596,7 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
             hourFacts,
           )}
         />
+        </VisitMoney>
       )}
       {hourFacts !== null ? (
         <View style={styles.hourFacts} testID="issue-4490-visit-hour">
@@ -580,10 +615,10 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
           ) : null}
         </View>
       ) : null}
-      {hire === null ? <VisitPackageFacts booking={booking} pkg={pkg} palette={palette} exponent={exponent} /> : null}
+      {hire === null ? <VisitPackageFacts moneyLines={moneyLines} vatLine={vatLine} booking={booking} pkg={pkg} palette={palette} exponent={exponent} /> : null}
       {view.kind === "confirmed" && booking.paidMinor > 0 && booking.guest.email !== null ? (
         <Text style={[styles.small, { color: palette.secondaryText }]} testID="issue-4490-visit-receipt">
-          {`Paid · receipt sent to ${booking.guest.email}`}
+          {visitReceiptLine({ email: booking.guest.email, paidMinor: receiptMoney.paidMinor, dueMinor: receiptMoney.dueMinor, format: money })}
         </Text>
       ) : view.kind === "confirmed" && booking.paymentCollection === "property" ? (
         <Text style={[styles.small, { color: palette.secondaryText }]}>Paid at the venue</Text>

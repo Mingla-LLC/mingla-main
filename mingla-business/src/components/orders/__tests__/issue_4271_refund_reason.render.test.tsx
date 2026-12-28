@@ -52,6 +52,10 @@ afterEach(() => {
 const mockRefundOrder = jest.fn();
 const mockRefundDoorSale = jest.fn();
 
+jest.mock("../../money/LazyOrderMoney", () => ({
+  // #5022: the server's money lines have their own tests; here the earlier display shows.
+  LazyHostOrderMoney: ({ children }: { children?: React.ReactNode }) => children ?? null,
+}));
 jest.mock("../../ui/Sheet", () => ({
   Sheet: ({ children, visible }: { children: React.ReactNode; visible: boolean }) =>
     visible ? children : null,

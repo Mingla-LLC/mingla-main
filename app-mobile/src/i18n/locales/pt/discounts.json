@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Preço cheio",
+    "discount": "Desconto",
+    "service": "Taxa de serviço",
+    "fees_tax": "Taxas e impostos",
+    "tip": "Gorjeta",
+    "total": "Total",
+    "order_total": "Total do pedido",
+    "you_paid": "Você pagou",
+    "paid_so_far": "Pago até agora",
+    "still_to_pay": "Falta pagar",
+    "refunded": "Reembolsado",
+    "taken_off": "Retirado após o pagamento",
+    "add_on": "Extra: {{name}}",
+    "free": "Grátis",
+    "full_price_was": "Preço cheio {{amount}}",
+    "next_payment": "Próximo pagamento {{date}}"
   }
 }

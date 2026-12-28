@@ -7,6 +7,9 @@ import { programFormChrome } from "../programs/programLayout";
 
 import { color, edge, radius, space } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
+import { REFERRAL_OFFER_REFUSALS } from "@mingla/offering-rendering/referralOfferRefusalCopy";
+import { ReferralOfferRefusal } from "../../services/referralService";
+import { VOUCHER_OFFER_NOTE } from "./referralWords";
 import type {
   ReferralAudience,
   ReferralListing,
@@ -52,11 +55,6 @@ const REWARDS: {
     copy: "Pay a percentage of eligible sales.",
   },
   {
-    value: "voucher",
-    title: "Voucher",
-    copy: "Issue a host-funded discount for a future order.",
-  },
-  {
     value: "perk",
     title: "Perk",
     copy: "Unlock a host-fulfilled reward after enough sales.",
@@ -99,8 +97,6 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
   const [rewardKind, setRewardKind] =
     React.useState<ReferralRewardKind>("cash");
   const [sharePercent, setSharePercent] = React.useState("10");
-  const [voucherPercent, setVoucherPercent] = React.useState("10");
-  const [voucherDays, setVoucherDays] = React.useState("30");
   const [perkText, setPerkText] = React.useState("");
   const [perkThreshold, setPerkThreshold] = React.useState("5");
   const [budget, setBudget] = React.useState("");
@@ -115,9 +111,6 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
     setAudience(offer?.audience ?? "buyers");
     setRewardKind(offer?.rewardKind ?? "cash");
     setSharePercent(String((offer?.shareBps ?? 1000) / 100));
-    const template = offer?.voucherTemplate;
-    setVoucherPercent(String(Number(template?.value_bps ?? 1000) / 100));
-    setVoucherDays(String(template?.expires_days ?? 30));
     setPerkText(offer?.perkText ?? "");
     setPerkThreshold(String(offer?.perkThreshold ?? 5));
     setBudget(
@@ -134,7 +127,7 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
     rewardKind === "cash"
       ? `A promoter earns ${formatCurrency(Math.round((24000 * cashBps) / 10000), currency, true)} on an eligible ${formatCurrency(24000, currency, true)} order.`
       : rewardKind === "voucher"
-        ? `A qualifying referral unlocks ${voucherPercent}% off a future order for ${voucherDays} days.`
+        ? "Choose cash or a perk above."
         : `${perkText || "The perk"} unlocks after ${perkThreshold || "0"} qualifying sales.`;
 
   const toggleListing = (option: ReferralListingOption) =>
@@ -154,7 +147,7 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
     );
 
   const applyPreset = (
-    preset: "buyer_cash" | "buyer_voucher" | "promoter_perk",
+    preset: "buyer_cash" | "promoter_perk",
   ) => {
     setTargets([]);
     setScope("brand");
@@ -165,14 +158,6 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
       setAudience("buyers");
       setRewardKind("cash");
       setSharePercent("10");
-      return;
-    }
-    if (preset === "buyer_voucher") {
-      setName("Share & save");
-      setAudience("buyers");
-      setRewardKind("voucher");
-      setVoucherPercent("10");
-      setVoucherDays("30");
       return;
     }
     setName("Invited promoter perk");
@@ -205,20 +190,11 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
         { kind: "warn" },
       );
     }
-    const voucherBps = Math.round(Number(voucherPercent) * 100);
-    const days = Number(voucherDays);
-    if (
-      rewardKind === "voucher" &&
-      (!Number.isFinite(voucherBps) ||
-        !Number.isInteger(days) ||
-        voucherBps < 1 ||
-        voucherBps > 10000 ||
-        days < 1 ||
-        days > 365)
-    ) {
+    // #5022 — an offer that gave a voucher is saved once its reward is changed.
+    if (rewardKind === "voucher") {
       return showAlert(
-        "Check the voucher",
-        "Choose a valid percentage and an expiry from 1 to 365 days.",
+        "Choose a reward",
+        REFERRAL_OFFER_REFUSALS.voucher_reward_unavailable.host,
         undefined,
         { kind: "warn" },
       );
@@ -276,15 +252,7 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
         scopeKind: scope,
         rewardKind,
         shareBps: rewardKind === "cash" ? cashBps : null,
-        voucherTemplate:
-          rewardKind === "voucher"
-            ? {
-                value_type: "percent",
-                value_bps: voucherBps,
-                scope: "brand",
-                expires_days: days,
-              }
-            : null,
+        voucherTemplate: null,
         perkText: rewardKind === "perk" ? perkText.trim() : null,
         perkThreshold: rewardKind === "perk" ? Number(perkThreshold) : null,
         buyerDiscountId: null,
@@ -304,7 +272,9 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
     } catch (error) {
       showAlert(
         "Couldn’t save the offer",
-        describeUserFacingError(error, { screen: "referral_offer_sheet", fallback: "Try again." }),
+        error instanceof ReferralOfferRefusal
+          ? error.words
+          : describeUserFacingError(error, { screen: "referral_offer_sheet", fallback: "Try again." }),
       );
     } finally {
       setSaving(false);
@@ -354,12 +324,6 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
                 onPress={() => applyPreset("buyer_cash")}
               />
               <ChoiceCard
-                title="Buyer voucher"
-                copy="10% off a future order, valid for 30 days."
-                selected={false}
-                onPress={() => applyPreset("buyer_voucher")}
-              />
-              <ChoiceCard
                 title="Invited promoter perk"
                 copy="A host-defined perk after five qualifying sales."
                 selected={false}
@@ -383,6 +347,15 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
             value={audience}
             onChange={(value) => setAudience(value as ReferralAudience)}
           />
+          {offer?.rewardKind === "voucher" ? (
+            <Text
+              style={styles.help}
+              accessibilityRole="alert"
+              testID="referral-offer-voucher-note"
+            >
+              {VOUCHER_OFFER_NOTE}
+            </Text>
+          ) : null}
           <ChoiceGroup
             label="Reward"
             rows={REWARDS}
@@ -477,32 +450,6 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
                 ))}
               </View>
             </>
-          ) : null}
-          {rewardKind === "voucher" ? (
-            <View style={styles.twoCols}>
-              <Field label="Voucher value">
-                <View style={styles.inline}>
-                  <TextInput
-                    value={voucherPercent}
-                    onChangeText={setVoucherPercent}
-                    keyboardType="decimal-pad"
-                    style={[styles.input, styles.smallInput]}
-                  />
-                  <Text style={styles.suffix}>%</Text>
-                </View>
-              </Field>
-              <Field label="Expires after">
-                <View style={styles.inline}>
-                  <TextInput
-                    value={voucherDays}
-                    onChangeText={setVoucherDays}
-                    keyboardType="number-pad"
-                    style={[styles.input, styles.smallInput]}
-                  />
-                  <Text style={styles.suffix}>days</Text>
-                </View>
-              </Field>
-            </View>
           ) : null}
           {rewardKind === "perk" ? (
             <View style={styles.twoCols}>

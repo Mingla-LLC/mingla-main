@@ -17,7 +17,8 @@
  */
 
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -26,7 +27,10 @@ import {
   type,
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { FitSheet } from "../ui/FitSheet";
+import { HintInput } from "../ui/HintInput";
+import { Words } from "../ui/Words";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import {
   VENUE_ORDER_ACTION_LABEL,
@@ -57,6 +61,8 @@ export interface VenueOrderDetailSheetProps {
   ) => void;
   /** True while a mutation is in flight — disables every control. */
   acting: boolean;
+  /** Why the last change to THIS order was refused, in words to show. */
+  actionError?: string | null;
   /** event_manager+ gates the money actions; ack is any brand member (OQ-4). */
   canDecideMoney: boolean;
   testID?: string;
@@ -70,6 +76,7 @@ export function VenueOrderDetailSheet({
   onAction,
   onRefundDecision,
   acting,
+  actionError = null,
   canDecideMoney,
   testID,
 }: VenueOrderDetailSheetProps): React.ReactElement | null {
@@ -110,6 +117,8 @@ export function VenueOrderDetailSheet({
   const destructive = actions.filter((a) =>
     VENUE_ORDER_DESTRUCTIVE_ACTIONS.includes(a)
   );
+  // A refusal sits with the pinned buttons, so it's in view however far the order scrolls.
+  const hasFoot = actions.length > 0 || actionError !== null;
   const declineReady = declineNote.trim().length >= DECLINE_MIN_CHARS;
 
   return (
@@ -118,7 +127,7 @@ export function VenueOrderDetailSheet({
       onClose={onClose}
       keyboardAware
       testID={testID ?? "venue-order-detail-sheet"}
-      footer={actions.length === 0 ? null : (
+      footer={!hasFoot ? null : (
         <View style={styles.foot}>
           {safe.length > 0 ? (
             <View style={styles.actionRow}>
@@ -146,10 +155,19 @@ export function VenueOrderDetailSheet({
               ))}
             </View>
           ) : null}
+          {actionError !== null ? (
+            <Words
+              style={styles.escalation}
+              accessibilityLiveRegion="polite"
+              testID="venue-order-detail-error"
+            >
+              {actionError}
+            </Words>
+          ) : null}
         </View>
       )}
     >
-      <View style={[styles.body, actions.length > 0 ? styles.bodyAboveFoot : null]}>
+      <View style={[styles.body, hasFoot ? styles.bodyAboveFoot : null]}>
         <Text style={styles.destination}>{destination}</Text>
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
@@ -158,16 +176,16 @@ export function VenueOrderDetailSheet({
           <Text style={styles.statusLabel}>Status:</Text>
           <Text style={styles.statusValue}>{presentation.label}</Text>
           {order.acknowledgedAt !== null ? (
-            <Text style={styles.statusMeta}>
+            <Words style={styles.statusMeta}>
               · picked up by a member of your team
-            </Text>
+            </Words>
           ) : null}
         </View>
 
         {notice !== null ? (
-          <Text style={styles.escalation} testID="venue-order-detail-escalation">
+          <Words style={styles.escalation} testID="venue-order-detail-escalation">
             {notice}
-          </Text>
+          </Words>
         ) : null}
 
         <View style={styles.lines}>
@@ -182,29 +200,35 @@ export function VenueOrderDetailSheet({
                   </Text>
                 ) : null}
                 {line.notes !== null && line.notes.length > 0 ? (
-                  <Text style={styles.lineNote}>“{line.notes}”</Text>
+                  <Words style={styles.lineNote}>“{line.notes}”</Words>
                 ) : null}
               </View>
             </View>
           ))}
         </View>
 
-        <View style={styles.moneyRow}>
+        <LazyHostOrderMoney
+          kind="venue_order"
+          id={order.id}
+          version={`${order.paymentStatus}:${order.fulfillmentStatus}:${order.totalCents}:${order.lines.length}`}
+        >
+        <WordRow style={styles.moneyRow}>
           <Text style={styles.moneyLabel}>Total</Text>
           <Text style={styles.moneyValue}>
             {formatCurrency(order.totalCents, order.currency, true)}
           </Text>
-        </View>
+        </WordRow>
         {order.tipCents > 0 ? (
-          <View style={styles.moneyRow}>
+          <WordRow style={styles.moneyRow}>
             {/* Tips are shown APART from the sale, everywhere. Mingla takes no
                 cut of one, and it never enters a revenue number. */}
             <Text style={styles.moneyLabel}>Tip (included, yours)</Text>
             <Text style={styles.moneyValue}>
               {formatCurrency(order.tipCents, order.currency, true)}
             </Text>
-          </View>
+          </WordRow>
         ) : null}
+        </LazyHostOrderMoney>
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.
@@ -213,16 +237,16 @@ export function VenueOrderDetailSheet({
 
         {refundOpen ? (
           <View style={styles.refundBlock} testID="venue-order-refund-decision">
-            <Text style={styles.refundTitle}>
+            <Words style={styles.refundTitle}>
               The guest asked for a refund
-            </Text>
-            <Text style={styles.refundBody}>
+            </Words>
+            <Words style={styles.refundBody}>
               You decide. Approve it and we return their money on the card they
               paid with, or tell them why not — they read what you write.
-            </Text>
+            </Words>
             {canDecideMoney ? (
               <>
-                <TextInput
+                <HintInput
                   value={declineNote}
                   onChangeText={setDeclineNote}
                   placeholder="Why not? (needed to decline)"
@@ -266,23 +290,23 @@ export function VenueOrderDetailSheet({
                     testID="venue-order-refund-decline"
                   >
                     <Text style={styles.actionLabel}>
-                      {declineReady ? "Decline" : "Add a reason to decline"}
+                      {declineReady ? "Decline" : "Add a reason to\u00a0decline"}
                     </Text>
                   </Pressable>
                 </View>
               </>
             ) : (
-              <Text style={styles.refundBody}>
+              <Words style={styles.refundBody}>
                 A manager or the owner decides this one.
-              </Text>
+              </Words>
             )}
           </View>
         ) : null}
 
         {actions.length === 0 ? (
-          <Text style={styles.terminalNote}>
+          <Words style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
-          </Text>
+          </Words>
         ) : null}
       </View>
     </FitSheet>
@@ -401,8 +425,11 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: color.accent,
   },
+  // Wraps rather than cuts: with large text the amount drops under its label.
   moneyRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: space[2],
     justifyContent: "space-between",
     alignItems: "center",
   },
@@ -411,6 +438,7 @@ const styles = StyleSheet.create({
     color: color.text2,
   },
   moneyValue: {
+    marginLeft: "auto",
     ...type.small,
     color: color.text1,
     fontWeight: "700",
@@ -451,6 +479,8 @@ const styles = StyleSheet.create({
     paddingTop: space[1],
   },
   actionBtn: {
+    // Large text on a narrow phone wraps inside the button, never past the row.
+    maxWidth: "100%",
     paddingHorizontal: space[4],
     paddingVertical: space[1],
     borderRadius: radius.full,
@@ -473,6 +503,7 @@ const styles = StyleSheet.create({
     ...type.small,
     color: color.text1,
     fontWeight: "700",
+    textAlign: "center",
   },
   terminalNote: {
     ...type.small,

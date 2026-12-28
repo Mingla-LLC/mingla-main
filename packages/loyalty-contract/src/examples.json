@@ -1,0 +1,1298 @@
+{
+ "answers": {
+  "my_loyalty_cards": {
+   "ok": true,
+   "rewardsReady": 1,
+   "cards": [
+    {
+     "cardId": "50220000-0000-4000-8000-000000000009",
+     "brandId": "50220000-0000-4000-8000-000000000010",
+     "brandName": "Harmattan Club",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "ready",
+     "reason": null,
+     "nextOn": null,
+     "line": "Ready to use",
+     "rewardTitle": "$10 off a ticket",
+     "rewardsReady": 1,
+     "toGo": null,
+     "toGoUnit": null,
+     "kind": "points",
+     "have": 210,
+     "held": 0,
+     "need": 200
+    },
+    {
+     "cardId": "50220000-0000-4000-8000-000000000002",
+     "brandId": "50220000-0000-4000-8000-000000000001",
+     "brandName": "Lantern Room",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "collecting",
+     "reason": null,
+     "nextOn": null,
+     "line": "3 visits to go",
+     "rewardTitle": "A free cocktail",
+     "rewardsReady": 0,
+     "toGo": 3,
+     "toGoUnit": "visits",
+     "kind": "visits",
+     "have": 3,
+     "held": 0,
+     "need": 6
+    },
+    {
+     "cardId": "50220000-0000-4000-8000-000000000012",
+     "brandId": "50220000-0000-4000-8000-000000000013",
+     "brandName": "Harmattan Club",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "held",
+     "reason": null,
+     "nextOn": null,
+     "line": "Show this at the door",
+     "rewardTitle": "$10 off a ticket",
+     "rewardsReady": 0,
+     "toGo": null,
+     "toGoUnit": null,
+     "kind": "points",
+     "have": 210,
+     "held": 200,
+     "need": 200
+    },
+    {
+     "cardId": "50220000-0000-4000-8000-000000000016",
+     "brandId": "50220000-0000-4000-8000-000000000017",
+     "brandName": "Lantern Room",
+     "look": {
+      "photoUrl": null,
+      "color": "#12100E"
+     },
+     "state": "not_today",
+     "reason": "blackout",
+     "nextOn": "2026-12-25",
+     "line": "You can use it from Dec 25",
+     "rewardTitle": "A free cocktail",
+     "rewardsReady": 0,
+     "toGo": null,
+     "toGoUnit": null,
+     "kind": "visits",
+     "have": 0,
+     "held": 0,
+     "need": 6
+    }
+   ]
+  },
+  "loyalty_card": {
+   "ok": true,
+   "card": {
+    "cardId": "50220000-0000-4000-8000-000000000002",
+    "brandId": "50220000-0000-4000-8000-000000000001",
+    "brandName": "Lantern Room",
+    "look": {
+     "photoUrl": null,
+     "color": "#12100E"
+    },
+    "currency": "USD",
+    "state": "ready",
+    "reason": null,
+    "nextOn": null,
+    "hostLeft": false,
+    "paused": false,
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "stage": "live",
+      "have": 3,
+      "held": 0,
+      "need": 6,
+      "toGo": 3,
+      "round": 2,
+      "stampDays": [
+       "2026-12-04",
+       "2026-12-09",
+       "2026-12-14"
+      ],
+      "deal": {
+       "kind": "visits",
+       "counts": {
+        "all": true,
+        "eventIds": [],
+        "ticketTypeIds": []
+       },
+       "visitsNeeded": 6,
+       "stepMinor": null,
+       "freeVisitPoints": null,
+       "rewards": [
+        {
+         "key": "r1",
+         "kind": "item",
+         "title": "A free cocktail",
+         "worthMinor": 1400,
+         "price": null,
+         "checkId": true,
+         "swapTitle": "A free soft drink and snack"
+        }
+       ],
+       "rewardDays": 60,
+       "blackoutDays": [
+        "2026-12-31"
+       ]
+      },
+      "change": null,
+      "canEarn": true,
+      "lastEarnOn": null,
+      "lastUseOn": null
+     },
+     {
+      "programId": "50220000-0000-4000-8000-000000000004",
+      "kind": "points",
+      "stage": "live",
+      "have": 210,
+      "held": 0,
+      "need": 200,
+      "toGo": 0,
+      "round": 1,
+      "stampDays": [],
+      "deal": {
+       "kind": "points",
+       "counts": {
+        "all": true,
+        "eventIds": [],
+        "ticketTypeIds": []
+       },
+       "visitsNeeded": null,
+       "stepMinor": 100,
+       "freeVisitPoints": 20,
+       "rewards": [
+        {
+         "key": "r1",
+         "kind": "money_off",
+         "title": "$10 off",
+         "worthMinor": 1000,
+         "price": 200,
+         "checkId": false,
+         "swapTitle": null
+        }
+       ],
+       "rewardDays": 60,
+       "blackoutDays": []
+      },
+      "change": {
+       "startsOn": "2027-03-25",
+       "deal": {
+        "kind": "points",
+        "counts": {
+         "all": true,
+         "eventIds": [],
+         "ticketTypeIds": []
+        },
+        "visitsNeeded": null,
+        "stepMinor": 100,
+        "freeVisitPoints": 25,
+        "rewards": [
+         {
+          "key": "r1",
+          "kind": "money_off",
+          "title": "$10 off",
+          "worthMinor": 1000,
+          "price": 250,
+          "checkId": false,
+          "swapTitle": null
+         }
+        ],
+        "rewardDays": 60,
+        "blackoutDays": []
+       }
+      },
+      "canEarn": true,
+      "lastEarnOn": null,
+      "lastUseOn": null
+     }
+    ],
+    "rewards": [
+     {
+      "rewardId": "50220000-0000-4000-8000-000000000005",
+      "programId": "50220000-0000-4000-8000-000000000004",
+      "title": "$10 off",
+      "worthMinor": 1000,
+      "state": "used",
+      "canUse": false,
+      "reason": null,
+      "nextOn": null,
+      "checkId": false,
+      "swapTitle": null,
+      "pointsPrice": 200,
+      "endsOn": "2027-02-20",
+      "expiresAt": "2027-02-21T04:59:59.999Z",
+      "heldUntil": null,
+      "usedOn": "2026-12-14",
+      "usedAt": "2026-12-14T21:10:00Z",
+      "canSayMissing": true,
+      "lastHold": {
+       "rewardId": "50220000-0000-4000-8000-000000000005",
+       "title": "$10 off",
+       "ended": "given",
+       "reason": null,
+       "at": "2026-12-14T21:10:00Z"
+      }
+     }
+    ],
+    "pointsChoices": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000004",
+      "rewardKey": "r1",
+      "title": "$10 off",
+      "price": 200,
+      "checkId": false,
+      "canUse": true,
+      "reason": null,
+      "nextOn": null,
+      "shortBy": 0
+     }
+    ],
+    "visits": [
+     {
+      "on": "2026-12-14",
+      "title": "Wine tasting",
+      "how": "rsvp",
+      "stamp": true,
+      "points": 20
+     }
+    ],
+    "requests": [
+     {
+      "requestId": "50220000-0000-4000-8000-000000000008",
+      "visitOn": "2026-12-09",
+      "words": "I was with the Quiz night group",
+      "answer": null,
+      "askedAt": "2026-12-10T09:00:00Z",
+      "name": null
+     },
+     {
+      "requestId": "50220000-0000-4000-8000-000000000014",
+      "visitOn": "2026-12-02",
+      "words": null,
+      "answer": "not_found",
+      "askedAt": "2026-12-10T09:00:00Z",
+      "name": null,
+      "endedByClosing": true
+     }
+    ],
+    "quietEndsOn": "2027-12-14",
+    "lastHold": {
+     "rewardId": "50220000-0000-4000-8000-000000000005",
+     "title": "$10 off",
+     "ended": "given",
+     "reason": null,
+     "at": "2026-12-14T21:10:00Z"
+    },
+    "now": "2026-12-24T21:00:00Z"
+   }
+  },
+  "loyalty_offer": {
+   "ok": true,
+   "offer": {
+    "brandId": "50220000-0000-4000-8000-000000000001",
+    "brandName": "Lantern Room",
+    "line": "A free cocktail on your 6th visit",
+    "programs": [
+     {
+      "kind": "visits",
+      "counts": {
+       "all": true,
+       "eventIds": [],
+       "ticketTypeIds": []
+      },
+      "visitsNeeded": 6,
+      "stepMinor": null,
+      "freeVisitPoints": null,
+      "rewards": [
+       {
+        "key": "r1",
+        "kind": "item",
+        "title": "A free cocktail",
+        "worthMinor": 1400,
+        "price": null,
+        "checkId": true,
+        "swapTitle": "A free soft drink and snack"
+       }
+      ],
+      "rewardDays": 60,
+      "blackoutDays": [
+       "2026-12-31"
+      ]
+     },
+     {
+      "kind": "points",
+      "counts": {
+       "all": true,
+       "eventIds": [],
+       "ticketTypeIds": []
+      },
+      "visitsNeeded": null,
+      "stepMinor": 100,
+      "freeVisitPoints": 20,
+      "rewards": [
+       {
+        "key": "r1",
+        "kind": "money_off",
+        "title": "$10 off",
+        "worthMinor": 1000,
+        "price": 200,
+        "checkId": false,
+        "swapTitle": null
+       }
+      ],
+      "rewardDays": 60,
+      "blackoutDays": []
+     }
+    ],
+    "counts": true,
+    "mine": {
+     "cardId": "50220000-0000-4000-8000-000000000002",
+     "state": "collecting",
+     "reason": null,
+     "nextOn": null,
+     "line": "3 of 6 visits",
+     "kind": "visits",
+     "have": 3,
+     "held": 0,
+     "need": 6,
+     "rewardTitle": "A free cocktail"
+    }
+   }
+  },
+  "loyalty_host_card": {
+   "ok": true,
+   "card": {
+    "cardId": "50220000-0000-4000-8000-000000000002",
+    "brandId": "50220000-0000-4000-8000-000000000001",
+    "brandName": "Lantern Room",
+    "currency": "USD",
+    "stepMinor": 100,
+    "look": {
+     "photoUrl": null,
+     "color": "#12100E"
+    },
+    "on": true,
+    "paused": false,
+    "can": {
+     "edit": true,
+     "fix": true,
+     "see": true
+    },
+    "people": 210,
+    "rewardsOwed": 9,
+    "owedWorthMinor": 12600,
+    "rewardsGiven": 31,
+    "headStartPeople": 0,
+    "headStart": {
+     "people": 44,
+     "given": 25,
+     "done": false,
+     "askedAt": "2026-12-16T19:00:00.000Z"
+    },
+    "openRequests": 2,
+    "whoCame": [
+     {
+      "eventId": "50220000-0000-4000-8000-000000000007",
+      "title": "Wine tasting",
+      "on": "2026-12-14",
+      "waiting": 24
+     }
+    ],
+    "usualSpend": {
+     "minor": 4800,
+     "checkIns": 212,
+     "enough": true
+    },
+    "eventsPerMonth": 4,
+    "totalBackBps": 986,
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "stage": "live",
+      "lockVersion": 3,
+      "givebackBps": 1000,
+      "usualSpendMinor": 4800,
+      "backBps": 486,
+      "deal": {
+       "kind": "visits",
+       "counts": {
+        "all": true,
+        "eventIds": [],
+        "ticketTypeIds": []
+       },
+       "visitsNeeded": 6,
+       "stepMinor": null,
+       "freeVisitPoints": null,
+       "rewards": [
+        {
+         "key": "r1",
+         "kind": "item",
+         "title": "A free cocktail",
+         "worthMinor": 1400,
+         "price": null,
+         "checkId": true,
+         "swapTitle": "A free soft drink and snack"
+        }
+       ],
+       "rewardDays": 60,
+       "blackoutDays": [
+        "2026-12-31"
+       ]
+      },
+      "change": null,
+      "stoppedBy": null,
+      "people": 148,
+      "cameBackThisMonth": 61,
+      "oneVisitAway": 8,
+      "rewardsOwed": 9,
+      "owedWorthMinor": 12600,
+      "lastEarnOn": null,
+      "lastUseOn": null,
+      "canDelete": false
+     },
+     {
+      "programId": "50220000-0000-4000-8000-000000000004",
+      "kind": "points",
+      "stage": "live",
+      "lockVersion": 5,
+      "givebackBps": 1000,
+      "usualSpendMinor": 4800,
+      "backBps": 500,
+      "deal": {
+       "kind": "points",
+       "counts": {
+        "all": true,
+        "eventIds": [],
+        "ticketTypeIds": []
+       },
+       "visitsNeeded": null,
+       "stepMinor": 100,
+       "freeVisitPoints": 20,
+       "rewards": [
+        {
+         "key": "r1",
+         "kind": "money_off",
+         "title": "$10 off",
+         "worthMinor": 1000,
+         "price": 200,
+         "checkId": false,
+         "swapTitle": null
+        }
+       ],
+       "rewardDays": 60,
+       "blackoutDays": []
+      },
+      "change": {
+       "startsOn": "2027-03-25",
+       "deal": {
+        "kind": "points",
+        "counts": {
+         "all": true,
+         "eventIds": [],
+         "ticketTypeIds": []
+        },
+        "visitsNeeded": null,
+        "stepMinor": 100,
+        "freeVisitPoints": 25,
+        "rewards": [
+         {
+          "key": "r1",
+          "kind": "money_off",
+          "title": "$10 off",
+          "worthMinor": 1000,
+          "price": 250,
+          "checkId": false,
+          "swapTitle": null
+         }
+        ],
+        "rewardDays": 60,
+        "blackoutDays": []
+       }
+      },
+      "stoppedBy": null,
+      "people": 96,
+      "cameBackThisMonth": 40,
+      "oneVisitAway": 5,
+      "rewardsOwed": 0,
+      "owedWorthMinor": 0,
+      "lastEarnOn": null,
+      "lastUseOn": null,
+      "canDelete": false
+     }
+    ]
+   }
+  },
+  "loyalty_quote": {
+   "ok": true,
+   "quote": {
+    "currency": "USD",
+    "stepMinor": 100,
+    "givebackBps": 1000,
+    "shareBps": 500,
+    "usualSpendMinor": 4800,
+    "usualSpendFrom": "orders",
+    "programs": [
+     {
+      "kind": "visits",
+      "visitsNeeded": 6,
+      "visitsWanted": 6,
+      "rewards": [
+       {
+        "title": "A free cocktail",
+        "worthMinor": 1400,
+        "price": null,
+        "visits": 6
+       }
+      ],
+      "freeVisitPoints": null,
+      "freeVisitCostMinor": 0,
+      "dayCapPoints": null,
+      "backBps": 486,
+      "costMinor": 1400,
+      "months": 2,
+      "tooFar": false
+     },
+     {
+      "kind": "points",
+      "visitsNeeded": null,
+      "visitsWanted": null,
+      "rewards": [
+       {
+        "title": "$10 off",
+        "worthMinor": 1000,
+        "price": 200,
+        "visits": 5
+       }
+      ],
+      "freeVisitPoints": 20,
+      "freeVisitCostMinor": 100,
+      "dayCapPoints": 200,
+      "backBps": 500,
+      "costMinor": 1000,
+      "months": 2,
+      "tooFar": false
+     }
+    ],
+    "beforeBps": 0,
+    "totalBps": 986,
+    "warn": false,
+    "blocked": null
+   }
+  },
+  "loyalty_program_save": {
+   "ok": true,
+   "program": {
+    "programId": "50220000-0000-4000-8000-000000000003",
+    "kind": "visits",
+    "stage": "live",
+    "lockVersion": 3,
+    "givebackBps": 1000,
+    "usualSpendMinor": 4800,
+    "backBps": 486,
+    "deal": {
+     "kind": "visits",
+     "counts": {
+      "all": true,
+      "eventIds": [],
+      "ticketTypeIds": []
+     },
+     "visitsNeeded": 6,
+     "stepMinor": null,
+     "freeVisitPoints": null,
+     "rewards": [
+      {
+       "key": "r1",
+       "kind": "item",
+       "title": "A free cocktail",
+       "worthMinor": 1400,
+       "price": null,
+       "checkId": true,
+       "swapTitle": "A free soft drink and snack"
+      }
+     ],
+     "rewardDays": 60,
+     "blackoutDays": [
+      "2026-12-31"
+     ]
+    },
+    "change": null,
+    "stoppedBy": null,
+    "people": 148,
+    "cameBackThisMonth": 61,
+    "oneVisitAway": 8,
+    "rewardsOwed": 9,
+    "owedWorthMinor": 12600,
+    "lastEarnOn": null,
+    "lastUseOn": null,
+    "canDelete": false
+   },
+   "better": [
+    "Reward lasts 90 days instead of 60"
+   ],
+   "worse": [
+    "8 visits instead of 6"
+   ],
+   "worseStartsOn": null,
+   "people": 148,
+   "quote": {
+    "currency": "USD",
+    "stepMinor": 100,
+    "givebackBps": 1000,
+    "shareBps": 500,
+    "usualSpendMinor": 4800,
+    "usualSpendFrom": "orders",
+    "programs": [
+     {
+      "kind": "visits",
+      "visitsNeeded": 6,
+      "visitsWanted": 6,
+      "rewards": [
+       {
+        "title": "A free cocktail",
+        "worthMinor": 1400,
+        "price": null,
+        "visits": 6
+       }
+      ],
+      "freeVisitPoints": null,
+      "freeVisitCostMinor": 0,
+      "dayCapPoints": null,
+      "backBps": 486,
+      "costMinor": 1400,
+      "months": 2,
+      "tooFar": false
+     },
+     {
+      "kind": "points",
+      "visitsNeeded": null,
+      "visitsWanted": null,
+      "rewards": [
+       {
+        "title": "$10 off",
+        "worthMinor": 1000,
+        "price": 200,
+        "visits": 5
+       }
+      ],
+      "freeVisitPoints": 20,
+      "freeVisitCostMinor": 100,
+      "dayCapPoints": 200,
+      "backBps": 500,
+      "costMinor": 1000,
+      "months": 2,
+      "tooFar": false
+     }
+    ],
+    "beforeBps": 0,
+    "totalBps": 986,
+    "warn": false,
+    "blocked": null
+   },
+   "saved": false
+  },
+  "loyalty_program_stage": {
+   "ok": true,
+   "program": {
+    "programId": "50220000-0000-4000-8000-000000000003",
+    "kind": "visits",
+    "stage": "closing",
+    "lockVersion": 3,
+    "givebackBps": 1000,
+    "usualSpendMinor": 4800,
+    "backBps": 486,
+    "deal": {
+     "kind": "visits",
+     "counts": {
+      "all": true,
+      "eventIds": [],
+      "ticketTypeIds": []
+     },
+     "visitsNeeded": 6,
+     "stepMinor": null,
+     "freeVisitPoints": null,
+     "rewards": [
+      {
+       "key": "r1",
+       "kind": "item",
+       "title": "A free cocktail",
+       "worthMinor": 1400,
+       "price": null,
+       "checkId": true,
+       "swapTitle": "A free soft drink and snack"
+      }
+     ],
+     "rewardDays": 60,
+     "blackoutDays": [
+      "2026-12-31"
+     ]
+    },
+    "change": null,
+    "stoppedBy": null,
+    "people": 148,
+    "cameBackThisMonth": 61,
+    "oneVisitAway": 8,
+    "rewardsOwed": 9,
+    "owedWorthMinor": 12600,
+    "lastEarnOn": "2027-03-24",
+    "lastUseOn": "2027-06-22",
+    "canDelete": false
+   },
+   "preview": {
+    "people": 148,
+    "lastEarnOn": "2027-03-24",
+    "lastUseOn": "2027-06-22",
+    "rewardsReady": 9,
+    "couldFill": 43,
+    "mostCostMinor": 72800,
+    "headStartPeople": 0
+   },
+   "saved": true
+  },
+  "loyalty_people": {
+   "ok": true,
+   "people": [
+    {
+     "holderId": "50220000-0000-4000-8000-000000000006",
+     "name": "Ada Okafor",
+     "photoUrl": null,
+     "visits": 9,
+     "firstVisitOn": "2026-03-04",
+     "lastVisitOn": "2026-12-14",
+     "rewardsReady": 0,
+     "programs": [
+      {
+       "programId": "50220000-0000-4000-8000-000000000003",
+       "kind": "visits",
+       "round": 2,
+       "have": 3,
+       "need": 6
+      }
+     ]
+    }
+   ],
+   "next": null,
+   "person": {
+    "holderId": "50220000-0000-4000-8000-000000000006",
+    "name": "Ada Okafor",
+    "photoUrl": null,
+    "visits": 9,
+    "firstVisitOn": "2026-03-04",
+    "lastVisitOn": "2026-12-14",
+    "rewardsReady": 0,
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "round": 2,
+      "have": 3,
+      "need": 6
+     }
+    ],
+    "history": [
+     {
+      "on": "2026-12-14",
+      "title": "Wine tasting",
+      "how": "hand",
+      "stamp": true,
+      "points": 0,
+      "by": "Kemi Adeyemi",
+      "reason": "Scanner was down"
+     }
+    ],
+    "rewards": [
+     {
+      "rewardId": "50220000-0000-4000-8000-000000000005",
+      "title": "A free cocktail",
+      "state": "used",
+      "canUse": false,
+      "reason": null,
+      "nextOn": null,
+      "usedOn": "2026-11-20",
+      "usedAt": "2026-11-21T02:10:00Z",
+      "endsOn": "2027-01-10",
+      "expiresAt": "2027-01-11T04:59:59.999Z"
+     }
+    ]
+   }
+  },
+  "loyalty_entry_by_hand": {
+   "ok": true,
+   "person": {
+    "holderId": "50220000-0000-4000-8000-000000000006",
+    "name": "Ada Okafor",
+    "photoUrl": null,
+    "visits": 9,
+    "firstVisitOn": "2026-03-04",
+    "lastVisitOn": "2026-12-14",
+    "rewardsReady": 0,
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "round": 2,
+      "have": 3,
+      "need": 6
+     }
+    ],
+    "history": [
+     {
+      "on": "2026-12-14",
+      "title": "Wine tasting",
+      "how": "hand",
+      "stamp": true,
+      "points": 0,
+      "by": "Kemi Adeyemi",
+      "reason": "Scanner was down"
+     }
+    ],
+    "rewards": [
+     {
+      "rewardId": "50220000-0000-4000-8000-000000000005",
+      "title": "A free cocktail",
+      "state": "used",
+      "canUse": false,
+      "reason": null,
+      "nextOn": null,
+      "usedOn": "2026-11-20",
+      "usedAt": "2026-11-21T02:10:00Z",
+      "endsOn": "2027-01-10",
+      "expiresAt": "2027-01-11T04:59:59.999Z"
+     }
+    ]
+   }
+  },
+  "loyalty_attendance": {
+   "ok": true,
+   "attendance": {
+    "eventId": "50220000-0000-4000-8000-000000000007",
+    "title": "Wine tasting",
+    "on": "2026-12-14",
+    "closesOn": "2026-12-21",
+    "closesAt": "2026-12-22T04:59:59.999Z",
+    "added": 0,
+    "guests": [
+     {
+      "ref": "rsvp:50220000-0000-4000-8000-000000000011",
+      "name": "Ada Okafor",
+      "checkedIn": false,
+      "stamped": false,
+      "canStamp": true,
+      "whyNot": null
+     }
+    ]
+   }
+  },
+  "loyalty_request": {
+   "ok": true,
+   "requests": [
+    {
+     "requestId": "50220000-0000-4000-8000-000000000008",
+     "visitOn": "2026-12-09",
+     "words": "I was with the Quiz night group",
+     "answer": null,
+     "askedAt": "2026-12-10T09:00:00Z",
+     "name": "Ada Okafor"
+    }
+   ]
+  },
+  "loyalty_door_card": {
+   "ok": true,
+   "door": {
+    "state": "reward",
+    "name": "Ada O.",
+    "lines": [
+     "Stamp 6 of 6"
+    ],
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "added": 1,
+      "have": 6,
+      "need": 6
+     }
+    ],
+    "rewards": [
+     {
+      "rewardId": "50220000-0000-4000-8000-000000000005",
+      "title": "A free cocktail",
+      "state": "ready",
+      "checkId": true,
+      "swapTitle": "A free soft drink and snack",
+      "endsOn": "2027-02-20",
+      "expiresAt": "2027-02-21T04:59:59.999Z",
+      "heldUntil": null,
+      "canGive": true,
+      "canUndo": false,
+      "whyNot": null
+     }
+    ],
+    "now": "2026-12-24T21:00:00Z"
+   }
+  },
+  "loyalty_reward_use": {
+   "ok": true,
+   "reward": {
+    "rewardId": "50220000-0000-4000-8000-000000000005",
+    "programId": "50220000-0000-4000-8000-000000000004",
+    "title": "$10 off",
+    "worthMinor": 1000,
+    "state": "held",
+    "canUse": false,
+    "reason": null,
+    "nextOn": null,
+    "checkId": false,
+    "swapTitle": null,
+    "pointsPrice": 200,
+    "endsOn": "2027-02-20",
+    "expiresAt": "2027-02-21T04:59:59.999Z",
+    "heldUntil": "2026-12-24T21:10:00Z",
+    "usedOn": null,
+    "usedAt": null,
+    "canSayMissing": false,
+    "lastHold": null
+   },
+   "now": "2026-12-24T21:00:00Z"
+  },
+  "loyalty_reward_give": {
+   "ok": true,
+   "door": {
+    "state": "reward",
+    "name": "Ada O.",
+    "lines": [
+     "Stamp 6 of 6"
+    ],
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "added": 1,
+      "have": 6,
+      "need": 6
+     }
+    ],
+    "rewards": [
+     {
+      "rewardId": "50220000-0000-4000-8000-000000000005",
+      "title": "A free cocktail",
+      "state": "used",
+      "checkId": true,
+      "swapTitle": "A free soft drink and snack",
+      "endsOn": "2027-02-20",
+      "expiresAt": "2027-02-21T04:59:59.999Z",
+      "heldUntil": null,
+      "canGive": false,
+      "canUndo": true,
+      "whyNot": "already_used"
+     }
+    ],
+    "now": "2026-12-24T21:00:00Z"
+   }
+  },
+  "loyalty_reward_missing": {
+   "ok": true,
+   "reward": {
+    "rewardId": "50220000-0000-4000-8000-000000000005",
+    "programId": "50220000-0000-4000-8000-000000000004",
+    "title": "$10 off",
+    "worthMinor": 1000,
+    "state": "used",
+    "canUse": false,
+    "reason": null,
+    "nextOn": null,
+    "checkId": false,
+    "swapTitle": null,
+    "pointsPrice": 200,
+    "endsOn": "2027-02-20",
+    "expiresAt": "2027-02-21T04:59:59.999Z",
+    "heldUntil": null,
+    "usedOn": "2026-12-22",
+    "usedAt": "2026-12-22T21:10:00Z",
+    "canSayMissing": false,
+    "lastHold": {
+     "rewardId": "50220000-0000-4000-8000-000000000005",
+     "title": "$10 off",
+     "ended": "given",
+     "reason": null,
+     "at": "2026-12-22T21:10:00Z"
+    }
+   },
+   "now": "2026-12-24T21:00:00Z"
+  },
+  "loyalty_admin": {
+   "ok": true,
+   "brandId": "50220000-0000-4000-8000-000000000001",
+   "phase": "pilot",
+   "flagOn": true,
+   "clockStoppedSince": null,
+   "card": {
+    "cardId": "50220000-0000-4000-8000-000000000002",
+    "brandId": "50220000-0000-4000-8000-000000000001",
+    "brandName": "Lantern Room",
+    "currency": "USD",
+    "stepMinor": 100,
+    "look": {
+     "photoUrl": null,
+     "color": "#12100E"
+    },
+    "on": true,
+    "paused": false,
+    "can": {
+     "edit": true,
+     "fix": true,
+     "see": true
+    },
+    "people": 210,
+    "rewardsOwed": 9,
+    "owedWorthMinor": 12600,
+    "rewardsGiven": 31,
+    "headStartPeople": 0,
+    "headStart": {
+     "people": 44,
+     "given": 25,
+     "done": false,
+     "askedAt": "2026-12-16T19:00:00.000Z"
+    },
+    "openRequests": 2,
+    "whoCame": [
+     {
+      "eventId": "50220000-0000-4000-8000-000000000007",
+      "title": "Wine tasting",
+      "on": "2026-12-14",
+      "waiting": 24
+     }
+    ],
+    "usualSpend": {
+     "minor": 4800,
+     "checkIns": 212,
+     "enough": true
+    },
+    "eventsPerMonth": 4,
+    "totalBackBps": 986,
+    "programs": [
+     {
+      "programId": "50220000-0000-4000-8000-000000000003",
+      "kind": "visits",
+      "stage": "live",
+      "lockVersion": 3,
+      "givebackBps": 1000,
+      "usualSpendMinor": 4800,
+      "backBps": 486,
+      "deal": {
+       "kind": "visits",
+       "counts": {
+        "all": true,
+        "eventIds": [],
+        "ticketTypeIds": []
+       },
+       "visitsNeeded": 6,
+       "stepMinor": null,
+       "freeVisitPoints": null,
+       "rewards": [
+        {
+         "key": "r1",
+         "kind": "item",
+         "title": "A free cocktail",
+         "worthMinor": 1400,
+         "price": null,
+         "checkId": true,
+         "swapTitle": "A free soft drink and snack"
+        }
+       ],
+       "rewardDays": 60,
+       "blackoutDays": [
+        "2026-12-31"
+       ]
+      },
+      "change": null,
+      "stoppedBy": null,
+      "people": 148,
+      "cameBackThisMonth": 61,
+      "oneVisitAway": 8,
+      "rewardsOwed": 9,
+      "owedWorthMinor": 12600,
+      "lastEarnOn": null,
+      "lastUseOn": null,
+      "canDelete": false
+     },
+     {
+      "programId": "50220000-0000-4000-8000-000000000004",
+      "kind": "points",
+      "stage": "live",
+      "lockVersion": 5,
+      "givebackBps": 1000,
+      "usualSpendMinor": 4800,
+      "backBps": 500,
+      "deal": {
+       "kind": "points",
+       "counts": {
+        "all": true,
+        "eventIds": [],
+        "ticketTypeIds": []
+       },
+       "visitsNeeded": null,
+       "stepMinor": 100,
+       "freeVisitPoints": 20,
+       "rewards": [
+        {
+         "key": "r1",
+         "kind": "money_off",
+         "title": "$10 off",
+         "worthMinor": 1000,
+         "price": 200,
+         "checkId": false,
+         "swapTitle": null
+        }
+       ],
+       "rewardDays": 60,
+       "blackoutDays": []
+      },
+      "change": {
+       "startsOn": "2027-03-25",
+       "deal": {
+        "kind": "points",
+        "counts": {
+         "all": true,
+         "eventIds": [],
+         "ticketTypeIds": []
+        },
+        "visitsNeeded": null,
+        "stepMinor": 100,
+        "freeVisitPoints": 25,
+        "rewards": [
+         {
+          "key": "r1",
+          "kind": "money_off",
+          "title": "$10 off",
+          "worthMinor": 1000,
+          "price": 250,
+          "checkId": false,
+          "swapTitle": null
+         }
+        ],
+        "rewardDays": 60,
+        "blackoutDays": []
+       }
+      },
+      "stoppedBy": null,
+      "people": 96,
+      "cameBackThisMonth": 40,
+      "oneVisitAway": 5,
+      "rewardsOwed": 0,
+      "owedWorthMinor": 0,
+      "lastEarnOn": null,
+      "lastUseOn": null,
+      "canDelete": false
+     }
+    ]
+   },
+   "refused": [
+    {
+     "rewardId": "50220000-0000-4000-8000-000000000005",
+     "title": "A free cocktail",
+     "kind": "refused",
+     "at": "2026-12-20T21:10:00Z",
+     "note": "Bar closed early"
+    }
+   ],
+   "alerts": [
+    {
+     "kind": "refusals",
+     "about": "50220000-0000-4000-8000-000000000003",
+     "at": "2026-12-20T21:10:00Z"
+    }
+   ],
+   "queue": {
+    "waiting": 0,
+    "stuck": 0
+   },
+   "people": [
+    {
+     "holderId": "50220000-0000-4000-8000-000000000006",
+     "name": "Ada Okafor",
+     "lastVisitOn": "2026-12-18",
+     "visits": 4
+    }
+   ]
+  }
+ },
+ "refusals": {
+  "not_signed_in": "Sign in to see your loyalty cards.",
+  "not_available": "This card isn’t available.",
+  "not_allowed": "You don’t have permission to do this.",
+  "off": "Loyalty isn’t on for this brand yet.",
+  "bad_request": "Something in this isn’t right. Check it and try again.",
+  "changed_elsewhere": "Someone else saved first. Look at their change, then try again.",
+  "over_thirty": "This gives back more than 30% of sales. Lower it to carry on.",
+  "too_far": "The first reward is too many visits away. Pick a smaller one or give back more.",
+  "too_many_rewards": "You’ve swapped rewards too many times in 90 days. Keep some of the ones you have, or try again later.",
+  "too_many_days_off": "You can block 60 days a year, and not the same weekday every week.",
+  "has_holders": "People are collecting on this, so it can’t be deleted. You can close it instead.",
+  "wrong_stage": "This program can’t do that right now.",
+  "stopped_for_refusals": "New people are paused because rewards were refused. Contact Mingla to start again.",
+  "no_reason": "Add a reason first.",
+  "own_card": "You can’t do this on your own card.",
+  "day_taken": "That day already has a stamp.",
+  "nothing_that_day": "There’s no stamp on that day.",
+  "too_late": "It’s too late to do this.",
+  "already_asked": "You’ve already asked about that day.",
+  "already_answered": "This one has been answered.",
+  "not_here": "This guest isn’t on the list for this event.",
+  "expired": "This reward has ended.",
+  "blackout": "This reward can’t be used today.",
+  "not_enough_points": "You don’t have enough points yet.",
+  "already_held": "You’re already using a reward. Finish that one first.",
+  "already_used": "Already used.",
+  "not_waiting": "This reward isn’t waiting any more. Some points were taken back.",
+  "nothing_to_undo": "There’s nothing to undo.",
+  "clock_stopped": "This host is paused, so nothing can be used right now. Your card is safe.",
+  "busy": "Something else was saving. Try again.",
+  "not_on_now": "Rewards can only be given while the event is on.",
+  "not_free": "People paid for your recent events, so this can’t count as free.",
+  "before_start": "That was before this program started."
+ },
+ "alertKinds": [
+  "refusals",
+  "missing_reward",
+  "stuck_note",
+  "owed_nothing_on",
+  "balance_differs",
+  "earned_differs",
+  "stamp_differs",
+  "stamp_without_check_in",
+  "check_in_without_answer",
+  "payment_not_counted",
+  "refund_not_taken_back",
+  "care_failed",
+  "nightly_failed"
+ ],
+ "holdEnds": [
+  {
+   "rewardId": "50220000-0000-4000-8000-000000000005",
+   "title": "$10 off",
+   "ended": "given",
+   "reason": null,
+   "at": "2026-12-14T21:10:00Z"
+  },
+  {
+   "rewardId": "50220000-0000-4000-8000-000000000015",
+   "title": "$10 off",
+   "ended": "ran_out",
+   "reason": "points_taken_back",
+   "at": "2026-12-24T21:04:00Z"
+  }
+ ]
+}

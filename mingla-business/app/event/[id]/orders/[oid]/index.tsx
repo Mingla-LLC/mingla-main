@@ -16,10 +16,11 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -77,6 +78,7 @@ import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
 import { newUuid } from "../../../../../src/lib/secureId";
 import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodLabels";
 import { buyerOrderReferenceCode } from "../../../../../src/constants/buyerClaimCopy";
+import { LazyHostOrderMoney } from "../../../../../src/components/money/LazyOrderMoney";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
@@ -186,6 +188,7 @@ const newResendRequestId = (): string => newUuid();
 
 export default function OrderDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string | string[];
@@ -627,13 +630,14 @@ export default function OrderDetailRoute(): React.ReactElement {
             >
               <Text style={styles.avatarText}>{initials}</Text>
             </View>
-            <View style={styles.heroCol}>
-              <Text style={styles.heroName} numberOfLines={1}>
+            {/* #5022 — with large text the name drops under the picture and gets the full width. */}
+            <View style={[styles.heroCol, { flexBasis: 160 * fontScale }]}>
+              <Text style={styles.heroName}>
                 {order.buyer.name.trim().length > 0
                   ? order.buyer.name
                   : "Anonymous"}
               </Text>
-              <Text style={styles.heroEmail} numberOfLines={1}>
+              <Text style={styles.heroEmail}>
                 {order.buyer.email}
               </Text>
             </View>
@@ -667,7 +671,7 @@ export default function OrderDetailRoute(): React.ReactElement {
             ]}
           >
             <Icon name={banner.iconName} size={16} color={banner.iconColor} />
-            <Text style={styles.statusCopy} numberOfLines={2}>
+            <Text style={styles.statusCopy}>
               {banner.copy}
             </Text>
           </Pressable>
@@ -680,6 +684,13 @@ export default function OrderDetailRoute(): React.ReactElement {
           {bookedTime !== null ? (
             <DetailRow label="Booked time" value={bookedTime} />
           ) : null}
+          {/* Issue #5022 — the server's own lines. What sits inside is shown only
+              when they can't be read (an older database or order). */}
+          <LazyHostOrderMoney
+            kind="ticket"
+            id={order.id}
+            version={`${order.status}:${order.refundedAmountCents ?? 0}`}
+          >
           {order.lines.map((line) =>
             line.freeWithOrderLineItemId != null ? (
               // #4830 — the offer's free tickets, on their own line at the
@@ -729,7 +740,21 @@ export default function OrderDetailRoute(): React.ReactElement {
             />
             ),
           )}
-          {(discountLinesQuery.data ?? []).map((line) => (
+          {/* #5022 — taken off the full price, never off a line that already
+              shows what was paid. */}
+          {(discountLinesQuery.data ?? []).length > 0 &&
+          order.listSubtotalCents !== undefined &&
+          order.currency !== null ? (
+            <DetailRow
+              label="Full price"
+              value={formatCurrency(order.listSubtotalCents, order.currency, true)}
+              mono
+            />
+          ) : null}
+          {(order.listSubtotalCents === undefined
+            ? []
+            : discountLinesQuery.data ?? []
+          ).map((line) => (
             <DetailRow
               key={line.id}
               label={line.name}
@@ -742,7 +767,7 @@ export default function OrderDetailRoute(): React.ReactElement {
             />
           ))}
           {(order.discountCents ?? 0) > 0 && discountLinesQuery.isError ? (
-            <View style={styles.discountError}>
+            <WordRow style={styles.discountError}>
               <Text style={styles.discountErrorText}>
                 Couldn&apos;t load discount details.
               </Text>
@@ -752,7 +777,7 @@ export default function OrderDetailRoute(): React.ReactElement {
               >
                 <Text style={styles.discountRetry}>Try again</Text>
               </Pressable>
-            </View>
+            </WordRow>
           ) : null}
           {planView !== null ? (
             <>
@@ -789,6 +814,7 @@ export default function OrderDetailRoute(): React.ReactElement {
               />
             </>
           )}
+          </LazyHostOrderMoney>
           <DetailRow
             label="Method"
             value={
@@ -1084,28 +1110,27 @@ const DetailRow: React.FC<DetailRowProps> = ({
   last = false,
   previousValue,
 }) => (
-  <View style={[styles.detailRow, last && styles.detailRowLast]}>
-    <Text style={styles.detailLabel} numberOfLines={1}>
+  <WordRow style={[styles.detailRow, last && styles.detailRowLast]}>
+    <Text style={styles.detailLabel}>
       {label}
     </Text>
     <View style={styles.detailValueGroup}>
       {previousValue !== undefined ? (
-        <Text style={styles.detailPreviousValue} numberOfLines={1}>
+        <RowText style={styles.detailPreviousValue}>
           {previousValue}
-        </Text>
+        </RowText>
       ) : null}
-      <Text
+      <RowText
         style={[
           styles.detailValue,
           mono && styles.detailValueMono,
           bold && styles.detailValueBold,
         ]}
-        numberOfLines={1}
       >
         {value}
-      </Text>
+      </RowText>
     </View>
-  </View>
+  </WordRow>
 );
 
 // ---- RefundLedgerRow ------------------------------------------------
@@ -1120,14 +1145,14 @@ const RefundLedgerRow: React.FC<RefundLedgerRowProps> = ({
   currency,
 }) => (
   <View style={styles.refundLedgerRow}>
-    <View style={styles.refundLedgerHeader}>
+    <WordRow style={styles.refundLedgerHeader}>
       <Text style={styles.refundLedgerAmount}>
         {currency === null ? "—" : formatCurrency(refund.amountGbp, currency)}
       </Text>
       <Text style={styles.refundLedgerDate}>
         {formatRelativeDay(refund.refundedAt)}
       </Text>
-    </View>
+    </WordRow>
     <Text style={styles.refundLedgerReason} numberOfLines={3}>
       {refund.reason}
     </Text>
@@ -1170,6 +1195,7 @@ const styles = StyleSheet.create({
   },
   heroRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: space[2] + 4,
     marginBottom: space[4],
@@ -1188,8 +1214,8 @@ const styles = StyleSheet.create({
     color: color.text1,
   },
   heroCol: {
-    flex: 1,
-    minWidth: 0,
+    flexGrow: 1,
+    maxWidth: "100%",
   },
   heroName: {
     fontSize: 18,
@@ -1231,8 +1257,10 @@ const styles = StyleSheet.create({
   detailLabel: {
     fontSize: 14,
     color: color.text2,
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
     marginRight: space[2],
+    maxWidth: "60%",
   },
   detailValue: {
     fontSize: 14,
@@ -1241,6 +1269,7 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   detailValueGroup: {
+    flexShrink: 1,
     alignItems: "flex-end",
   },
   detailPreviousValue: {

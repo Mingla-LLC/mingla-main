@@ -10,7 +10,9 @@
  */
 
 import React, { useMemo } from "react";
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
@@ -28,6 +30,8 @@ export interface OrderListCardProps {
    * "Meeting point sent" one. Absent → nothing (every other order).
    */
   meetingPoint?: "needs" | "sent" | null;
+  /** Issue #5022 — the server's money for this order; absent keeps the older amount. */
+  money?: OrderMoneyLines | null;
 }
 
 const RELATIVE_TIME_MS = {
@@ -124,45 +128,65 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
   order,
   onPress,
   meetingPoint = null,
+  money = null,
 }) => {
-  const { spec, hue, initials, amountLabel, subline } = useMemo(() => {
+  const { spec, hue, initials, amountLabel, ofTotalLabel, subline, offLabel } = useMemo(() => {
+    const offMinor = money?.reductionMinor ?? order.discountCents ?? 0;
+    const offCurrency = money?.currency ?? order.currency;
     return {
       spec: statusPillSpec(order.status),
       hue: hashStringToHue(order.id),
       initials: getInitials(order.buyer.name),
-      amountLabel: order.totalGbpAtPurchase === 0
+      offLabel: offMinor > 0 && offCurrency !== null
+        ? `−${formatPrice(offMinor, offCurrency, true)} off`
+        : null,
+      amountLabel: money !== null
+        ? money.totalMinor === 0 ? "Free" : formatPrice(money.paidMinor, money.currency, true)
+        : order.totalGbpAtPurchase === 0
         ? "Free"
         : order.currency === null
           ? "—"
           : formatPrice(order.totalGbpAtPurchase, order.currency),
+      // A plan or a part-paid order: paid so far, out of the whole price.
+      ofTotalLabel: money !== null && money.dueMinor > 0
+        ? `of ${formatPrice(money.totalMinor, money.currency, true)}`
+        : null,
       // #4420 — the short reference the guest's receipt shows ("Order
       // 531147C7"), so host and guest read the same thing; never the raw id.
       subline: `${buyerOrderReference(order.id) ?? order.id} · ${summarizeLines(order.lines)} · ${formatRelativeTime(order.paidAt)}`,
     };
-  }, [order]);
+  }, [order, money]);
 
   return (
-    <Pressable
+    <WordRow
+      as={Pressable}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}, ${spec.label}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
+      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}${ofTotalLabel === null ? "" : ` ${ofTotalLabel}`}, ${spec.label}${offLabel === null ? "" : `, discount ${offLabel}`}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
       style={({ pressed }) => [styles.host, pressed && styles.hostPressed]}
+      before={(
+        <View
+          style={[
+            styles.avatar,
+            { backgroundColor: `hsl(${hue}, 60%, 45%)` },
+          ]}
+        >
+          <Text style={styles.avatarText}>{initials}</Text>
+        </View>
+      )}
     >
-      <View
-        style={[
-          styles.avatar,
-          { backgroundColor: `hsl(${hue}, 60%, 45%)` },
-        ]}
-      >
-        <Text style={styles.avatarText}>{initials}</Text>
-      </View>
       <View style={styles.body}>
-        <Text style={styles.name} numberOfLines={1}>
+        <RowText beside={54} style={styles.name}>
           {order.buyer.name.trim().length > 0 ? order.buyer.name : "Anonymous"}
-        </Text>
-        <Text style={styles.subline} numberOfLines={1}>
+        </RowText>
+        <RowText beside={54} style={styles.subline}>
           {subline}
-        </Text>
+        </RowText>
+        {offLabel !== null ? (
+          <RowText beside={54} style={styles.off} testID={`order-${order.id}-discount`}>
+            {offLabel}
+          </RowText>
+        ) : null}
         {meetingPoint !== null ? (
           <View style={styles.chips}>
             <Pill
@@ -175,7 +199,8 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         ) : null}
       </View>
       <View style={styles.right}>
-        <Text
+        <RowText
+          beside={54}
           style={[
             styles.amount,
             { color: spec.amountColor },
@@ -183,12 +208,13 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
           ]}
         >
           {amountLabel}
-        </Text>
+        </RowText>
+        {ofTotalLabel !== null ? <RowText beside={54} style={styles.ofTotal}>{ofTotalLabel}</RowText> : null}
         <View style={styles.pillSlot}>
           <Pill variant={spec.variant}>{spec.label}</Pill>
         </View>
       </View>
-    </Pressable>
+    </WordRow>
   );
 };
 
@@ -234,6 +260,12 @@ const styles = StyleSheet.create({
     color: color.text3,
     marginTop: 2,
   },
+  off: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: color.success,
+    marginTop: 2,
+  },
   right: {
     alignItems: "flex-end",
     gap: 4,
@@ -242,6 +274,11 @@ const styles = StyleSheet.create({
   amount: {
     fontSize: 14,
     fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  ofTotal: {
+    fontSize: 12,
+    color: color.text2,
     fontVariant: ["tabular-nums"],
   },
   amountStrike: {

@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Giá gốc",
+    "discount": "Giảm giá",
+    "service": "Phí dịch vụ",
+    "fees_tax": "Phí và thuế",
+    "tip": "Tiền tip",
+    "total": "Tổng",
+    "order_total": "Tổng đơn hàng",
+    "you_paid": "Bạn đã trả",
+    "paid_so_far": "Đã trả đến nay",
+    "still_to_pay": "Còn phải trả",
+    "refunded": "Đã hoàn tiền",
+    "taken_off": "Đã bỏ ra sau khi thanh toán",
+    "add_on": "Thêm: {{name}}",
+    "free": "Miễn phí",
+    "full_price_was": "Giá gốc {{amount}}",
+    "next_payment": "Lần thanh toán tiếp theo {{date}}"
   }
 }

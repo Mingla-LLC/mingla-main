@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Повна ціна",
+    "discount": "Знижка",
+    "service": "Сервісний збір",
+    "fees_tax": "Збори та податок",
+    "tip": "Чайові",
+    "total": "Разом",
+    "order_total": "Сума замовлення",
+    "you_paid": "Ви заплатили",
+    "paid_so_far": "Сплачено на сьогодні",
+    "still_to_pay": "Залишилося сплатити",
+    "refunded": "Повернено",
+    "taken_off": "Прибрано після оплати",
+    "add_on": "Додаток: {{name}}",
+    "free": "Безкоштовно",
+    "full_price_was": "Повна ціна {{amount}}",
+    "next_payment": "Наступний платіж {{date}}"
   }
 }

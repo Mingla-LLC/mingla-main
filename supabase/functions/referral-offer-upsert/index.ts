@@ -6,6 +6,8 @@ import {
   userIdFromAuthHeader,
 } from "../_shared/ticketCheckout.ts";
 
+import { REFERRAL_OFFER_REFUSALS } from "../../../packages/offering-rendering/referralOfferRefusalCopy.ts";
+
 type RpcResult = { data: unknown; error: { message: string } | null };
 type Action = "create" | "update" | "pause" | "resume" | "end" | "delete_draft";
 const ACTIONS = new Set<Action>([
@@ -32,6 +34,7 @@ const EXPECTED = new Set([
   "referral_listing_not_in_brand",
   "referral_buyer_discount_invalid",
   "code_taken",
+  "voucher_reward_unavailable",
 ]);
 
 export interface ReferralOfferDeps {
@@ -95,7 +98,10 @@ export function createReferralOfferHandler(deps: ReferralOfferDeps) {
       return response({ error: "not_found", detail }, 404);
     }
     if (EXPECTED.has(detail)) {
-      return response({ error: "offer_write_failed", detail }, 409);
+      const copy = Object.hasOwn(REFERRAL_OFFER_REFUSALS, detail)
+        ? { message: REFERRAL_OFFER_REFUSALS[detail].host }
+        : {};
+      return response({ error: "offer_write_failed", detail, ...copy }, 409);
     }
     console.error("[referral-offer-upsert] unmapped rpc error", {
       length: detail.length,

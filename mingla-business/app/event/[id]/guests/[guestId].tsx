@@ -25,6 +25,7 @@ import {
   space,
 } from "../../../../src/constants/designSystem";
 import { useQueryClient } from "@tanstack/react-query";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
 import type { OrderRecord } from "../../../../src/store/orderStore";
 import {
@@ -49,6 +50,7 @@ import {
 } from "../../../../src/utils/paymentMethodLabels";
 
 import { LazyDoorRefundSheet } from "../../../../src/components/door/LazyDoorRefundSheet";
+import { LazyHostOrderMoney } from "../../../../src/components/money/LazyOrderMoney";
 import { Button } from "../../../../src/components/ui/Button";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { GlassCard } from "../../../../src/components/ui/GlassCard";
@@ -56,6 +58,9 @@ import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
 import { FitSheet } from "../../../../src/components/ui/FitSheet";
 import { Toast } from "../../../../src/components/ui/Toast";
+import { DoorLoyalty } from "../../../../src/components/scanner/loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
+import type { ListWatch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
@@ -224,6 +229,7 @@ export default function GuestDetailRoute(): React.ReactElement {
     guestId: string | string[];
   }>();
   const eventId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const rawGuestId = Array.isArray(params.guestId)
     ? params.guestId[0]
     : params.guestId;
@@ -379,10 +385,12 @@ export default function GuestDetailRoute(): React.ReactElement {
   // issue #3827 — Admit goes through the SAME server check as a QR scan
   // (guest-list `admit` → biz_ticket_admit_by_id → biz_ticket_scan). It
   // replaces "Mark checked in", which only wrote this phone's scan log.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null); // #5022
   const handleAdmit = useCallback(
     async (ticketId: string, guestName: string): Promise<void> => {
       if (typeof eventId !== "string" || admittingId !== null) return;
       setAdmittingId(ticketId);
+      setLoyaltyFor(null);
       try {
         const res = await (await loadGuestList()).admitTicket({ eventId, ticketId });
         if (res.result === "success") showToast(`${guestName} checked in`);
@@ -391,6 +399,9 @@ export default function GuestDetailRoute(): React.ReactElement {
         else if (res.result === "not_yet_open") showToast("Doors aren't open yet");
         else if (res.result === "event_ended") showToast("This event has ended.");
         else showToast("Ticket not found");
+        if (res.result === "success" || res.result === "duplicate") {
+          setLoyaltyFor({ ref: `ticket:${ticketId}` });
+        }
         refreshGuestTruth();
       } catch (error) {
         showToast(guestListMessage(error, "Couldn't reach Mingla. Check your connection and try again."));
@@ -589,6 +600,9 @@ export default function GuestDetailRoute(): React.ReactElement {
     : null;
   const isCancelled = isOrder && order.status === "cancelled";
   // The server refuses a cancel once ANY ticket has a first admission.
+  const insideTicketIds = ticketRows
+    .filter((t) => t.state === "checked_in" || t.admittedEarlierDay)
+    .map((t) => t.ticketId);
   const anyCheckedIn = ticketRows.some((t) => t.usedAt !== null);
   // Cycle 12 — door narrowing. After the not-found shell guards above,
   // when parsed.kind === "door" then sale is non-null.
@@ -637,6 +651,7 @@ export default function GuestDetailRoute(): React.ReactElement {
         styles.host,
         { paddingTop: insets.top, backgroundColor: color.canvas },
       ]}
+      {...watch}
     >
       {/* Chrome */}
       <View style={styles.chromeRow}>
@@ -786,6 +801,21 @@ export default function GuestDetailRoute(): React.ReactElement {
                   ) : null}
                 </View>
               ))}
+              {/* #5022 — their loyalty card again, once they're in. */}
+              {canDoorScan && typeof eventId === "string" ? (
+                <DoorLoyalty part="LoyaltyCardButton"
+                  eventId={eventId}
+                  guestName={name}
+                  isIn={insideTicketIds.length > 0}
+                  setWatch={setWatch}
+                  style={styles.loyaltyOpen}
+                  onPress={() =>
+                    setLoyaltyFor(
+                      { ref: insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`, opened: true },
+                    )
+                  }
+                />
+              ) : null}
             </View>
           ) : isDoor ? (
             <View style={styles.ticketRowsList}>
@@ -870,7 +900,14 @@ export default function GuestDetailRoute(): React.ReactElement {
           <>
             <Text style={styles.sectionLabel}>ORDER ACTIVITY</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
-              <View style={styles.summaryRow}>
+              {/* #5022 — tickets, discounts and what was paid, as the server has them.
+                  The row inside shows only when those lines can't be read. */}
+              <LazyHostOrderMoney
+                kind="ticket"
+                id={order.id}
+                version={`${order.status}:${order.refundedAmountCents ?? 0}`}
+              >
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Paid</Text>
                 <Text style={styles.summaryValue}>
                   {order.totalGbpAtPurchase === 0
@@ -879,24 +916,25 @@ export default function GuestDetailRoute(): React.ReactElement {
                       ? "—"
                       : formatCurrency(order.totalGbpAtPurchase, order.currency)}
                 </Text>
-              </View>
-              <View style={styles.summaryRow}>
+              </WordRow>
+              </LazyHostOrderMoney>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Payment method</Text>
                 <Text style={styles.summaryValue}>
                   {orderPaymentMethodLabel(order)}
                 </Text>
-              </View>
-              <View style={styles.summaryRow}>
+              </WordRow>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Purchased</Text>
                 <Text style={styles.summaryValue}>
                   {formatRelativeTime(order.paidAt)}
                 </Text>
-              </View>
+              </WordRow>
               {order.refunds.length > 0 ? (
                 <>
                   <View style={styles.divider} />
                   {order.refunds.map((r) => (
-                    <View key={r.id} style={styles.summaryRow}>
+                    <WordRow key={r.id} style={styles.summaryRow}>
                       <Text style={styles.summaryLabel}>
                         Refunded {formatRelativeTime(r.refundedAt)}
                       </Text>
@@ -905,19 +943,19 @@ export default function GuestDetailRoute(): React.ReactElement {
                           ? "—"
                           : formatCurrency(r.amountGbp, order.currency)}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                 </>
               ) : null}
               {order.cancelledAt !== null ? (
                 <>
                   <View style={styles.divider} />
-                  <View style={styles.summaryRow}>
+                  <WordRow style={styles.summaryRow}>
                     <Text style={styles.summaryLabel}>Cancelled</Text>
                     <Text style={styles.summaryValueWarn}>
                       {formatRelativeTime(order.cancelledAt)}
                     </Text>
-                  </View>
+                  </WordRow>
                 </>
               ) : null}
             </GlassCard>
@@ -929,32 +967,38 @@ export default function GuestDetailRoute(): React.ReactElement {
           <>
             <Text style={styles.sectionLabel}>PAYMENT</Text>
             <GlassCard variant="base" radius="md" padding={space[4]}>
-              <View style={styles.summaryRow}>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Payment method</Text>
                 <Text style={styles.summaryValue}>
                   {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
                 </Text>
-              </View>
-              <View style={styles.summaryRow}>
+              </WordRow>
+              <LazyHostOrderMoney
+                kind="ticket"
+                id={sale.id}
+                version={`${sale.status}:${sale.refundedAmountGbp}`}
+              >
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Total</Text>
                 <Text style={styles.summaryValue}>
                   {formatCurrency(sale.totalGbpAtSale, sale.currency)}
                 </Text>
-              </View>
+              </WordRow>
               {sale.refundedAmountGbp > 0 ? (
-                <View style={styles.summaryRow}>
+                <WordRow style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Refunded</Text>
                   <Text style={styles.summaryValueWarn}>
                     −{formatCurrency(sale.refundedAmountGbp, sale.currency)}
                   </Text>
-                </View>
+                </WordRow>
               ) : null}
-              <View style={styles.summaryRow}>
+              </LazyHostOrderMoney>
+              <WordRow style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Recorded</Text>
                 <Text style={styles.summaryValue}>
                   {formatRelativeTime(sale.recordedAt)}
                 </Text>
-              </View>
+              </WordRow>
               {sale.notes.trim().length > 0 ? (
                 <>
                   <View style={styles.divider} />
@@ -966,14 +1010,14 @@ export default function GuestDetailRoute(): React.ReactElement {
                 <>
                   <View style={styles.divider} />
                   {sale.refunds.map((r) => (
-                    <View key={r.id} style={styles.summaryRow}>
+                    <WordRow key={r.id} style={styles.summaryRow}>
                       <Text style={styles.summaryLabel}>
                         Refunded {formatRelativeTime(r.refundedAt)}
                       </Text>
                       <Text style={styles.summaryValueWarn}>
                         −{formatCurrency(r.amountGbp, sale.currency)}
                       </Text>
-                    </View>
+                    </WordRow>
                   ))}
                 </>
               ) : null}
@@ -1154,6 +1198,10 @@ export default function GuestDetailRoute(): React.ReactElement {
       ) : null}
 
       {/* Toast */}
+      {typeof eventId === "string" ? (
+        <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
+      ) : null}
+
       <View style={styles.toastWrap} pointerEvents="box-none">
         <Toast
           visible={toast.visible}
@@ -1355,6 +1403,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: color.text3,
   },
+  loyaltyOpen: { alignSelf: "flex-start", marginTop: space[2] },
   perTicketCtaWrap: {
     alignSelf: "flex-end",
   },

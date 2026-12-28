@@ -1,5 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
 import {
@@ -44,7 +45,7 @@ const payoutTiming = (release: PayoutScreenReleaseDTO): string => {
     case "paid":
       return release.releasedAt === null
         ? PAYOUT_STATE_COPY.paid.detail
-        : `Paid ${dateTime(release.releasedAt)}${release.bankMask === null ? "" : ` to ${release.bankMask}`}`;
+        : `Paid ${dateTime(release.releasedAt)}${release.bankMask ? ` to ${release.bankMask}` : ""}`;
     case "late_on_us":
       return `Was due ${dateTime(release.dueAt)}. The hold-up is on Mingla’s side, not yours. Your money is safe, and we’ll tell you the moment it leaves.`;
     case "scheduled":
@@ -58,7 +59,7 @@ const payoutTiming = (release: PayoutScreenReleaseDTO): string => {
           ? "A new account’s first payout takes a few extra days to clear. It goes out by itself once it clears, then reaches your bank in 1–2 business days. Nothing for you to do."
           : `A new account’s first payout takes a few extra days to clear. This one clears ${formatClearDate(release.clearsAt, "row")} and goes out by itself, then reaches your bank in 1–2 business days. Nothing for you to do.`;
       }
-      return `Sent${release.bankMask === null ? "" : ` to ${release.bankMask}`}. Usually arrives in minutes, sometimes up to 1 business day.`;
+      return `Sent${release.bankMask ? ` to ${release.bankMask}` : ""}. Usually arrives in minutes, sometimes up to 1 business day.`;
     default:
       return PAYOUT_STATE_COPY[release.hostState].detail;
   }
@@ -82,10 +83,10 @@ const BreakdownLine: React.FC<{
   total?: boolean;
   positive?: boolean;
 }> = ({ label, value, total = false, positive = false }) => (
-  <View style={[styles.line, total ? styles.totalLine : null]}>
+  <WordRow style={[styles.line, total ? styles.totalLine : null]}>
     <Text style={[styles.lineLabel, total ? styles.totalText : null]}>{label}</Text>
     <Text style={[styles.lineValue, total ? styles.totalText : null, positive ? styles.positive : null]}>{value}</Text>
-  </View>
+  </WordRow>
 );
 
 const PayoutBreakdown: React.FC<{ release: PayoutScreenReleaseDTO }> = ({ release }) => {
@@ -95,7 +96,6 @@ const PayoutBreakdown: React.FC<{ release: PayoutScreenReleaseDTO }> = ({ releas
   return (
     <GlassCard variant="base" padding={space[6]}>
       <Text style={styles.sectionTitle}>How we got to this number</Text>
-      {(release.discountCents ?? 0) > 0 ? <BreakdownLine label="Discounts you gave" value={`−${money(release.discountCents ?? 0)}`} /> : null}
       <BreakdownLine label="Buyers paid" value={money(release.grossCents)} />
       {release.refundedCents > 0 ? <BreakdownLine label="Refunds" value={`−${money(release.refundedCents)}`} /> : null}
       {release.disputedCents > 0 ? <BreakdownLine label="Disputes" value={`−${money(release.disputedCents)}`} /> : null}
@@ -113,6 +113,10 @@ const PayoutBreakdown: React.FC<{ release: PayoutScreenReleaseDTO }> = ({ releas
       ) : null}
       {!arithmetic.hostNetReconciles || !arithmetic.cashReconciles ? (
         <Text style={styles.reconcileWarning}>This stored payout needs an operations review before a number can be explained.</Text>
+      ) : null}
+      {/* #5022 — a note, not a line: what buyers paid is already after discounts. */}
+      {(release.discountCents ?? 0) > 0 ? (
+        <Text style={styles.note} testID="payout-discount-note">You gave {money(release.discountCents ?? 0)} in discounts. It’s already out of what buyers paid.</Text>
       ) : null}
       <Text style={styles.note}>Card processing: Mingla pays. Only lines that changed the number are shown, and they always add up.</Text>
     </GlassCard>
@@ -239,7 +243,7 @@ export const BrandPayoutDetailView: React.FC<BrandPayoutDetailViewProps> = ({
 
             <GlassCard variant="base" padding={space[6]}>
               <Text style={styles.sectionTitle}>Bank & timing</Text>
-              <Text style={styles.body}>{release.bankMask === null ? "No bank is shown for this payout." : `Destination ${release.bankMask}`}</Text>
+              <Text style={styles.body}>{release.bankMask ? `Destination ${release.bankMask}` : "No bank is shown for this payout."}</Text>
               <Text style={styles.body}>{release.provider === "paystack" ? "Transferred to your verified bank." : "Paid from your connected balance."}</Text>
             </GlassCard>
           </>

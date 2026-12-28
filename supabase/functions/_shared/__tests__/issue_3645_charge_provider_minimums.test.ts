@@ -263,7 +263,9 @@ Deno.test("#3645 venue-order-create: after the reservation reprices, the verdict
     const later of [
       '.from("venue_order_sessions")\n      .insert(',
       "await insertVenueOrderRow(",
-      'payment_status: movesMoney ? "pending" : "paid"',
+      // #5022: every order is written pending; a free one turns paid when it
+      // takes its stock, which insertVenueOrderRow does in the same step.
+      'payment_status: "pending"',
       "if (!movesMoney) {",
       "paystackInitializeTransaction({",
       "checkout.sessions.create(",

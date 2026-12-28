@@ -139,8 +139,15 @@ describe("#4541 R2.3 — the route held through sign-in", () => {
     expect(stripFormToken(`/form/${FORM}?t=${TOKEN}`)).toBe(`/form/${FORM}`);
   });
 
-  it("only form routes are held", async () => {
+  it("only form and loyalty routes are held", async () => {
     await setPendingFormRoute("/purchases");
+    expect(await takePendingFormRoute()).toBeNull();
+    // #5022: a loyalty screen is held too, and only a loyalty screen.
+    for (const path of ["/loyalty", "/loyalty/50220000-0000-4000-8000-000000000002"]) {
+      await setPendingFormRoute(path);
+      expect(await takePendingFormRoute()).toBe(path);
+    }
+    await setPendingFormRoute("/loyalty-other");
     expect(await takePendingFormRoute()).toBeNull();
   });
 });

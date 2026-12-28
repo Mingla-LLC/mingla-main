@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "पूरी कीमत",
+    "discount": "छूट",
+    "service": "सर्विस चार्ज",
+    "fees_tax": "शुल्क और टैक्स",
+    "tip": "टिप",
+    "total": "कुल",
+    "order_total": "ऑर्डर का कुल",
+    "you_paid": "आपने भुगतान किया",
+    "paid_so_far": "अब तक भुगतान",
+    "still_to_pay": "अभी बाकी",
+    "refunded": "वापस किया गया",
+    "taken_off": "भुगतान के बाद हटाया गया",
+    "add_on": "ऐड-ऑन: {{name}}",
+    "free": "मुफ़्त",
+    "full_price_was": "पूरी कीमत {{amount}}",
+    "next_payment": "अगला भुगतान {{date}}"
   }
 }

@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "السعر الكامل",
+    "discount": "خصم",
+    "service": "رسوم الخدمة",
+    "fees_tax": "الرسوم والضريبة",
+    "tip": "إكرامية",
+    "total": "المجموع",
+    "order_total": "إجمالي الطلب",
+    "you_paid": "دفعت",
+    "paid_so_far": "المدفوع حتى الآن",
+    "still_to_pay": "المتبقي للدفع",
+    "refunded": "تم استرداده",
+    "taken_off": "أُزيل بعد الدفع",
+    "add_on": "إضافة: {{name}}",
+    "free": "مجاني",
+    "full_price_was": "السعر الكامل {{amount}}",
+    "next_payment": "الدفعة التالية {{date}}"
   }
 }

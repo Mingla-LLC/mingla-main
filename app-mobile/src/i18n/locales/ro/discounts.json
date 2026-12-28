@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Preț întreg",
+    "discount": "Reducere",
+    "service": "Taxă de serviciu",
+    "fees_tax": "Taxe și impozite",
+    "tip": "Bacșiș",
+    "total": "Total",
+    "order_total": "Totalul comenzii",
+    "you_paid": "Ai plătit",
+    "paid_so_far": "Plătit până acum",
+    "still_to_pay": "De plătit",
+    "refunded": "Rambursat",
+    "taken_off": "Scos după plată",
+    "add_on": "Supliment: {{name}}",
+    "free": "Gratuit",
+    "full_price_was": "Preț întreg {{amount}}",
+    "next_payment": "Următoarea plată {{date}}"
   }
 }

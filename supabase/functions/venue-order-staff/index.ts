@@ -130,6 +130,8 @@ import {
   markVenueOrderFailed,
   mergedVenueOrderMetadata,
   resolveOrderContext,
+  takeVenueOrderStock,
+  type VenueOrderInsertAnswer,
 } from "../_shared/venueOrderCore.ts";
 import { paystackInitializeTransaction } from "../_shared/paystack.ts";
 import {
@@ -375,6 +377,35 @@ function padGuardRefusal(verdict: PadGuardVerdict): Response {
   return jsonResponse({ error: "not_authorized" }, 403);
 }
 
+/** Issue #5022: which item ran out and how many are left; the order is cancelled. */
+function failSoldOut(stock: { item: string; left: number }): Response {
+  if (stock.left <= 0) return fail("item_not_orderable", { item: stock.item });
+  return jsonResponse({
+    error: "item_not_orderable",
+    message: `Only ${stock.left} ${stock.item} left.`,
+    left: stock.left,
+  }, 409);
+}
+
+/**
+ * Issue #5022: a repeat of a pad order gets the first answer about its stock.
+ * If the answer is unknown the order stands: the kitchen already has the
+ * ticket, and an error here would bring a second one.
+ */
+async function staffOrderStockRefusal(
+  supabase: ServiceClient,
+  orderId: string,
+): Promise<Response | null> {
+  try {
+    const stock = await takeVenueOrderStock(supabase, orderId);
+    if (stock.kind !== "sold_out") return null;
+    return failSoldOut(stock);
+  } catch (error) {
+    console.error("[venue-order-staff] stock check failed", error);
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // create — the waiter's order pad. Identical pricing to the guest path.
 // ---------------------------------------------------------------------------
@@ -545,19 +576,6 @@ async function handleStaffCreate(
     return fail("buyer_name_required");
   }
 
-  // Issue #1792 — a waiter's second round joins the first, so the pad sends the
-  // sitting's id back. It is checked, not trusted: a foreign session would
-  // silently fold this round into a stranger's tab, and a CLOSED tab would take
-  // a round nobody will ever be billed for.
-  if (sessionId !== null) {
-    const addable = await assertSessionAcceptsRound(supabase, {
-      sessionId,
-      brandId: ctx.brandId,
-      venueId: ctx.servingVenueId,
-    });
-    if (!addable.ok) return fail(addable.code);
-  }
-
   // Issue #1792 — a double-tap on "Send to kitchen" at a busy pass, or a retry
   // over a hotel wifi that dropped the response, must not fire two tickets. The
   // pad mints one key per gesture; a replay returns the ticket that already
@@ -569,6 +587,8 @@ async function handleStaffCreate(
       idempotencyKey,
     });
     if (existing !== null) {
+      const refused = await staffOrderStockRefusal(supabase, String(existing.id));
+      if (refused !== null) return refused;
       return jsonResponse({
         kind: "staff_order_created",
         orderId: existing.id,
@@ -578,6 +598,20 @@ async function handleStaffCreate(
         totalCents: existing.total_cents,
       });
     }
+  }
+
+  // Issue #1792 — a waiter's second round joins the first, so the pad sends the
+  // sitting's id back. It is checked, not trusted: a foreign session would
+  // silently fold this round into a stranger's tab, and a CLOSED tab would take
+  // a round nobody will ever be billed for.
+  // After the repeat check: a round already taken is not refused (#5022).
+  if (sessionId !== null) {
+    const addable = await assertSessionAcceptsRound(supabase, {
+      sessionId,
+      brandId: ctx.brandId,
+      venueId: ctx.servingVenueId,
+    });
+    if (!addable.ok) return fail(addable.code);
   }
 
   const orderId = crypto.randomUUID();
@@ -693,8 +727,9 @@ async function handleStaffCreate(
     metadata: { unsettled_staff_order: true },
   };
 
+  let added: VenueOrderInsertAnswer;
   try {
-    await insertVenueOrderRow(
+    added = await insertVenueOrderRow(
       supabase,
       orderRow,
       discountedCart.lines,
@@ -705,6 +740,12 @@ async function handleStaffCreate(
     await releaseDiscountUses();
     return fail("order_total_invalid");
   }
+  // Issue #5022 — the bill went out while this round was being written.
+  if (added.kind === "not_addable") {
+    await releaseDiscountUses();
+    return fail("session_not_addable");
+  }
+  if (added.kind === "sold_out") return failSoldOut(added);
   return jsonResponse({
     kind: "staff_order_created",
     orderId,
@@ -950,6 +991,11 @@ async function billToPhone(
   const money = computeVenueOrderMoney({
     subtotalCents: input.subtotalCents,
     serviceChargeBps: input.serviceChargeBps,
+    // Issue #5022 — a tab's bill carries the service charge its kept rounds
+    // were taken with, the amount the pad shows. One order prices it by rate.
+    ...(input.tabSessionId !== null
+      ? { serviceChargeCentsOverride: input.serviceChargeCents }
+      : {}),
     tipBps: null,
     tipFlatCents: input.tipCents > 0 ? input.tipCents : null,
     switches,
@@ -1230,20 +1276,20 @@ async function handleTabClose(
   // failed Stripe tab bill's PaymentIntent is still payable; reaching that
   // refusal means the caller may close this tab (rank, Till and tab state
   // were checked first). Cancel it at Stripe, then close once more. A phone
-  // close never cancels anything.
-  const answer = method === "venue_collected"
-    ? await closeTabForCash(
-      close,
-      () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),
-    )
-    : await close();
+  // close meets that refusal only when nothing is left to pay (#5022: every
+  // round was cancelled), where the tab closes at zero.
+  const answer = await closeTabForCash(
+    close,
+    () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),
+  );
   if ("refusal" in answer) return fail(answer.refusal);
   const { data, error } = answer;
   if (error) return mapTabRpcError(error.message);
   const result = (data ?? {}) as Record<string, unknown>;
 
-  if (method === "venue_collected") {
+  if (method === "venue_collected" || result.tabState === "closed") {
     // Closed already, with no provider call, no fee, and no payout row.
+    // Issue #5022 — so is a phone close with nothing to pay: no bill goes out.
     return jsonResponse({ kind: "tab_closed", ...result });
   }
 
@@ -1456,6 +1502,10 @@ function mapQueueRpcError(message: string): Response {
   }
   if (message.includes("transition_not_allowed")) {
     return fail("transition_not_allowed");
+  }
+  // Issue #5022 — the guest can pay a bill with this round on it right now.
+  if (message.includes("round_on_sent_bill")) {
+    return fail("round_on_sent_bill");
   }
   if (message.includes("refund_window_closed")) {
     return fail("refund_window_closed");

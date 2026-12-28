@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Prezzo intero",
+    "discount": "Sconto",
+    "service": "Costo del servizio",
+    "fees_tax": "Commissioni e tasse",
+    "tip": "Mancia",
+    "total": "Totale",
+    "order_total": "Totale dell'ordine",
+    "you_paid": "Hai pagato",
+    "paid_so_far": "Pagato finora",
+    "still_to_pay": "Ancora da pagare",
+    "refunded": "Rimborsato",
+    "taken_off": "Tolto dopo il pagamento",
+    "add_on": "Extra: {{name}}",
+    "free": "Gratis",
+    "full_price_was": "Prezzo intero {{amount}}",
+    "next_payment": "Prossimo pagamento {{date}}"
   }
 }

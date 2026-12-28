@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Full price",
+    "discount": "Discount",
+    "service": "Service charge",
+    "fees_tax": "Fees and tax",
+    "tip": "Tip",
+    "total": "Total",
+    "order_total": "Order total",
+    "you_paid": "You paid",
+    "paid_so_far": "Paid so far",
+    "still_to_pay": "Still to pay",
+    "refunded": "Refunded",
+    "taken_off": "Taken off after paying",
+    "add_on": "Add-on: {{name}}",
+    "free": "Free",
+    "full_price_was": "Full price {{amount}}",
+    "next_payment": "Next payment {{date}}"
   }
 }

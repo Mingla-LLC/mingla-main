@@ -101,6 +101,7 @@ import {
   type PageAddOnPicks,
 } from "../../../src/components/addOns/publicAddOnsSlot";
 import { encodeAddOnPicks } from "@mingla/offering-rendering/publicAddOnPicksWire";
+import { BuyerLoyalty } from "../../../src/components/scanner/loyalty/DoorLoyalty";
 import { SHOW_PRE_PURCHASE_APP_BOX } from "../../../src/components/event/prePurchaseAppBox";
 import { useBrandFollowerCount } from "../../../src/hooks/useBrandFollowerCount";
 // ORCH-1342 [web-see-whos-going-funnel] — the buyer-web install gate (DESIGN
@@ -116,6 +117,8 @@ import {
 // issue #3284 — the refund ladder's chunk starts with this page's data fetch.
 import { loadOfferingRefundLadder } from "@mingla/offering-rendering/LazyOfferingRefundLadder";
 
+// #5022 — BuyerLoyalty calls this once the page is idle; the page is whole without it.
+const loadLoyaltyLine = () => import("../../../src/components/buyer/BuyerLoyaltyLine");
 const SeeWhosGoingGate = React.lazy(
   () => import("../../../src/components/event/SeeWhosGoingGate"),
 );
@@ -1165,6 +1168,7 @@ const ResolvedExperiencePage: React.FC<{
         onShare={handleShareTap}
         onViewBrand={handleViewBrand}
         presentedByFollow={
+          <>
           <React.Suspense fallback={null}>
             <PresentedByFollowAndMessage
               brandId={brand.id}
@@ -1176,6 +1180,14 @@ const ResolvedExperiencePage: React.FC<{
               resumePath={`/exp/${brand.slug}/${experience.slug}`}
             />
           </React.Suspense>
+          {/* #5022 — only when this experience counts toward the host's loyalty card. */}
+          <BuyerLoyalty
+            load={loadLoyaltyLine}
+            brandId={brand.id}
+            eventId={experience.id}
+            colors={palette}
+          />
+          </>
         }
         presentedByFollowerCount={
           followerCountQuery.isError ? null : (followerCountQuery.data ?? null)

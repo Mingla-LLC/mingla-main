@@ -25,7 +25,8 @@ jest.mock("react-native", () => {
         props,
         typeof props.children === "function" ? props.children({ pressed: false }) : props.children,
       ),
-    StyleSheet: { create: (styles: unknown) => styles },
+    StyleSheet: { create: (styles: unknown) => styles, flatten: (style: unknown) => Object.assign({}, ...[style].flat(9)) },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
     Platform: { OS: "web", select: (options: any) => options.web ?? options.default },
   };
 });

@@ -9,6 +9,8 @@
  *
  * Anonymous (no `useAuth`): the booking token reaches every action.
  */
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { VisitMoney } from "./VisitMoney";
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { ResolvedTheme, ThemePalette } from "@mingla/offering-rendering";
@@ -25,6 +27,7 @@ import {
   type HireStateCard,
 } from "@mingla/brand-rendering/venueOffers/hireModel";
 import { venueLayoutSummary } from "@mingla/brand-rendering/venueOffers/layoutModel";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius, space, type } from "../../../constants/designSystem";
 import { EntryButton, EntryNote } from "./EntryUi";
@@ -249,7 +252,12 @@ export function HireFacts({
   vatMode = null,
   bookedTotalMinor = null,
   timeZone = null,
+  moneyLines = null,
+  vatLine = null,
 }: {
+  /** #5022 — the server's money lines. */
+  moneyLines?: OrderMoneyLines | null;
+  vatLine?: string | null;
   hire: HireBookingView;
   palette: ThemePalette;
   currencyCode: string;
@@ -306,14 +314,27 @@ export function HireFacts({
     ...(paidMinor > 0 ? [{ k: "Paid", v: money(paidMinor) }] : []),
     ...(paidMinor > 0 && balanceDueMinor > 0 ? [{ k: "Still to pay", v: money(balanceDueMinor), strong: true }] : []),
   ];
+  // The lines carry one amount for the hire, so a hire with parts keeps its own rows.
+  const hasParts = hire.extraGuests > 0 || hire.overtimeHours > 0 || hire.extras.length > 0 || hire.damageDepositMinor > 0;
+  const row = (r: { k: string; v: string; strong?: boolean }): React.ReactElement => (
+    <WordRow key={r.k} style={styles.factRow}>
+      <Text style={[styles.small, styles.grow, { color: palette.secondaryText }]}>{r.k}</Text>
+      <Text style={[r.strong ? styles.strong : styles.small, styles.value, { color: palette.primaryText }]}>{r.v}</Text>
+    </WordRow>
+  );
   return (
     <View style={styles.facts} testID="issue-4490-visit-hire-facts">
-      {[...rows, ...(showMoney ? moneyRows : [])].map((r) => (
-        <View key={r.k} style={styles.factRow}>
-          <Text style={[styles.small, styles.grow, { color: palette.secondaryText }]}>{r.k}</Text>
-          <Text style={[r.strong ? styles.strong : styles.small, styles.value, { color: palette.primaryText }]}>{r.v}</Text>
-        </View>
-      ))}
+      {rows.map(row)}
+      {showMoney ? (
+        <VisitMoney
+          money={hasParts || edited ? null : moneyLines}
+          bookingTotalMinor={totalDueMinor}
+          palette={palette}
+          note={vatLine}
+        >
+          {moneyRows.map(row)}
+        </VisitMoney>
+      ) : null}
       {hire.note !== null ? <Text style={[styles.caption, styles.leftText, { color: palette.tertiaryText }]}>{`Your note: “${hire.note}”`}</Text> : null}
       {showMoney && hire.damageDeposit !== null && hire.damageDeposit.status !== "due" ? (
         <Text style={[styles.small, { color: palette.secondaryText }]} testID="issue-4490-visit-hire-deposit">

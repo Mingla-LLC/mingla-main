@@ -61,6 +61,7 @@ import {
   rederiveVenueMemberToken,
   VENUE_MEMBER_TOKEN_RE,
 } from "../_shared/venueMembershipToken.ts";
+import { orderMoneyLinesByToken } from "../_shared/orderMoneyLines.ts";
 import type { ClaimLinkAdmin } from "../_shared/claimLink.ts";
 import {
   NO_VENUE_CLAIM,
@@ -1175,7 +1176,20 @@ export function createVenueOffersHandler(deps: VenueOffersDeps = {}) {
       const claim = minted.shortUrl === null
         ? minted
         : { ...minted, texted: texts > 0, textsLeft: Math.max(0, 3 - texts) };
-      return json(200, { kind: "success", data: withClaim(data, claim) });
+      const booking = withClaim(data, claim);
+      // #5022 — a signed-out guest's money lines, checked against their link.
+      const money = tokenHash && data
+        ? await orderMoneyLinesByToken(
+          client,
+          "stay",
+          groupId,
+          tokenHash.replace(/^\\x/, ""),
+        )
+        : {};
+      return json(200, {
+        kind: "success",
+        data: isJson(booking) ? { ...booking, ...money } : booking,
+      });
     }
 
     if (action === "pay") {

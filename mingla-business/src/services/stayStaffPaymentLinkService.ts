@@ -1,5 +1,6 @@
 import type { StayPaymentSession } from "@mingla/brand-rendering/stayGuest";
 import type { ThemeInput } from "@mingla/offering-rendering";
+import { readOrderMoneyLines, type OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { themeInputFromFields } from "@mingla/offering-rendering/themeResolver";
 
 import { supabase } from "./supabase";
@@ -23,6 +24,8 @@ export interface StayStaffPaymentLinkDetails {
    * default palette, never a guessed colour.
    */
   brandTheme: ThemeInput | null;
+  /** #5022 — the server's money lines; null (an older server) keeps the lines below. */
+  moneyLines: OrderMoneyLines | null;
   expiresAt: string;
   paid: boolean;
   lines: {
@@ -70,9 +73,9 @@ export function brandThemeFrom(raw: unknown): ThemeInput | null {
 export const stayStaffPaymentLinkService = {
   async view(token: string): Promise<StayStaffPaymentLinkDetails> {
     const raw = await invoke<
-      Omit<StayStaffPaymentLinkDetails, "brandTheme"> & { brandTheme?: unknown }
+      Omit<StayStaffPaymentLinkDetails, "brandTheme" | "moneyLines"> & { brandTheme?: unknown; moneyLines?: unknown }
     >({ action: "view", token });
-    return { ...raw, brandTheme: brandThemeFrom(raw.brandTheme) };
+    return { ...raw, brandTheme: brandThemeFrom(raw.brandTheme), moneyLines: readOrderMoneyLines(raw.moneyLines) };
   },
   pay(input: {
     token: string;

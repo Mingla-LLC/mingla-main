@@ -970,6 +970,11 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
+    "my_order_money_lines": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "The signed-in person's own orders (#5022): refuses a missing auth.uid() and drops every id whose buyer, booker or guest is not the caller."
+    },
     "notification_categories": {
       "kind": "table",
       "class": "unreviewed",

@@ -7,12 +7,15 @@ import {
   Text,
   View,
 } from "react-native";
+import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LazyOrderMoneyReceipt } from "../../src/components/money/LazyOrderMoney";
 import { StayReservationDetail } from "@mingla/brand-rendering/StayReservationDetail";
 import {
   type StayPaymentSession,
 } from "@mingla/brand-rendering/stayGuest";
+import { stayGuestKeys } from "@mingla/brand-rendering/stayGuestKeys";
 import { formatStayMoney } from "@mingla/brand-rendering/stayGuestMoney";
 import {
   createThemePalette,
@@ -54,6 +57,22 @@ export default function StayReservationRoute(): React.ReactElement {
   const [handoffUrl, setHandoffUrl] = useState<string | null>(null);
   const router = useRouter();
   const { user, signOut } = useAuth();
+  // #5022 — a signed-in guest's money lines; without them the card is as before.
+  const moneyQuery = useQuery({
+    queryKey: stayGuestKeys.money(user?.id ?? "none", groupId ?? "none", query.data?.state ?? ""),
+    enabled: user != null && query.data != null,
+    staleTime: 15_000,
+    retry: 1,
+    queryFn: async () => {
+      try {
+        const service = await import("../../src/components/money/orderMoneyChunk");
+        return await service.fetchMyOrderMoney("stay", groupId as string);
+      } catch (caught) {
+        console.warn("[order-money] not available, showing the older receipt", caught);
+        throw caught;
+      }
+    },
+  });
   // issue #4420 wave 2 (D-S7) — the booking belongs to another contact.
   const otherContactView =
     query.error instanceof StayGuestError &&
@@ -261,6 +280,8 @@ export default function StayReservationRoute(): React.ReactElement {
           loading={query.isLoading}
           error={error ?? (query.isError ? "This reservation could not load." : null)}
           palette={palette}
+          moneyLines={moneyQuery.data ?? null}
+          MoneyReceipt={LazyOrderMoneyReceipt}
           busy={busy}
           onRetry={() => {
             void query.refetch();

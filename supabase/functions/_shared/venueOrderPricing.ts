@@ -176,6 +176,13 @@ export const VENUE_ORDER_ERRORS = {
     guest: null,
     staff: "That tab has been closed. Start a new order for this table.",
   },
+  // Issue #5022 — a guest's order for a table whose bill is already out.
+  table_bill_sent: {
+    status: 409,
+    guest:
+      "Your table's bill has already gone out, so this order wasn't placed and nothing was charged. Please ask your server.",
+    staff: null,
+  },
   order_on_open_tab: {
     status: 409,
     guest: null,
@@ -201,6 +208,14 @@ export const VENUE_ORDER_ERRORS = {
     guest: null,
     staff:
       "This order's bill is on the guest's phone. Let them pay it there: taking cash as well would charge them twice.",
+  },
+  // Issue #5022 — a round on a bill the guest can pay right now is not
+  // cancelled: they would be charged for it.
+  round_on_sent_bill: {
+    status: 409,
+    guest: null,
+    staff:
+      "This round is on the bill already sent to the guest's phone, so it can't be cancelled now. Nothing has changed.",
   },
   // Issue #4490 — the tab's card bill failed but its PaymentIntent could still
   // be paid, and it was still open when the cash close ran (a decline landed

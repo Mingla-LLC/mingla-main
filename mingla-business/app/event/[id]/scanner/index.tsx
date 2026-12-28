@@ -74,6 +74,8 @@ import { Button } from "../../../../src/components/ui/Button";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { Icon } from "../../../../src/components/ui/Icon";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
+import { DoorLoyalty } from "../../../../src/components/scanner/loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
 import { doorExtrasLine, readDoorExtras } from "../../../../src/components/scanner/doorExtras";
 import { doorBookedLine } from "../../../../src/utils/bookedStart";
 
@@ -295,6 +297,9 @@ export default function ScannerCameraRoute(): React.ReactElement {
   const [findOpen, setFindOpen] = useState<boolean>(false);
   // #4514 wave 6 — the guest whose full answers are open (holds the card open).
   const [answersOpen, setAnswersOpen] = useState<{ scanId: string; guestName: string } | null>(null);
+  // #5022 — whose loyalty card to show. Never read by the scanning path.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
+  const clearLoyalty = useCallback((): void => setLoyaltyFor(null), []);
   const sessionStartRef = useRef<string>(new Date().toISOString());
 
   // Session log — raw subscription + useMemo (selector pattern rule).
@@ -430,6 +435,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
       overlayVisibleRef.current = true;
       enrichmentGenerationRef.current += 1;
       const enrichmentGeneration = enrichmentGenerationRef.current;
+      clearLoyalty(); // The last guest's card never waits beside the next one.
       void (async () => {
         try {
           const result = await scanTicket(event.id, scan.data);
@@ -509,6 +515,12 @@ export default function ScannerCameraRoute(): React.ReactElement {
                 : Haptics.NotificationFeedbackType.Error,
             );
           }
+          // #5022 — the result is on screen; the guest card follows by itself.
+          setLoyaltyFor(
+            (kind === "success" || kind === "duplicate") && result.ticketId !== null
+              ? { ref: `ticket:${result.ticketId}` }
+              : null,
+          );
           // issue #3281 PR8 — enrich day copy in the background when the
           // server named an occurrence. Import via DoorGuestSearchSheet so
           // scanResultCopy stays in that one async chunk (__common ceiling).
@@ -667,7 +679,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
         }
       })();
     },
-    [event, showResult, recordServerScan, kindCfg.noun],
+    [event, showResult, recordServerScan, kindCfg.noun, clearLoyalty],
   );
 
   // issue #3827 — a name admit gets the same result card, haptics and
@@ -997,6 +1009,9 @@ export default function ScannerCameraRoute(): React.ReactElement {
         ) : null}
       </View>
 
+      {/* #5022 — under the camera, so the next scan is always possible */}
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={event.id} checkIn={loyaltyFor} onClose={clearLoyalty} />
+
       {/* issue #3827 — find a guest without their QR */}
       <View style={styles.findWrap}>
         <Pressable
@@ -1066,6 +1081,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
             eventId={event.id}
             noun={kindCfg.noun}
             onAdmitted={handleNameAdmitted}
+            onAdmitStart={clearLoyalty}
             timeZone={event.timezone}
             onOpenAnswers={handleOpenAnswers}
             answers={answersOpen !== null ? answersSheet : null}

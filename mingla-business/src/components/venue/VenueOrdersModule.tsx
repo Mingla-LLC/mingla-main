@@ -63,6 +63,7 @@ import {
   useVenueOrderingSettings,
 } from "../../hooks/useVenueOrderingSettings";
 import { BRAND_ROLE_RANK } from "../../utils/brandRole";
+import { staffRefusalWords } from "../../utils/venueStaffRefusal";
 import { BrandSwitch } from "../ui/BrandSwitch";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
@@ -163,6 +164,11 @@ export function VenueOrdersModule({
   // plain one.
   const [billTab, setBillTab] = useState<OrderPadTab | null>(null);
 
+  // The bill step quotes an exact amount, so it follows the list as it refreshes.
+  const liveBillTab = billTab === null
+    ? null
+    : (tabsQuery.data ?? []).find((t) => t.sessionId === billTab.sessionId) ?? billTab;
+
   const allOrders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
   // #4931 — a tapped push names one order: open it once the list has loaded.
   const openedOrder = useRef<string | null>(null);
@@ -208,12 +214,13 @@ export function VenueOrdersModule({
         return;
       }
       setScopeError(null);
+      refundDecision.reset();
       transition.mutate(
         { orderId: order.id, action },
         { onSuccess: () => setSelected(null) },
       );
     },
-    [transition, venueId],
+    [transition, refundDecision, venueId],
   );
 
   const handleRefundDecision = useCallback(
@@ -228,13 +235,24 @@ export function VenueOrdersModule({
         return;
       }
       setScopeError(null);
+      transition.reset();
       refundDecision.mutate(
         { orderId: order.id, decision, note },
         { onSuccess: () => setSelected(null) },
       );
     },
-    [refundDecision, venueId],
+    [refundDecision, transition, venueId],
   );
+
+  // The server's own reason for refusing, or a plain retry line when it sent none.
+  const failed = transition.isError
+    ? transition
+    : refundDecision.isError ? refundDecision : null;
+  const actionError = failed === null ? null : staffRefusalWords(
+    failed.error,
+    "That didn't go through. Nothing changed. Try it again.",
+  );
+  const failedOrderId = failed?.variables?.orderId ?? null;
 
   const settings = settingsQuery.data ?? null;
   const orderingEnabled = settings?.orderingEnabled === true;
@@ -529,9 +547,9 @@ export function VenueOrdersModule({
         </Text>
       ) : null}
 
-      {transition.isError || refundDecision.isError ? (
+      {actionError !== null && selected === null ? (
         <Text style={styles.errorNote} testID="venue-orders-mutation-error">
-          That didn&apos;t go through. Nothing changed — try it again.
+          {actionError}
         </Text>
       ) : null}
 
@@ -543,6 +561,7 @@ export function VenueOrdersModule({
         onAction={handleAction}
         onRefundDecision={handleRefundDecision}
         acting={transition.isPending || refundDecision.isPending}
+        actionError={failedOrderId === selected?.id ? actionError : null}
         canDecideMoney={canDecideMoney}
       />
 
@@ -564,7 +583,7 @@ export function VenueOrdersModule({
         spots={spotsQuery.data ?? []}
         venues={venuesQuery.data ?? []}
         resumeTab={resumeTab}
-        billTab={billTab}
+        billTab={liveBillTab}
         canOpenTabs={canDecideMoney}
       />
       ) : null}

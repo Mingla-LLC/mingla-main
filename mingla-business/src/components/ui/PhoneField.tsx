@@ -30,6 +30,7 @@ import {
   getCountryByCode,
   type PhoneInputIconName,
   type PhoneInputMetrics,
+  type PhoneInputProps,
   type PhoneInputPickerPresentation,
   type PhoneInputTheme,
 } from "@mingla/phone-input";
@@ -231,6 +232,8 @@ export interface PhoneFieldProps {
   /** Colour of the "Switch to …" action; defaults to the theme accent. */
   actionColor?: string;
   testID?: string;
+  /** #5022 — usePhoneHintBox(): the hint wraps and the field grows, never cut. */
+  hintBox?: Partial<Pick<PhoneInputProps, "metrics" | "inputComponent">>;
 }
 
 export function PhoneField({
@@ -244,6 +247,7 @@ export function PhoneField({
   pickerPresentation = "overlay",
   actionColor,
   testID,
+  hintBox,
 }: PhoneFieldProps): React.ReactElement {
   const error = phoneFieldError(entry, { required, showErrors });
   const suggested =
@@ -277,6 +281,7 @@ export function PhoneField({
         iconRenderer={iconRenderer}
         theme={theme}
         metrics={BUSINESS_PHONE_METRICS}
+        {...hintBox}
         labels={{
           phonePlaceholder: placeholder,
           countryButtonAccessibilityLabel: (name: string) =>

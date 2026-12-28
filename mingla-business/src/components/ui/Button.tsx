@@ -133,6 +133,11 @@ export interface ButtonProps {
    * muted colour. Omit → the icon follows the resolved label colour.
    */
   iconColor?: string;
+  /**
+   * #5022 — a label that must be read whole: it wraps onto more lines, and the
+   * button grows, instead of being cut. Nothing changes while it fits on one.
+   */
+  wrapLabel?: boolean;
 }
 
 // Kit button heights: 36 / 44 / 52 / 56 on web; phones use 50 / 54 for lg / xl.
@@ -256,6 +261,7 @@ export const Button = forwardRef<
     style,
     labelStyle,
     iconColor,
+    wrapLabel = false,
   },
   forwardedRef,
 ) {
@@ -420,9 +426,10 @@ export const Button = forwardRef<
               { color: resolvedTextColor },
               styles.label,
               loading ? styles.labelDimmed : null,
+              wrapLabel ? styles.labelWraps : null,
               labelStyle,
             ]}
-            numberOfLines={1}
+            numberOfLines={wrapLabel ? undefined : 1}
             // #2211 — THE CAP. Without it `numberOfLines={1}` above turns a
             // label the pill cannot fit into a TRUNCATED label: at AX5 all
             // three business sign-in CTAs read "Continue wi" and only a 22 pt
@@ -496,6 +503,10 @@ const styles = StyleSheet.create({
   },
   label: {
     flexShrink: 1,
+  },
+  labelWraps: {
+    textAlign: "center",
+    paddingVertical: space[1],
   },
   labelDimmed: {
     opacity: 0.7,

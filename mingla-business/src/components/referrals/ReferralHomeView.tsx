@@ -25,6 +25,7 @@ import {
   fetchReferralReport,
   fetchTrackingLinks,
   inviteReferralMembers,
+  ReferralOfferRefusal,
   removeReferralMember,
   writeReferralOffer,
   writeTrackingLink,
@@ -72,6 +73,7 @@ import {
   offerSummary,
   rankLeaderboard,
   slugIsValid,
+  VOUCHER_OFFER_NOTE,
 } from "./referralWords";
 
 const ROOT = "brand-referrals";
@@ -159,7 +161,11 @@ export const ReferralHomeView: React.FC<ReferralHomeViewProps> = ({
   };
 
   const fail = (fallbackText: string) => (failure: unknown) =>
-    setError(programErrorMessage(failure, fallbackText));
+    setError(
+      failure instanceof ReferralOfferRefusal
+        ? failure.words
+        : programErrorMessage(failure, fallbackText),
+    );
   const offerWrite = useMutation({
     mutationFn: (draft: ReferralOfferDraft) =>
       writeReferralOffer(draft.id ? "update" : "create", draft),
@@ -331,6 +337,9 @@ export const ReferralHomeView: React.FC<ReferralHomeViewProps> = ({
             {acting ? (
               <SheetBody title={acting.name}>
                 <Muted>{offerSummary(acting, currency)}</Muted>
+                {acting.rewardKind === "voucher" && acting.status !== "ended" ? (
+                  <Muted>{VOUCHER_OFFER_NOTE}</Muted>
+                ) : null}
                 <SummaryLine
                   label="People earning"
                   value={String(acting.memberCount)}
@@ -364,7 +373,7 @@ export const ReferralHomeView: React.FC<ReferralHomeViewProps> = ({
                     }
                   />
                 ) : null}
-                {acting.status === "paused" ? (
+                {acting.status === "paused" && acting.rewardKind !== "voucher" ? (
                   <Button
                     fullWidth
                     variant="secondary"

@@ -16,8 +16,8 @@
  * `onAdmitted`.
  */
 
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type ScrollView as RNScrollView } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 // ORCH-0892-B v2: ScrollView via SmartScrollView wrapper (keyboard clearance).
 import { ScrollView } from "../../wrappers/SmartScrollView";
@@ -50,6 +50,9 @@ import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { doorExtrasLine, readDoorExtras } from "./doorExtras";
+import { DoorLoyalty } from "./loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "./loyalty/DoorLoyaltySlot";
+import type { ListWatch } from "./loyalty/LoyaltyCardButton";
 import { bookedStartLine, doorBookedLine } from "../../utils/bookedStart";
 
 // issue #3827 — the guest-list client is its own chunk (__common ceiling).
@@ -118,12 +121,22 @@ export const ticketStateLabel = (ticket: DoorGuestTicket): string | null => {
   return null; // admissible
 };
 
+/** #5022 — let in at some point, and still a ticket: their loyalty card can be opened again. */
+export const isCheckedIn = (ticket: Pick<DoorGuestTicket, "status" | "usedAt">): boolean =>
+  ticket.status === "used" || (ticket.status === "valid" && ticket.usedAt !== null);
+
+/** #5022 — one ticket is that ticket's guest; several are the order's. */
+export const loyaltyRefOf = (orderId: string, ticketIds: readonly string[]): string =>
+  ticketIds.length === 1 ? `ticket:${ticketIds[0]}` : `order:${orderId}`;
+
 export interface DoorGuestSearchPanelProps {
   eventId: string;
   /** The offering noun for result copy ("event"). */
   noun: string;
   /** Called after every admit with the door copy, for overlays, haptics and the session log. */
   onAdmitted?: (copy: ScanResultCopy, response: AdmitResponse) => void;
+  /** #5022 — called the moment an admit starts, so no earlier guest's loyalty card stays up. */
+  onAdmitStart?: () => void;
   autoFocus?: boolean;
   /** issue #3281 — the offering's zone, for each guest's booked start. */
   timeZone?: string | null;
@@ -132,15 +145,19 @@ export interface DoorGuestSearchPanelProps {
    * scanner's own lazy answers sheet. Absent (the web door): the line only.
    */
   onOpenAnswers?: (target: { scanId: string; guestName: string }) => void;
+  /** #5022 — what this scrolls in, so the loyalty card can bring its choices up. */
+  scroller?: React.RefObject<RNScrollView | null>;
 }
 
 export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
   eventId,
   noun,
   onAdmitted,
+  onAdmitStart,
   autoFocus = false,
   timeZone = null,
   onOpenAnswers,
+  scroller,
 }) => {
   const queryClient = useQueryClient();
   const network = useNetInfoSafe();
@@ -156,6 +173,8 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
     { orderId: string; admittedDateIds: string[]; at: number } | null
   >(null);
   const [admitError, setAdmitError] = useState<string | null>(null);
+  // #5022 — whose loyalty card to show once they're in.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
   // #4514 §6 — the last admitted ticket's door line and its scan receipt.
   const [lastDoor, setLastDoor] = useState<
     { line: DoorLine; scanId: string | null; guestName: string } | null
@@ -180,6 +199,8 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       if (admitting !== null || tickets.length === 0) return;
       setAdmitting(guest.orderId);
       setAdmitError(null);
+      setLoyaltyFor(null); // #5022 — the last guest's card goes before the next one is asked for.
+      onAdmitStart?.();
       try {
         let copy: ScanResultCopy | null = null;
         let admitted = 0;
@@ -220,6 +241,11 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         setLastResult(copy);
         setLastDoor(door);
         setLastAdmitted({ orderId: guest.orderId, admittedDateIds, at: Date.now() });
+        setLoyaltyFor(
+          copy !== null && (copy.kind === "success" || copy.kind === "duplicate")
+            ? { ref: loyaltyRefOf(guest.orderId, tickets.map((ticket) => ticket.ticketId)) }
+            : null,
+        );
       } catch (error) {
         setAdmitError(isGuestListError(error) ? error.message : SEARCH_FAILED);
       } finally {
@@ -228,7 +254,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         void queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
     },
-    [admitting, eventId, noun, onAdmitted, query, queryClient],
+    [admitting, eventId, noun, onAdmitted, onAdmitStart, query, queryClient],
   );
 
   const errorCopy = isGuestListError(query.error)
@@ -239,6 +265,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       ? SEARCH_FAILED
       : null;
 
+  const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const results = query.data?.orders ?? [];
   // issue #3281 — the admitted guest's extras from an answer read after the
   // admission, marked for the day admitted. Nothing while it is refreshing,
@@ -266,7 +293,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       );
 
   return (
-    <View style={styles.panel}>
+    <View style={styles.panel} {...watch}>
       <View style={[styles.inputWrap, offline && styles.inputDisabled]}>
         <TextInput
           value={text}
@@ -275,6 +302,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
             setLastResult(null);
             setLastAdmitted(null);
             setLastDoor(null);
+            setLoyaltyFor(null);
             setAdmitError(null);
           }}
           placeholder="Search name or email"
@@ -350,6 +378,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
           ) : null}
         </View>
       ) : null}
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} inSheet scroller={scroller} />
       {admitError !== null ? (
         <View style={[styles.banner, styles.bannerError]} accessibilityLiveRegion="polite">
           <Text style={styles.bannerText}>{admitError}</Text>
@@ -378,6 +407,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         <View style={styles.results}>
           {results.map((guest) => {
             const open = guest.tickets.filter((t) => ticketStateLabel(t) === null);
+            const inside = guest.tickets.filter(isCheckedIn).map((t) => t.ticketId);
             return (
               <View key={guest.orderId} style={styles.guestRow}>
                 <View style={styles.guestHead}>
@@ -442,6 +472,13 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                     accessibilityLabel={`Admit all ${open.length} tickets for ${guest.displayName}`}
                   />
                 ) : null}
+                <DoorLoyalty part="LoyaltyCardButton"
+                  eventId={eventId}
+                  guestName={guest.displayName}
+                  isIn={inside.length > 0}
+                  setWatch={setWatch}
+                  onPress={() => setLoyaltyFor({ ref: loyaltyRefOf(guest.orderId, inside), opened: true })}
+                />
               </View>
             );
           })}
@@ -465,27 +502,31 @@ export interface DoorGuestSearchSheetProps extends DoorGuestSearchPanelProps {
   answers?: React.ReactNode;
 }
 
-export const DoorGuestSearchSheet: React.FC<DoorGuestSearchSheetProps> = ({ visible, onClose, answers = null, ...panel }) => (
-  <Sheet visible={visible} onClose={onClose} snapPoint="full">
-    <View style={styles.sheetBody}>
-      <View style={styles.sheetHead}>
-        <Text style={styles.sheetTitle} accessibilityRole="header">Find a guest by name</Text>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close guest search" hitSlop={12} style={styles.closeHit}>
-          <Text style={styles.closeText}>Close</Text>
-        </Pressable>
+export const DoorGuestSearchSheet: React.FC<DoorGuestSearchSheetProps> = ({ visible, onClose, answers = null, ...panel }) => {
+  const scroller = useRef<RNScrollView>(null);
+  return (
+    <Sheet visible={visible} onClose={onClose} snapPoint="full">
+      <View style={styles.sheetBody}>
+        <View style={styles.sheetHead}>
+          <Text style={styles.sheetTitle} accessibilityRole="header">Find a guest by name</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close guest search" hitSlop={12} style={styles.closeHit}>
+            <Text style={styles.closeText}>Close</Text>
+          </Pressable>
+        </View>
+        <ScrollView
+          ref={scroller}
+          style={styles.scrollFlex}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {visible ? <DoorGuestSearchPanel {...panel} scroller={scroller} autoFocus /> : null}
+        </ScrollView>
+        {answers}
       </View>
-      <ScrollView
-        style={styles.scrollFlex}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {visible ? <DoorGuestSearchPanel {...panel} autoFocus /> : null}
-      </ScrollView>
-      {answers}
-    </View>
-  </Sheet>
-);
+    </Sheet>
+  );
+};
 
 const styles = StyleSheet.create({
   sheetBody: {

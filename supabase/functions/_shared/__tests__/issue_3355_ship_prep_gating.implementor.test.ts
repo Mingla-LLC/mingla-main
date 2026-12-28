@@ -117,8 +117,11 @@ const MAIN_PROMPT_DIGESTS: Record<string, string> = {
 // prompt digests and per-message selections are unchanged.
 // #4599 P6: the off path's create_event time zone line no longer suggests a
 // zone ("e.g., America/New_York"); the digest is recomputed the same way.
+// #5022 intended change: create_referral_offer offers a cash share or a perk,
+// not a voucher, on both paths. The tool count stays 190 and the digest is
+// recomputed the same way; prompts and per-message selections are unchanged.
 const MAIN_DECLARATIONS_DIGEST =
-  "15e0b0ef0e76a27ffed3136ab9f47bbd113b6aafa455de1a4134c21d7f6ad591";
+  "7ca7f18b3acb2a9a88ad38898ad64b49ccacf6874f0cb7a42cd80b851c9535ff";
 const MAIN_DECLARATION_COUNT = 190;
 /** origin/main's selectAriTools(inferAriToolsets(m), 12, m) names. */
 const MAIN_SELECTION: Record<string, string[]> = {

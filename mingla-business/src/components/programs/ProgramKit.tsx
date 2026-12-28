@@ -6,6 +6,7 @@ import React from "react";
 import {
   ActivityIndicator,
   Keyboard,
+  PixelRatio,
   Platform,
   Pressable,
   RefreshControl,
@@ -26,6 +27,7 @@ import { useStickyFooterOffset } from "../../hooks/useStickyFooterOffset";
 import { scrollPaddingClearOfFloatingAction } from "../../utils/floatingActionClearance";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon, type IconName } from "../ui/Icon";
+import { wholeEnding } from "../ui/Words";
 import { color as colorTokens, radius, space, type } from "../../constants/designSystem";
 import { ProgramBackBar } from "./ProgramBackBar";
 import {
@@ -167,7 +169,7 @@ function KeyboardDone(): React.ReactElement {
       hitSlop={8}
       style={styles.done}
     >
-      <Text style={styles.doneText}>Done</Text>
+      <Text style={styles.doneText} maxFontSizeMultiplier={1.6}>Done</Text>
     </Pressable>
   );
 }
@@ -386,6 +388,7 @@ export function ListRow({
   accessibilityLabel,
   leading,
   compact = false,
+  wrap = false,
   action,
   tag,
   testID,
@@ -400,6 +403,8 @@ export function ListRow({
   leading?: React.ReactNode;
   /** One line for the title and one for the subtitle (list rows, not details). */
   compact?: boolean;
+  /** #5022 — a compact row whose subtitle wraps instead of being cut short. */
+  wrap?: boolean;
   /**
    * #3872 — a second control on the row (Send). Rendered as a SIBLING of the
    * row's pressable area, never inside it: a button inside a button is
@@ -447,7 +452,7 @@ export function ListRow({
           {tag ? <StatusTag label={tag.label} tone={tag.tone} /> : null}
         </View>
         {subtitle ? (
-          <Text style={styles.rowSubtitle} numberOfLines={compact ? 1 : 3}>
+          <Text style={styles.rowSubtitle} numberOfLines={wrap ? undefined : compact ? 1 : 3}>
             {subtitle}
           </Text>
         ) : null}
@@ -541,11 +546,14 @@ export function ProgramButton({
   onPress,
   accessibilityLabel,
   disabled = false,
+  wrapLabel = false,
   testID,
 }: {
   label: string;
   icon?: IconName;
   onPress: () => void;
+  /** #5022: words that do not fit go to a second line; the pill grows. */
+  wrapLabel?: boolean;
   accessibilityLabel?: string;
   disabled?: boolean;
   testID?: string;
@@ -573,6 +581,7 @@ export function ProgramButton({
           <View
             style={[
               styles.button,
+              wrapLabel ? styles.buttonWrap : null,
               state.hovered && !disabled && Platform.OS === "web"
                 ? styles.buttonHover
                 : null,
@@ -582,7 +591,10 @@ export function ProgramButton({
             ]}
           >
             {icon ? <Icon name={icon} size={16} color={color} /> : null}
-            <Text style={[styles.buttonText, { color }]} numberOfLines={1}>
+            <Text
+              style={[styles.buttonText, wrapLabel ? styles.buttonTextWrap : null, { color }]}
+              numberOfLines={wrapLabel ? undefined : 1}
+            >
               {label}
             </Text>
           </View>
@@ -661,14 +673,21 @@ export type StatusTagTone = keyof typeof TONE;
 export function StatusTag({
   label,
   tone,
+  wrap = false,
 }: {
   label: string;
   tone: StatusTagTone;
+  /** #5022: words that do not fit go to a second line. */
+  wrap?: boolean;
 }): React.ReactElement {
   const colors = TONE[tone];
   return (
     <View style={[styles.tag, { backgroundColor: colors.bg }]}>
-      <Text style={[styles.tagText, { color: colors.fg }]} numberOfLines={1}>
+      <Text
+        style={[styles.tagText, { color: colors.fg }]}
+        numberOfLines={wrap ? undefined : 1}
+        maxFontSizeMultiplier={wrap ? 2 : undefined}
+      >
         {label}
       </Text>
     </View>
@@ -803,17 +822,21 @@ export function SummaryLine({
   label,
   value,
   strong,
+  wrapValue = false,
 }: {
   label: string;
   value: string;
   strong?: boolean;
+  /** #5022: a value too wide for its side goes to a second line, and the label keeps its last words together. */
+  wrapValue?: boolean;
 }): React.ReactElement {
+  const tall = wrapValue && PixelRatio.getFontScale() > 1.3;
   return (
-    <View style={styles.summaryLine}>
+    <View style={[styles.summaryLine, tall && styles.summaryLineTall]}>
       <Text style={[styles.summaryLabel, strong && styles.summaryStrong]}>
-        {label}
+        {wrapValue ? wholeEnding(label, 13, 12) : label}
       </Text>
-      <Text style={[styles.summaryValue, strong && styles.summaryStrong]}>
+      <Text style={[styles.summaryValue, wrapValue && !tall && styles.summaryValueWrap, strong && styles.summaryStrong]}>
         {value}
       </Text>
     </View>
@@ -978,6 +1001,8 @@ const styles = StyleSheet.create({
     borderColor: colorTokens.lineStrong,
     backgroundColor: colorTokens.fill.tile,
   },
+  buttonWrap: { height: "auto", minHeight: 36, paddingVertical: 7 },
+  buttonTextWrap: { flexShrink: 1, textAlign: "center" },
   buttonHitWeb: {
     minHeight: PROGRAM_TAP_TARGET,
     marginVertical: -(PROGRAM_TAP_TARGET - 36) / 2,
@@ -1109,8 +1134,11 @@ const styles = StyleSheet.create({
     gap: space[4],
     paddingVertical: 4,
   },
+  /** Large text: the value sits under its label, so neither breaks inside a word. */
+  summaryLineTall: { flexDirection: "column", gap: 0 },
   summaryLabel: { color: colorTokens.text2, fontSize: 15, flexShrink: 1 },
   summaryValue: { color: colorTokens.text1, fontSize: 15, fontWeight: "600" },
+  summaryValueWrap: { maxWidth: "60%", textAlign: "right" },
   summaryStrong: { color: colorTokens.text1, fontWeight: "800", fontSize: 17 },
 });
 

@@ -122,6 +122,8 @@ const SERVED_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   // #4541 R2.1 — the Explorer form screen (`app/form/[formId].tsx`).
   "form",
   "local",
+  // #5022 — loyalty cards: /loyalty and /loyalty/<cardId>.
+  "loyalty",
   // #4490 Explorer W1: venue web links the app now serves (/o/<id>).
   "o",
   "p",

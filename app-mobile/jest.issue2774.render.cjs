@@ -42,6 +42,12 @@ module.exports = {
     "**/__tests__/issue_4931_plan_page_from_the_shell.implementor.render.test.tsx",
     // issue #4931 with #4943 B11 — a request in the bell re-reads the request lists.
     "**/__tests__/issue_4931_request_refresh_joined.implementor.render.test.tsx",
+    // #5022 — a guest's purchase money lines, in their own language.
+    "**/__tests__/issue_5022_*.render.test.tsx",
+    // issue #5022 — loyalty cards: the words and clock, and the screens through
+    // the real service and hooks (off means invisible; use, held, refused).
+    "**/__tests__/issue_5022_*.test.ts",
+    "**/__tests__/issue_5022_*.test.tsx",
     // issue #4943 B11 — the post-visit prompt waits instead of polling, and
     // friend/pair requests refresh from their notification.
     "**/__tests__/issue_4943_b11_visit_timer.implementor.render.test.tsx",

@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { formatStayMoney } from "@mingla/brand-rendering/stayGuest";
 import { Check, Square } from "lucide-react-native";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius,
@@ -29,6 +30,7 @@ import type {
 import { stayReservationService } from "../../services/stayReservationService";
 import { copyAddressText } from "../../utils/copyAddressText";
 import { ScrollView } from "../../wrappers/SmartScrollView";
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -135,14 +137,14 @@ function LineCard({
           )
         ) : null}
       </View>
-      <View style={styles.rowBetween}>
+      <WordRow style={styles.rowBetween}>
         <Text style={styles.meta}>
           {line.kind === "room" ? "Room" : "Place"}
         </Text>
         <Text style={styles.money}>
           {formatStayMoney(line.totalMinor, currencyCode)}
         </Text>
-      </View>
+      </WordRow>
       {line.allocations.map((allocation) => (
         <Text key={allocation.ordinal} style={styles.meta}>
           Room {allocation.ordinal + 1}: {allocation.adults} adult
@@ -151,12 +153,12 @@ function LineCard({
         </Text>
       ))}
       {line.fees.map((fee) => (
-        <View key={`${fee.name}-${fee.amountMinor}`} style={styles.rowBetween}>
+        <WordRow key={`${fee.name}-${fee.amountMinor}`} style={styles.rowBetween}>
           <Text style={styles.meta}>{fee.name}</Text>
           <Text style={styles.meta}>
             {formatStayMoney(fee.amountMinor, currencyCode)}
           </Text>
-        </View>
+        </WordRow>
       ))}
       <Text style={styles.meta}>
         Line state: {line.state.replaceAll("_", " ")}
@@ -723,7 +725,12 @@ export function StayReservationManagementDetail({
 
             <GlassCard variant="elevated" contentStyle={styles.card}>
               <Text style={styles.sectionTitle}>Money</Text>
-              <View style={styles.rowBetween}>
+              <LazyHostOrderMoney
+                kind="stay"
+                id={group.groupId}
+                version={`${group.state}:${group.payment?.state ?? ""}:${group.refunds.map((refund) => refund.state).join(",")}`}
+              >
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Room & Place subtotal</Text>
                 <Text style={styles.value}>
                   {formatStayMoney(
@@ -731,26 +738,27 @@ export function StayReservationManagementDetail({
                     group.currencyCode,
                   )}
                 </Text>
-              </View>
-              <View style={styles.rowBetween}>
+              </WordRow>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Named fees</Text>
                 <Text style={styles.value}>
                   {formatStayMoney(group.feeTotalMinor, group.currencyCode)}
                 </Text>
-              </View>
-              <View style={styles.rowBetween}>
+              </WordRow>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.meta}>Taxes</Text>
                 <Text style={styles.value}>
                   {formatStayMoney(group.taxTotalMinor, group.currencyCode)}
                 </Text>
-              </View>
+              </WordRow>
               <View style={styles.divider} />
-              <View style={styles.rowBetween}>
+              <WordRow style={styles.rowBetween}>
                 <Text style={styles.lineTitle}>Total</Text>
                 <Text style={styles.total}>
                   {formatStayMoney(group.totalMinor, group.currencyCode)}
                 </Text>
-              </View>
+              </WordRow>
+              </LazyHostOrderMoney>
               <Text style={styles.helper}>
                 {group.paymentCollection === "property"
                   ? "Payment handled by property · no Mingla charge"

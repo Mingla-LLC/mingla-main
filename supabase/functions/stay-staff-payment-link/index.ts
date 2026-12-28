@@ -4,6 +4,7 @@ import {
   createStayPaymentSession,
   type PreparedStayPayment,
 } from "../_shared/stayPaymentProvider.ts";
+import { orderMoneyLinesByToken } from "../_shared/orderMoneyLines.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -103,7 +104,21 @@ export async function handleStayStaffPaymentLink(
       const code = safeCode(error);
       return json(code.endsWith("not_found") ? 404 : 409, { code });
     }
-    return json(200, { kind: "success", data });
+    // #5022: the same money lines the signed-in guest sees. Additive: without
+    // them the answer is as it was.
+    const groupId = (data as { groupId?: unknown } | null)?.groupId;
+    const money = typeof groupId === "string"
+      ? await orderMoneyLinesByToken(
+        service,
+        "stay",
+        groupId,
+        hash.replace(/^\\x/, ""),
+      )
+      : {};
+    return json(200, {
+      kind: "success",
+      data: typeof groupId === "string" ? { ...(data as object), ...money } : data,
+    });
   }
 
   const idempotencyKey = typeof body.idempotencyKey === "string"

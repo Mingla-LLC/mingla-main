@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Harga penuh",
+    "discount": "Diskon",
+    "service": "Biaya layanan",
+    "fees_tax": "Biaya dan pajak",
+    "tip": "Tip",
+    "total": "Total",
+    "order_total": "Total pesanan",
+    "you_paid": "Kamu membayar",
+    "paid_so_far": "Dibayar sejauh ini",
+    "still_to_pay": "Masih harus dibayar",
+    "refunded": "Dikembalikan",
+    "taken_off": "Dihapus setelah pembayaran",
+    "add_on": "Tambahan: {{name}}",
+    "free": "Gratis",
+    "full_price_was": "Harga penuh {{amount}}",
+    "next_payment": "Pembayaran berikutnya {{date}}"
   }
 }

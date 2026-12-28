@@ -39,8 +39,10 @@ import { themeBoldFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { OfferingGlassBar } from "@mingla/offering-rendering/OfferingGlassBar";
 import { formatStayMoney } from "@mingla/brand-rendering/stayGuest";
 import type { StayPaymentSession } from "@mingla/brand-rendering/stayGuest";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { StayStripePayment } from "../../../src/components/stay/StayStripePayment";
+import { VisitMoney } from "../../../src/components/venue/offers/VisitMoney";
 import { SecurePaymentHandoff } from "../../../src/components/offering/LazyPublicParts";
 import {
   stayStaffPaymentLinkService,
@@ -62,6 +64,18 @@ function errorCopy(value: unknown): string {
     return "This reservation can no longer be paid from this link.";
   return "This payment link could not load. Try again or contact the property.";
 }
+
+/** The dates and guests, which the money lines don't carry. */
+const stayWhenNote = (details: StayStaffPaymentLinkDetails): string | null => {
+  const many = details.lines.length > 1;
+  const notes = details.lines.map((line) => {
+    const when = line.kind === "room"
+      ? `${line.roomCheckIn ?? ""} → ${line.roomCheckOut ?? ""}`
+      : `${line.placeGuests ?? 0} guests`;
+    return many ? `${line.name}: ${when}` : when;
+  });
+  return notes.length === 0 ? null : notes.join("\n");
+};
 
 const BAR_CLEARANCE = 68 + 24;
 
@@ -234,29 +248,36 @@ export default function StayStaffPaymentLinkRoute(): React.ReactElement {
           style={[styles.card, { backgroundColor: palette.card, borderColor: hair }]}
           testID="stay-pay-link-summary"
         >
-          {details.lines.map((line, index) => (
-            <View key={`${line.name}-${index}`} style={styles.line}>
-              <View style={styles.flexOne}>
-                <Text style={[styles.lineTitle, { color: palette.primaryText }]}>
-                  {line.name}
+          <VisitMoney
+            money={details.moneyLines}
+            bookingTotalMinor={Number(details.totalMinor)}
+            palette={palette}
+            note={stayWhenNote(details)}
+          >
+            {details.lines.map((line, index) => (
+              <WordRow key={`${line.name}-${index}`} style={styles.line}>
+                <View style={styles.flexOne}>
+                  <RowText style={[styles.lineTitle, { color: palette.primaryText }]}>
+                    {line.name}
+                  </RowText>
+                  <RowText style={[styles.helper, { color: palette.secondaryText }]}>
+                    {line.kind === "room"
+                      ? `${line.roomCheckIn ?? ""} → ${line.roomCheckOut ?? ""}`
+                      : `${line.placeGuests ?? 0} guests`}
+                  </RowText>
+                </View>
+                <Text style={[styles.amount, { color: palette.primaryText }]}>
+                  {formatStayMoney(line.totalMinor, details.currencyCode)}
                 </Text>
-                <Text style={[styles.helper, { color: palette.secondaryText }]}>
-                  {line.kind === "room"
-                    ? `${line.roomCheckIn ?? ""} → ${line.roomCheckOut ?? ""}`
-                    : `${line.placeGuests ?? 0} guests`}
-                </Text>
-              </View>
-              <Text style={[styles.amount, { color: palette.primaryText }]}>
-                {formatStayMoney(line.totalMinor, details.currencyCode)}
+              </WordRow>
+            ))}
+            <WordRow style={[styles.totalRow, { borderTopColor: hair }]}>
+              <Text style={[styles.totalLabel, { color: palette.primaryText }]}>
+                {paid ? "Paid" : "Total"}
               </Text>
-            </View>
-          ))}
-          <View style={[styles.totalRow, { borderTopColor: hair }]}>
-            <Text style={[styles.totalLabel, { color: palette.primaryText }]}>
-              {paid ? "Paid" : "Total"}
-            </Text>
-            <Text style={[styles.total, { color: palette.primaryText }]}>{totalLabel}</Text>
-          </View>
+              <Text style={[styles.total, { color: palette.primaryText }]}>{totalLabel}</Text>
+            </WordRow>
+          </VisitMoney>
           {paid ? null : (
             <View style={styles.expiryRow}>
               <Icon name="clock" size={14} color={palette.tertiaryText} />

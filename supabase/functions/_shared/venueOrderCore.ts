@@ -623,73 +623,63 @@ export async function findReplayableVenueOrder(
   };
 }
 
-/** Write the order + its lines + their modifier snapshots. */
+/** Why an order was not added, or that it was. */
+export type VenueOrderInsertAnswer =
+  | { kind: "ok" }
+  | { kind: "sold_out"; item: string; left: number }
+  /** The sitting's bill is out (`settling`), or it is over. */
+  | { kind: "not_addable"; tabState: string | null };
+
+/**
+ * Write the order, its lines and their choices in ONE database step
+ * (public.issue_5022_add_round). Issue #5022: the sitting is locked while it
+ * is checked, so a round is either on the tab's bill or refused, and a staff
+ * or free order takes its stock in the same transaction. Throws when nothing
+ * was written for any other reason.
+ */
 export async function insertVenueOrderRow(
   supabase: ServiceClient,
   row: Record<string, unknown>,
   lines: PricedLine[],
-  id?: string,
-): Promise<string> {
-  const { data, error } = await supabase
-    .from("venue_orders")
-    .insert(id === undefined ? row : { ...row, id })
-    .select("id")
-    .single();
-  if (error || !data) {
-    throw new Error(`venue_order_insert_failed: ${error?.message ?? "no row"}`);
-  }
-  const orderId = String((data as Record<string, unknown>).id);
-
-  if (lines.length > 0) {
-    const { data: itemRows, error: itemsError } = await supabase
-      .from("venue_order_items")
-      .insert(lines.map((line) => ({
-        venue_order_id: orderId,
-        menu_item_id: line.menuItemId,
-        line_no: line.lineNo,
-        item_name_at_order: line.itemNameAtOrder,
-        unit_price_cents: line.unitPriceCents,
-        currency: line.currency,
-        quantity: line.quantity,
-        modifiers_total_cents: line.modifiersTotalCents,
-        line_total_cents: line.lineTotalCents,
-        discount_cents: "discountCents" in line
-          ? Number(
-            (line as PricedLine & { discountCents: number }).discountCents,
-          )
-          : 0,
-        notes: line.notes,
-        // OQ-3: tax_code is a SEAM. Deliberately left NULL — no F&B Stripe Tax
-        // code is chosen by this phase, and none may be copied from memory.
-      })))
-      .select("id, line_no");
-    if (itemsError) {
-      throw new Error(`venue_order_items_insert_failed: ${itemsError.message}`);
-    }
-    const lineNoToId = new Map<number, string>();
-    for (const row of (itemRows ?? []) as Array<Record<string, unknown>>) {
-      lineNoToId.set(Number(row.line_no), String(row.id));
-    }
-    const modifierRows = lines.flatMap((line) =>
-      line.modifiers.map((modifier) => ({
-        venue_order_item_id: lineNoToId.get(line.lineNo),
+  id: string,
+): Promise<VenueOrderInsertAnswer> {
+  const { data, error } = await supabase.rpc("issue_5022_add_round", {
+    p_order: { ...row, id },
+    p_lines: lines.map((line) => ({
+      menu_item_id: line.menuItemId,
+      line_no: line.lineNo,
+      item_name_at_order: line.itemNameAtOrder,
+      unit_price_cents: line.unitPriceCents,
+      currency: line.currency,
+      quantity: line.quantity,
+      modifiers_total_cents: line.modifiersTotalCents,
+      line_total_cents: line.lineTotalCents,
+      discount_cents: "discountCents" in line
+        ? Number((line as PricedLine & { discountCents: number }).discountCents)
+        : 0,
+      notes: line.notes,
+      // OQ-3: tax_code is a SEAM. Deliberately not sent: no F&B Stripe Tax
+      // code is chosen by this phase, and none may be copied from memory.
+      modifiers: line.modifiers.map((modifier) => ({
         menu_modifier_id: modifier.menuModifierId,
         group_name_at_order: modifier.groupNameAtOrder,
         modifier_name_at_order: modifier.modifierNameAtOrder,
         price_delta_cents: modifier.priceDeltaCents,
         currency: modifier.currency,
-      }))
-    ).filter((row) => row.venue_order_item_id !== undefined);
-    if (modifierRows.length > 0) {
-      const { error: modifiersError } = await supabase
-        .from("venue_order_item_modifiers")
-        .insert(modifierRows);
-      if (modifiersError) {
-        throw new Error(
-          `venue_order_item_modifiers_insert_failed: ${modifiersError.message}`,
-        );
-      }
+      })),
+    })),
+  });
+  if (error) throw new Error(`venue_order_insert_failed: ${error.message}`);
+  const answer = (data ?? {}) as Record<string, unknown>;
+  if (answer.ok !== true) {
+    if (answer.reason === "session_not_addable") {
+      return {
+        kind: "not_addable",
+        tabState: typeof answer.tabState === "string" ? answer.tabState : null,
+      };
     }
+    if (answer.reason === "item_sold_out") return soldOutAnswer(answer);
+    throw new Error("venue_order_insert_failed: unexpected answer");
   }
 
   await supabase
@@ -697,7 +687,49 @@ export async function insertVenueOrderRow(
     .update({ last_order_at: new Date().toISOString() })
     .eq("id", row.session_id as string);
 
-  return orderId;
+  return { kind: "ok" };
+}
+
+function soldOutAnswer(
+  row: Record<string, unknown>,
+): { kind: "sold_out"; item: string; left: number } {
+  return {
+    kind: "sold_out",
+    item: typeof row.itemName === "string" && row.itemName.trim()
+      ? row.itemName
+      : "That item",
+    left: typeof row.left === "number" ? row.left : 0,
+  };
+}
+
+export type VenueOrderStockAnswer =
+  | { kind: "ok"; replayed: boolean }
+  | { kind: "sold_out"; item: string; left: number }
+  /** The order's lines are still being written by another request. */
+  | { kind: "not_ready" };
+
+/**
+ * Issue #5022: finishes the stock step of a free guest order or a staff pad
+ * order on a repeat of its request (public.issue_5022_order_take_stock; a new
+ * order takes its stock as it is written, insertVenueOrderRow). A free order is written as pending
+ * and becomes paid in the same step. When too little is left the database has
+ * already cancelled the order, returned its discount uses and given up its
+ * request key, so the next attempt is a new order. Throws when the answer is
+ * unknown.
+ */
+export async function takeVenueOrderStock(
+  supabase: ServiceClient,
+  orderId: string,
+): Promise<VenueOrderStockAnswer> {
+  const { data, error } = await supabase.rpc("issue_5022_order_take_stock", {
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(`venue_order_stock_failed: ${error.message}`);
+  const row = (data ?? {}) as Record<string, unknown>;
+  if (row.ok === true) return { kind: "ok", replayed: row.replayed === true };
+  if (row.reason === "item_sold_out") return soldOutAnswer(row);
+  if (row.reason === "order_not_ready") return { kind: "not_ready" };
+  throw new Error("venue_order_stock_failed: unexpected answer");
 }
 
 export async function markVenueOrderFailed(

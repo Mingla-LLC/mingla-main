@@ -105,6 +105,9 @@ export const purchaseKeys = {
   // "Message {Brand}" fallbacks. Under the purchases prefix: logout drops them.
   experienceStops: (userId: string, orderId: string) =>
     [...purchaseKeys.all, "experienceStops", userId, orderId] as const,
+  // Issue #5022 — an order's money lines from the server.
+  money: (userId: string, kind: string, id: string, version: string) =>
+    [...purchaseKeys.all, "money", userId, kind, id, version] as const,
   brandChannels: (userId: string, brandId: string) =>
     [...purchaseKeys.all, "brandChannels", userId, brandId] as const,
 };
@@ -272,4 +275,20 @@ export const contentShareRecipientKeys = {
 export const userPreferencesKeys = {
   all: ['userPreferences'] as const,
   detail: (userId: string) => [...userPreferencesKeys.all, userId] as const,
+};
+
+// #5022 — loyalty cards. The user id comes first, so sign-out and an account
+// switch remove every card (shouldRemoveForAuthChange). `loyaltyOffer` is its
+// own root because it is never written to the device (NEVER_PERSIST_ROOT_KEYS).
+export const loyaltyKeys = {
+  all: ['loyalty'] as const,
+  cards: (userId: string) => [...loyaltyKeys.all, userId, 'cards'] as const,
+  card: (userId: string, cardId: string) =>
+    [...loyaltyKeys.all, userId, 'card', cardId] as const,
+};
+
+export const loyaltyOfferKeys = {
+  all: ['loyaltyOffer'] as const,
+  offer: (userId: string | null, brandId: string, eventId: string | null) =>
+    [...loyaltyOfferKeys.all, userId ?? 'signed-out', brandId, eventId ?? 'brand'] as const,
 };

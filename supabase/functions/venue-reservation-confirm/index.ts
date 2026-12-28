@@ -47,6 +47,7 @@ import {
   sha256Hex,
   ticketCorsHeaders,
 } from "../_shared/ticketCheckout.ts";
+import { orderMoneyLinesByToken } from "../_shared/orderMoneyLines.ts";
 import { mintClaimLink } from "../_shared/claimLink.ts";
 import { autoFollowReservationBestEffort } from "../_shared/autoFollowBrand.ts";
 
@@ -170,6 +171,12 @@ serve(wrapEdgeHandler("venue-reservation-confirm", async (req) => {
         ? buyerStatusToken
         : undefined,
       receiptUrl: `/o/${session.reservation_id}`,
+      ...await orderMoneyLinesByToken(
+        supabase,
+        "reservation_deposit",
+        sessionId,
+        presentedHash,
+      ),
       ...await reservationClaim(
         supabase,
         session.reservation_id,
@@ -265,6 +272,12 @@ serve(wrapEdgeHandler("venue-reservation-confirm", async (req) => {
               ? buyerStatusToken
               : undefined,
             receiptUrl: `/o/${reservationId}`,
+            ...await orderMoneyLinesByToken(
+              supabase,
+              "reservation_deposit",
+              sessionId,
+              presentedHash,
+            ),
             ...await reservationClaim(
               supabase,
               reservationId,
@@ -465,6 +478,12 @@ serve(wrapEdgeHandler("venue-reservation-confirm", async (req) => {
       ? buyerStatusToken
       : undefined,
     receiptUrl: `/o/${reservationId}`,
+    ...await orderMoneyLinesByToken(
+      supabase,
+      "reservation_deposit",
+      sessionId,
+      presentedHash,
+    ),
     ...await reservationClaim(
       supabase,
       reservationId,

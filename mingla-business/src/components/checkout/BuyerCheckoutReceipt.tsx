@@ -5,6 +5,9 @@ import { space } from "../../constants/designSystem";
 import { checkoutStyles, color } from "./checkoutTheme";
 import { BUYER_CLAIM_COPY } from "../../constants/buyerClaimCopy";
 import { formatCurrency } from "../../utils/currency";
+import { readOrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { LazyBuyerOrderMoney } from "../money/LazyOrderMoney";
 import type { BuyerConfirmationReceipt } from "./CartContext";
 import { GlassCard } from "../ui/GlassCard";
 
@@ -33,6 +36,47 @@ export function BuyerCheckoutReceipt({
     .filter((value): value is string => value !== null && value.length > 0)
     .join(" · ");
 
+  const moneyLines = readOrderMoneyLines(receipt.moneyLines);
+  const total = (label: string, value: string, key = label): React.ReactElement => (
+    <WordRow key={key} style={styles.totalRow}>
+      <Text style={styles.totalLabel}>{label}</Text>
+      <Text style={styles.totalValue}>{value}</Text>
+    </WordRow>
+  );
+  // What an older server answers with: shown when it sends no money lines.
+  const earlier = (
+    <>
+      {receipt.lines.map((line, index) => {
+        // #4830 — "Free × 1 · £0.00" on its own line, in the order's
+        // currency (never the word "Free" in the price column).
+        const free = line.free === true;
+        return (
+          <WordRow
+            key={`${free}:${line.name}:${index}`}
+            style={styles.line}
+            testID={free ? "issue-4830-receipt-free-line" : undefined}
+            before={<Text style={styles.qty}>{line.qty}×</Text>}
+          >
+            <Text style={styles.name} numberOfLines={1}>
+              {free ? `Free · ${line.name}, with your paid tickets` : line.name}
+            </Text>
+            <Text style={styles.amount}>
+              {free ? formatCurrency(0, receipt.currency) : money(line.amountCents, receipt.currency)}
+            </Text>
+          </WordRow>
+        );
+      })}
+      {receipt.discountLines.map((line, index) =>
+        total(line.label, `−${formatCurrency(line.amountCents / 100, receipt.currency)}`, `${line.label}:${index}`))}
+
+      <View style={styles.divider} />
+      {receipt.feesAndTaxCents > 0
+        ? total(BUYER_CLAIM_COPY.receipt.feesTax, formatCurrency(receipt.feesAndTaxCents / 100, receipt.currency))
+        : null}
+      {total(BUYER_CLAIM_COPY.receipt.paid, money(receipt.paidCents, receipt.currency))}
+    </>
+  );
+
   return (
     <GlassCard
       variant="base"
@@ -57,61 +101,18 @@ export function BuyerCheckoutReceipt({
       </View>
 
       <View style={styles.divider} />
-      {receipt.lines.map((line, index) =>
-        line.free === true ? (
-          // #4830 — "Free × 1 · £0.00" on its own line, in the order's
-          // currency (never the word "Free" in the price column).
-          <View
-            key={`free:${line.name}:${index}`}
-            style={styles.line}
-            testID="issue-4830-receipt-free-line"
-          >
-            <Text style={styles.qty}>{line.qty}×</Text>
-            <Text style={styles.name} numberOfLines={1}>
-              Free · {line.name}, with your paid tickets
-            </Text>
-            <Text style={styles.amount}>
-              {formatCurrency(0, receipt.currency)}
-            </Text>
-          </View>
-        ) : (
-          <View key={`${line.name}:${index}`} style={styles.line}>
-            <Text style={styles.qty}>{line.qty}×</Text>
-            <Text style={styles.name} numberOfLines={1}>
-              {line.name}
-            </Text>
-            <Text style={styles.amount}>
-              {money(line.amountCents, receipt.currency)}
-            </Text>
-          </View>
-        ),
+      {moneyLines === null ? (
+        earlier
+      ) : (
+        // Issue #5022 — the server's own lines, laid out as on every screen.
+        <LazyBuyerOrderMoney
+          money={moneyLines}
+          colors={{ text: color.text1, muted: color.text2, line: color.lineStrong }}
+          testID="buyer-receipt-money"
+        >
+          {earlier}
+        </LazyBuyerOrderMoney>
       )}
-      {receipt.discountLines.map((line, index) => (
-        <View key={`${line.label}:${index}`} style={styles.totalRow}>
-          <Text style={styles.totalLabel}>{line.label}</Text>
-          <Text style={styles.totalValue}>
-            −{formatCurrency(line.amountCents / 100, receipt.currency)}
-          </Text>
-        </View>
-      ))}
-
-      <View style={styles.divider} />
-      {receipt.feesAndTaxCents > 0 ? (
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>
-            {BUYER_CLAIM_COPY.receipt.feesTax}
-          </Text>
-          <Text style={styles.totalValue}>
-            {formatCurrency(receipt.feesAndTaxCents / 100, receipt.currency)}
-          </Text>
-        </View>
-      ) : null}
-      <View style={styles.totalRow}>
-        <Text style={styles.totalLabel}>{BUYER_CLAIM_COPY.receipt.paid}</Text>
-        <Text style={styles.totalValue}>
-          {money(receipt.paidCents, receipt.currency)}
-        </Text>
-      </View>
       <Text
         style={styles.orderRef}
         accessibilityLabel={`Order ${orderId}, full reference`}

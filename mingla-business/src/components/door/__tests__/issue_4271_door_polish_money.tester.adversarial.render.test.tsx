@@ -52,6 +52,10 @@ afterEach(() => {
   });
 });
 
+jest.mock("../../money/LazyOrderMoney", () => ({
+  // #5022: the server's money lines have their own tests; here the earlier display shows.
+  LazyHostOrderMoney: ({ children }: { children?: React.ReactNode }) => children ?? null,
+}));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 jest.mock("../tap/TapToPayIcon", () => ({ TapToPayIcon: () => null }));
 jest.mock("../../ui/Button", () => {

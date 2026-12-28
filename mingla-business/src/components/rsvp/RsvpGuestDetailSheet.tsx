@@ -17,7 +17,7 @@
  * See SPEC_ORCH-1334 §4E (designer contract).
  */
 
-import React from "react";
+import React, { useRef } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -190,6 +190,8 @@ export interface RsvpGuestDetailSheetProps {
   /** #4541 — lazy form answer panels owned by the console/forms chunk. */
   answersPanel?: React.ReactNode;
   renderPlusAnswers?: (guest: RsvpPlusGuest) => React.ReactNode;
+  /** #5022 — the loyalty card of someone this guest brought, once they're in. */
+  renderPlusLoyalty?: (guest: RsvpPlusGuest, scroller: React.RefObject<ScrollView | null>) => React.ReactNode;
 }
 
 export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
@@ -211,7 +213,9 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
   isRefundPending = false,
   answersPanel = null,
   renderPlusAnswers,
+  renderPlusLoyalty,
 }) => {
+  const scroller = useRef<ScrollView>(null);
   // The Sheet stays mounted through its close animation, during which `guest`
   // may already be null — render an empty body then (the Sheet animates out).
   const hasContact = guest !== null && (guest.email !== null || guest.phone !== null);
@@ -227,6 +231,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
         <View />
       ) : (
         <ScrollView
+          ref={scroller}
           style={styles.scroll}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
@@ -354,6 +359,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                       testID={`rsvp-plus-checkin-${pg.id}`}
                     />
                   ) : null}
+                  {renderPlusLoyalty?.(pg, scroller)}
                   </View>
                 );
               })}

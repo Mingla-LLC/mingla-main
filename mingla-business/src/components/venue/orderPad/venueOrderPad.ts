@@ -544,6 +544,34 @@ export const ORDER_PAD_SETTLEMENT_OPTIONS: readonly OrderPadSettlementOption[] =
   },
 ];
 
+/** A changed tab's old link was paid: the server refunds it in full (#5022). */
+export const PAID_EARLIER_BILL = "They paid an earlier bill, and that money goes back to them.";
+
+/** Why a tab's bill can't go to the phone again; null when it still can (#5022). */
+export function tabPhoneBillOffReason(tab: OrderPadTab): string | null {
+  switch (tab.phoneBillState) {
+    case "paid":
+      return `${PAID_EARLIER_BILL} A new one can't be sent.`;
+    case "failed":
+      return "Their last bill didn't go through, so it can't be sent again.";
+    case "unknown":
+      return "We couldn't check the bill already sent. Try again in a moment.";
+    default:
+      return null;
+  }
+}
+
+/** The settlement table for one tab: the phone is off once its bill is over. */
+export function tabSettlementOptions(tab: OrderPadTab): readonly OrderPadSettlementOption[] {
+  const reason = tabPhoneBillOffReason(tab);
+  return reason === null
+    ? ORDER_PAD_SETTLEMENT_OPTIONS
+    : ORDER_PAD_SETTLEMENT_OPTIONS.map((option) =>
+      option.method === "bill_to_phone"
+        ? { ...option, available: false, unavailableReason: reason }
+        : option);
+}
+
 /** The methods a caller may actually send. Guards the disabled one at the seam. */
 export function settlementMethodIsSendable(
   method: OrderPadSettlementMethod,
@@ -592,6 +620,16 @@ export function billContactReadiness(input: {
 // Tabs (D-2 AMENDED) — staff-opened only.
 // ---------------------------------------------------------------------------
 
+/** What a bill to the guest's phone charges for a tab (#5022). All server-priced. */
+export interface TabPhoneBill {
+  subtotalCents: number;
+  serviceChargeCents: number;
+  feesAndTaxCents: number;
+  tipCents: number;
+  totalCents: number;
+  currency: string;
+}
+
 export interface OrderPadTab {
   sessionId: string;
   venueId: string;
@@ -605,8 +643,60 @@ export interface OrderPadTab {
   outstandingServiceChargeCents: number;
   outstandingTipCents: number;
   outstandingTotalCents: number;
+  /** Null or missing when the server did not price one. */
+  phoneBill?: TabPhoneBill | null;
+  /**
+   * Why the bill already sent can't be sent again, from the server's own
+   * status of it: it failed, it was paid without closing the tab (a round had
+   * been cancelled), or its status couldn't be read (#5022). Missing while the
+   * server would send it.
+   */
+  phoneBillState?: "failed" | "paid" | "unknown";
   openedAt: string;
   lastOrderAt: string | null;
+}
+
+/** A bill missing any figure is no bill: never show a partial or guessed amount. */
+export function parseTabPhoneBill(raw: unknown): TabPhoneBill | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const cents = (key: string): number | null => {
+    const value = row[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+  const subtotalCents = cents("subtotalCents");
+  const serviceChargeCents = cents("serviceChargeCents");
+  const feesAndTaxCents = cents("feesAndTaxCents");
+  const tipCents = cents("tipCents");
+  const totalCents = cents("totalCents");
+  const currency = typeof row.currency === "string" ? row.currency.trim() : "";
+  if (
+    subtotalCents === null || serviceChargeCents === null ||
+    feesAndTaxCents === null || tipCents === null || totalCents === null ||
+    currency.length !== 3
+  ) return null;
+  return {
+    subtotalCents, serviceChargeCents, feesAndTaxCents, tipCents, totalCents, currency,
+  };
+}
+
+/**
+ * A sent bill whose card was declined keeps its sum when the tab changes after
+ * it: the guest's link still charges the earlier one (#5022).
+ */
+export function tabPhoneBillIsEarlier(tab: OrderPadTab): boolean {
+  const bill = tab.phoneBill ?? null;
+  return tab.tabState === "settling" && bill !== null &&
+    (bill.subtotalCents !== tab.outstandingSubtotalCents ||
+      bill.tipCents !== tab.outstandingTipCents);
+}
+
+/** The phone bill, when there is one to send. A tab owing nothing sends none. */
+export function tabPhoneBillToShow(tab: OrderPadTab): TabPhoneBill | null {
+  const bill = tab.phoneBill ?? null;
+  // The sum to take is the tab's own, so a bill that is over shows none beside it.
+  if (tabPhoneBillOffReason(tab) !== null) return null;
+  return bill !== null && bill.totalCents > 0 ? bill : null;
 }
 
 /**

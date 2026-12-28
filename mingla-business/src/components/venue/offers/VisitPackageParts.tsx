@@ -7,6 +7,8 @@
  *
  * Anonymous: the booking token from this device rides with every call.
  */
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { VisitMoney } from "./VisitMoney";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -40,6 +42,7 @@ import {
 } from "@mingla/brand-rendering/venueOffers/packageModel";
 
 import { hireChangeRange, hireDayTiles, sessionChipsFor } from "@mingla/brand-rendering/venueOffers/hireModel";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius, size, space, type } from "../../../constants/designSystem";
 import { VenueOfferGuestError, venueOfferGuestService } from "../../../services/venueOfferGuestService";
@@ -101,7 +104,14 @@ export function VisitBalanceCard({
 }
 
 /** Choices, extras and what is still owed, for the summary card. */
-export function VisitPackageFacts({ booking, pkg, palette, exponent }: Omit<Common, "theme">): React.ReactElement | null {
+export function VisitPackageFacts({
+  booking,
+  pkg,
+  palette,
+  exponent,
+  moneyLines = null,
+  vatLine = null,
+}: Omit<Common, "theme"> & { moneyLines?: OrderMoneyLines | null; vatLine?: string | null }): React.ReactElement | null {
   const money = (m: number): string => formatVenueMoney(m, booking.currencyCode, exponent);
   if (pkg.offerKind !== "group_package") return null;
   return (
@@ -117,22 +127,24 @@ export function VisitPackageFacts({ booking, pkg, palette, exponent }: Omit<Comm
           {`Extras: ${pkg.extras.map((e) => `${e.qty > 1 ? `${e.qty} × ` : ""}${e.name} ${money(e.amountMinor)}`).join(" · ")}`}
         </Text>
       ) : null}
-      <View style={styles.moneyRow}>
+      <VisitMoney money={moneyLines} bookingTotalMinor={pkg.totalDueMinor} palette={palette} note={vatLine}>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.primaryText }]}>{`${pkg.guests} × ${booking.offer.name}`}</Text>
         <Text style={[styles.small, { color: palette.primaryText }]}>{money(pkg.packageMinor)}</Text>
-      </View>
-      <View style={styles.moneyRow}>
+      </WordRow>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.primaryText }]}>{booking.vatMode === "none" ? "Total" : "Total with VAT"}</Text>
         <Text style={[styles.small, { color: palette.primaryText }]}>{money(pkg.totalDueMinor)}</Text>
-      </View>
-      <View style={styles.moneyRow}>
+      </WordRow>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.secondaryText }]}>Paid</Text>
         <Text style={[styles.small, { color: palette.secondaryText }]}>{money(pkg.paidOnlineMinor + pkg.paidAtVenueMinor)}</Text>
-      </View>
-      <View style={styles.moneyRow}>
+      </WordRow>
+      <WordRow style={styles.moneyRow}>
         <Text style={[styles.row, styles.grow, { color: palette.primaryText }]}>Still to pay</Text>
         <Text style={[styles.row, { color: palette.primaryText }]} testID="issue-4490-visit-still-to-pay">{money(pkg.balanceDueMinor)}</Text>
-      </View>
+      </WordRow>
+      </VisitMoney>
     </View>
   );
 }

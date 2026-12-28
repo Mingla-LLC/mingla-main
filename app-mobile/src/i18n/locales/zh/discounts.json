@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "原价",
+    "discount": "折扣",
+    "service": "服务费",
+    "fees_tax": "费用和税",
+    "tip": "小费",
+    "total": "合计",
+    "order_total": "订单合计",
+    "you_paid": "你支付了",
+    "paid_so_far": "目前已付",
+    "still_to_pay": "待付",
+    "refunded": "已退款",
+    "taken_off": "付款后移除",
+    "add_on": "附加项：{{name}}",
+    "free": "免费",
+    "full_price_was": "原价 {{amount}}",
+    "next_payment": "下次付款 {{date}}"
   }
 }
