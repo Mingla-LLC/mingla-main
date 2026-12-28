@@ -16,7 +16,6 @@
 -- inbox_still_open_v1 (asked_again_at) and push_sweep_v1 (rsvp_asks_late_v1), then drop the four
 -- triggers named rsvp_asks_* and notifications_rsvp_ask_arrives, the seven new functions, the table
 -- private.rsvp_asks_late, the column event_rsvps.asked_again_at and the index.
--- MINGLA-INVARIANT: I-4931-SETTLE-NEVER-HOLDS-AN-ANSWER | issue #4931 | Settling RSVP alerts runs once per event in a change and waits 2 seconds at most in all. Events left over are in private.rsvp_asks_late, which push_sweep_v1 empties.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

@@ -1,5 +1,6 @@
 -- MINGLA-INVARIANT: I-4931-SUPPORT-ENDS-WITH-TEAM | issue #4931 | Support access ends with a place on the team (admin_team_set_member). Coming back does not bring it back; a change of role keeps it.
 -- MINGLA-INVARIANT: I-4931-ANSWERED-ASK-SETTLES | issue #4931 | When nobody an RSVP alert asked about waits any more, the alert is settled for the whole team by an update of its row, which reaches open lists live. When one waits again it is put back.
+-- MINGLA-INVARIANT: I-4931-SETTLE-NEVER-HOLDS-AN-ANSWER | issue #4931 | Settling RSVP alerts runs once per event in a change and waits 2 seconds at most in all. Events left over are in private.rsvp_asks_late, which push_sweep_v1 empties.
 -- issue #4931: two faults in the inbox (20290405004931_issue_4931_inbox_two_faults.sql).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- FAILS-ON-REVERT: T-2 with the older admin_team_set_member; A-1 to A-7 without the two triggers;
