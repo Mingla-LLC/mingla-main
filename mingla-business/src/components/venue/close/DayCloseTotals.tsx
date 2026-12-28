@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   tile: { flexBasis: "100%", flexGrow: 1 },
   tileWide: { flexBasis: "30%" },
   line: {
-    flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space[3], rowGap: 2,
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", justifyContent: "space-between", columnGap: space[3], rowGap: 2,
     minHeight: 56, paddingHorizontal: space[4], paddingVertical: space[2],
   },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },

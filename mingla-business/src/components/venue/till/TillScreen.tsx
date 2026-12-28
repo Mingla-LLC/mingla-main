@@ -76,6 +76,7 @@ import { SheetScrollLayout } from "../../ui/SheetScrollLayout";
 import { Skeleton } from "../../ui/Skeleton";
 import { Switch } from "../../ui/Switch";
 import { Toast } from "../../ui/Toast";
+import { keepLastWords } from "../../ui/Words";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useUnsavedChangesGuard } from "../../../hooks/useUnsavedChangesGuard";
 import { PaymentSheet } from "./PaymentSheet";
@@ -1210,7 +1211,7 @@ export function TillScreen({
         setToast(failed ? { kind: "error", message: REFUND_COPY.failed } : { kind: "success", message: REFUND_COPY.sentToast });
       } else {
         await actions.refundGiveBack.mutateAsync({ paymentId, method: how, clientRequestId: current.id });
-        setToast({ kind: "success", message: REFUND_COPY.gaveBackToast });
+        setToast({ kind: "success", message: keepLastWords(REFUND_COPY.gaveBackToast) });
       }
       sortAttempt.current = null;
       setGiveBackFor(null);
@@ -1244,8 +1245,8 @@ export function TillScreen({
         const refund = refundView(p, money);
         return (
           <View key={p.id} style={styles.paidRow} testID={`till-paid-row-${p.id}`}>
-            <View style={styles.paidLine} accessible accessibilityLabel={`${method}, ${amount}, ${p.reference}`}>
-              <Text style={styles.paidMethod} numberOfLines={1} testID={`till-paid-method-${p.id}`}>{method}</Text>
+            <View style={[styles.paidLine, refund !== null && styles.paidLineWraps]} accessible accessibilityLabel={`${method}, ${amount}, ${p.reference}`}>
+              <Text style={styles.paidMethod} numberOfLines={refund === null ? 1 : undefined} testID={`till-paid-method-${p.id}`}>{method}</Text>
               <Text style={styles.paidAmount} numberOfLines={1} testID={`till-paid-amount-${p.id}`}>{amount}</Text>
             </View>
             <Text style={styles.paidRef} numberOfLines={1}>{p.reference}</Text>
@@ -1855,6 +1856,7 @@ function ChecksSheet({
   onNew: () => void;
 }): React.ReactElement {
   const [view, setView] = useState<"open" | "paid">("open");
+  const { fontScale } = useWindowDimensions();
   // #5022: a refund to sort is on top of both lists, from any day, until it is sorted.
   const toSort = checks?.refundsToSort ?? [];
   const list = view === "open" ? checks?.open ?? [] : paidWithoutToSort(checks?.paid ?? [], toSort);
@@ -1869,6 +1871,7 @@ function ChecksSheet({
           ]}
           value={view}
           onChange={setView}
+          fit={fontScale > 1}
           style={styles.tabs}
         />
         <SheetScrollLayout contentStyle={styles.sheetScroll}
@@ -2300,6 +2303,8 @@ const styles = StyleSheet.create({
   paidList: { gap: space[1] },
   paidRow: { gap: space[1], paddingHorizontal: space[4], paddingVertical: space[2] },
   paidLine: { flexDirection: "row", alignItems: "baseline", gap: space[2] },
+  // #5022: beside a refund's words nothing is shortened; the amount drops under the method instead.
+  paidLineWraps: { flexWrap: "wrap" },
   paidMethod: { ...type.row, color: color.text1, flexShrink: 1, minWidth: 0 },
   paidAmount: { ...type.row, fontWeight: "600", color: color.text1, flexShrink: 0 },
   paidRef: { ...type.caption, color: color.text3 },

@@ -219,11 +219,11 @@ const press = async (t: RenderTree, testID: string, times = 1): Promise<void> =>
   await settle();
 };
 const wordsIn = (node: RenderTreeNode): string[] => node.findAll((n) => n.type === Text)
-  .map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).filter((c) => typeof c === "string").join(""))
+  .map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).filter((c) => typeof c === "string").join("").replace(/\u00a0/g, " "))
   .filter((s) => s.length > 0);
 const within = (t: RenderTree, testID: string): string[] => wordsIn(t.root.findAll((n) => n.props.testID === testID)[0]);
 const toast = (t: RenderTree): unknown =>
-  t.root.findAll((n) => n.props.testID === "till-toast" && typeof n.props.message === "string" && n.props.visible === true)[0]?.props.message;
+  t.root.findAll((n) => n.props.testID === "till-toast" && typeof n.props.message === "string" && n.props.visible === true)[0]?.props.message?.toString().replace(/\u00a0/g, " ");
 const modals = (t: RenderTree): RenderTreeNode[] => t.root.findAll((n) => n.type === Modal && n.props.visible === true);
 /** Whether the sheet holding this control is asked to be open (its slide out is not waited for). */
 const sheetOpen = (t: RenderTree, testID: string): boolean => {
@@ -233,9 +233,9 @@ const sheetOpen = (t: RenderTree, testID: string): boolean => {
 };
 
 jest.setTimeout(30_000);
-beforeAll(() => {
+const setPhone = (): void =>
   Dimensions.set({ window: { width: 375, height: 667, scale: 2, fontScale: 1 }, screen: { width: 375, height: 667, scale: 2, fontScale: 1 } });
-});
+beforeAll(setPhone);
 let tree: RenderTree | null = null;
 beforeEach(() => {
   clearAllTillStaffSessions();
@@ -271,6 +271,19 @@ describe("rule 1: the payment says where its refund stands", () => {
     expect(tree.root.findAll((n) => n.props.testID === WORDS)[0].props.accessibilityLabel).toBe(words.join(". "));
     expect(has(tree, GIVE)).toBe(_name === "failed");
     expect(has(tree, RETRY)).toBe(_name === "failed");
+  });
+
+  test("rule 6: beside a refund the method is never shortened, and with larger text neither are the lists' names", async () => {
+    pay = payment(SENT);
+    Dimensions.set({ window: { width: 375, height: 667, scale: 2, fontScale: 1.5 }, screen: { width: 375, height: 667, scale: 2, fontScale: 1.5 } });
+    try {
+      tree = await mount();
+      const method = tree.root.findAll((n) => n.type === Text && n.props.testID === `till-paid-method-${PAY}`)[0];
+      expect(method.props.numberOfLines).toBeUndefined();
+      expect(tree.root.findAll((n) => n.props.value === "open" && Array.isArray(n.props.options))[0].props.fit).toBe(true);
+    } finally {
+      setPhone();
+    }
   });
 
   test("the buttons follow refundCanSort alone: someone who may refund but not sort sees the message only", async () => {
@@ -319,6 +332,8 @@ describe("rule 1: Give it back another way", () => {
     expect(sheetOpen(tree, "till-give-back-confirm")).toBe(false);
     expect(within(tree, WORDS)).toEqual(["Refunded, $9.00"]);
     expect(has(tree, GIVE)).toBe(false);
+    // Sliding away, it never turns into "Give $0.00 back".
+    expect(JSON.stringify(wordsIn(tree.root))).not.toContain("$0.00 back");
   });
 
   test("someone else got there first: said in words, the sheet goes and the check is read again", async () => {

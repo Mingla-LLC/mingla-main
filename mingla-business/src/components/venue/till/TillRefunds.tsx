@@ -17,6 +17,7 @@ import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { SheetScrollLayout } from "../../ui/SheetScrollLayout";
 import { Spinner } from "../../ui/Spinner";
+import { Words } from "../../ui/Words";
 import { checkTitle } from "./checkLabel";
 import { REFUND_COPY } from "./refundCopy";
 import { TILL_COPY } from "./tillCopy";
@@ -47,7 +48,7 @@ export function RefundStatus({ paymentId, view, busy, retrying, onGiveBack, onRe
         testID={`till-refund-words-${paymentId}`}
       >
         <Text style={[styles.title, { color: TONE[view.tone] }]}>{view.title}</Text>
-        {view.body !== null ? <Text style={styles.body}>{view.body}</Text> : null}
+        {view.body !== null ? <Words style={styles.body}>{view.body}</Words> : null}
       </View>
       {view.canSort ? (
         <View style={styles.actions}>
@@ -81,20 +82,23 @@ export function GiveBackSheet({ paymentId, amount, busy, onClose, onGiveBack, st
   stepUp: StepUpProps;
 }): React.ReactElement {
   const [method, setMethod] = useState<GiveBackMethod>("cash");
+  // While it slides away the sheet keeps the amount and the choice it was open with.
+  const [shown, setShown] = useState(amount);
+  if (paymentId !== null && shown !== amount) setShown(amount);
   useEffect(() => {
-    setMethod("cash");
+    if (paymentId !== null) setMethod("cash");
   }, [paymentId]);
   const sheet = useStepUpSheet(stepUp.venueId, 0.7, busy, onClose);
   const options: [GiveBackMethod, string][] = [["cash", TILL_COPY.cash], ["own_machine", TILL_COPY.ownMachine]];
   return (
     <Sheet visible={paymentId !== null} onClose={onClose} {...sheet.sheet} testID="till-give-back">
       <View style={styles.grow}>
-        <Head title={REFUND_COPY.giveBackTitle(amount)} onClose={sheet.close} disabled={sheet.closeDisabled} />
+        <Head title={REFUND_COPY.giveBackTitle(shown)} onClose={sheet.close} disabled={sheet.closeDisabled} />
         <TillStepUpHost venueId={stepUp.venueId} approvers={stepUp.approvers}>
           <SheetScrollLayout contentStyle={styles.sheetScroll}
-            footer={<Button label={REFUND_COPY.gaveBack(amount)} variant="primary" size="lg" fullWidth wrapLabel loading={busy}
+            footer={<Button label={REFUND_COPY.gaveBack(shown)} variant="primary" size="lg" fullWidth wrapLabel loading={busy}
               onPress={() => onGiveBack(method)} testID="till-give-back-confirm" />}>
-            <Text style={styles.body}>{REFUND_COPY.giveBackBody}</Text>
+            <Words style={styles.body}>{REFUND_COPY.giveBackBody}</Words>
             <View style={styles.options} accessibilityRole="radiogroup">
               {options.map(([key, label]) => {
                 const on = key === method;
@@ -205,7 +209,7 @@ const styles = StyleSheet.create({
   sheetScroll: { gap: space[3], paddingBottom: space[4], paddingHorizontal: space[1] },
   options: { gap: space[2] },
   option: {
-    flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space[2],
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", justifyContent: "space-between", gap: space[2],
     minHeight: 56, paddingHorizontal: space[4], paddingVertical: space[3],
     borderRadius: radius.lg, borderWidth: 1, borderColor: color.line, backgroundColor: color.card,
   },
