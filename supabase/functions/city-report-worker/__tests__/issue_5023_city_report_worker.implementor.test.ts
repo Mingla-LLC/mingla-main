@@ -2,7 +2,7 @@
 // Issue #5023: City report scanner. No network: every outside call is a stand-in.
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { PAGE_CHARS, pageLines, pageText, readCityPage, robotsAllow } from "../../_shared/cityReportPages.ts";
-import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, pagePlace, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
+import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, isJunk, isTicketOrSocial, mergeHits, pagePlace, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
 import { bestOfEachNight, cleanListings, inCity, listingEvents, readListings, regionOf } from "../../_shared/cityReportTicketmaster.ts";
 import { aiParams, type AiAnswer, type CityReportDeps, runCityReportWorker, split } from "../../_shared/cityReportWorker.ts";
 import { handleCityReportWorker } from "../index.ts";
@@ -608,4 +608,54 @@ Deno.test("#5023 Washington, DC is not Washington state", async () => {
   // Where Admin has not said the state, the venues nearest the centre do.
   const near = cleanListings(dc, [["a", "38.90", "-77.03", "DC"], ["b", "38.91", "-77.02", "DC"], ["c", "38.89", "-77.03", "DC"], ["d", "38.98", "-77.10", "MD"], ["e", "38.85", "-77.30", "VA"], ["f", "38.84", "-77.31", "VA"], ["g", "38.83", "-77.32", "VA"], ["h", "38.82", "-77.33", "VA"]].map(([n, la, ln, st]) => show(`Show ${n}${n}`, "2026-12-28", at(`Hall ${n}`, la, ln, st))) as never);
   assertEquals([regionOf(dc, near), regionOf(job(), near)], ["DC", null]);
+});
+
+// The faults found by hand on 28 Dec 2026 ----------------------------------------------------------------------------
+
+Deno.test("#5023 a nearby town outside the limits is left out, and the city's own towns stay", () => {
+  const town = (venue: string, city: string, lat: string, lng: string) => ({ _embedded: { venues: [{ name: venue, city: { name: city }, state: { stateCode: "FL" }, location: { latitude: lat, longitude: lng } }] } });
+  const fort = raleigh({ city: "Fort Lauderdale", region: "FL", lat: 26.1224, lng: -80.1373, away: ["Miami", "Miami Gardens", "Aventura"] });
+  const raw = [town("Aventura Arts & Cultural Center", "Aventura", "25.9564", "-80.1392"), town("Hard Rock Stadium", "Miami", "25.9580", "-80.2389"), town("Amerant Bank Arena", "Sunrise", "26.1584", "-80.3256"), town("Hard Rock Live", "Hollywood", "26.0512", "-80.2100")]
+    .map((v, i) => show(`Night ${"ABCD"[i]}x`, "2026-12-28", v)) as never;
+  assertEquals(inCity(fort, cleanListings(fort, raw)).map((l) => l.venue), ["Amerant Bank Arena", "Hard Rock Live"]);
+  // Cary's comedy club is nearer to Durham's centre, and is Raleigh's.
+  const improv = [show("Red Grant", "2026-12-28", town("Raleigh Improv", "Cary", "35.8380", "-78.8860"))] as never;
+  const durham = raleigh({ city: "Durham", lat: 35.9956, lng: -78.9002, neighbours: [{ lat: 35.7796, lng: -78.6382 }], away: ["Raleigh", "Cary"] });
+  const mine = raleigh({ neighbours: [{ lat: 35.9956, lng: -78.9002 }], away: ["Durham", "Chapel Hill"] });
+  assertEquals([inCity(durham, cleanListings(durham, improv)).length, inCity(mine, cleanListings(mine, improv)).length], [0, 1]);
+  // The same limits hold for what a page lists.
+  const page: SearchHit = { title: "Broward shows", link: "https://browardcenter.example/events", page: true, here: true, snippet: "Matilda Jr. / January 9, 2027 3:00 pm / Aventura Arts & Cultural Center / Swan Lake / January 9, 2027 8:00 pm / Parker Playhouse / Pink Martini / January 9, 2027 8:00 pm / The Stage" };
+  const one = (title: string, venue: string, place: string | null) => event({ title, venue, town: place, starts_on: "2027-01-09", start_time: null, price: null });
+  assertEquals(acceptEvents(fort, [page], { events: [one("Matilda Jr.", "Aventura Arts & Cultural Center", null), one("Swan Lake", "Parker Playhouse", "Fort Lauderdale"), one("Pink Martini", "The Stage", "Miami, FL")] }).map((e) => e.title), ["Swan Lake"]);
+});
+
+Deno.test("#5023 bulk conferences, application drives, entry tickets and headlines are not events", () => {
+  for (const link of ["https://www.allconferencealert.com/lagos/january", "https://conferencealert.com/abuja", "https://www.freeconferencealerts.com/x", "https://www.idp.com/nigeria/events/abuja/", "https://waset.org/x"]) assertEquals(siteOf(link), null, link);
+  for (const link of ["https://lagosconference.example/x", "https://www.nidp.com/x", "https://conferencecentre.example/events"]) assert(siteOf(link), link);
+  for (const title of ["10 expériences immersives à vivre à Paris cet hiver", "Top 15 Things To Do in Lagos this weekend", "Big Bus Paris : Visite guidée Hop-on Hop-off + Croisière", "Château de Versailles : Billet d'entrée valable 2 jours", "Australia Application Days - Nigeria", "Apply to top UK universities & get your UCAS Application waived - Nigeria", "Canada Early Application Days: Get Your Application Fee Waived", "Presidential and National Assembly Election", "DJ MONOFIED Sushi Reservations", "Rabah Asma (cancelled)"]) assert(isJunk(title, "Somewhere"), title);
+  assert(isJunk("International Conference on Medical Law and Healthcare Regulation", null));
+  for (const title of ["12 Days", "Sherlock Holmes and the 12 Days of Christmas", "10 Things I Hate About You", "50 Ways", "International Conference on Jazz", "Before You Say I Do Conference", "Hopkins on Stage", "The Election Night Comedy Show", "Candlelight: Hip-Hop on Strings", "Live Music New Year General Admission Ticket"]) assert(!isJunk(title, "The Hall"), title);
+  const extra = (name: string) => cleanListings(raleigh(), [show(name, "2026-12-28")] as never).length;
+  assertEquals(["Brooklyn Nets v. Chicago Bulls: Pre-Game Pass (Watch Warm-Ups)", "Brooklyn Nets v. Chicago Bulls Post-Game Free Throw Opportunity", "Twist Museum - London's Home of Illusions STANDARD", "Brooklyn Nets v. Chicago Bulls", "The Jazz Standard"].map(extra), [0, 0, 0, 1, 1]);
+});
+
+Deno.test("#5023 a night that ends after midnight is on the day it starts", () => {
+  const read = (snippet: string, over: Record<string, unknown>, start = "2026-12-27") => {
+    const page: SearchHit = { title: "What's on in Lagos", link: "https://list.example/lagos", page: true, here: true, snippet };
+    return acceptEvents(job({ window_start: start }), [page], { events: [event({ venue: null, price: null, start_time: null, ...over })] }).map((e) => [e.starts_on, e.ends_on]);
+  };
+  const rave = "Hood Jersey Party / Sun, 27 Dec – Mon, 28 Dec 2026 / Ojota / Detty, Sexy Rave 2026 / Sun, 27 Dec – Mon, 28 Dec 2026 / Balmoral Convention Centre / Art Walk / Tue, 29 Dec 2026, 15:00";
+  const party = (starts_on: string, ends_on: string | null = null) => ({ title: "Detty, Sexy Rave 2026", category: "nightlife", starts_on, ends_on });
+  // Whichever day the AI took, and on the 28th it is over.
+  assertEquals([read(rave, party("2026-12-28")), read(rave, party("2026-12-27", "2026-12-28")), read(rave, party("2026-12-28"), "2026-12-28")], [[["2026-12-27", null]], [["2026-12-27", null]], []]);
+  // The hours say so, whatever kind it is.
+  const hours = (text: string) => read(`Lovers & Frnds / ${text} / Bali Abuja`, { title: "Lovers & Frnds", category: "other", starts_on: "2026-12-28" });
+  assertEquals([hours("December 27 @ 7:00 pm - December 28 @ 2:00 am"), hours("December 27 @ 10:00 am - December 28 @ 6:00 pm")], [[["2026-12-27", null]], [["2026-12-27", "2026-12-28"]]]);
+  // New Year's Eve ends in the new year.
+  assertEquals(read("The Countdown / Thu, 31 Dec 2026 – Fri, 1 Jan 2027 / Casa 45", { title: "The Countdown", category: "other", starts_on: "2026-12-31", ends_on: "2027-01-01" }), [["2026-12-31", null]]);
+  // Two nights, a two-day fair, a longer run and another event's dates stay as they are.
+  assertEquals(read("The Twins / 8-9 January 2027 8pm / Hall", { title: "The Twins", category: "concert", starts_on: "2027-01-08", ends_on: "2027-01-09" }), [["2027-01-08", "2027-01-09"]]);
+  assertEquals(read("Craft Fair / Sat, 2 Jan 2027 – Sun, 3 Jan 2027 / Hall", { title: "Craft Fair", category: "festival", starts_on: "2027-01-02", ends_on: "2027-01-03" }), [["2027-01-02", "2027-01-03"]]);
+  assertEquals(read("Winter Village / 5 Dec 2026 – 3 Jan 2027 / Park", { title: "Winter Village", category: "nightlife", starts_on: "2026-12-28", ends_on: "2027-01-03" }), [["2026-12-28", "2027-01-03"]]);
+  assertEquals(read("Hood Jersey Party / Sun, 27 Dec – Mon, 28 Dec 2026 / Ojota / Kyma Holiday / Mon, 28 Dec 2026, 19:00 / Kyma Beach", { title: "Kyma Holiday", category: "nightlife", starts_on: "2026-12-28" }), [["2026-12-28", null]]);
 });

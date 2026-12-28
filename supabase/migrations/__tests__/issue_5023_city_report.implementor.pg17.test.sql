@@ -278,6 +278,39 @@ SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.city_report_events WHERE title = 
 SELECT public.city_report_hide_item(pg_temp.u(11), (SELECT id FROM lagos), 'w:' || id, true) FROM public.city_report_events WHERE title = 'Page Show';
 UPDATE public.city_report_events SET proof = NULL WHERE title = 'Page Show';
 SELECT pg_temp.ok(NOT (public.city_report_read(pg_temp.u(11), pg_temp.u(101)) -> 'hidden')::text LIKE '%Page Show%', 'nor is an unproven one listed among the hidden');
+-- One event under two names, as Durham, Raleigh, Lagos and Fort Lauderdale showed on 28 Dec 2026.
+CREATE FUNCTION pg_temp.one(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$
+  SELECT public.city_report_repeat(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) AND public.city_report_repeat(public.city_report_norm(b), vb, tb, public.city_report_norm(a), va, ta) $f$;
+SELECT pg_temp.ok(pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' (' || COALESCE(va, '-') || ') is ' || b) FROM (VALUES
+  ('Duke Men''s Basketball vs Pitt', NULL, '14:00', 'Duke Blue Devils vs. Pittsburgh Panthers', 'Cameron Indoor Stadium', '14:00'), ('Duke Men''s Basketball vs Notre Dame', NULL, '14:15', 'Duke Blue Devils Mens Basketball vs. Notre Dame Fighting Irish Mens Basketball', 'Cameron Indoor Stadium', NULL),
+  ('Clemson vs. NC State', NULL, '13:00', 'North Carolina State Wolfpack vs. Clemson Tigers', 'Lenovo Center', '13:00'), ('The String Cheese Incident', 'Durham Performing Arts Center', '19:15', 'The String Cheese Incident: Say Cheese Tour', 'DPAC', '19:15'),
+  ('Detty Dec Fest Presents Young Thug', NULL, NULL, 'Detty December Fest ft. Young Thug', 'Detty Village', NULL), ('PineCone Presents: Michael Cleveland', 'Martin Marietta Center for the Performing Arts', '19:30', 'Michael Cleveland', 'Fletcher Opera Theater', '19:30'),
+  ('Josh Johnson''s Comedy Band Camp Tour', 'Au-Rene Theater', '20:30', 'JOSH JOHNSON''S COMEDY BAND CAMP', 'Au-Rene Theater', '17:00'), ('Drunk Shakespeare: A Drunk Christmas Carol', '1100 13th St NW', NULL, 'Drunk Shakespeare: A Drunk Christmas Carol (21+ Event)', 'The Sage', '17:00')) x(a, va, ta, b, vb, tb);
+SELECT pg_temp.ok(NOT pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' (' || COALESCE(va, '-') || ') is not ' || b) FROM (VALUES
+  ('Duke Women''s Basketball vs California', NULL, '14:00', 'Duke Blue Devils vs. California Golden Bears', 'Cameron Indoor Stadium', '14:15'), ('Duke vs. Virginia', 'Cameron Indoor Stadium', '14:00', 'Duke vs. Clemson', 'Cameron Indoor Stadium', '14:00'),
+  ('John Mulaney Live', 'DPAC', '19:00', 'John Mulaney', 'Lenovo Center', '19:00'), ('New Year''s Eve', NULL, '21:00', 'New Year''s Eve at Gusto with DJ Joe', 'Gusto', '21:00'), ('Reggae Fest Popcaan No Borders', 'Barclays Center', '23:00', 'Reggae Fest Popcaan No Borders After Party', 'Barclays Center', '23:00'),
+  ('Candlelight: Coldplay & Imagine Dragons', 'The Sanctuary Church', '20:45', 'Candlelight: Coldplay & Ed Sheeran', 'The Sanctuary Church', '20:45'), ('North Carolina Symphony - Mendelssohn & Strauss', 'Meymandi Concert Hall', '20:00', 'North Carolina Symphony: A Midsummer Night''s Dream', 'Meymandi Concert Hall', '20:00')) x(a, va, ta, b, vb, tb);
+CREATE FUNCTION pg_temp.of_run(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$ SELECT public.city_report_of_run(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) $f$;
+SELECT pg_temp.ok(pg_temp.of_run('Mamma Mia!', 'DPAC', '13:00', 'Mamma Mia! with Greatest Hits of Broadway', 'DPAC', '19:30') AND pg_temp.of_run('North Carolina Symphony - Mendelssohn & Strauss', 'Martin Marietta Center', '20:00', 'Mendelssohn & Strauss', 'Meymandi Concert Hall', NULL)
+  AND NOT pg_temp.of_run('Mamma Mia!', 'Novello Theatre', '15:00', 'Mamma Mia! The Party', 'The O2', '15:00') AND NOT pg_temp.of_run('Big Something with Wolph', 'Lincoln Theatre', '20:30', 'Big Something 2026', 'The Lincoln Theatre', '20:30'), 'a run''s matinee is in the run; a night with its own guest is not');
+-- Two names saved apart are joined when the scan ends, whichever came first; a host who hid one has hidden the event.
+DELETE FROM public.city_report_events; DELETE FROM public.city_report_hidden;
+INSERT INTO public.city_report_events (id, report_id, title, title_norm, venue, category, starts_on, ends_on, start_time, confidence, links, proof, first_seen_at)
+SELECT pg_temp.u(x.k), l.id, x.n, public.city_report_norm(x.n), x.v, 'sports', t.d + 3, t.d + 3, '14:00', 'one_source', jsonb_build_array(jsonb_build_object('name', x.s, 'url', 'https://' || x.s)), 'page', now() - interval '2 days'
+  FROM lagos l, t, (VALUES (951, 'Lions vs Kano', NULL, 'lions.example'), (952, 'Lagos Lions vs. Kano Pillars', 'Teslim Balogun Stadium', 'arena.example')) x(k, n, v, s);
+SELECT public.city_report_hide_item(pg_temp.u(11), (SELECT id FROM lagos), 'w:' || pg_temp.u(951), true);
+SELECT pg_temp.scan(930, jsonb_build_array(pg_temp.web('Asha Bell', d + 4))) FROM t;
+SELECT pg_temp.ok((SELECT string_agg(title || '|' || venue || '|' || confidence || '|' || jsonb_array_length(links), ',') = 'Lagos Lions vs. Kano Pillars|Teslim Balogun Stadium|confirmed|2' FROM public.city_report_events, t WHERE starts_on = t.d + 3 AND proof IS NOT NULL)
+  AND (SELECT count(*) = 2 FROM public.city_report_events, t WHERE starts_on = t.d + 3), 'the one with a place stays, with both links; the other is kept but not shown');
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.city_report_hidden WHERE brand_id = pg_temp.u(11) AND item_key = 'w:' || pg_temp.u(952)), 'and it stays hidden for the host who hid it');
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['city_report_tidy(uuid, date)', 'city_report_match(text, text)', 'city_report_place(text)', 'city_report_act(text)', 'city_report_common(text[])']) f WHERE has_function_privilege('authenticated', 'public.' || f, 'EXECUTE') OR has_function_privilege('anon', 'public.' || f, 'EXECUTE'))
+  AND NOT has_table_privilege('authenticated', 'public.city_report_venue_names', 'SELECT'), 'only the scanner may use these');
+-- The scanner is told which towns to leave out.
+UPDATE public.city_reports SET away = ARRAY['Ibadan'] WHERE id = (SELECT id FROM lagos);
+UPDATE public.city_report_jobs SET state = 'done';
+INSERT INTO public.city_report_jobs (id, report_id, kind, week_start, state) SELECT pg_temp.u(931), id, 'manual', public.city_report_week(timezone, now()), 'queued' FROM public.city_reports WHERE id = (SELECT id FROM lagos);
+SELECT pg_temp.ok(public.city_report_claim() -> 'away' = '["Ibadan"]', 'the scanner is told which towns are not the city''s');
+UPDATE public.city_report_jobs SET state = 'done';
 -- The busiest city, 1,200 events twice over, inside the database's 8 seconds for one call.
 CREATE TEMP TABLE clock AS SELECT clock_timestamp() AS s;
 SELECT pg_temp.scan(918, (SELECT jsonb_agg(pg_temp.tm((ARRAY['Jazz','Comedy','Winter','Late','Sunday','Brooklyn','Live','Club'])[1 + g % 8] || ' ' || (ARRAY['Night','Quartet','Sessions','Party','Festival','Trio','Show'])[1 + g % 7] || ' with ' || left(md5((g % 400)::text), 6) || ' ' || left(md5(g::text), 5), d + g % 27, jsonb_build_object('venue', 'Room ' || g % 25 || ' Hall'))) FROM t, generate_series(1, 1200) g), now(), true);

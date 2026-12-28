@@ -6,7 +6,7 @@
  * resale copy, and in New York and London most of it is museum slots and shows that play every night. This file turns
  * it into one entry per event per day, best known first, with anything that plays most days of the window marked.
  */
-import { type CityReportEvent, type CityReportJob, cut, siteOf } from "./cityReportScan.ts";
+import { type CityReportEvent, type CityReportJob, cut, isAway, isJunk, siteOf } from "./cityReportScan.ts";
 
 export interface CityListing {
   /** Ticketmaster files it under no kind of event: it goes last. */
@@ -24,6 +24,7 @@ export interface CityListing {
   lat: number;
   lng: number;
   state: string | null;
+  town: string | null;
   link: { name: string; url: string };
 }
 
@@ -54,7 +55,7 @@ const slim = (event: Raw): Raw => {
   return {
     id: event?.id, name: event?.name, url: event?.url, dates: { start: event?.dates?.start, status: event?.dates?.status },
     classifications: event?.classifications, priceRanges: event?.priceRanges?.slice?.(0, 1),
-    _embedded: { venues: venue ? [{ name: venue.name, location: venue.location, state: venue.state }] : [] },
+    _embedded: { venues: venue ? [{ name: venue.name, location: venue.location, state: venue.state, city: venue.city }] : [] },
   };
 };
 
@@ -76,7 +77,7 @@ async function readRaw(job: CityReportJob, ask: AskTicketmaster, from: string, t
 }
 
 /** Extras sold beside an event, and places that are open every day. */
-const EXTRA = /\bvip\b.*\b(tickets?|packages?|add.?on)\b|\bpackages?\b|\bparking\b|\bpremium (seat|ticket|package|comfort)|\badd.?on\b|\bnot a (concert )?ticket\b|\bprior to\b|\bgift cards?\b|\bvouchers?\b|\bredemption\b|\bflexi.?ticket\b|\bresidency pass\b|\bhospitality\b|^luxury\b.*\bsuites?:|\b\d+ show pass\b|\bcombi\b|\bmeet (&|and) greet\b|\bstandard (experience|admission|entry)\b|\bgeneral admission entry\b|\btour experience\b|^the lounge at\b/i;
+const EXTRA = /\bvip\b.*\b(tickets?|packages?|add.?on)\b|\bpackages?\b|\bparking\b|\bpremium (seat|ticket|package|comfort)|\badd.?on\b|\bnot a (concert )?ticket\b|\bprior to\b|\bgift cards?\b|\bvouchers?\b|\bredemption\b|\bflexi.?ticket\b|\bresidency pass\b|\bhospitality\b|^luxury\b.*\bsuites?:|\b\d+ show pass\b|\bcombi\b|\bmeet (&|and) greet\b|\bstandard (experience|admission|entry)\b|\bgeneral admission entry\b|\btour experience\b|^the lounge at\b|\b(pre|post)-?game (pass|free throw|photo|experience)\b/i;
 /** A walk round the building, or a band's "Arena Tour": only what Ticketmaster files under no kind of event is the first. */
 const WALK = /\b(classic|stadium|arena|center|centre|hall|garden|venue|behind the scenes|guided) tours?\b|\btours? at\b/i;
 /** A pass for several days. The days have their own entries, except at a festival sold only this way. */
@@ -126,7 +127,7 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
     if (typeof event?.name !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day ?? "") || day < job.window_start) continue;
     // Half past midnight belongs to the evening before, so the last evening runs into the next day.
     if (day > job.window_end && !(day === addDays(job.window_end, 1) && /^0[0-2]:/.test(event.dates.start.localTime ?? "") && event.dates.start.timeTBA !== true && event.dates.start.noSpecificTime !== true)) continue;
-    if (event.dates.start.dateTBD === true || event.dates.start.dateTBA === true || EXTRA.test(event.name)) continue;
+    if (event.dates.start.dateTBD === true || event.dates.start.dateTBA === true || EXTRA.test(event.name) || / STANDARD$/.test(event.name.trim())) continue;
     const misc = /miscellaneous|undefined/i.test(event.classifications?.[0]?.segment?.name ?? "undefined");
     if (misc && WALK.test(event.name)) continue;
     const venue = event._embedded?.venues?.[0];
@@ -137,7 +138,7 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
     const site = typeof event.url === "string" ? siteOf(event.url) : null;
     const title = cut(event.name.replace(NOTE, " "), 160);
     const name = key(title);
-    if (!site || title.length < 2 || !name) continue;
+    if (!site || title.length < 2 || !name || isJunk(title, "known")) continue;
     const at = event.dates.start.timeTBA === true || event.dates.start.noSpecificTime === true ? null : /^([01]\d|2[0-3]):[0-5]\d/.exec(event.dates.start.localTime ?? "")?.[0] ?? null;
     const place = typeof venue.name === "string" ? cut(venue.name, 160) : "";
     const category = categoryOf(event);
@@ -145,6 +146,7 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
       title, name, venue: place || null, place: placeWords(place), category, starts_on: day, start_time: at, price: priceOf(event),
       big: BIG_PLACE.test(place) && ["concert", "sports", "comedy", "family"].includes(category), standing: false,
       cancelled: /^(cancel|postpone)/i.test(event.dates?.status?.code ?? ""), lat, lng, state: typeof venue.state?.stateCode === "string" ? venue.state.stateCode : null,
+      town: typeof venue.city?.name === "string" ? venue.city.name : null,
       link: { name: site.name, url: event.url }, resale: /^Z/.test(event.id ?? ""), pass: PASS.test(event.name),
       misc,
     };
@@ -184,9 +186,13 @@ const km = (lat1: number, lng1: number, lat2: number, lng2: number) => {
   return 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
 };
 
-/** Only this city's, never those of a nearer city with a report of its own: Durham's shows are not Raleigh's. */
+/**
+ * Only this city's, never those of a nearer city with a report of its own: Durham's shows are not Raleigh's. Distance alone
+ * cannot tell: Cary's comedy club is nearer to Durham, and Aventura is as near to Fort Lauderdale as Sunrise. So towns are named too.
+ */
 export function inCity(job: CityReportJob, listings: CityListing[]): CityListing[] {
   return listings.filter((l) => {
+    if (isAway(job, l.town)) return false;
     const far = km(job.lat!, job.lng!, l.lat, l.lng);
     return far <= AREA_KM && !(job.neighbours ?? []).some((n) => km(n.lat, n.lng, l.lat, l.lng) < far - SHARED_KM);
   });
