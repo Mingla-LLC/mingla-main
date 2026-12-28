@@ -174,7 +174,10 @@ export function DayCloseScreen({ venueId, approvers, sellerSlot = null }: DayClo
       const data = await fetchDayExport(venueId, day);
       const result = await exportDayCloseCsv(data);
       if (result.method !== "dismissed") {
-        setToast({ kind: "success", message: result.method === "downloaded" ? CLOSE_COPY.exported : CLOSE_COPY.exportShared });
+        const words = data.refundRows === undefined
+          ? { downloaded: CLOSE_COPY.exported, shared: CLOSE_COPY.exportShared }
+          : { downloaded: CLOSE_COPY.exportedWithRefunds, shared: CLOSE_COPY.exportSharedWithRefunds };
+        setToast({ kind: "success", message: result.method === "downloaded" ? words.downloaded : words.shared });
       }
     } catch (err) {
       setToast({ kind: "error", message: closeErrorCopy(codeOf(err)) });

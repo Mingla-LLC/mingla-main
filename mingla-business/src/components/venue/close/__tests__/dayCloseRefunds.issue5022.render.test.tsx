@@ -4,7 +4,8 @@
  *  1. Card refunds, the ones that didn't go through, and cash refunds are lines
  *     of their own, signed, from the server's figures.
  *  2. Refunds still to sort are said, and never stop the close.
- *  3. A server (or a day closed) before this shows exactly what it showed.
+ *  3. On a closed day, a refund that failed after the close shows as late.
+ *  4. A server (or a day closed) before this shows exactly what it showed.
  *
  * FAILS ON REVERT: each test names the rule it holds.
  */
@@ -94,6 +95,12 @@ jest.mock("../../../../hooks/useVenueDayClose", () => ({
   }),
 }));
 
+const mockExport = jest.fn();
+jest.mock("../../../../services/venueDayCloseService", () => ({
+  ...jest.requireActual("../../../../services/venueDayCloseService"),
+  fetchDayExport: (...a: unknown[]) => mockExport(...a),
+}));
+
 import { DayCloseScreen } from "../DayCloseScreen";
 import { mapDaySummary } from "../../../../services/venueDayCloseService";
 
@@ -102,8 +109,10 @@ const money = { count: 1, amountMinor: 900, tipMinor: 0 };
 const totals = {
   currency: "USD",
   takings: { count: 2, amountMinor: 3900, tipMinor: 0 },
-  byMethod: [{ method: "scan", ...money }],
-  refunds: { count: 2, amountMinor: 1800, tipMinor: 0, byMethod: [{ method: "scan", ...money }, { method: "cash", ...money }] },
+  byMethod: [{ method: "scan_card", ...money }],
+  // The server's own figures for $9 failing on the card and $9 given in cash the
+  // same day: one refund of $9.00 was given back; byMethod keeps every movement.
+  refunds: { count: 1, amountMinor: 900, tipMinor: 0, byMethod: [{ method: "cash", ...money }, { method: "scan_card", ...money }] },
   net: { takingsMinor: 3000, tipMinor: 0 },
   cash: { expectedMinor: 2100, cashRefundsMinor: 900 },
   reconcile: { byMethodMatches: true, byPersonMatches: true, atVenueMatches: true, onlineMatches: true },
@@ -118,7 +127,8 @@ const CLOSED = {
   close: { closedAtLocal: "23:48", closedBy: { kind: "person", name: "Chioma" }, cashCountedMinor: 2100, cashExpectedMinor: 2100,
     differenceMinor: 0, reopenCount: 0, canReopen: true },
 };
-const RETURNED = { refundsReturned: { count: 1, amountMinor: 900 } };
+const RETURNED = { refundsReturned: { count: 1, amountMinor: 900, tipMinor: 0 } };
+const NO_LATE = { count: 0, amountMinor: 0, tipMinor: 0, payments: [], refundCount: 0, refundMinor: 0, refunds: [], refundsReturned: { count: 0, amountMinor: 0 } };
 
 const render = async (summary: unknown): Promise<RenderTree> => {
   mockState.summary = summary;
@@ -129,29 +139,78 @@ const render = async (summary: unknown): Promise<RenderTree> => {
   return tree as unknown as RenderTree;
 };
 const find = (t: RenderTree, testID: string): RenderTreeNode | undefined => t.root.findAll((n) => n.props.testID === testID)[0];
+/** What a screen reader says for a line. */
+const spoken = (t: RenderTree, testID: string): string =>
+  String(t.root.findAll((n) => n.props.testID === testID && n.props.accessible === true)[0]?.props.accessibilityLabel).replace(/\u00a0/g, " ");
 const words = (t: RenderTree, testID: string): string[] =>
-  (find(t, testID)?.findAll((n) => n.type === Text) ?? []).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join(""));
+  (find(t, testID)?.findAll((n) => n.type === Text) ?? []).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join("").replace(/\u00a0/g, " "));
 
 jest.setTimeout(30_000);
 
 describe("#5022: the day's refunds", () => {
-  test.each([["beside the totals", day(RETURNED)], ["inside the totals", day({}, RETURNED)], ["on a closed day", day({ ...CLOSED, ...RETURNED })]])(
-    "sent %s: three lines, signed; read as one sentence each", async (_where, summary) => {
+  test.each([["on an open day", day({}, RETURNED)], ["on a closed day", day(CLOSED, RETURNED)]])(
+    "%s: three lines, signed; read as one sentence each", async (_where, summary) => {
       const t = await render(summary);
       expect(words(t, "day-close-refund-lines")).toEqual(["Card refunds", "−$9.00", "Refunds that didn’t go through", "+$9.00", "Cash refunds", "−$9.00"]);
-      expect(find(t, "day-close-refunds-returned")?.props).toMatchObject({ accessible: true, accessibilityLabel: "Refunds that didn’t go through, +$9.00" });
+      expect(spoken(t, "day-close-refunds-returned")).toBe("Refunds that didn’t go through, +$9.00");
       t.unmount();
     });
 
+  test("$9 failed on the card and $9 in cash is one refund of $9.00, never $18.00 and never \"1 payments\"", async () => {
+    const t = await render(day({}, RETURNED));
+    expect(words(t, "day-close-refunds")).toEqual(["Refunds", "$9.00", "1 payment"]);
+    const all = t.root.findAll((n) => n.type === Text).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join(""));
+    expect(all.filter((w) => /\b1 payments|\$18\.00/.test(w))).toEqual([]);
+    t.unmount();
+  });
+
+  test("a refund that failed after the close shows the late card on its own", async () => {
+    const t = await render(day({ ...CLOSED, late: { ...NO_LATE, refundsReturned: { count: 1, amountMinor: 900 } } }));
+    expect(words(t, "day-close-late").slice(0, 1)).toEqual(["Late payments since close"]);
+    expect(words(t, "day-close-late-returned")).toEqual(["Refunds that didn’t go through", "+$9.00"]);
+    expect(spoken(t, "day-close-late-returned")).toBe("Refunds that didn’t go through, +$9.00");
+    t.unmount();
+  });
+
+  test("beside money given back since the close, both are said", async () => {
+    const t = await render(day({ ...CLOSED, late: { ...NO_LATE, refundCount: 1, refundMinor: 900, refundsReturned: { count: 1, amountMinor: 900 } } }));
+    const said = words(t, "day-close-late").join(" | ");
+    expect(said).toContain("$9.00 refunded since close");
+    expect(said).toContain("Refunds that didn’t go through | +$9.00");
+    t.unmount();
+  });
+
+  test.each([["none came back", NO_LATE], ["an older server", {}]])("no late card when nothing is late: %s", async (_why, late) => {
+    const t = await render(day({ ...CLOSED, late }));
+    expect(find(t, "day-close-late")).toBeUndefined();
+    t.unmount();
+  });
+
+  test.each([
+    ["a server that lists refunds", NO_LATE, [], "Exported.", false],
+    ["an older server", {}, undefined, "Exported. One row per payment.", true],
+  ])("the words about the export are true: %s", async (_who, late, refundRows, toast, onePerPayment) => {
+    mockExport.mockResolvedValue({ venueName: "Harmattan Club", businessDate: "2026-12-27", currency: "USD", rows: [], refundRows });
+    const t = await render(day({ ...CLOSED, late }));
+    const said = (): string => t.root.findAll((n) => n.type === Text).map((n) => ([] as unknown[]).concat(n.props.children as unknown[]).join("")).join("\n");
+    expect(said().includes("one row per payment")).toBe(onePerPayment);
+    expect(said().replace(/\u00a0/g, " ")).toContain("Reopen needs money rights and your PIN again, within 7 days.");
+    await TestRenderer.act(async () => {
+      (find(t, "day-close-export")?.props.onPress as () => void)();
+    });
+    expect(said().split("\n")).toContain(toast);
+    t.unmount();
+  });
+
   test("only the lines that happened; the venue's own machine has its own", async () => {
-    const t = await render(day({ refundsReturned: { count: 0, amountMinor: 0 } },
-      { refunds: { count: 1, amountMinor: 900, tipMinor: 100, byMethod: [{ method: "own_machine", count: 1, amountMinor: 900, tipMinor: 100 }] } }));
+    const t = await render(day({},
+      { refundsReturned: { count: 0, amountMinor: 0, tipMinor: 0 }, refunds: { count: 1, amountMinor: 900, tipMinor: 100, byMethod: [{ method: "own_machine", count: 1, amountMinor: 900, tipMinor: 100 }] } }));
     expect(words(t, "day-close-refund-lines")).toEqual(["Card machine refunds", "−$10.00"]);
     t.unmount();
   });
 
   test("refunds to sort are said and never stop the close", async () => {
-    const t = await render(day({ ...RETURNED, refundsToSort: 1 }));
+    const t = await render(day({ refundsToSort: 1 }, RETURNED));
     expect(words(t, "day-close-refunds-to-sort")).toEqual(["1 refund to sort out", "You can still close the day."]);
     expect(find(t, "day-close-count-open")?.props.disabled).toBe(false);
     t.unmount();

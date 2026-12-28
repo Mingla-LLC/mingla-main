@@ -72,7 +72,7 @@ export function DayCloseDone({ summary, exporting, printing, onExport, onPrint, 
           <Button label={CLOSE_COPY.reopen} variant="secondary" style={styles.grow} onPress={onReopen} testID="day-close-reopen" />
         ) : null}
       </View>
-      <Text style={styles.hint}>{CLOSE_COPY.reopenHint}</Text>
+      <Text style={styles.hint}>{summary.late.refundsReturned === undefined ? CLOSE_COPY.reopenHint : CLOSE_COPY.reopenHintWithRefunds}</Text>
       {summary.history.length > 0 ? (
         <GlassCard padding={0} testID="day-close-history">
           <Text style={styles.cardTitle}>{CLOSE_COPY.history}</Text>

@@ -3,7 +3,7 @@
  * (the approved wording). A leaf, so Close the day can load it on its own.
  */
 export const REFUND_COPY = {
-  // A toast's last two words hold together (\u00a0), so none is left alone on a line.
+  // The last two words hold together (\u00a0), so none is left alone on a line.
   sentToast: "Refund sent. It can take a few days to reach the\u00a0guest.",
   sent: (amount: string): string => `Refund sent, ${amount}`,
   sentShort: "Refund sent",
@@ -20,9 +20,11 @@ export const REFUND_COPY = {
   gaveBack: (amount: string): string => `I gave ${amount} back`,
   gaveBackToast: "Saved. The guest has been paid\u00a0back.",
   toSort: (n: number): string => `${n} ${n === 1 ? "refund" : "refunds"} to sort out`,
+  // Close the day's export: the card refund was paid after the money was given back another way.
+  paidAfter: "Card refund also went through",
   // Close the day
   cardRefunds: "Card refunds",
-  returned: "Refunds that didn’t go through",
+  returned: "Refunds that didn’t go\u00a0through",
   cashRefunds: "Cash refunds",
   machineRefunds: "Card machine refunds",
   stillClose: "You can still close the day.",
