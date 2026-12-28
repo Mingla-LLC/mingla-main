@@ -12,8 +12,13 @@
 --    cash also in the drawer; a card refund that was sent again, or went
 --    through after all, counts again. Card money to the bank includes Mingla's
 --    fee that came back with a refund (minglaFeesReturnedMinor).
---    refunds stays the sum of the refunds made; minglaFeesMinor stays the fees
---    on the day's payments.
+--    refunds is what was given back that day: a card refund that failed the
+--    same day is left out of its total and count. One that failed on a later
+--    day stays on the day it was sent. refunds.byMethod keeps every movement,
+--    so byMethod less refundsReturned is the money that really moved.
+--    minglaFeesMinor stays the fees on the day's payments.
+-- 4. The export gains refundRows: one signed row for each refund movement of
+--    the day; its payment rows keep their keys.
 -- 3. A day that was closed is never rewritten: what is learned later on that
 --    day is listed as late. refundsToSort is counted live and stops no close.
 -- Only new keys are added to what installed apps read. Functions are re-created
@@ -50,15 +55,22 @@ CREATE INDEX source_refunds_till_to_sort_idx ON public.source_refunds (venue_id)
 -- A day's refund money: the refunds made (kind refund) and what happened to
 -- card refunds that day (venue_till_refund_moves). fee_minor is Mingla's fee
 -- that goes back to the venue with it; on a failed one, that Mingla has again.
+-- undone: money sent out that came back the same day (the next thing that
+-- happened to that refund is that it failed, on this day).
 CREATE FUNCTION public.issue_5022_day_refund_rows(p_venue_id uuid, p_date date) RETURNS TABLE (id uuid, kind text, by_user_id uuid, method text,
-  provider_channel text, amount_minor bigint, tip_minor bigint, fee_minor bigint, created_at timestamptz)
+  provider_channel text, amount_minor bigint, tip_minor bigint, fee_minor bigint, created_at timestamptz,
+  payment_id uuid, undone boolean)
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
   SELECT r.id, 'refund', r.by_user_id, r.method, p.provider_channel, r.amount_minor::bigint, r.tip_minor::bigint,
-         COALESCE((SELECT sr.fee_reversal_required_cents FROM public.source_refunds sr WHERE sr.id = r.source_refund_id), 0)::bigint, r.created_at
+         COALESCE((SELECT sr.fee_reversal_required_cents FROM public.source_refunds sr WHERE sr.id = r.source_refund_id), 0)::bigint, r.created_at,
+         r.payment_id, COALESCE((SELECT n.kind = 'failed' AND n.business_date = p_date FROM public.venue_till_refund_moves n
+                                 WHERE n.refund_id = r.id ORDER BY n.seq LIMIT 1), false)
   FROM public.venue_till_refunds r JOIN public.venue_till_payments p ON p.id = r.payment_id
   WHERE r.id = ANY (public.issue_4490_day_refund_ids(p_venue_id, p_date))
   UNION ALL
-  SELECT m.id, m.kind, COALESCE(m.by_user_id, r.by_user_id), m.method, p.provider_channel, m.amount_minor, m.tip_minor, m.fee_minor, m.created_at
+  SELECT m.id, m.kind, COALESCE(m.by_user_id, r.by_user_id), m.method, p.provider_channel, m.amount_minor, m.tip_minor, m.fee_minor, m.created_at,
+         r.payment_id, m.kind <> 'failed' AND COALESCE((SELECT n.kind = 'failed' AND n.business_date = p_date FROM public.venue_till_refund_moves n
+                                                        WHERE n.refund_id = r.id AND n.seq > m.seq ORDER BY n.seq LIMIT 1), false)
   FROM public.venue_till_refund_moves m
   JOIN public.venue_till_refunds r ON r.id = m.refund_id
   JOIN public.venue_till_payments p ON p.id = r.payment_id
@@ -343,9 +355,10 @@ BEGIN
     INTO v_ref_amount, v_ref_tip, v_back_amount, v_back_tip, v_back
   FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r;
   SELECT jsonb_build_object(
-      'count', (SELECT count(*) FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'failed'),
-      'amountMinor', v_ref_amount,
-      'tipMinor', v_ref_tip,
+      -- What was given back: not the ones that failed the same day.
+      'count', (SELECT count(*) FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'failed' AND NOT r.undone),
+      'amountMinor', (SELECT COALESCE(sum(r.amount_minor), 0) FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'failed' AND NOT r.undone),
+      'tipMinor', (SELECT COALESCE(sum(r.tip_minor), 0) FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'failed' AND NOT r.undone),
       'byMethod', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('method', x.k, 'count', x.n, 'amountMinor', x.a, 'tipMinor', x.t)
                  ORDER BY public.issue_4490_close_method_order(x.k))
@@ -377,7 +390,7 @@ BEGIN
   -- payment; tips by who served (the payment's server); refunds and voids by
   -- who made them.
   WITH pay AS (SELECT p.* FROM public.venue_till_payments p WHERE p.id = ANY(v_pay)),
-  ref AS (SELECT r.* FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'failed'),
+  ref AS (SELECT r.* FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'failed' AND NOT r.undone),
   vd AS (
     SELECT l.voided_by_user_id AS u, l.amount_minor AS a
     FROM public.venue_till_lines l JOIN public.venue_till_sales s ON s.id = l.sale_id
@@ -675,15 +688,19 @@ BEGIN
             'takenBy', public.issue_4490_close_person(v_venue.id, lp.taken_by_user_id))
             ORDER BY lp.paid_at, lp.id)
           FROM lp JOIN public.venue_till_sales s ON s.id = lp.sale_id), '[]'::jsonb),
-        'refundCount', (SELECT count(*) FROM lr WHERE kind <> 'failed'),
-        'refundMinor', COALESCE((SELECT sum(amount_minor + tip_minor) FROM lr WHERE kind <> 'failed'), 0),
+        'refundCount', (SELECT count(*) FROM lr WHERE kind <> 'failed' AND NOT undone),
+        'refundMinor', COALESCE((SELECT sum(amount_minor + tip_minor) FROM lr WHERE kind <> 'failed' AND NOT undone), 0),
         'refunds', COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'refundId', lr.id, 'method', lr.method, 'amountMinor', lr.amount_minor, 'tipMinor', lr.tip_minor,
             'atLocal', to_char(lr.created_at AT TIME ZONE v_tz, 'HH24:MI')) ORDER BY lr.created_at, lr.id)
-          FROM lr WHERE lr.kind <> 'failed'), '[]'::jsonb),
-        -- #5022: card refunds of that day that failed after the close.
-        'refundsReturned', jsonb_build_object('count', (SELECT count(*) FROM lr WHERE kind = 'failed'),
-          'amountMinor', COALESCE((SELECT sum(amount_minor + tip_minor) FROM lr WHERE kind = 'failed'), 0)))
+          FROM lr WHERE lr.kind <> 'failed' AND NOT lr.undone), '[]'::jsonb),
+        -- #5022: failed on that day after the close, of refunds counted in the
+        -- closed day or on an earlier one. One both sent and failed after the
+        -- close is in neither figure.
+        'refundsReturned', (SELECT jsonb_build_object(
+            'count', count(*) FILTER (WHERE kind = 'failed') - count(*) FILTER (WHERE undone),
+            'amountMinor', COALESCE(sum(amount_minor + tip_minor) FILTER (WHERE kind = 'failed'), 0)
+              - COALESCE(sum(amount_minor + tip_minor) FILTER (WHERE undone), 0)) FROM lr))
       INTO v_late;
   ELSE
     v_totals := v_live;
@@ -741,6 +758,7 @@ DECLARE
   v_tz text;
   v_row public.venue_day_closes%ROWTYPE;
   v_closed uuid[] := '{}'::uuid[];
+  v_closed_refunds uuid[] := '{}'::uuid[];
 BEGIN
   -- #4490 08-O5 fix 3: on a Till device the export consumes an export
   -- approval for this venue's day (single use).
@@ -755,11 +773,30 @@ BEGIN
   IF v_row.state = 'closed' THEN
     SELECT COALESCE(array_agg((x)::uuid), '{}'::uuid[]) INTO v_closed
     FROM jsonb_array_elements_text(COALESCE(v_row.totals->'paymentIds', '[]'::jsonb)) x;
+    SELECT COALESCE(array_agg((x)::uuid), '{}'::uuid[]) INTO v_closed_refunds
+    FROM jsonb_array_elements_text(COALESCE(v_row.totals->'refundIds', '[]'::jsonb) || COALESCE(v_row.totals->'refundMoveIds', '[]'::jsonb)) x;
   END IF;
   RETURN jsonb_build_object(
     'refundsReturned', (SELECT jsonb_build_object('count', count(*), 'amountMinor', COALESCE(sum(r.amount_minor + r.tip_minor), 0))
                         FROM public.issue_5022_day_refund_rows(v_venue.id, p_date) r WHERE r.kind = 'failed'),
     'refundsToSort', (SELECT count(*) FROM public.issue_5022_refunds_to_sort(v_venue.id)),
+    -- One row for each refund movement of the day, signed: money out is minus,
+    -- a card refund that did not go through comes back plus. The payment may be
+    -- from an earlier day.
+    'refundRows', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+        'paymentId', r.payment_id,
+        'reference', upper(right(replace(r.payment_id::text, '-', ''), 8)),
+        'atLocal', to_char(r.created_at AT TIME ZONE v_tz, 'YYYY-MM-DD HH24:MI'),
+        'check', COALESCE(s.check_label, (SELECT q.label FROM public.qr_spots q WHERE q.id = s.qr_spot_id)),
+        'kind', r.kind,
+        'method', public.issue_4490_close_method_key(r.method, r.provider_channel),
+        'amountMinor', CASE WHEN r.kind = 'failed' THEN 1 ELSE -1 END * r.amount_minor,
+        'tipMinor', CASE WHEN r.kind = 'failed' THEN 1 ELSE -1 END * r.tip_minor,
+        'by', public.issue_4490_close_person(v_venue.id, r.by_user_id),
+        'late', COALESCE(v_row.state = 'closed', false) AND NOT (r.id = ANY(v_closed_refunds)))
+        ORDER BY r.created_at, r.kind <> 'refund', r.id)
+      FROM public.issue_5022_day_refund_rows(v_venue.id, p_date) r
+      JOIN public.venue_till_payments p ON p.id = r.payment_id JOIN public.venue_till_sales s ON s.id = p.sale_id), '[]'::jsonb),
     'venueName', v_venue.name,
     'businessDate', p_date,
     'currency', (SELECT upper(b.default_currency) FROM public.brands b WHERE b.id = v_venue.brand_id),

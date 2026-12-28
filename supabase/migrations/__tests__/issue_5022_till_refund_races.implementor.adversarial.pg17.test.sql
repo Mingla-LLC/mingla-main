@@ -17,7 +17,7 @@ BEGIN;
 DO $open$
 DECLARE k text;
 BEGIN
-  FOREACH k IN ARRAY ARRAY['gg', 'gr', 'rg', 'ga', 'ag', 'gw', 'wg', 'rw', 'wr', 'gs', 'sg'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 30) n) LOOP
+  FOREACH k IN ARRAY ARRAY['gg', 'gr', 'rg', 'ga', 'ag', 'gw', 'wg', 'rw', 'wr', 'gs', 'sg', 'kl'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 30) n) LOOP
     PERFORM public.t50_card(k); PERFORM public.t50_refund(k); PERFORM public.t50_said(k, 'failed_terminal');
   END LOOP;
 END $open$;
@@ -58,7 +58,7 @@ DECLARE
   v_conn text := format('dbname=%L user=%L password=%L host=%L port=%L', current_database(), current_user,
     current_setting('issue_5022.dblink_password'), host(inet_server_addr()), current_setting('port'));
   v_a text; v_b text; x record; n integer; v_k text; v_first text; v_second text;
-  v_steps text[] := ARRAY['give', 'retry', 'admin', 'sweep', 'paid']; v_ways jsonb := '{}'; v_how text;
+  v_steps text[] := ARRAY['give', 'retry', 'admin', 'sweep', 'paid']; v_ways jsonb := '{}'; v_how text; v_was timestamptz;
 BEGIN
   PERFORM dblink_connect('t50_a', v_conn);
   PERFORM dblink_connect('t50_b', v_conn);
@@ -131,6 +131,15 @@ BEGIN
     v_ways := v_ways || jsonb_build_object(split_part(v_how, ':', 1), COALESCE((v_ways->>split_part(v_how, ':', 1))::int, 0) + 1);
   END LOOP;
   PERFORM public.t50_ok(v_ways ?& ARRAY['returned', 'refunded', 'sent'], 'R3 30 races, one way out of each, and every way was met ' || v_ways::text);
+  -- 4. Someone adds a payment to the check (its row is only pinned, not
+  -- changed) as the provider's news lands: the check is still touched, so an
+  -- open Till hears it.
+  SELECT updated_at INTO v_was FROM public.venue_till_sales WHERE id = public.t50_id('kl');
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  PERFORM * FROM dblink('t50_a', 'SELECT 1 FROM public.venue_till_sales WHERE id = public.t50_id(''kl'') FOR KEY SHARE') t(r int);
+  SELECT r INTO v_b FROM dblink('t50_b', 'SELECT public.t50_step(''paid'', ''kl'')') t(r text);
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  PERFORM public.t50_ok(v_b = 'counted' AND (SELECT updated_at > v_was FROM public.venue_till_sales WHERE id = public.t50_id('kl')), 'R4 the check is touched while a payment is being added to it');
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;

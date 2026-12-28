@@ -9,6 +9,7 @@ import { renderTillReceiptEmailBody } from "../email/tillReceiptEmail.ts";
 import { buildTillReceiptPdf } from "../ticketPdf.ts";
 import { processGenericOutcome } from "../../notify-outbox-drain/index.ts";
 import { createAdminSourceRefundActionHandler } from "../../admin-source-refund-action/index.ts";
+import { dayCloseInput } from "../../venue-floor-pdf/index.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -96,4 +97,14 @@ Deno.test("#5022 Admin is told when the venue already gave the money back", asyn
   };
   assertEquals(await ask("till_refund_already_sorted"), [409, "till_refund_already_sorted"]);
   assertEquals(await ask("anything else"), [409, "action_failed"]);
+});
+
+Deno.test("#5022 the printed day says what was given back, and every movement signed", () => {
+  const m = (method: string) => ({ method, count: 1, amountMinor: 900, tipMinor: 0 });
+  const lines = (totals: Any) => dayCloseInput({ currency: "USD", state: "open", totals }).lines
+    .filter((l) => /refunds/i.test(l.label) && !/Deposit/.test(l.label)).map((l) => [l.label, l.amountMinor]);
+  assertEquals(lines({ refunds: { count: 1, amountMinor: 900, byMethod: [m("scan_card"), m("cash")] }, refundsReturned: { count: 1, amountMinor: 900 } }), [
+    ["Refunds", 900], ["Card refunds", -900], ["Refunds that didn't go through", 900], ["Cash refunds", -900],
+  ]);
+  assertEquals(lines({ refunds: { count: 1, amountMinor: 900, byMethod: [m("own_machine")] } }), [["Refunds", 900]]);
 });

@@ -153,7 +153,7 @@ BEGIN
       (v_by->>'by')::uuid, (v_by->>'device')::uuid, (v_by->>'request')::uuid);
   END IF;
   UPDATE public.venue_till_sales SET updated_at = now()
-  WHERE id IN (SELECT s.id FROM public.venue_till_sales s WHERE s.id = v_till.sale_id FOR UPDATE SKIP LOCKED);
+  WHERE id IN (SELECT s.id FROM public.venue_till_sales s WHERE s.id = v_till.sale_id FOR NO KEY UPDATE SKIP LOCKED);
   RETURN NULL;
 END;
 $function$;

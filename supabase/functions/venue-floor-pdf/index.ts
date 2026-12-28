@@ -214,13 +214,22 @@ export function dayCloseInput(summary: Source): DayClosePdfInput {
     detail: num(r.count) > 0 ? `${num(r.count)}` : null,
   });
   const pair = (label: string, minor: number, detail?: string | null): DayClosePdfRow => ({ label, amountMinor: minor, detail: detail ?? null });
-  // #5022: card refunds that came back, on the day we learned it.
+  // #5022: card refunds that came back, on the day we learned it. When there
+  // are any, every movement gets its signed line, as on the Till's close screen.
   const cameBack = (totals.refundsReturned ?? {}) as Source;
+  const given = (keep: (method: string) => boolean): number =>
+    rowsOf((totals.refunds as Source | undefined)?.byMethod).filter((r) => keep(str(r.method)))
+      .reduce((sum, r) => sum + num(r.amountMinor) + num(r.tipMinor), 0);
   const lines: DayClosePdfRow[] = [
     pair("Service charge (inside takings)", num(totals.serviceChargeMinor)),
     pair("Refunds", num((totals.refunds as Source | undefined)?.amountMinor), `${num((totals.refunds as Source | undefined)?.count)}`),
     ...(num(cameBack.count) > 0
-      ? [pair("Refunds that didn't go through", num(cameBack.amountMinor), `${num(cameBack.count)}`)]
+      ? [
+        pair("Card refunds", -given((m) => m !== "cash" && m !== "own_machine")),
+        pair("Refunds that didn't go through", num(cameBack.amountMinor), `${num(cameBack.count)}`),
+        pair("Cash refunds", -given((m) => m === "cash")),
+        pair("Card machine refunds", -given((m) => m === "own_machine")),
+      ].filter((r) => r.amountMinor !== 0)
       : []),
     pair("Voids before payment", num((totals.voids as Source | undefined)?.amountMinor), `${num((totals.voids as Source | undefined)?.count)}`),
     pair("Deposits used (paid when booked)", num((totals.depositsUsed as Source | undefined)?.amountMinor)),

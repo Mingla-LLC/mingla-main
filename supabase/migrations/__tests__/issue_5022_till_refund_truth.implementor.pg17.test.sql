@@ -204,4 +204,22 @@ SELECT public.issue_5022_till_refund_retry(public.t50_id('held_pay'), public.t50
 SELECT public.t50_said('held', 'failed_terminal');
 SELECT public.t50_said('held', 'needs_attention', 'buyer_refund', NULL, 'provider_status_confirmed', 1, 're_t5022_' || left(public.t50_id('held_ref')::text, 8) || '_1');
 SELECT public.t50_eq((public.t50_ref('held')).active_buyer_attempt_no || ' ' || public.issue_5022_till_refund_status(public.t50_id('held_ref')), '1 sent', 'T9 the first try is the refund again');
+
+-- 10. Every change of how a refund stands touches its check: that is what an
+-- open Till listens to.
+CREATE FUNCTION public.t50_touched(p_what text) RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('session_replication_role', 'replica', true);
+  UPDATE public.venue_till_sales SET updated_at = now() - interval '1 hour' WHERE id = public.t50_id('live');
+  PERFORM set_config('session_replication_role', 'origin', true);
+  EXECUTE p_what;
+  RETURN (SELECT updated_at = now() FROM public.venue_till_sales WHERE id = public.t50_id('live'));
+END $f$;
+SELECT public.t50_card('live');
+SELECT public.t50_refund('live');
+SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'failed_terminal')$$), 'T10 it fails: the open Till hears');
+SELECT public.t50_ok(public.t50_touched($$SELECT public.issue_5022_till_refund_retry(public.t50_id('live_pay'), public.t50_id('owner'), NULL, gen_random_uuid())$$), 'T10 tried again: heard');
+SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'processed')$$), 'T10 it goes through: heard');
+SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'failed_terminal', 'buyer_refund', 'live-late', 'provider_status_confirmed')$$), 'T10 it fails after it was paid: heard');
+SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_give('live')$$), 'T10 given back another way: heard');
 ROLLBACK;

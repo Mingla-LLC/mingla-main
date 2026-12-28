@@ -23,6 +23,15 @@ BEGIN
   UPDATE public.venue_day_closes SET business_date = business_date - 1;
   PERFORM set_config('session_replication_role', 'origin', true);
 END $f$;
+-- The headline, and what every line adds up to (card, came back, cash, machine).
+CREATE FUNCTION public.t50_given(p_ago integer DEFAULT 0) RETURNS text LANGUAGE sql AS $f$
+  SELECT (d->'refunds'->>'count') || ' ' || (d->'refunds'->>'amountMinor') || ' ' || (d->'refunds'->>'tipMinor') || '|' ||
+    (SELECT COALESCE(sum((m->>'amountMinor')::int + (m->>'tipMinor')::int), 0) - (d->'refundsReturned'->>'amountMinor')::int FROM jsonb_array_elements(d->'refunds'->'byMethod') m)
+  FROM (SELECT public.t50_day(p_ago) AS d) x $f$;
+-- The export's movements of a day.
+CREATE FUNCTION public.t50_rows(p_ago integer DEFAULT 0) RETURNS text LANGUAGE sql AS $f$
+  SELECT COALESCE(string_agg((r->>'kind') || ' ' || (r->>'method') || ' ' || (r->>'amountMinor') || ' ' || (r->>'tipMinor') || ' ' || (r->>'late'), ',' ORDER BY r->>'kind' COLLATE "C"), 'none')
+  FROM jsonb_array_elements(public.issue_4490_day_export(public.t50_id('venue'), public.t50_today() - p_ago, public.t50_id('owner'), NULL)->'refundRows') r $f$;
 CREATE FUNCTION public.t50_give(p_k text, p_method text DEFAULT 'cash') RETURNS jsonb LANGUAGE sql AS $f$
   SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), p_method, public.t50_id('owner'), NULL, gen_random_uuid()) $f$;
 CREATE FUNCTION public.t50_retry(p_k text) RETURNS jsonb LANGUAGE sql AS $f$
@@ -43,13 +52,18 @@ SELECT public.t50_eq(public.t50_shown('a') || '|' || public.t50_listed('a'), 'se
 SELECT public.t50_said('a', 'failed_terminal');
 SELECT public.t50_eq(public.t50_line(), '2700|scan_card 900|1 900|2643|0', 'D1 it fails: the money is back, and the fee is Mingla''s again');
 SELECT public.t50_eq(public.t50_shown('a') || '|' || public.t50_listed('a'), 'failed 900 true 900|failed', 'D1 shown as failed, to be sorted');
+SELECT public.t50_eq(public.t50_given(), '0 0 0|0', 'D1 failed the same day: nothing was given back');
 SELECT public.t50_eq((d->'net'->>'takingsMinor') || ' ' || (d->>'refundsToSort'), '2700 1', 'D1 the day still has it, with one to sort') FROM (SELECT public.t50_day() d) x;
 SELECT public.t50_give('a');
 SELECT public.t50_eq(public.t50_line(), '2700|cash 900,scan_card 900|1 900|2662|-900', 'D1 given back in cash: out of the drawer, and the fee comes back');
 SELECT public.t50_eq((d->'net'->>'takingsMinor') || ' ' || (d->>'refundsToSort') || ' ' || (d->'cash'->>'cashRefundsMinor'), '1800 0 900', 'D1 the guest''s 9.00 left once') FROM (SELECT public.t50_day() d) x;
+SELECT public.t50_eq(public.t50_given(), '1 900 0|900', 'D1 refunds given: 9.00, not 18.00, and the lines add up to it');
+SELECT public.t50_eq(public.t50_rows(), 'failed scan_card 900 0 false,given_back cash -900 0 false,refund scan_card -900 0 false', 'D1 the export has each movement, signed');
+SELECT public.t50_eq((SELECT array_agg(DISTINCT (r->>'reference') = upper(right(replace(public.t50_id('a_pay')::text, '-', ''), 8)) AND r->>'check' = 'Table 3' AND r->>'paymentId' = public.t50_id('a_pay')::text AND left(r->>'atLocal', 10) = to_char(now() AT TIME ZONE public.issue_4490_venue_timezone(public.t50_id('venue')), 'YYYY-MM-DD'))
+  FROM jsonb_array_elements(public.issue_4490_day_export(public.t50_id('venue'), public.t50_today(), public.t50_id('owner'), NULL)->'refundRows') r), array[true], 'D1 each names its payment, check and time');
 SELECT public.t50_eq(public.t50_shown('a') || '|' || public.t50_listed('a'), 'returned 900 false 900|returned', 'D1 shown as refunded another way');
 SELECT public.t50_ok((d->'reconcile'->>'byPersonMatches')::boolean AND (d->'reconcile'->>'onlineMatches')::boolean AND (d->'reconcile'->>'tipsMatch')::boolean, 'D1 the day still adds up') FROM (SELECT public.t50_day() d) x;
-SELECT public.t50_eq((SELECT (p->>'refundCount') || ' ' || (p->>'refundMinor') FROM jsonb_array_elements(public.t50_day()->'people') p WHERE p->>'userId' = public.t50_id('owner')::text), '2 1800', 'D1 by who made each');
+SELECT public.t50_eq((SELECT (p->>'refundCount') || ' ' || (p->>'refundMinor') FROM jsonb_array_elements(public.t50_day()->'people') p WHERE p->>'userId' = public.t50_id('owner')::text), '1 900', 'D1 by who made each: the one the guest has');
 
 -- 2. Over three days, with a day closed in between.
 SELECT public.t50_night(), public.t50_night(), public.t50_night(), public.t50_night();
@@ -61,6 +75,8 @@ SELECT public.t50_night();
 CREATE TEMP TABLE t50_snap AS SELECT totals FROM public.venue_day_closes WHERE venue_id = public.t50_id('venue');
 SELECT public.t50_said('d', 'failed_terminal');
 SELECT public.t50_eq(public.t50_line(), '0|none|1 1000|981|0', 'D2 day two: it comes back, and nothing else');
+SELECT public.t50_eq(public.t50_given() || ',' || public.t50_given(1), '0 0 0|-1000,1 900 100|1000', 'D2 failed on a later day: it stays on the day it was sent, and is never below zero here');
+SELECT public.t50_eq(public.t50_rows() || ';' || public.t50_rows(1), 'failed scan_card 900 100 false;refund scan_card -900 -100 false', 'D2 the export puts each on its own day');
 SELECT public.t50_eq((d->'refundsReturned'->>'tipMinor') || ' ' || (d->'net'->>'takingsMinor') || ' ' || (d->'net'->>'tipMinor'), '100 900 100', 'D2 the tip apart') FROM (SELECT public.t50_day() d) x;
 SELECT public.t50_eq((s->>'refundsToSort') || ' ' || (s->>'canClose') || ' ' || (s->'totals'->>'refundsToSort'), '1 true 1', 'D2 one to sort out, and the day can be closed') FROM (SELECT public.issue_4490_day_summary(public.t50_id('venue'), NULL, public.t50_id('owner'), NULL) s) x;
 SELECT public.t50_eq((SELECT totals FROM public.venue_day_closes WHERE venue_id = public.t50_id('venue')), (SELECT totals FROM t50_snap), 'D2 the closed day is not rewritten');
@@ -80,6 +96,7 @@ SELECT public.t50_said('e', 'failed_terminal'), public.t50_said('f', 'failed_ter
 SELECT public.t50_night();
 SELECT public.t50_retry('e');
 SELECT public.t50_eq(public.t50_line(), '0|scan_card 900|0 0|-881|0', 'D3 tried again: it counts again that day');
+SELECT public.t50_eq(public.t50_given(), '1 900 0|900', 'D3 and is given that day');
 SELECT public.t50_said('e', 'processed');
 SELECT public.t50_eq(public.t50_line(), '0|scan_card 900|0 0|-881|0', 'D3 paid: nothing more');
 SELECT public.t50_said('f', 'processed', 'buyer_refund', NULL, 'provider_status_confirmed');
@@ -94,6 +111,14 @@ SELECT public.t50_said('g', 'failed_terminal');
 SELECT public.t50_give('g');
 SELECT public.t50_eq((s->'late'->'refundsReturned'->>'count') || ' ' || (s->'late'->'refundsReturned'->>'amountMinor') || ' ' || (s->'late'->>'refundCount') || ' ' || (s->'late'->>'refundMinor') || ' ' || (s->'late'->'refunds'->0->>'method')
   || ' ' || (s->'totals'->'refundsReturned'->>'count') || ' ' || (s->'close'->>'cashExpectedMinor') || ' ' || (s->'totals' ? 'refundMoveIds')::text, '1 900 1 900 cash 0 0 false', 'D4 late, and never put into the closed day')
+FROM (SELECT public.issue_4490_day_summary(public.t50_id('venue'), NULL, public.t50_id('owner'), NULL) s) x;
+
+SELECT public.t50_eq(public.t50_rows(), 'failed scan_card 900 0 true,given_back cash -900 0 true,paid_late scan_card -900 0 false,refund scan_card -900 0 false,retried scan_card -900 0 false', 'D4 the export marks what came after the close');
+-- Sent and failed after the close, then cash: one refund given, nothing returned to the closed day.
+SELECT public.t50_refund('h');
+SELECT public.t50_said('h', 'failed_terminal');
+SELECT public.t50_give('h');
+SELECT public.t50_eq((s->'late'->'refundsReturned'->>'count') || ' ' || (s->'late'->'refundsReturned'->>'amountMinor') || ' ' || (s->'late'->>'refundCount') || ' ' || (s->'late'->>'refundMinor') || ' ' || jsonb_array_length(s->'late'->'refunds'), '1 900 2 1800 2', 'D4 both of the cash refunds, and only the one the closed day had counted comes back')
 FROM (SELECT public.issue_4490_day_summary(public.t50_id('venue'), NULL, public.t50_id('owner'), NULL) s) x;
 
 -- 5. To sort out, from any day, newest first; and only at its own venue.
@@ -111,8 +136,14 @@ SELECT public.t50_eq(public.issue_4490_till_checks(public.t50_id('venue2'), publ
 SELECT public.t50_give('i');
 SELECT public.t50_eq(jsonb_array_length(public.issue_4490_till_checks(public.t50_id('venue'), public.t50_id('owner'))->'refundsToSort'), 1, 'D5 sorted: off the list');
 
+-- One that failed again after another try, on a later day than it was made.
+SELECT public.t50_eq(public.t50_given(), '1 900 0|600', 'D5 the 9.00 in cash; the 3.00 that came back is from an earlier day');
+SELECT public.t50_retry('j');
+SELECT public.t50_said('j', 'failed_terminal');
+SELECT public.t50_eq(public.t50_given() || '|' || (public.t50_day()->'refundsReturned'->>'amountMinor'), '1 900 0|600|600', 'D5 tried and failed again: still only the cash was given');
+
 -- 6. The export.
-SELECT public.t50_eq((x->>'refundsToSort') || ' ' || (x->'refundsReturned'->>'count') || ' ' || (x->'refundsReturned'->>'amountMinor'), '1 1 300', 'D6 the day''s two numbers')
+SELECT public.t50_eq((x->>'refundsToSort') || ' ' || (x->'refundsReturned'->>'count') || ' ' || (x->'refundsReturned'->>'amountMinor'), '1 2 600', 'D6 the day''s two numbers')
 FROM (SELECT public.issue_4490_day_export(public.t50_id('venue'), public.t50_today(), public.t50_id('owner'), NULL) x) y;
 SELECT public.t50_eq((SELECT string_agg((r->>'refundStatus') || ' ' || (r->>'refundedMinor'), ',' ORDER BY r->>'refundStatus') FROM jsonb_array_elements(x->'rows') r WHERE r->>'paymentId' IN (public.t50_id('i_pay')::text, public.t50_id('j_pay')::text)),
   'failed 0,returned 900', 'D6 and each payment: what the guest really has')
@@ -124,9 +155,15 @@ INSERT INTO public.venue_offline_payments (group_id, method, amount_minor, curre
 SELECT '50220000-0000-4000-e000-000000000001', 'till', 400, 'USD', public.t50_today(), repeat('a', 64), 't5022-offer-part', public.t50_id('j_pay');
 SELECT set_config('session_replication_role', 'origin', true);
 SELECT public.t50_eq((SELECT string_agg(amount_minor::text, ',' ORDER BY refunded_at, amount_minor DESC) FROM public.issue_4490_till_refund_offer_parts(public.t50_id('venue')) WHERE group_id = '50220000-0000-4000-e000-000000000001'),
-  '133,-133', 'D7 off with the refund, and back when it failed');
+  '133,133,-133,-133', 'D7 off with each try, and back each time it failed');
 SELECT public.t50_give('j');
 SELECT public.t50_eq((SELECT sum(amount_minor)::int FROM public.issue_4490_till_refund_offer_parts(public.t50_id('venue')) WHERE group_id = '50220000-0000-4000-e000-000000000001'), 133, 'D7 and off again once given back');
+-- A tip on a refund that failed the same day is not given back either.
+SELECT public.t50_night();
+SELECT public.t50_card('k', NULL, 50, 100), public.t50_refund('k'), public.t50_said('k', 'failed_terminal');
+SELECT public.t50_eq(public.t50_given(), '0 0 0|0', 'D8 the tip came back with it');
+SELECT public.t50_give('k');
+SELECT public.t50_eq(public.t50_given(), '1 900 100|1000', 'D8 and is given once');
 SELECT public.t50_eq((SELECT array_agg(has_function_privilege(r, f, 'EXECUTE')) FROM unnest(array['anon', 'authenticated', 'service_role']) r,
   unnest(array['public.issue_5022_till_payment_refund(uuid,uuid)', 'public.issue_5022_refunds_to_sort(uuid)', 'public.issue_5022_day_refund_rows(uuid,date)']) f), array_fill(false, array[9]), 'D8 nobody calls the parts on their own');
 ROLLBACK;
