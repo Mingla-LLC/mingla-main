@@ -2,7 +2,9 @@
 -- MINGLA-INVARIANT: I-4931-ANSWERED-ASK-SETTLES | issue #4931 | When nobody an RSVP alert asked about waits any more, the alert is settled for the whole team by an update of its row, which reaches open lists live. When one waits again it is put back.
 -- issue #4931: two faults in the inbox (20290403004931_issue_4931_inbox_two_faults.sql).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
--- FAILS-ON-REVERT: T-2 with the older admin_team_set_member; A-1 to A-7 without the two triggers.
+-- FAILS-ON-REVERT: T-2 with the older admin_team_set_member; A-1 to A-7 without the two triggers;
+-- B-1 when a row comes back read; C-1 when the work runs per guest; C-3 to C-5 when it queues for a lock; D-1
+-- without the arrival trigger; E-1 and E-2 when an older alert waits for a guest who asked again.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL statement_timeout = '60s';
@@ -59,8 +61,9 @@ SELECT private.team_support_off_v1(s.user_id, NULL) FROM public.support_staff s 
 SELECT pg_temp.ok(pg_temp.staff(5) = 'f f f false' AND pg_temp.staff(3) = 't t t true' AND pg_temp.staff(4) = 't f t true' AND pg_temp.staff(2) = 't f t true',
   'T-8 the one-time run changes only people who are not on the team');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r
-  WHERE has_function_privilege(r, 'private.team_support_off_v1(uuid, uuid)', 'EXECUTE') OR has_function_privilege(r, 'public.rsvp_asks_follow_v1()', 'EXECUTE')),
-  'T-9 nobody can call either new function');
+  CROSS JOIN pg_proc p WHERE (p.proname IN ('team_support_off_v1') OR p.proname LIKE 'rsvp\_asks\_%' OR p.proname = 'rsvp_first_ask_v1') AND has_function_privilege(r, p.oid, 'EXECUTE'))
+  AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r WHERE has_table_privilege(r, 'private.rsvp_asks_late', 'SELECT, INSERT, UPDATE, DELETE')),
+  'T-9 nobody can call a new function or read the new table');
 SELECT pg_temp.ok(has_function_privilege('authenticated', 'public.admin_team_set_member(text, text, text)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.admin_team_set_member(text, text, text)', 'EXECUTE'), 'T-10 admin_team_set_member keeps its callers');
 
@@ -84,11 +87,11 @@ SELECT pg_temp.id(e * 10 + p), pg_temp.id(p), pg_temp.id(b), 'business.rsvp_appr
 SET LOCAL session_replication_role = origin;
 
 -- 'asks', or 'settled' with whether it is read; then what the server says of it.
-CREATE FUNCTION pg_temp.row(e int, p int) RETURNS text LANGUAGE plpgsql AS $f$
+CREATE FUNCTION pg_temp.row(e int, p int, who int DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE v text; a jsonb;
 BEGIN
   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
-  PERFORM pg_temp.be(p);
+  PERFORM pg_temp.be(COALESCE(who, p));
   a := public.inbox_open_v1('host');
   SELECT CASE WHEN n.data ? 'settled' THEN 'settled' || CASE WHEN n.read_at IS NOT NULL AND n.is_read AND n.short_line IS NULL THEN ' read' ELSE ' ?' END
               ELSE 'asks' || CASE WHEN n.short_line IS NOT DISTINCT FROM 'Waiting for your approval' THEN '' ELSE ' no line' END END
@@ -117,6 +120,12 @@ SELECT pg_temp.ok(pg_temp.row(203, 6) = 'asks, open', 'A-5 the guest asks again:
 UPDATE public.event_rsvps SET approval_status = 'approved' WHERE id = pg_temp.id(216);
 SELECT pg_temp.ok(pg_temp.row(205, 6) = 'settled read', 'A-6a a row with no line settles too');
 UPDATE public.event_rsvps SET approval_status = 'pending' WHERE id = pg_temp.id(216);
+SELECT pg_temp.ok(pg_temp.row(205, 6) = 'settled read', 'A-6b asked again after an answer: the older alert stays settled');
+UPDATE public.event_rsvps SET asked_again_at = NULL WHERE id = pg_temp.id(216);
+SELECT pg_temp.ok((SELECT asked_again_at FROM public.event_rsvps WHERE id = pg_temp.id(216)) IS NOT NULL, 'A-6c nobody can write when they asked again');
+INSERT INTO public.event_rsvps (id, event_id, guest_name, guest_email, guest_phone, approval_status, rsvp_status, created_at)
+VALUES (pg_temp.id(217), pg_temp.id(205), 'Cy', 'cy@example.test', '+15550100217', 'pending', 'going', now() - interval '2 hours');
+UPDATE public.event_rsvps SET approval_status = 'denied' WHERE id = pg_temp.id(216);
 SELECT pg_temp.ok(pg_temp.row(205, 6) = 'asks no line, open', 'A-6 and comes back with none');
 SELECT pg_temp.ok(pg_temp.row(202, 8) = 'asks, open', 'A-7 another brand''s request is not touched');
 SELECT pg_temp.ok((SELECT count(*) FROM public.notifications WHERE id = pg_temp.id(2006) AND title = 'RSVP to approve' AND body = 'Ada asked to join Supper'
@@ -131,4 +140,92 @@ UPDATE public.event_rsvps SET rsvp_status = 'not_going' WHERE id = pg_temp.id(21
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM seen s JOIN public.notifications n USING (id) WHERE n.ctid <> s.at AND n.type = 'business.rsvp_approval_requested'),
   'A-10 a change that answers nothing writes nothing');
+
+-- ── The row comes back as it was ────────────────────────────────────────────
+CREATE FUNCTION pg_temp.unread(e int, p int) RETURNS text LANGUAGE sql AS
+$f$ SELECT CASE WHEN n.read_at IS NULL AND NOT n.is_read THEN 'unread' WHEN n.read_at IS NOT NULL AND n.is_read THEN 'read' ELSE '?' END
+           || CASE WHEN n.data ? 'settledUnread' THEN ', to come back unread' ELSE '' END FROM public.notifications n WHERE n.id = pg_temp.id(e * 10 + p) $f$;
+SELECT pg_temp.be(NULL);
+SELECT pg_temp.ok(pg_temp.unread(203, 6) = 'unread', 'B-1 cancelled before anyone read it, then asked again: unread, so the bell counts it');
+UPDATE public.notifications SET read_at = now() WHERE id = pg_temp.id(2036);
+UPDATE public.event_rsvps SET rsvp_status = 'not_going' WHERE id = pg_temp.id(214);
+SELECT pg_temp.ok(pg_temp.row(203, 6) = 'settled read', 'B-2a cancelled again');
+UPDATE public.event_rsvps SET rsvp_status = 'going' WHERE id = pg_temp.id(214);
+SELECT pg_temp.ok(pg_temp.row(203, 6) = 'asks, open' AND pg_temp.unread(203, 6) = 'read', 'B-2 a row the host had read does not come back unread');
+
+-- ── A guest who was answered asks again ─────────────────────────────────────
+CREATE FUNCTION pg_temp.arrives(n int, e int) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO public.notifications (id, user_id, brand_id, type, title, body, short_line, data, created_at)
+  VALUES (pg_temp.id(n), pg_temp.id(6), pg_temp.id(80), 'business.rsvp_approval_requested', 'RSVP to approve', 'Ada asked to join Supper',
+          'Waiting for your approval', jsonb_build_object('eventId', pg_temp.id(e)), clock_timestamp()) $f$;
+UPDATE public.event_rsvps SET approval_status = 'denied' WHERE id = pg_temp.id(214);
+SELECT pg_temp.ok(pg_temp.row(203, 6) = 'settled read', 'E-0 refused');
+SELECT pg_temp.be(NULL);
+UPDATE public.event_rsvps SET approval_status = 'pending' WHERE id = pg_temp.id(214);
+SELECT pg_temp.ok(pg_temp.row(203, 6) = 'settled read', 'E-1 asked again: the older alert stays settled');
+SELECT pg_temp.ok((SELECT count(*) FROM public.notification_outbox WHERE user_id = pg_temp.id(6) AND notification_group_key = 'rsvp:' || pg_temp.id(203)
+  AND category_key = 'business.rsvp_approval_requested' AND status IN ('pending', 'retry_wait')) = 1, 'E-1b and a new one is on its way');
+SELECT pg_temp.arrives(2030, 203);
+SELECT pg_temp.be(6);
+SELECT pg_temp.ok((SELECT count(*) FROM jsonb_array_elements_text(public.inbox_open_v1('host')->'open') o JOIN public.notifications n ON n.id = o::uuid
+  WHERE n.data->>'eventId' = pg_temp.id(203)::text) = 1 AND pg_temp.row(203, 0, 6) = 'asks, open' AND pg_temp.unread(203, 0) = 'unread', 'E-2 one alert waits, the new one, unread');
+SELECT pg_temp.ok(NOT public.inbox_still_open_v1(pg_temp.id(6), n.type, n.brand_id, n.related_id, n.data - 'settled', n.created_at), 'E-3 the server says the older one does not wait')
+  FROM public.notifications n WHERE n.id = pg_temp.id(2036);
+
+-- ── An alert that was still queued when its guests were answered ────────────
+SELECT pg_temp.be(NULL);
+UPDATE public.event_rsvps SET rsvp_status = 'not_going' WHERE id = pg_temp.id(214);
+SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+SELECT pg_temp.arrives(2031, 203);
+SELECT pg_temp.ok(pg_temp.unread(203, 1) = 'read, to come back unread' AND (SELECT short_line IS NULL FROM public.notifications WHERE id = pg_temp.id(2031)), 'D-1 it arrives settled');
+UPDATE public.event_rsvps SET rsvp_status = 'going' WHERE id = pg_temp.id(214);
+SELECT pg_temp.ok(pg_temp.row(203, 1, 6) = 'asks, open' AND pg_temp.unread(203, 1) = 'unread', 'D-2 the guest asks again, which sends no new alert: this one asks');
+DELETE FROM public.notifications WHERE id IN (pg_temp.id(2030), pg_temp.id(2031));
+SELECT pg_temp.arrives(2032, 203);
+SELECT pg_temp.ok(pg_temp.row(203, 2, 6) = 'asks, open' AND pg_temp.unread(203, 2) = 'unread', 'D-3 with a guest still waiting it arrives as always');
+INSERT INTO public.notifications (id, user_id, brand_id, type, title, body, data) VALUES
+  (pg_temp.id(2990), pg_temp.id(6), pg_temp.id(80), 'business.rsvp_approval_requested', 'T', 'B', '{"eventId":"not an id"}'),
+  (pg_temp.id(2991), pg_temp.id(6), pg_temp.id(80), 'business.rsvp_new', 'T', 'B', jsonb_build_object('eventId', pg_temp.id(201)));
+SELECT pg_temp.ok((SELECT count(*) FROM public.notifications WHERE id IN (pg_temp.id(2990), pg_temp.id(2991)) AND read_at IS NULL AND NOT data ? 'settled') = 2,
+  'D-4 no other row is touched');
+
+-- ── Once per event, never in the way, and nothing left behind ───────────────
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.events (id, brand_id, created_by, title, slug, event_type, status)
+SELECT pg_temp.id(n), pg_temp.id(80), pg_temp.id(6), 'Big', 'two-4931-' || n, 'rsvp', 'live' FROM generate_series(206, 208) n;
+INSERT INTO public.event_rsvps (id, event_id, guest_name, guest_email, guest_phone, approval_status, rsvp_status, created_at)
+SELECT pg_temp.id(e * 100 + n), pg_temp.id(e), 'Ada', 'ada' || e || n || '@example.test', '+1555' || e || lpad(n::text, 4, '0'), 'pending', 'going', now() - interval '2 hours'
+  FROM generate_series(206, 208) e, generate_series(1, 6) n;
+INSERT INTO public.notifications (id, user_id, brand_id, type, title, body, short_line, data, created_at)
+SELECT pg_temp.id(e * 10 + 6), pg_temp.id(6), pg_temp.id(80), 'business.rsvp_approval_requested', 'RSVP to approve', 'Ada asked to join Big',
+       'Waiting for your approval', jsonb_build_object('eventId', pg_temp.id(e)), now() - interval '1 hour' FROM generate_series(206, 208) e;
+SET LOCAL session_replication_role = origin;
+
+CREATE EXTENSION IF NOT EXISTS dblink SCHEMA extensions;
+-- Another session holds what settling event 206 and 207 needs.
+SELECT extensions.dblink_connect('held', 'dbname=' || current_database() || ' user=' || current_user);
+SELECT extensions.dblink_exec('held', 'BEGIN');
+SELECT * FROM extensions.dblink('held', format('SELECT count(pg_advisory_xact_lock(hashtextextended(%L || e, 0))) FROM unnest(%L::uuid[]) e', 'rsvp_asks:', ARRAY[pg_temp.id(206), pg_temp.id(207)])) AS t(n bigint);
+CREATE TEMP TABLE took (s numeric) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.answer(e int[]) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v timestamptz := clock_timestamp();
+BEGIN
+  UPDATE public.event_rsvps SET approval_status = 'approved' WHERE event_id IN (SELECT pg_temp.id(x) FROM unnest(e) x);
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  INSERT INTO took VALUES (extract(epoch FROM clock_timestamp() - v));
+END $f$;
+SELECT pg_temp.answer(ARRAY[206, 207, 208]);
+SELECT pg_temp.ok((SELECT s < 5 FROM took), 'C-1 18 guests on 3 events, 2 of them held: about 2 seconds in all, and it took ' || (SELECT round(s, 2) FROM took));
+SELECT pg_temp.ok((SELECT count(*) FROM public.event_rsvps WHERE event_id IN (pg_temp.id(206), pg_temp.id(207), pg_temp.id(208)) AND approval_status = 'approved') = 18, 'C-2 every answer is saved');
+SELECT pg_temp.ok(pg_temp.row(206, 6) = 'asks' AND pg_temp.row(207, 6) = 'asks' AND pg_temp.row(208, 6) = 'settled read'
+  AND (SELECT count(*) FROM private.rsvp_asks_late) = 2, 'C-3 what was held is left for the sweep, once per event; the free one is settled');
+SELECT public.push_sweep_v1();
+SELECT pg_temp.ok((SELECT count(*) FROM private.rsvp_asks_late) = 2 AND pg_temp.row(206, 6) = 'asks', 'C-4 still held: the sweep keeps it for later');
+SELECT extensions.dblink_exec('held', 'ROLLBACK');
+SELECT extensions.dblink_disconnect('held');
+SELECT public.push_sweep_v1();
+SELECT pg_temp.ok(pg_temp.row(206, 6) = 'settled read' AND pg_temp.row(207, 6) = 'settled read' AND NOT EXISTS (SELECT 1 FROM private.rsvp_asks_late),
+  'C-5 free again: the sweep that is already there settles both');
+
+SELECT pg_temp.ok((SELECT count(*) FROM cron.job WHERE command LIKE '%rsvp_asks%') = 0, 'C-6 no job of its own');
 ROLLBACK;
