@@ -4444,6 +4444,7 @@
         "mingla-business/src/components/event/EventDetailHeroStatusPill.tsx",
         "mingla-business/src/components/event/EventDetailKpiCard.tsx",
         "mingla-business/src/components/event/EventListCard.tsx",
+        "mingla-business/src/components/ui/useMenuHandoff.ts",
         "mingla-business/src/components/event/EventManageMenu.tsx",
         "mingla-business/src/components/event/GateQr.web.tsx",
         "mingla-business/src/components/event/MultiDateOverrideSheet.tsx",

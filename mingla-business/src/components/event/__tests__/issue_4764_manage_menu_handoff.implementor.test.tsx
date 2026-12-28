@@ -54,7 +54,7 @@ const HANDLERS = [
 ] as const;
 
 /** Like the Hub and event page: the menu is mounted only while the parent says open. */
-function mount(menu: (handlers: Record<string, () => void>) => React.ReactElement) {
+function mount(menu: Menu) {
   const calls: string[] = [];
   const Parent: React.FC = () => {
     const [open, setOpen] = React.useState(true);
@@ -77,20 +77,24 @@ function mount(menu: (handlers: Record<string, () => void>) => React.ReactElemen
   return { calls, labels, press, unmount: () => act(() => tree.unmount()) };
 }
 
-const eventMenu = (status: EventCardStatus, isRsvp: boolean) => (handlers: Record<string, () => void>) =>
-  React.createElement(EventManageMenu as unknown as React.FC<Record<string, unknown>>, {
-    visible: true,
-    event: { id: "e1", name: "Night", isRsvp, status: status === "draft" ? "draft" : "live" },
-    status,
-    brand: { id: "b1", displayName: "Brand" },
-    ...handlers,
-  });
+type Menu = (handlers: Record<string, () => void>) => React.ReactElement;
+function eventMenu(status: EventCardStatus, isRsvp: boolean): Menu {
+  return function renderEventMenu(handlers) {
+    return React.createElement(EventManageMenu as unknown as React.FC<Record<string, unknown>>, {
+      visible: true,
+      event: { id: "e1", name: "Night", isRsvp, status: status === "draft" ? "draft" : "live" },
+      status,
+      brand: { id: "b1", displayName: "Brand" },
+      ...handlers,
+    });
+  };
+}
 const tripMenu = (handlers: Record<string, () => void>) =>
   React.createElement(TripManageMenu as unknown as React.FC<Record<string, unknown>>, { visible: true, ...handlers });
 
-const cases: [string, (handlers: Record<string, () => void>) => React.ReactElement][] = [
+const cases: [string, Menu][] = [
   ...(["live", "upcoming", "draft", "past"] as const).flatMap((status) =>
-    [false, true].map((rsvp): [string, ReturnType<typeof eventMenu>] =>
+    [false, true].map((rsvp): [string, Menu] =>
       [`${status} ${rsvp ? "RSVP" : "event"} menu`, eventMenu(status, rsvp)])),
   ["trip menu", tripMenu],
 ];
