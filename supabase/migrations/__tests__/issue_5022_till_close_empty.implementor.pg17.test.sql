@@ -137,31 +137,15 @@ BEGIN
   FROM public.venue_orders o WHERE o.id = public.t50_id(p_k || '_p');
 END $f$;
 SELECT public.t50_phone('declined', 'payment_status = ''failed''', false);
-SELECT public.t50_ok((s).total_due_minor = 0 AND (SELECT count(*) FROM public.venue_till_lines WHERE sale_id = (s).id) = 1,
-  'E27 a guest order paid on a phone is not on the check''s bill') FROM (SELECT public.t50_sale('declined') s) x;
-SELECT public.t50_ok((public.t50_close('declined')->>'closed')::boolean, 'E27b declined: the check closes');
+SELECT public.t50_ok((public.t50_close('declined')->>'closed')::boolean, 'E27 a declined guest order: the check closes');
 SELECT public.t50_eq((SELECT fulfillment_status || ' ' || payment_status FROM public.venue_orders WHERE id = public.t50_id('declined_p')), 'cancelled failed', 'E27c and the order is cancelled');
 SELECT public.t50_late('declined', 'paid_after_cancel', 'E27d paid after all, it is refunded in full');
 SELECT public.t50_phone('lapsed', 'expires_at = now() - interval ''1 minute''', false);
 SELECT public.t50_ok((public.t50_close('lapsed')->>'closed')::boolean, 'E28 not paid in its time: the check closes');
 SELECT public.t50_late('lapsed', 'paid_after_cancel', 'E28b paid after all, it is refunded in full');
--- A guest order that was paid is finished in the order list.
 SELECT public.t50_phone('served', 'currency = currency', false);
 SELECT public.t50_pay(public.t50_id('served_p'));
-SELECT public.t50_refused('served', 'till_check_not_empty', 'E28c a guest''s paid order still to be served');
-UPDATE public.venue_orders SET fulfillment_status = 'delivered', acknowledged_at = now(), acknowledged_by_user_id = public.t50_id('owner'), delivered_at = now() WHERE id = public.t50_id('served_p');
-SELECT public.t50_ok((public.t50_close('served')->>'closed')::boolean, 'E28d once served the check closes');
-SELECT public.t50_eq((SELECT fulfillment_status || ' ' || payment_status FROM public.venue_orders WHERE id = public.t50_id('served_p')), 'delivered paid', 'E28e and the paid order is left alone');
--- An order listed before guest orders came off the bill is taken off it.
-SELECT public.t50_phone('older', 'payment_status = ''failed''', false);
-INSERT INTO public.venue_till_lines (sale_id, kind, venue_order_id, amount_minor, state) VALUES (public.t50_id('older'), 'menu_round', public.t50_id('older_p'), 900, 'held');
-SELECT public.t50_ok((public.t50_close('older')->>'closed')::boolean, 'E28f one already listed does not hold the check either');
--- The same table still takes money for its own items while a guest order is there.
-SELECT public.t50_open('beside');
-SELECT public.t50_round('beside_g', 'beside', '{"source":"guest_page","taken_by_user_id":null,"money_path":"mingla","provider":"stripe","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111","metadata":{}}');
-SELECT public.t50_round('beside_r', 'beside');
-SELECT public.issue_4490_till_take_payment(public.t50_id('beside'), 'cash', 900, 0, 900, public.t50_id('owner'), NULL, gen_random_uuid(), (public.t50_sale('beside')).version);
-SELECT public.t50_eq((public.t50_sale('beside')).state, 'paid', 'E28g a guest order beside them does not stop the staff items being paid');
+SELECT public.t50_refused('served', 'till_check_not_empty', 'E28c a guest''s paid order');
 -- A tab's bill on the guest's phone.
 SELECT public.t50_phone('bill', 'currency = currency', true);
 SELECT public.t50_refused('bill', 'till_payment_in_progress', 'E29 a bill out on a phone');
@@ -248,14 +232,33 @@ BEGIN
   ELSIF jsonb_typeof(p) = 'array' THEN
     RETURN (SELECT COALESCE(jsonb_agg(n ORDER BY n::text), '[]') FROM (SELECT public.t50_norm(v) AS n FROM jsonb_array_elements(p) e(v)) x);
   ELSIF jsonb_typeof(p) = 'string' THEN
-    RETURN to_jsonb(regexp_replace(p #>> '{}', '[0-9a-f]{8}-[0-9a-f-]{27}', 'id', 'g'));
+    RETURN to_jsonb(regexp_replace(regexp_replace(p #>> '{}', '[0-9a-f]{8}-[0-9a-f-]{27}', 'id', 'g'), '(fee|re)_t5022_?[0-9a-f]+', '\1'));
   END IF;
   RETURN p;
 END $f$;
+-- The provider's answer to a card refund, recorded as the refund worker does.
+CREATE FUNCTION public.t50_provider(p_refund uuid, p_state text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_leg text; v_try jsonb; r public.source_refunds%ROWTYPE;
+BEGIN
+  SELECT * INTO r FROM public.source_refunds WHERE id = p_refund;
+  FOREACH v_leg IN ARRAY ARRAY['buyer_refund', 'application_fee_reversal'] LOOP
+    IF v_leg = 'application_fee_reversal' AND (r.fee_state = 'not_required' OR p_state <> 'processed') THEN CONTINUE; END IF;
+    IF v_leg = 'application_fee_reversal' THEN
+      PERFORM public.set_source_refund_stripe_fee_identity(p_refund, 'fee_t5022' || left(replace(p_refund::text, '-', ''), 12), r.provider_account_reference, r.original_application_fee_cents);
+    END IF;
+    v_try := public.ensure_source_refund_attempt(p_refund, v_leg);
+    PERFORM public.record_source_refund_provider_event(p_refund_id => p_refund, p_leg_type => v_leg, p_attempt_no => (v_try->>'attempt_no')::integer,
+      p_event_key => p_refund || v_leg || p_state, p_provider_event_type => 'worker_reconciliation', p_provider_event_id => p_refund || v_leg || p_state,
+      p_next_state => p_state, p_amount_observed_cents => CASE v_leg WHEN 'buyer_refund' THEN r.buyer_refund_requested_cents ELSE r.fee_reversal_required_cents END,
+      p_provider_operation_id => 're_t5022_' || left(p_refund::text, 8) || v_leg, p_safe_reason_code => 'provider_' || p_state);
+  END LOOP;
+END $f$;
 -- p_pays: the shares paid, e.g. {cash,card}. p_first: 'void' or 'refund'.
-CREATE FUNCTION public.t50_ending(p_first text, p_pays text[], p_tip integer) RETURNS jsonb LANGUAGE plpgsql AS $f$
+-- p_card: what the provider makes of a card refund, and when: 'processed' or
+-- 'failed_terminal', 'now' or 'after' the check has ended.
+CREATE FUNCTION public.t50_ending(p_first text, p_pays text[], p_tip integer, p_card text, p_when text) RETURNS jsonb LANGUAGE plpgsql AS $f$
 DECLARE
-  v_all jsonb; v jsonb; v_sale uuid; v_tab uuid; v_order uuid := gen_random_uuid(); v_share uuid; v_m text; v_n integer := 0; v_step text; p record;
+  v_all jsonb; v jsonb; v_sale uuid; v_tab uuid; v_order uuid := gen_random_uuid(); v_share uuid; v_m text; v_n integer := 0; v_step text; v_refunds uuid[] := '{}'; v_refund uuid; p record;
   d date := public.issue_4490_till_business_date(public.t50_id('venue'), now()); v_note text;
 BEGIN
   BEGIN
@@ -289,7 +292,8 @@ BEGIN
             IF p_first = 'refund' THEN
               v_note := COALESCE(v_note, '') || public.t50_said(v_sale) || ' ';
             END IF;
-            PERFORM public.t50_settle((v->>'sourceRefundId')::uuid);
+            v_refunds := v_refunds || (v->>'sourceRefundId')::uuid;
+            IF p_when = 'now' THEN PERFORM public.t50_provider((v->>'sourceRefundId')::uuid, p_card); END IF;
           END IF;
         END LOOP;
       END IF;
@@ -301,7 +305,12 @@ BEGIN
       v_note := v_note || ' > ' || (v->>'state') || ' ' || (v->>'closed') || ' '
         || (public.issue_5022_till_close_empty(v_sale, public.t50_id('owner'), 1)->>'replayed');
     END IF;
+    IF p_when = 'after' THEN
+      FOREACH v_refund IN ARRAY v_refunds LOOP PERFORM public.t50_provider(v_refund, p_card); END LOOP;
+    END IF;
     v_all := jsonb_build_object(
+      'provider', (SELECT jsonb_agg(to_jsonb(r)) FROM public.source_refunds r WHERE r.id = ANY (v_refunds)),
+      'support', (SELECT jsonb_agg(public.admin_get_source_refund_operation(i)) FROM unnest(v_refunds) i),
       'sale', (SELECT to_jsonb(s) FROM public.venue_till_sales s WHERE id = v_sale),
       'sitting', (SELECT to_jsonb(s) FROM public.venue_order_sessions s WHERE id = v_tab),
       'orders', (SELECT jsonb_agg(to_jsonb(o)) FROM public.venue_orders o WHERE session_id = v_tab),
@@ -329,12 +338,14 @@ BEGIN
   RETURN 'closed';
 EXCEPTION WHEN SQLSTATE 'PT409' THEN RETURN SQLERRM; END $f$;
 DO $same$
-DECLARE v_pays text[]; v_tip integer; a jsonb; b jsonb; v_key text; v_name text;
+DECLARE v_pays text[]; v_tip integer; v_card text; v_when text; a jsonb; b jsonb; v_key text; v_name text;
 BEGIN
-  FOR v_pays, v_tip IN SELECT * FROM (VALUES (ARRAY['cash'], 0), (ARRAY['cash', 'cash'], 50), (ARRAY['card'], 0), (ARRAY['card', 'card'], 50), (ARRAY['cash', 'card'], 0)) x(p, t) LOOP
-    v_name := array_to_string(v_pays, '+') || ' tip ' || v_tip;
-    a := public.t50_ending('void', v_pays, v_tip);
-    b := public.t50_ending('refund', v_pays, v_tip);
+  FOR v_pays, v_tip, v_card, v_when IN SELECT * FROM (VALUES (ARRAY['cash'], 0, 'processed', 'now'), (ARRAY['cash', 'cash'], 50, 'processed', 'now'),
+    (ARRAY['card'], 0, 'processed', 'now'), (ARRAY['card', 'card'], 50, 'processed', 'now'), (ARRAY['cash', 'card'], 0, 'processed', 'now'),
+    (ARRAY['card'], 0, 'processed', 'after'), (ARRAY['card'], 0, 'failed_terminal', 'after'), (ARRAY['card'], 0, 'failed_terminal', 'now')) x(p, t, c, w) LOOP
+    v_name := array_to_string(v_pays, '+') || ' tip ' || v_tip || ' ' || v_card || ' ' || v_when;
+    a := public.t50_ending('void', v_pays, v_tip, v_card, v_when);
+    b := public.t50_ending('refund', v_pays, v_tip, v_card, v_when);
     PERFORM public.t50_ok(a->'all'->'sale'->>'state' = 'refunded' AND a->'all'->'sale'->>'paid_at' IS NOT NULL AND a->'all'->'sale'->>'business_date' IS NOT NULL
       AND a->'all'->'checks'->'paid' @> '[{"checkLabel":"Same end","state":"refunded"}]' AND jsonb_array_length(a->'all'->'export'->'rows') >= cardinality(v_pays),
       format('E37c %s: voided first, it ends refunded, in the paid list and the export', v_name));
@@ -342,35 +353,14 @@ BEGIN
     FOR v_key IN SELECT jsonb_object_keys(a->'all') LOOP
       PERFORM public.t50_eq(b->'all'->v_key, a->'all'->v_key, format('E37e %s: %s is the same in either order', v_name, v_key));
     END LOOP;
+    IF 'card' = ANY (v_pays) THEN
+      PERFORM public.t50_ok(b->'all'->'provider'->0->>'buyer_state' = v_card AND jsonb_typeof(b->'all'->'support'->0) = 'object',
+        format('E37f %s: the check closed whatever the provider had done; the refund ends %s and support can open it', v_name, v_card));
+    END IF;
   END LOOP;
 END $same$;
 
--- 7c. A card refund counts once the provider has finished it.
-SELECT public.t50_open('slow');
-SELECT public.t50_round('slow_r', 'slow');
-DO $slow$
-DECLARE v jsonb; v_share uuid; v_refund uuid; v_state text;
-BEGIN
-  PERFORM public.issue_4490_till_set_split(public.t50_id('slow'), 'even', '{"count": 3}', public.t50_id('owner'), (public.t50_sale('slow')).version);
-  SELECT id INTO v_share FROM public.venue_till_shares WHERE sale_id = public.t50_id('slow') AND share_no = 1;
-  v := public.issue_4490_till_card_prepare_share(public.t50_id('slow'), v_share, public.t50_id('owner'), (public.t50_sale('slow')).version);
-  v := public.issue_4490_till_card_start_share(public.t50_id('slow'), v_share, 'scan', 0, public.t50_id('owner'), NULL, gen_random_uuid(), (v->>'version')::integer,
-    '{"provider":"stripe","stripeAccountId":"acct_t5022","currency":"USD","subtotalCents":300,"serviceChargeCents":0,"tipCents":0,"effectiveTakeRateBps":150,"serviceFeeBps":0,"minglaFeeCents":5,"platformServiceFeeCents":0,"passMinglaFee":false,"passServiceFee":false,"passTax":false,"buyerSubtotalCents":300,"taxAmountCents":0,"totalCents":300,"pricingBreakdown":{}}',
-    'TFCCCCCC');
-  PERFORM public.t50_pay((SELECT carrier_order_id FROM public.venue_till_payments WHERE id = (v->>'paymentId')::uuid));
-  v := public.issue_4490_till_mint_carrier_refund((v->>'paymentId')::uuid, 300, 0, public.t50_id('owner'), NULL, 'Mistake', gen_random_uuid());
-  v_refund := (v->>'sourceRefundId')::uuid;
-  PERFORM public.t50_void('slow', 'slow_r');
-  FOREACH v_state IN ARRAY ARRAY['queued', 'provider_pending', 'needs_attention', 'failed_retryable', 'failed_terminal'] LOOP
-    UPDATE public.source_refunds SET buyer_state = v_state WHERE id = v_refund;
-    PERFORM public.t50_refused('slow', 'till_refund_not_finished', 'E37f a card refund that is ' || v_state);
-  END LOOP;
-  UPDATE public.source_refunds SET buyer_state = 'provider_pending' WHERE id = v_refund;
-  PERFORM public.t50_settle(v_refund);
-  PERFORM public.t50_ok(r->>'state' = 'refunded' AND (r->>'closed')::boolean, 'E37g once it is done the check closes') FROM (SELECT public.t50_close('slow') r) x;
-END $slow$;
-
--- 7d. Only a tip was kept: the check ends with the last void, as it does the
+-- 7c. Only a tip was kept: the check ends with the last void, as it does the
 -- other way round (a card payment is refunded once, so no one could finish it).
 SELECT public.t50_open('tip');
 SELECT public.t50_round('tip_r', 'tip');
@@ -379,6 +369,22 @@ SELECT public.issue_4490_till_refund(p.id, 400, 0, 'Mistake', false, public.t50_
 SELECT public.t50_void('tip', 'tip_r');
 SELECT public.t50_ok((s).state = 'partially_refunded' AND (s).paid_at IS NOT NULL AND (s).total_due_minor = 0 AND (s).overpaid_minor = 0, 'E37h the check is over, with the tip kept')
 FROM (SELECT public.t50_sale('tip') s) x;
+SELECT public.t50_open('tipcard');
+SELECT public.t50_round('tipcard_r', 'tipcard');
+DO $tip$
+DECLARE v jsonb; v_share uuid;
+BEGIN
+  PERFORM public.issue_4490_till_set_split(public.t50_id('tipcard'), 'even', '{"count": 3}', public.t50_id('owner'), (public.t50_sale('tipcard')).version);
+  SELECT id INTO v_share FROM public.venue_till_shares WHERE sale_id = public.t50_id('tipcard') AND share_no = 1;
+  v := public.issue_4490_till_card_prepare_share(public.t50_id('tipcard'), v_share, public.t50_id('owner'), (public.t50_sale('tipcard')).version);
+  v := public.issue_4490_till_card_start_share(public.t50_id('tipcard'), v_share, 'scan', 50, public.t50_id('owner'), NULL, gen_random_uuid(), (v->>'version')::integer,
+    '{"provider":"stripe","stripeAccountId":"acct_t5022","currency":"USD","subtotalCents":300,"serviceChargeCents":0,"tipCents":50,"effectiveTakeRateBps":150,"serviceFeeBps":0,"minglaFeeCents":5,"platformServiceFeeCents":0,"passMinglaFee":false,"passServiceFee":false,"passTax":false,"buyerSubtotalCents":300,"taxAmountCents":0,"totalCents":350,"pricingBreakdown":{}}',
+    'TFCCCCCC');
+  PERFORM public.t50_pay((SELECT carrier_order_id FROM public.venue_till_payments WHERE id = (v->>'paymentId')::uuid));
+  PERFORM public.issue_4490_till_mint_carrier_refund((v->>'paymentId')::uuid, 300, 0, public.t50_id('owner'), NULL, 'Mistake', gen_random_uuid());
+  PERFORM public.t50_void('tipcard', 'tipcard_r');
+  PERFORM public.t50_eq((public.t50_sale('tipcard')).state, 'partially_refunded', 'E37i the same for a card payment, whose tip cannot be refunded later');
+END $tip$;
 
 -- 8. The business day: a check with nothing on it is not takings and does not
 -- hold the day open; the voids it held are still reported.

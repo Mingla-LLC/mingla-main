@@ -161,8 +161,6 @@ export const TILL_SAFE_CODES = [
   "till_close_not_covered",
   // #5022: Close check on a check with something still in its sitting.
   "till_check_not_empty",
-  // #5022: a card refund on it has not finished.
-  "till_refund_not_finished",
   "till_amount_over_due",
   "till_payment_too_large",
   "till_tip_invalid",

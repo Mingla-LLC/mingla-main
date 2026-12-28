@@ -147,7 +147,6 @@ Deno.test("#5022 each refusal of the close reaches the Till as its own code", as
     const [message, code, status] of [
       ["till_check_not_empty", "PT409", 409],
       ["till_payment_in_progress", "PT409", 409],
-      ["till_refund_not_finished", "PT409", 409],
       ["till_check_changed", "PT409", 409],
       ["not_authorized", "42501", 403],
     ] as const
@@ -159,7 +158,6 @@ Deno.test("#5022 each refusal of the close reaches the Till as its own code", as
     assertEquals([res.status, (await res.json()).code], [status, message]);
   }
   assertEquals(TILL_SAFE_CODES.includes("till_check_not_empty"), true);
-  assertEquals(TILL_SAFE_CODES.includes("till_refund_not_finished"), true);
 });
 
 // A declined card bill of the tab. The database refuses tab_card_bill_open
