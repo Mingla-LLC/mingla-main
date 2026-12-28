@@ -40,7 +40,6 @@ import {
   useBusinessNotificationsInbox,
   type BusinessNotification,
 } from "./useBusinessNotifications";
-import { useSupportStaff } from "./useSupportStaff";
 
 type Row = BusinessNotification;
 
@@ -64,7 +63,7 @@ export interface HostInbox {
   readonly newsReady: boolean;
   /** The latest "Mingla team" rows, for staff only. They never count. */
   readonly team: readonly Row[];
-  /** On the team, not only on the support rota. */
+  /** On the team. */
   readonly teammate: boolean;
   /** Which "Needs you" rows still wait, by the state of the thing itself. */
   readonly waiting: Waiting;
@@ -240,19 +239,18 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   const enabled = isAuthReady && userId !== null;
   const me = userId ?? "";
 
-  const support = useSupportStaff();
-  // The one staff check every team surface uses. Someone who left the team is not staff.
+  // Opening always reads. A return to the app reads again, at most once in 30 seconds.
+  const live = { staleTime: 30_000, refetchOnMount: "always", refetchOnWindowFocus: true } as const;
+  // The one staff check every team surface uses. Support staff are on the team; someone who left it is not staff.
   const badge = useQuery({
+    ...live,
     queryKey: teamChatKey(me, "badge"),
     enabled,
-    staleTime: 30_000,
     queryFn: async () => (await import("../components/minglaTeam/teamBadge")).fetchTeamBadge(),
   });
   const teammate = badge.data?.staff === true;
-  const staff = enabled && (teammate || support.isStaff);
+  const staff = enabled && teammate;
 
-  // Opening always reads. A return to the app reads again, at most once in 30 seconds.
-  const live = { staleTime: 30_000, refetchOnMount: "always", refetchOnWindowFocus: true } as const;
   const newsQuery = useQuery<readonly Row[]>({
     ...live,
     queryKey: inboxKey(me, "news"),

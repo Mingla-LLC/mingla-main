@@ -10,6 +10,7 @@ import {
   type InboxRow,
   asRead,
   heldRows,
+  inboxKey,
   ledgerOf,
   newestFirst,
   placeOf,
@@ -49,7 +50,7 @@ export function gone<Row extends InboxRow>(ledger: InboxLedger<Row>, id: string)
  */
 export function patchRows<Row extends InboxRow>(queryClient: QueryClient, userId: string, rows: readonly Row[]): void {
   const ledger = ledgerOf<Row>(userId);
-  const held = new Set(heldRows<Row>(queryClient, userId).map((n) => n.id));
+  const held = new Map(heldRows<Row>(queryClient, userId).map((n) => [n.id, n] as const));
   const { window } = ledger;
   // A team row that is not held may be about an unsent message: only the team read can tell.
   const loaded = (row: Row): boolean =>
@@ -60,4 +61,13 @@ export function patchRows<Row extends InboxRow>(queryClient: QueryClient, userId
   const shown = rows.map((row) => arrived(ledger, row)).filter((row): row is Row => row !== null && loaded(row));
   takeOut(queryClient, userId, rows.filter((row) => placeOf(row) === "hidden").map((row) => row.id));
   putIn(queryClient, userId, shown);
+  // The thing behind it was answered, or waits again: only the server can say which ("open" in useHostInbox).
+  // Being read changes neither. The same change can come on both live paths, and an Undo brings many rows: one ask.
+  if (shown.some((row) => placeOf(row) === "list" && about(row) !== about(held.get(row.id)))) {
+    clearTimeout(asking);
+    asking = setTimeout(() => void queryClient.invalidateQueries({ queryKey: [...inboxKey(userId), "open"] }), 100);
+  }
 }
+
+let asking: ReturnType<typeof setTimeout> | undefined;
+const about = (row: InboxRow | undefined): string | undefined => row && JSON.stringify(row.data ?? null);
