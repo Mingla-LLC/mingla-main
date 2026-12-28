@@ -119,6 +119,7 @@ import {
   serverName,
   setDraftQuantity,
   coveredByCredit,
+  nothingLeftOnCheck,
   payActionShown,
   saveCheckEnabled,
   saleTakesItems,
@@ -263,7 +264,8 @@ export function TillScreen({
       const code = err instanceof TillError ? err.code : "till_failed";
       const item = err instanceof TillError ? err.item : null;
       const refresh = ["till_check_changed", "till_hold_lapsed", "till_tab_settled_on_pad", "till_round_settled_elsewhere",
-        "till_line_not_paid", "till_refund_line_invalid", "till_share_paid", "till_share_paying", "till_close_not_covered"];
+        "till_line_not_paid", "till_refund_line_invalid", "till_share_paid", "till_share_paying", "till_close_not_covered",
+        "till_check_not_empty"];
       if (refresh.includes(code) && saleId !== null) actions.refreshSale(saleId);
       // T13: "The next booking for {unit} is at {time}."
       if (code === "offer_space_taken" && err instanceof TillError && err.nextAt !== null && err.unitName !== null) {
@@ -424,6 +426,21 @@ export function TillScreen({
     ? TILL_COPY.closeCheck
     : ready && sale !== null ? TILL_COPY.pay(money(sale.remainingMinor)) : TILL_COPY.payPending;
   const nothingOnCheck = rows.length === 0 && draft.length === 0;
+  // #5022: nothing to sell or pay here, so the primary action closes the check.
+  const canCloseEmpty = nothingLeftOnCheck(sale, draft);
+  const closeEmpty = (): void =>
+    void run(async () => {
+      if (sale === null) return;
+      try {
+        await actions.closeEmpty.mutateAsync({ saleId: sale.id, expectedVersion: sale.version });
+      } catch (err) {
+        fail(err);
+        return;
+      }
+      setToast({ kind: "success", message: TILL_COPY.checkClosedEmpty });
+      setBasketSheet(false);
+      newSale();
+    });
   // #4490 O5: on a Till device a manager with money rights can approve on the spot.
   const canManageMoney = catalog?.canManageMoney === true || stepUpApprovers.length > 0;
   // #4490 O2: Tap to pay where this phone, this build, the brand and the
@@ -884,6 +901,10 @@ export function TillScreen({
         }
         testID="till-pay"
       /> : null}
+      {canCloseEmpty ? (
+        <Button label={TILL_COPY.closeCheck} variant="primary" size="lg" fullWidth loading={busy} onPress={closeEmpty}
+          testID="till-close-empty" />
+      ) : null}
     </View>
   );
 
@@ -1236,7 +1257,8 @@ export function TillScreen({
             <Text style={styles.h3}>{`${itemCount} · ${ready && sale !== null ? money(sale.remainingMinor) : "--"}`}</Text>
           </Pressable>
           {/* #4490 08-O5 fix 4: a paid check opens as "View check", never "Pay 0.00". */}
-          <Button label={payActionShown(sale, draft) ? payLabel : TILL_COPY.viewCheck} variant="primary" size="md" disabled={nothingOnCheck || busy}
+          <Button label={payActionShown(sale, draft) ? payLabel : TILL_COPY.viewCheck} variant="primary" size="md"
+            disabled={(nothingOnCheck && !canCloseEmpty) || busy}
             onPress={() => setBasketSheet(true)} testID="till-bar-pay" />
         </View>
       ) : null}

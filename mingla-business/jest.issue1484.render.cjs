@@ -60,6 +60,8 @@ module.exports = {
     // #4490 spec 08 O4 fix 1 (O4-T2): a check the table deposit fully pays shows
     // "Close check" and closes with no payment.
     "**/__tests__/tillCloseCheck.issue4490.o4fix1.render.test.tsx",
+    // #5022: "Close check" on a check with nothing left on it.
+    "**/__tests__/tillCloseEmpty.issue5022.render.test.tsx",
     // #4490 spec 08 O4 fix 2 (O4-B1, O4-B4): tips on the payment's own part; Pay in full on a split check.
     "**/__tests__/tillTips.issue4490.o4fix2.render.test.tsx",
     // #4490 spec 08 O4 fix 3 (spec 08 §15): a deposit larger than the bill.

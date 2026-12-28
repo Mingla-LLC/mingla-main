@@ -1011,6 +1011,11 @@ export function closeTillCovered(input: { venueId: string; saleId: string; expec
   return saleAction({ action: "close_covered", ...input });
 }
 
+/** #5022: close a check with nothing left on it (no money moves; the table is free again). */
+export function closeTillEmpty(input: { venueId: string; saleId: string; expectedVersion: number }): Promise<TillSale> {
+  return saleAction({ action: "close_empty", ...input });
+}
+
 export function extendTillSession(input: {
   venueId: string;
   saleId: string;

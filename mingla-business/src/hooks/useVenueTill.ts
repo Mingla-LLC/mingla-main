@@ -15,6 +15,7 @@ import {
   addTillMenu,
   addTillOffer,
   closeTillCovered,
+  closeTillEmpty,
   extendTillSession,
   fetchTillCatalog,
   fetchTillChecks,
@@ -196,6 +197,14 @@ export function useTillActions(venueId: string | null) {
     seat: useMutation({ mutationFn: async (i: Omit<Parameters<typeof seatTillTable>[0], "venueId">) => put(await seatTillTable({ venueId: venueId as string, ...i })) }),
     startSession: useMutation({ mutationFn: async (i: Omit<Parameters<typeof startTillSession>[0], "venueId">) => put(await startTillSession({ venueId: venueId as string, ...i })) }),
     closeCovered: useMutation({ mutationFn: async (i: Omit<Parameters<typeof closeTillCovered>[0], "venueId">) => put(await closeTillCovered({ venueId: venueId as string, ...i })) }),
+    // #5022: the table is free again, which the Till's Tables tab reads from the catalog.
+    closeEmpty: useMutation({
+      mutationFn: async (i: Omit<Parameters<typeof closeTillEmpty>[0], "venueId">) => {
+        const sale = put(await closeTillEmpty({ venueId: venueId as string, ...i }));
+        if (venueId !== null) void queryClient.invalidateQueries({ queryKey: venueTillKeys.catalog(venueId) });
+        return sale;
+      },
+    }),
     extendSession: useMutation({ mutationFn: async (i: Omit<Parameters<typeof extendTillSession>[0], "venueId">) => put(await extendTillSession({ venueId: venueId as string, ...i })) }),
     setServer: useMutation({
       mutationFn: async (i: Omit<Parameters<typeof setTillServer>[0], "venueId">) => {

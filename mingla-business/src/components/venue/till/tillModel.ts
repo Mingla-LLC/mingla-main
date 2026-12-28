@@ -301,6 +301,18 @@ export function coveredByCredit(sale: TillSale | null): boolean {
 }
 
 /**
+ * #5022: an open check with nothing left on it (every item voided, or nothing
+ * added) can be closed. Display rule only; the server decides, and refuses
+ * when it knows of an order this device has not seen yet.
+ */
+export function nothingLeftOnCheck(sale: TillSale | null, draft: readonly DraftLine[]): boolean {
+  return sale !== null && draft.length === 0 && sale.state === "open" && !sale.pendingPayment
+    && sale.totalDueMinor === 0 && sale.paidMinor === 0 && sale.overpaidMinor === 0 && (sale.creditMinor ?? 0) === 0
+    && sale.lines.every((l) => l.state === "voided")
+    && !sale.payments.some((p) => p.state === "paid" || p.state === "partially_refunded" || p.state === "refunded");
+}
+
+/**
  * #4490 08-O5 fix 4: a check that is paid (or refunded or voided) takes no
  * more money and has nothing left to save.
  */

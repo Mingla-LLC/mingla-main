@@ -28,6 +28,7 @@ import {
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
 import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
+import { Button } from "../ui/Button";
 import { FitSheet } from "../ui/FitSheet";
 import { HintInput } from "../ui/HintInput";
 import { Words } from "../ui/Words";
@@ -63,6 +64,8 @@ export interface VenueOrderDetailSheetProps {
   acting: boolean;
   /** Why the last change to THIS order was refused, in words to show. */
   actionError?: string | null;
+  /** Issue #5022: opens the Till, when that is where this refusal is sorted out. */
+  onOpenTill?: () => void;
   /** event_manager+ gates the money actions; ack is any brand member (OQ-4). */
   canDecideMoney: boolean;
   testID?: string;
@@ -77,6 +80,7 @@ export function VenueOrderDetailSheet({
   onRefundDecision,
   acting,
   actionError = null,
+  onOpenTill,
   canDecideMoney,
   testID,
 }: VenueOrderDetailSheetProps): React.ReactElement | null {
@@ -163,6 +167,16 @@ export function VenueOrderDetailSheet({
             >
               {actionError}
             </Words>
+          ) : null}
+          {actionError !== null && onOpenTill !== undefined ? (
+            <Button
+              label="Open the Till"
+              onPress={onOpenTill}
+              variant="primary"
+              size="md"
+              fullWidth
+              testID="venue-order-detail-open-till"
+            />
           ) : null}
         </View>
       )}

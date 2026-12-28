@@ -253,6 +253,13 @@ export function VenueOrdersModule({
     "That didn't go through. Nothing changed. Try it again.",
   );
   const failedOrderId = failed?.variables?.orderId ?? null;
+  // Issue #5022: the order is on an open check, which only the Till can change.
+  const openTill = venueId !== null && orderEntry === "till" && failed?.error?.name === "order_on_open_check"
+    ? (): void => {
+      setSelected(null);
+      router.push(`${tillHref(venueId)}?checks=1` as never);
+    }
+    : undefined;
 
   const settings = settingsQuery.data ?? null;
   const orderingEnabled = settings?.orderingEnabled === true;
@@ -562,6 +569,7 @@ export function VenueOrdersModule({
         onRefundDecision={handleRefundDecision}
         acting={transition.isPending || refundDecision.isPending}
         actionError={failedOrderId === selected?.id ? actionError : null}
+        onOpenTill={openTill}
         canDecideMoney={canDecideMoney}
       />
 
