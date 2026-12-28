@@ -66,6 +66,7 @@ import { countSoldTickets } from "../../../src/utils/countSoldTickets";
 
 import {
   EventListCard,
+  hubEventShareKind,
   isHubEventCardType,
   type EventCardStatus,
 } from "../../../src/components/event/EventListCard";
@@ -1087,7 +1088,7 @@ export default function EventsTab(): React.ReactElement {
         <Suspense fallback={null}>
           <LazyShareModal
             visible
-            contentKind="event"
+            contentKind={hubEventShareKind(shareEvent)}
             onClose={() => setShareEvent(null)}
             url={eventPublicUrl({
               brandSlug: shareEvent.brandSlug,
