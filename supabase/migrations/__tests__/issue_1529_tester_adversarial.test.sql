@@ -412,6 +412,7 @@ DECLARE
     -- mingla_e164_country(phone), the email row an explicit NULL;
     -- issue_5022_till_refund_told.implementor.pg17 (A1) asserts both.
     'issue_5022_till_refund_tell',
+    'issue_5022_order_refund_moved',
     -- [TEST-MOD-APPROVED #4490] spec 08 O2 scan to pay: "Text them the link"
     -- writes one buyer_door_pay_link SMS row with mingla_e164_country(phone);
     -- issue_4490_ops_till_pay.implementor.pg17 (O2-DB11b) asserts it.

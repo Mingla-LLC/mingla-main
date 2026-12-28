@@ -580,7 +580,7 @@ SELECT public.t5f_ok((SELECT count(*) FROM public.venue_hours_history WHERE venu
 SELECT public.t5f_ok(
   (public.issue_4490_day_summary(public.t5f_id('v2'), public.t5f_t(), public.t5f_id('owner'), NULL)->>'state') = 'closed'
   AND (public.issue_4490_day_summary(public.t5f_id('v2'), public.t5f_t(), public.t5f_id('owner'), NULL)->'totals')
-      = public.t5f_rv('snap_t') - 'paymentIds' - 'refundIds'
+      = public.t5f_rv('snap_t') - 'paymentIds' - 'refundIds' - 'feeReturnIds'
   AND (public.issue_4490_day_summary(public.t5f_id('v2'), public.t5f_t(), public.t5f_id('owner'), NULL)->'late'->>'count')::int = 0
   AND (SELECT totals = public.t5f_rv('snap_t') FROM public.venue_day_closes WHERE venue_id = public.t5f_id('v2') AND business_date = public.t5f_t()),
   'F1-4 the closed day T still answers (no day_out_of_range), its stored snapshot is unchanged and nothing is late');
