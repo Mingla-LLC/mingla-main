@@ -12,6 +12,8 @@ export interface GoingRsvpRowLike {
   role: "primary" | "guest";
   /** The inviter's label from the server ("Ada O.", "Ada Obi"). */
   invitedBy: string | null;
+  /** "cancelled" once the event is (#4764); then there is no pass to open. */
+  status?: string;
 }
 
 /** The viewer's claimed guest pass for this event, if any. */
@@ -22,7 +24,7 @@ export const claimedGuestPassFor = <T extends GoingRsvpRowLike>(
   if (rows === undefined || eventId === null) return null;
   // Their own RSVP on the event wins (one place per person).
   if (rows.some((row) => row.eventId === eventId && row.role === "primary")) return null;
-  return rows.find((row) => row.eventId === eventId && row.role === "guest") ?? null;
+  return rows.find((row) => row.eventId === eventId && row.role === "guest" && row.status !== "cancelled") ?? null;
 };
 
 /** "You're going with Ada" (first name only), or a plain line without one. */

@@ -13,11 +13,11 @@ import { useTranslation } from "react-i18next";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-/** True for an RSVP row the host has not approved. */
+/** True for an RSVP row the host has not approved, while its event is still on. */
 export function isRsvpAwaitingApproval(
-  row: { approvalStatus: string } | null | undefined,
+  row: { approvalStatus: string; status?: string } | null | undefined,
 ): boolean {
-  return row !== null && row !== undefined && row.approvalStatus !== "approved";
+  return row !== null && row !== undefined && row.approvalStatus !== "approved" && row.status !== "cancelled";
 }
 
 /**

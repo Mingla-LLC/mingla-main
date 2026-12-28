@@ -360,7 +360,11 @@ function rsvpItems(rsvps: readonly PurchaseRsvpSource[]): PurchaseTimelineItem[]
       endsAt: end.toISOString(),
       timezone: rsvp.timezone || "UTC",
       venueLine: rsvp.venueLine,
-      status: rsvp.approvalStatus === "approved" ? rsvp.status : "pending",
+      // #4764: the event was cancelled; that outranks a pending approval.
+      status:
+        rsvp.status === "cancelled" || rsvp.approvalStatus === "approved"
+          ? rsvp.status
+          : "pending",
       count: Math.max(1, rsvp.guestCount),
       amountCents: null,
       refundedAmountCents: 0,
@@ -593,6 +597,8 @@ function isUpcoming(item: PurchaseTimelineItem, now: Date): boolean {
   // A stay carries no dates here; its state says whether it is still ahead.
   if (item.kind === "stay") return !FINISHED_STAY_STATES.has(item.status);
   if (item.kind === "order" && TERMINAL_ORDER_STATUSES.has(item.status)) return false;
+  // #4764: an RSVP to a cancelled event is not coming up, like a cancelled order.
+  if (item.kind === "rsvp" && item.status === "cancelled") return false;
   if (
     item.kind === "reservation" &&
     TERMINAL_RESERVATION_STATUSES.has(item.status)

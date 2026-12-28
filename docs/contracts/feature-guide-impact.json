@@ -3443,6 +3443,7 @@
         "supabase/functions/rsvp-notify/signedOutCeilingAlert.ts",
         "supabase/functions/_shared/rsvpGuestNotice.ts",
         "supabase/functions/rsvp-notify/guestNotices.ts",
+        "supabase/migrations/20290406004764_issue_4764_cancelled_rsvp_reads_cancelled.sql",
         "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20281119004508_issue_4508_guest_phone_match.sql",
