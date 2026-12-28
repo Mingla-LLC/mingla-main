@@ -283,7 +283,7 @@ CREATE FUNCTION pg_temp.one(a text, va text, ta time, b text, vb text, tb time) 
   SELECT public.city_report_repeat(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) AND public.city_report_repeat(public.city_report_norm(b), vb, tb, public.city_report_norm(a), va, ta) $f$;
 SELECT pg_temp.ok(pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' (' || COALESCE(va, '-') || ') is ' || b) FROM (VALUES
   ('Duke Men''s Basketball vs Pitt', NULL, '14:00', 'Duke Blue Devils vs. Pittsburgh Panthers', 'Cameron Indoor Stadium', '14:00'), ('Duke Men''s Basketball vs Notre Dame', NULL, '14:15', 'Duke Blue Devils Mens Basketball vs. Notre Dame Fighting Irish Mens Basketball', 'Cameron Indoor Stadium', NULL),
-  ('Clemson vs. NC State', NULL, '13:00', 'North Carolina State Wolfpack vs. Clemson Tigers', 'Lenovo Center', '13:00'), ('The String Cheese Incident', 'Durham Performing Arts Center', '19:15', 'The String Cheese Incident: Say Cheese Tour', 'DPAC', '19:15'),
+  ('Brooklyn Nets vs. Golden State Warriors', 'Barclays Center', '19:30', 'Nets vs. Warriors', 'Barclays Center', '19:30'), ('Manchester United vs. Arsenal', 'Old Trafford', '15:00', 'Man United vs Arsenal', 'Old Trafford', '15:00'), ('Clemson vs. NC State', NULL, '13:00', 'North Carolina State Wolfpack vs. Clemson Tigers', 'Lenovo Center', '13:00'), ('The String Cheese Incident', 'Durham Performing Arts Center', '19:15', 'The String Cheese Incident: Say Cheese Tour', 'DPAC', '19:15'),
   ('Detty Dec Fest Presents Young Thug', NULL, NULL, 'Detty December Fest ft. Young Thug', 'Detty Village', NULL), ('PineCone Presents: Michael Cleveland', 'Martin Marietta Center for the Performing Arts', '19:30', 'Michael Cleveland', 'Fletcher Opera Theater', '19:30'),
   ('Josh Johnson''s Comedy Band Camp Tour', 'Au-Rene Theater', '20:30', 'JOSH JOHNSON''S COMEDY BAND CAMP', 'Au-Rene Theater', '17:00'), ('Drunk Shakespeare: A Drunk Christmas Carol', '1100 13th St NW', NULL, 'Drunk Shakespeare: A Drunk Christmas Carol (21+ Event)', 'The Sage', '17:00')) x(a, va, ta, b, vb, tb);
 SELECT pg_temp.ok(NOT pg_temp.one(a, va, ta::time, b, vb, tb::time), a || ' (' || COALESCE(va, '-') || ') is not ' || b) FROM (VALUES
@@ -315,6 +315,13 @@ SELECT pg_temp.scan(932 + n, jsonb_build_array(pg_temp.tm('Asha Bell Live at the
 SELECT pg_temp.ok((SELECT count(*) = 2 AND count(DISTINCT listing) = 2 AND count(*) FILTER (WHERE proof = 'page') = 1 FROM public.city_report_events WHERE proof IS NOT NULL), 'two at Ticketmaster are two, whatever a page shows');
 SELECT pg_temp.scan(936, jsonb_build_array(pg_temp.tm('Asha Bell Live at the Dome Matinee Special', d + 5, '{"venue":"The Dome","cancelled":true}'))) FROM t;
 SELECT pg_temp.ok((SELECT count(*) = 1 AND min(title) !~ 'Matinee' FROM public.city_report_events WHERE proof IS NOT NULL), 'and a cancelled one takes out only itself');
+-- A night with two shows can come back under the other show's link. It is still one event, and a cancellation still finds it.
+DELETE FROM public.city_report_events;
+SELECT pg_temp.scan(937, jsonb_build_array(pg_temp.web('Asha Bell Harbour Band Camp Tour', d + 5, '{"venue":"The Dome"}'), pg_temp.tm('ASHA BELL HARBOUR BAND CAMP', d + 5, '{"venue":"The Dome","links":[{"name":"Ticketmaster","url":"https://www.ticketmaster.com/show-a"}]}'))) FROM t;
+SELECT pg_temp.scan(938, jsonb_build_array(pg_temp.tm('ASHA BELL HARBOUR BAND CAMP', d + 5, '{"venue":"The Dome","links":[{"name":"Ticketmaster","url":"https://www.ticketmaster.com/show-b"}]}'))) FROM t;
+SELECT pg_temp.ok((SELECT count(*) = 1 AND min(listing) LIKE '%show-b' FROM public.city_report_events WHERE proof IS NOT NULL), 'another link for the same night is the same event');
+SELECT pg_temp.scan(939, jsonb_build_array(pg_temp.tm('ASHA BELL HARBOUR BAND CAMP', d + 5, '{"venue":"The Dome","cancelled":true,"links":[{"name":"Ticketmaster","url":"https://www.ticketmaster.com/show-a"}]}'))) FROM t;
+SELECT pg_temp.ok((SELECT count(*) = 0 FROM public.city_report_events WHERE proof IS NOT NULL), 'and is taken out when that one is cancelled');
 -- Two runs of one name saved apart keep the first day of either, and a night with two shows is at the first.
 DELETE FROM public.city_report_events;
 INSERT INTO public.city_report_events (report_id, title, title_norm, venue, category, starts_on, ends_on, start_time, confidence, links, proof)

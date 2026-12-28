@@ -84,11 +84,11 @@ $f$;
 -- "New York", but each has a word the other lacks. Ohio is not Ohio State.
 CREATE FUNCTION public.city_report_team(p_a text, p_b text)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO '' AS $f$
-  WITH s AS (SELECT x.k, w FROM (VALUES (1, p_a), (2, p_b)) x(k, side), unnest(public.city_report_name_words(regexp_replace(x.side, '\mnc\M', 'north carolina', 'g'))) w
+  WITH s AS (SELECT x.k, w FROM (VALUES (1, p_a), (2, p_b)) x(k, side), unnest(public.city_report_name_words(regexp_replace(regexp_replace(x.side, '\mnc\M', 'north carolina', 'g'), '\mman (?=(united|utd|city)\M)', 'manchester ', 'g'))) w
               WHERE w !~ '^(men|women|basketball|football|hockey|soccer|volleyball|wrestling|baseball|lacrosse|university|college|north|south|pride|night)$'),
   p AS (SELECT s.k, s.w, EXISTS (SELECT 1 FROM s o WHERE o.k <> s.k AND (o.w = s.w OR (least(length(o.w), length(s.w)) >= 4 AND (o.w LIKE s.w || '%' OR s.w LIKE o.w || '%')))) AS met FROM s)
   SELECT EXISTS (SELECT 1 FROM p WHERE p.met) AND (NOT EXISTS (SELECT 1 FROM p WHERE p.k = 1 AND NOT p.met) OR NOT EXISTS (SELECT 1 FROM p WHERE p.k = 2 AND NOT p.met))
-     AND (p_a ~ '\mstate\M') = (p_b ~ '\mstate\M');
+     AND (replace(p_a, 'golden state', '') ~ '\mstate\M') = (replace(p_b, 'golden state', '') ~ '\mstate\M');
 $f$;
 
 -- A match is its two teams. "Duke Men's Basketball vs Pitt" is "Duke Blue Devils vs. Pittsburgh Panthers". Null when one of the
@@ -243,10 +243,10 @@ DECLARE
 BEGIN
   FOR v IN SELECT * FROM (VALUES
       ('city_report_claim', '''region'', r.region,', '''region'', r.region, ''away'', to_jsonb(r.away),'),
-      ('city_report_finish', E'  v_norm text;\n', E'  v_norm text;\n  v_listing text;\n'),
+      ('city_report_finish', E'  v_norm text;\n', E'  v_norm text;\n  v_listing text;\n  -- Two links are two events only while both are listed: a night with two shows can change its link.\n  v_listed text[] := ARRAY(SELECT x -> ''links'' -> 0 ->> ''url'' FROM jsonb_array_elements(p_events) x WHERE x ->> ''proof'' = ''ticketmaster'');\n'),
       ('city_report_finish', 'v_norm := left(e.norm, 160);', 'v_norm := left(e.norm, 160); v_listing := CASE WHEN e.proof = ''ticketmaster'' THEN v_links -> 0 ->> ''url'' END;'),
-      ('city_report_finish', 'AND x.ends_on = v_last AND public.city_report_venue_fits(x.venue, e.venue)', 'AND x.ends_on = v_last AND (x.listing IS NULL OR x.listing = v_listing OR x.title_norm = v_norm) AND public.city_report_venue_fits(x.venue, e.venue)'),
-      ('city_report_finish', 'WHEN x.proof = ''ticketmaster'' AND e.proof = ''ticketmaster'' THEN false', 'WHEN x.listing <> v_listing THEN false'),
+      ('city_report_finish', 'AND x.ends_on = v_last AND public.city_report_venue_fits(x.venue, e.venue)', 'AND x.ends_on = v_last AND (x.listing IS NULL OR x.listing = v_listing OR x.title_norm = v_norm OR (NOT x.listing = ANY (v_listed) AND NOT EXISTS (SELECT 1 FROM public.city_report_events o WHERE o.report_id = r.id AND o.proof IS NOT NULL AND o.starts_on = v_day AND (o.listing = v_listing OR o.title_norm = v_norm)))) AND public.city_report_venue_fits(x.venue, e.venue)'),
+      ('city_report_finish', 'WHEN x.proof = ''ticketmaster'' AND e.proof = ''ticketmaster'' THEN false', 'WHEN x.listing <> v_listing AND x.listing = ANY (v_listed) THEN false'),
       ('city_report_finish', 'links, proof, first_seen_at', 'links, proof, listing, first_seen_at'),
       ('city_report_finish', 'v_links, e.proof, v_new, p_now', 'v_links, e.proof, v_listing, v_new, p_now'),
       ('city_report_finish', 'links = v_links, proof = e.proof,', 'links = v_links, proof = e.proof, listing = v_listing,'),

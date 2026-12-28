@@ -120,7 +120,7 @@ function priceOf(raw: Raw): string | null {
 
 /** One entry per event per day, in the order given. */
 export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
-  interface Entry extends CityListing { name: string; place: string[]; resale: boolean; pass: boolean }
+  interface Entry extends CityListing { name: string; place: string[]; resale: boolean; pass: boolean; linkAt: string }
   const out: Entry[] = [];
   const byDay = new Map<string, Entry[]>();
   for (const event of raw) {
@@ -151,6 +151,7 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
       cancelled, lat, lng, state: typeof venue.state?.stateCode === "string" ? venue.state.stateCode : null,
       town: typeof venue.city?.name === "string" ? venue.city.name : null,
       link: { name: site.name, url: event.url }, resale: /^Z/.test(event.id ?? ""), pass: PASS.test(event.name),
+      linkAt: `${at ?? "99"} ${event.url}`,
       misc,
     };
     const sameDay = byDay.get(day) ?? [];
@@ -166,7 +167,9 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
       if (known.cancelled) Object.assign(known, entry);
       continue;
     }
-    if (known.resale && !entry.resale) Object.assign(known, { title: entry.title, venue: entry.venue, place: entry.place, link: entry.link, resale: false });
+    if (known.resale && !entry.resale) Object.assign(known, { title: entry.title, venue: entry.venue, place: entry.place, link: entry.link, linkAt: entry.linkAt, resale: false });
+    // The first show's link, whichever show Ticketmaster gave first: a link that changes from scan to scan looks like another event.
+    else if (known.resale === entry.resale && entry.linkAt < known.linkAt) Object.assign(known, { link: entry.link, linkAt: entry.linkAt });
     if (at && (!known.start_time || at < known.start_time)) known.start_time = at;
     known.price ??= entry.price;
   }
@@ -178,7 +181,7 @@ export function cleanListings(job: CityReportJob, raw: Raw[]): CityListing[] {
     // A museum or an attraction with a slot every day is not an event.
     if (standing && entry.misc) return [];
     if (entry.pass && byDay.get(entry.starts_on)!.some((other) => !other.pass && samePlace(other.place, entry.place))) return [];
-    const { name: _name, place: _place, resale: _resale, pass: _pass, ...listing } = entry;
+    const { name: _name, place: _place, resale: _resale, pass: _pass, linkAt: _linkAt, ...listing } = entry;
     return [{ ...listing, standing }];
   });
 }
