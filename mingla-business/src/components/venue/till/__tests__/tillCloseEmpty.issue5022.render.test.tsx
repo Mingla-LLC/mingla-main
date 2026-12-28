@@ -274,6 +274,8 @@ describe("#5022: Close check on a check with nothing left on it", () => {
     mockState.sale = sale;
     const t = await openCheck();
     if (!has(t, "till-close-empty")) await press(t, "till-bar-pay");
+    // The phone's bottom button opens the check panel, so Close check can be reached again.
+    expect(t.root.findAll((n) => n.props.testID === "till-bar-pay" && typeof n.props.label === "string")[0]?.props.disabled).toBe(false);
     const button = t.root.findAll((n) => n.props.testID === "till-close-empty" && typeof n.props.label === "string")[0];
     expect(button?.props.label).toBe("Close check");
     expect(has(t, "till-pay")).toBe(false);
