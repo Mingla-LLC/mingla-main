@@ -321,7 +321,14 @@ describe("rule 1: Give it back another way", () => {
       "Card machine (yours)", "I gave $9.00 back"]) expect(words).toContain(line);
     expect(words.filter((w) => w === "Chosen")).toHaveLength(1);
     expect(button(tree, "till-give-back-cash").props.accessibilityState).toMatchObject({ checked: true });
+    // Heard, not only seen: aria-checked on the web, the state on phones, and the word in the name.
+    const heard = (key: string): unknown[] => {
+      const p = button(tree as RenderTree, `till-give-back-${key}`).props;
+      return [p["aria-checked"], (p.accessibilityState as Json).checked, p.accessibilityLabel];
+    };
+    expect([heard("cash"), heard("own_machine")]).toEqual([[true, true, "Cash, Chosen"], [false, false, "Card machine (yours)"]]);
     await press(tree, "till-give-back-own_machine");
+    expect([heard("cash"), heard("own_machine")]).toEqual([[false, false, "Cash"], [true, true, "Card machine (yours), Chosen"]]);
     expect(button(tree, "till-give-back-own_machine").props.accessibilityState).toMatchObject({ checked: true });
     expect(button(tree, "till-give-back-cash").props.accessibilityState).toMatchObject({ checked: false });
     await press(tree, "till-give-back-confirm");
@@ -489,6 +496,80 @@ describe("rule 4: one request id for one attempt, and a double tap is one tap", 
     expect(new Set(ids).size).toBe(2);
   });
 
+  test("a lost try the card then refused is over: the next tap is a new try, on both ways of sorting it", async () => {
+    pay = payment(FAILED);
+    checks = { open: [], paid: [], refundsToSort: [toSort({ failedAt: "2026-12-27T20:00:00.5+00:00" })] };
+    // The try lands, the card says no a moment later, and only the answer is lost.
+    const failsAgain = (at: string) => () => {
+      checks = { open: [], paid: [], refundsToSort: [toSort({ failedAt: at })] };
+      return "lost";
+    };
+    answers.refund_retry = failsAgain("2026-12-27T20:00:00.75+00:00");
+    tree = await mount();
+    await press(tree, RETRY);
+    answers.refund_retry = () => {
+      pay = payment(SENT);
+      return { sale: saleOf(pay) };
+    };
+    await press(tree, RETRY);
+    const ids = sent("refund_retry").map((b) => b.clientRequestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(toast(tree)).toBe("Refund sent. It can take a few days to reach the guest.");
+  });
+
+  test("give back: failed again since a lost answer is a new request, with no wait for the list on screen", async () => {
+    pay = payment(FAILED);
+    checks = { open: [], paid: [], refundsToSort: [toSort()] };
+    answers.refund_give_back = () => {
+      checks = { open: [], paid: [], refundsToSort: [toSort({ failedAt: "2026-12-27T21:00:00Z" })] };
+      return "lost";
+    };
+    tree = await mount();
+    await press(tree, GIVE);
+    await press(tree, "till-give-back-confirm");
+    await press(tree, "till-give-back-confirm");
+    const ids = sent("refund_give_back").map((b) => b.clientRequestId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  test.each([
+    ["the refund has not failed since", () => ({ open: [], paid: [], refundsToSort: [toSort()] })],
+    ["another payment's refund failed since", () => ({ open: [], paid: [], refundsToSort: [toSort(), toSort({ paymentId: "p2", failedAt: "2026-12-28T09:00:00Z" })] })],
+    ["it is on its way, so no longer to sort", () => ({ open: [], paid: [], refundsToSort: [] })],
+    ["nobody can say", () => refuse("lost")],
+  ])("a lost try keeps its id while its outcome is unknown: %s", async (_why, later) => {
+    pay = payment(FAILED);
+    checks = { open: [], paid: [], refundsToSort: [toSort()] };
+    let gone = false;
+    mockServer.handle = async (body) => (body.action === "checks" && gone ? later() : serve(body));
+    answers.refund_retry = () => {
+      gone = true;
+      return "lost";
+    };
+    tree = await mount();
+    await press(tree, RETRY);
+    await press(tree, RETRY);
+    const ids = sent("refund_retry").map((b) => b.clientRequestId);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  test("a lost try keeps its id even when the other way was tried in between", async () => {
+    pay = payment(FAILED);
+    checks = { open: [], paid: [], refundsToSort: [toSort()] };
+    answers.refund_retry = () => "lost";
+    answers.refund_give_back = () => "lost";
+    tree = await mount();
+    await press(tree, RETRY);
+    await press(tree, GIVE);
+    await press(tree, "till-give-back-confirm");
+    await press(tree, RETRY);
+    const [first, second] = sent("refund_retry").map((b) => b.clientRequestId);
+    expect(second).toBe(first);
+    expect(sent("refund_give_back")[0].clientRequestId).not.toBe(first);
+  });
+
   test("two taps before the screen redraws send one request, on both buttons", async () => {
     pay = payment(FAILED);
     answers.refund_retry = () => "lost";
@@ -601,4 +682,24 @@ test("an iPhone never holds two sheets: sorting a refund presents from the scree
   const none = { pay: false, name: false, voidRow: false, lineRefund: false, check: null, refund: false, basket: false, receipt: false,
     choices: false, offer: false, checks: false, leave: false };
   expect(presenterStacks({ ...none, sortRefund: true }, "phone", "ios")).toEqual({ screen: ["sortRefund"], basket: [] });
+});
+
+describe("Checks before the menu is here", () => {
+  test("each check is in its own currency, and one that names none shows no amount", async () => {
+    checks = {
+      open: [paidRow({ id: "c1", checkLabel: "Bar" }), paidRow({ id: "c2", checkLabel: "Door", currency: undefined })],
+      paid: [paidRow({ id: "c3", checkLabel: "Table 5", refundStatus: "sent", currency: "GBP" })],
+      refundsToSort: [toSort({ currency: undefined, checkLabel: "Table 9" })],
+    };
+    // The menu never answers.
+    mockServer.handle = (body) => (body.action === "catalog" ? new Promise<Json>(() => undefined) : serve(body));
+    tree = await mount({ initialCheckId: null });
+    const value = (id: string): unknown => (tree as RenderTree).root.findAll((n) => n.props.testID === `till-check-${id}` && typeof n.props.value === "string")[0]?.props.value;
+    expect([value("c1"), value("c2")]).toEqual(["$9.00", "--"]);
+    expect(within(tree, "till-refunds-to-sort")).toContain("--");
+    const tabs = tree.root.findAll((n) => n.props.value === "open" && Array.isArray(n.props.options))[0];
+    await TestRenderer.act(async () => (tabs.props.onChange as (k: string) => void)("paid"));
+    expect(within(tree, "till-check-c3")).toContain("£9.00");
+    expect(wordsIn(tree.root).join(" ")).not.toContain("₦");
+  });
 });

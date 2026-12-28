@@ -10,7 +10,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius, size, space, type } from "../../../constants/designSystem";
 import type { TillPinPerson, TillRefundStatus, TillRefundToSort } from "../../../services/venueTillService";
-import { formatCurrency } from "../../../utils/currency";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -21,7 +20,7 @@ import { Words } from "../../ui/Words";
 import { checkTitle } from "./checkLabel";
 import { REFUND_COPY } from "./refundCopy";
 import { TILL_COPY } from "./tillCopy";
-import { checkRefundNote, type RefundTone, type RefundView } from "./tillRefundModel";
+import { checkMoney, checkRefundNote, type RefundTone, type RefundView } from "./tillRefundModel";
 import { TillStepUpHost, useStepUpSheet } from "./TillStepUp";
 
 export type GiveBackMethod = "cash" | "own_machine";
@@ -109,7 +108,9 @@ export function GiveBackSheet({ paymentId, amount, busy, onClose, onGiveBack, st
                     disabled={busy}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on, disabled: busy }}
-                    accessibilityLabel={label}
+                    // The web reads the state only from aria-checked.
+                    aria-checked={on}
+                    accessibilityLabel={on ? `${label}, ${REFUND_COPY.chosen}` : label}
                     style={[styles.option, on && styles.optionOn]}
                     testID={`till-give-back-${key}`}
                   >
@@ -189,7 +190,7 @@ export function RefundsToSort({ refunds, onPick }: {
       {refunds.map((r) => (
         <CheckRefundRow key={r.paymentId} status="failed" onPress={() => onPick(r.saleId)}
           title={checkTitle({ id: r.saleId, label: r.checkLabel, spotLabel: r.spotLabel })}
-          amount={formatCurrency(r.amountMinor, r.currency, true)} testID={`till-refund-to-sort-${r.paymentId}`} />
+          amount={checkMoney(r.amountMinor, r.currency)} testID={`till-refund-to-sort-${r.paymentId}`} />
       ))}
     </View>
   );
