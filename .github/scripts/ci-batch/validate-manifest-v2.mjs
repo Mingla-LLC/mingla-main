@@ -1035,9 +1035,9 @@ export function phase3dContractDigest(manifest) {
 // #5023 City report leftovers: migration 20290405005023_issue_5023_city_report_leftovers registered after 20290403005023 in the same three inventories and skipped by EXACT filename in both filtered replays, for the same reason.
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
-// #5022 Till checks: migration 20290405120000_issue_5022_till_close_empty registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
-// #5022 Till refunds: migrations 20290406000000 through 20290406008000 registered after 20290405120000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 9 pg17 suites and their shared fixture added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "23e3a686bf2e7255ef861456b5c48d946cbdb16bbb394b3b396fa70b97ac6427";
+// #5022 Till checks: migration 20290408000000_issue_5022_till_close_empty registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
+// #5022 Till refunds: migrations 20290409000000 through 20290409008000 registered after 20290408000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 9 pg17 suites and their shared fixture added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "8d2e7ca0340dfcc66e938b09329d1dc1ea81a92d6aee8cddd4c50944647a5bfa";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
