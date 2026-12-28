@@ -110,7 +110,7 @@ SELECT public.issue_4490_day_close(public.t50_id('venue'), public.t50_today(), 0
 SELECT public.t50_said('g', 'failed_terminal');
 SELECT public.t50_give('g');
 SELECT public.t50_eq((s->'late'->'refundsReturned'->>'count') || ' ' || (s->'late'->'refundsReturned'->>'amountMinor') || ' ' || (s->'late'->>'refundCount') || ' ' || (s->'late'->>'refundMinor') || ' ' || (s->'late'->'refunds'->0->>'method')
-  || ' ' || (s->'totals'->'refundsReturned'->>'count') || ' ' || (s->'close'->>'cashExpectedMinor') || ' ' || (s->'totals' ? 'refundMoveIds')::text, '1 900 1 900 cash 0 0 false', 'D4 late, and never put into the closed day')
+  || ' ' || (s->'totals'->'refundsReturned'->>'count') || ' ' || (s->'close'->>'cashExpectedMinor') || ' ' || (s->'totals' ? 'refundIds')::text, '1 900 1 900 cash 0 0 false', 'D4 late, and never put into the closed day')
 FROM (SELECT public.issue_4490_day_summary(public.t50_id('venue'), NULL, public.t50_id('owner'), NULL) s) x;
 
 SELECT public.t50_eq(public.t50_rows(), 'failed scan_card 900 0 true,given_back cash -900 0 true,paid_late scan_card -900 0 false,refund scan_card -900 0 false,retried scan_card -900 0 false', 'D4 the export marks what came after the close');

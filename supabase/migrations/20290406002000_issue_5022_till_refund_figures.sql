@@ -627,9 +627,9 @@ BEGIN
       'tipsMatch', COALESCE((SELECT sum((e->>'tipsServedMinor')::bigint) FROM jsonb_array_elements(v_tips) e), 0)
         + v_tips_other = v_tip),
     'paymentIds', to_jsonb(v_pay),
-    'refundIds', to_jsonb(v_ref),
-    'refundMoveIds', (SELECT COALESCE(jsonb_agg(r.id ORDER BY r.created_at, r.id), '[]'::jsonb)
-                      FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'refund')
+    -- #5022: the refunds made, then what happened to card refunds that day.
+    'refundIds', to_jsonb(v_ref) || (SELECT COALESCE(jsonb_agg(r.id ORDER BY r.created_at, r.id), '[]'::jsonb)
+                                     FROM public.issue_5022_day_refund_rows(p_venue_id, p_date) r WHERE r.kind <> 'refund')
   );
 END;
 $function$;
@@ -673,8 +673,7 @@ BEGIN
         AND p.id NOT IN (SELECT (x)::uuid FROM jsonb_array_elements_text(COALESCE(v_totals->'paymentIds', '[]'::jsonb)) x)
     ), lr AS (
       SELECT r.* FROM public.issue_5022_day_refund_rows(v_venue.id, v_date) r
-      WHERE r.id NOT IN (SELECT (x)::uuid FROM jsonb_array_elements_text(COALESCE(v_totals->'refundIds', '[]'::jsonb)
-                           || COALESCE(v_totals->'refundMoveIds', '[]'::jsonb)) x)
+      WHERE r.id NOT IN (SELECT (x)::uuid FROM jsonb_array_elements_text(COALESCE(v_totals->'refundIds', '[]'::jsonb)) x)
     )
     SELECT jsonb_build_object(
         'count', (SELECT count(*) FROM lp),
@@ -733,7 +732,7 @@ BEGIN
         'differenceMinor', (h->>'differenceMinor')::bigint,
         'takingsMinor', (h->'totals'->'takings'->>'amountMinor')::bigint))
       FROM jsonb_array_elements(COALESCE(v_row.history, '[]'::jsonb)) h), '[]'::jsonb),
-    'totals', v_totals - 'paymentIds' - 'refundIds' - 'refundMoveIds',
+    'totals', v_totals - 'paymentIds' - 'refundIds',
     -- #5022: failed refunds nobody has sorted out, now, from any day.
     'refundsToSort', (v_live->>'refundsToSort')::integer,
     'late', v_late,
@@ -774,7 +773,7 @@ BEGIN
     SELECT COALESCE(array_agg((x)::uuid), '{}'::uuid[]) INTO v_closed
     FROM jsonb_array_elements_text(COALESCE(v_row.totals->'paymentIds', '[]'::jsonb)) x;
     SELECT COALESCE(array_agg((x)::uuid), '{}'::uuid[]) INTO v_closed_refunds
-    FROM jsonb_array_elements_text(COALESCE(v_row.totals->'refundIds', '[]'::jsonb) || COALESCE(v_row.totals->'refundMoveIds', '[]'::jsonb)) x;
+    FROM jsonb_array_elements_text(COALESCE(v_row.totals->'refundIds', '[]'::jsonb)) x;
   END IF;
   RETURN jsonb_build_object(
     'refundsReturned', (SELECT jsonb_build_object('count', count(*), 'amountMinor', COALESCE(sum(r.amount_minor + r.tip_minor), 0))
