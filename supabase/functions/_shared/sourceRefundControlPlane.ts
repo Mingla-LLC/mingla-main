@@ -955,7 +955,13 @@ async function sendVenueOrderRefund(
   }
   const problem = await venueOrderFeeProblem(client, operation);
   const attempt = await ensureAttempt(client, operation, "buyer_refund");
-  if (problem && attempt.providerOperationId === null) {
+  // An earlier run of this try may have sent it and lost the answer.
+  const sent = operation.provider === "stripe" && !attempt.firstRun &&
+      attempt.providerOperationId === null &&
+      operation.provider_account_reference
+    ? await liveProviderRefund(operation)
+    : null;
+  if (problem && !sent && attempt.providerOperationId === null) {
     await stopVenueOrderRefund(
       client,
       operation,
@@ -1003,7 +1009,7 @@ async function sendVenueOrderRefund(
   const stripe = stripeTicketRefund();
   const account = { stripeAccount: operation.provider_account_reference ?? "" };
   let refund: { id: string; amount: number; state: SourceRefundState } | null =
-    null;
+    sent;
   if (attempt.providerOperationId) {
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
     const row = await stripe.refunds.retrieve(
@@ -1016,8 +1022,6 @@ async function sendVenueOrderRefund(
       amount: Number(row.amount ?? 0),
       state: stripeState(row.status),
     };
-  } else if (!attempt.firstRun) {
-    refund = await liveProviderRefund(operation);
   }
   if (!refund) {
     try {

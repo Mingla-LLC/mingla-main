@@ -1,0 +1,39 @@
+// #5022: Refund operations names the venue, offers Retry on every refund that
+// stopped, and never on one the venue already gave back another way.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import { queueRowModel, refundQueueErrorMessage } from "../lib/refundOperationsView.js";
+
+const service = readFileSync(new URL("../services/refundOperationsService.js", import.meta.url), "utf8");
+const page = readFileSync(new URL("../pages/RefundOperationsPage.jsx", import.meta.url), "utf8");
+// The service imports the signed-in client; only its pure function is under test.
+const body = service.slice(service.indexOf("export function sourceRefundOperatorActions"));
+const actions = new Function(`${body.slice(7, body.indexOf("\n}\n") + 3)} return sourceRefundOperatorActions;`)();
+
+const row = (over = {}) => queueRowModel({
+  itemKind: "refund_operation", itemId: "r1",
+  safeSummary: { sourceType: "venue_menu_order", venueName: "Harmattan Kitchen", buyerState: "failed_terminal", ...over },
+});
+
+test("a venue refund names its venue, and says when it was given back another way", () => {
+  assert.equal(row().source, "venue_menu_order · Harmattan Kitchen");
+  assert.equal(row({ venueName: null }).source, "venue_menu_order");
+  assert.equal(row().buyer, "failed_terminal");
+  assert.equal(row({ sorted: true }).buyer, "given back another way");
+  assert.match(page, /selected\.summary\.venue_name \? \[\["Venue", selected\.summary\.venue_name\]\]/);
+});
+
+test("Retry is offered on every stopped refund, one the fee check stopped too, never on a sorted one", () => {
+  assert.ok(actions({ retryable: true, buyer_state: "queued", fee_state: "needs_attention" }).includes("retry_terminal"));
+  assert.ok(actions({ buyer_state: "failed_terminal" }).includes("retry_terminal"), "a server that does not say yet");
+  assert.deepEqual(actions({ retryable: false, sorted: true, buyer_state: "cancelled_no_refund_due" }), []);
+  assert.deepEqual(actions({ retryable: false, sorted: true, buyer_state: "cancelled_no_refund_due", ops_status: "needs_review" }), ["escalate", "resolve_ops"]);
+  assert.ok(!actions({ retryable: false, buyer_state: "provider_pending" }).includes("retry_terminal"));
+});
+
+test("a retry the venue got to first says so", () => {
+  assert.equal(refundQueueErrorMessage(new Error("till_refund_already_sorted"), "action"), "The venue already gave this money back another way. It can't be refunded again.");
+  assert.match(service, /if \(error\) throw await edgeError\(error\);\n  return data\?\.refund/);
+});

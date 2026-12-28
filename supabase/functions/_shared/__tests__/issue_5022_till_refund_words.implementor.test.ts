@@ -1,0 +1,99 @@
+// #5022: what the team, the guest and Admin are told when a Till card refund
+// does not go through. The wording is approved; every sentence is pinned.
+import { assertEquals, assertFalse, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { ALERT_WORDS, fill } from "../push/alerts.ts";
+import { withPushLink } from "../push/pushKinds.ts";
+import { providerSafePayload } from "../notifyV2.ts";
+import { renderCategoryMessage } from "../notifyTemplates.ts";
+import { renderTillReceiptEmailBody } from "../email/tillReceiptEmail.ts";
+import { buildTillReceiptPdf } from "../ticketPdf.ts";
+import { processGenericOutcome } from "../../notify-outbox-drain/index.ts";
+import { createAdminSourceRefundActionHandler } from "../../admin-source-refund-action/index.ts";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+const V = "00000000-0000-4000-8000-0000000000a1";
+const S = "00000000-0000-4000-8000-0000000000c1";
+const B = "00000000-0000-4000-8000-0000000000b1";
+
+Deno.test("#5022 the team's alert says what happened and opens the check", () => {
+  const [, title, body] = ALERT_WORDS["business.refund_stuck"].till_failed;
+  assertEquals([title, fill(body, { "check and venue": "Table 3 at Harmattan Kitchen", amount: "$9.00" })], [
+    "A refund didn’t go through",
+    "Table 3 at Harmattan Kitchen: the guest still needs $9.00 back.",
+  ]);
+  assertEquals(withPushLink("business.refund_stuck", { brandId: B, venueId: V, saleId: S }).deepLink, `mingla-business://venue/${V}/till/${S}`);
+  // Every other stuck refund opens Payments, as before.
+  assertEquals(withPushLink("business.refund_stuck", { brandId: B, eventId: S }).deepLink, `mingla-business://brand/${B}/payments`);
+  assertEquals(providerSafePayload("business.refund_stuck", { title: "x", brandId: B, venueId: V, saleId: S }), { brandId: B, venueId: V, saleId: S });
+});
+
+const notice = { venue_name: "Harmattan Kitchen", amount: "$9.00", till_payment_id: S, venue_id: V };
+const SENTENCE = "Your $9.00 refund from Harmattan Kitchen didn’t go through. Ask them to give it back another way.";
+
+Deno.test("#5022 the guest's email and text say who to ask", () => {
+  const message = renderCategoryMessage("buyer_till_refund_failed", notice);
+  assertEquals([message.email?.body, message.sms, message.email?.subject], [SENTENCE, `Mingla: ${SENTENCE}`, "Your refund from Harmattan Kitchen didn’t go through"]);
+  assertEquals(providerSafePayload("buyer_till_refund_failed", notice), { till_payment_id: S, venue_id: V });
+});
+
+const receipt = (over: Any = {}) => ({
+  venueName: "Harmattan Kitchen", currency: "USD", receiptNo: 1, paidAt: "2026-12-28T20:00:00Z", timezone: "UTC",
+  lines: [{ label: "Jollof", quantity: 1, amountMinor: 900, modifiers: [] }], subtotalMinor: 900, serviceChargeMinor: 0, taxIncludedMinor: 0,
+  totalMinor: 1200, paidBeforeMinor: 0, refundedMinor: 0, payment: { method: "card", amountMinor: 900, tipMinor: 0, reference: "A" }, ...over,
+});
+
+Deno.test("#5022 the emailed receipt names a refund that did not go through, and a finished check has nothing left to pay", () => {
+  const line = "Your $9.00 refund didn’t go through. Ask Harmattan Kitchen to give it back another way.";
+  assertStringIncludes(renderTillReceiptEmailBody(receipt({ refundFailedMinor: 900 }))!, line);
+  assertFalse(renderTillReceiptEmailBody(receipt())!.includes("didn’t go through"));
+  assertStringIncludes(renderTillReceiptEmailBody(receipt())!, "Left to pay");
+  assertFalse(renderTillReceiptEmailBody(receipt({ finished: true }))!.includes("Left to pay"));
+});
+
+Deno.test("#5022 the printed receipt grows by the same sentence", async () => {
+  const pdf = (refundFailedMinor?: number) => buildTillReceiptPdf({
+    paper: "roll_80", venueName: "Harmattan Kitchen", venueAddress: null, checkLabel: "Table 3", paidAtLocal: "28/12/2026 20:00", receiptNo: 1,
+    currency: "USD", lines: [], subtotalMinor: 900, serviceChargeMinor: 0, taxIncludedMinor: 0, totalMinor: 900, paidBeforeMinor: 0,
+    paymentAmountMinor: 900, tipMinor: 0, methodLabel: "Card", cashGivenMinor: null, changeMinor: null, refundedMinor: 0, refundFailedMinor,
+    paidLate: false, reference: "A", footer: null,
+  });
+  const [plain, failed] = [await pdf(), await pdf(900)];
+  assertEquals(failed.byteLength > plain.byteLength, true);
+});
+
+Deno.test("#5022 a guest who was already paid back is not told that it failed", async () => {
+  const run = async (due: boolean) => {
+    const updates: Any[] = [];
+    const asked: Any[] = [];
+    const table: Any = {};
+    for (const m of ["select", "eq", "in", "is", "limit", "order"]) table[m] = () => table;
+    table.update = (row: Any) => (updates.push(row), table);
+    table.maybeSingle = () => Promise.resolve({ data: null, error: null });
+    table.then = (done: Any) => done({ data: [], error: null });
+    const admin = { from: () => table, rpc: (name: string, args: Any) => (asked.push([name, args]), Promise.resolve({ data: due, error: null })) };
+    const real = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = (() => (sent++, Promise.resolve(new Response(JSON.stringify({ ok: true, deliveries: [] }), { status: 200 })))) as Any;
+    try {
+      await processGenericOutcome(admin, { id: S, category_key: "buyer_till_refund_failed", user_id: null, contact: { email: "guest@example.test" }, idempotency_key: "k", attempt_count: 1, payload: { ...notice, till_refund_move_id: B } }, "http://127.0.0.1:1", "k");
+    } finally {
+      globalThis.fetch = real;
+    }
+    return { sent, asked: asked[0], last: updates.at(-1) };
+  };
+  const sorted = await run(false);
+  assertEquals([sorted.sent, sorted.last.status, sorted.last.last_error], [0, "done", "refund_sorted"]);
+  assertEquals(sorted.asked, ["issue_5022_till_refund_notice_due", { p_move_id: B }]);
+  assertEquals((await run(true)).sent, 1);
+});
+
+Deno.test("#5022 Admin is told when the venue already gave the money back", async () => {
+  const ask = async (message: string) => {
+    const handler = createAdminSourceRefundActionHandler(() => Promise.resolve({ userId: B, userEmail: "a@example.test", isActiveAdmin: true, rpc: () => Promise.resolve({ data: null, error: { message } }) }) as Any);
+    const res = await handler(new Request("http://x", { method: "POST", body: JSON.stringify({ refundId: S, action: "retry_terminal", reason: "try again" }) }));
+    return [res.status, (await res.json()).error];
+  };
+  assertEquals(await ask("till_refund_already_sorted"), [409, "till_refund_already_sorted"]);
+  assertEquals(await ask("anything else"), [409, "action_failed"]);
+});
