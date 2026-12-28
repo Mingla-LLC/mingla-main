@@ -1,0 +1,113 @@
+/**
+ * Issue #5022: refunds that didn't go through, as data: what the server's
+ * answer becomes, what is sent, and where the alert opens. The screens are in
+ * tillRefunds.issue5022.render.test.tsx.
+ *
+ * FAILS ON REVERT: each test names the rule it holds.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+
+const mockInvoke = jest.fn<(fn: string, options: { body: Record<string, unknown> }) => Promise<unknown>>();
+jest.mock("../../../../services/supabase", () => ({
+  supabase: { functions: { invoke: (fn: string, options: { body: Record<string, unknown> }) => mockInvoke(fn, options) } },
+}));
+jest.mock("@react-native-async-storage/async-storage", () => ({ __esModule: true, default: { setItem: jest.fn(), getItem: jest.fn(), removeItem: jest.fn() } }));
+
+import { answerStepUp, clearAllTillStaffSessions, setTillStaffSession } from "../../../../services/tillStaffSession";
+import { fetchTillChecks, giveBackTillRefund, mapTillSale, retryTillRefund } from "../../../../services/venueTillService";
+import { resolvePushOpen } from "../../../../services/pushTargets";
+import { tillErrorCopy } from "../tillErrorCopy";
+import { latePayments } from "../tillPayModel";
+import { refundAnswerWords, refundButtonShown, refundView } from "../tillRefundModel";
+
+const VENUE = "00000000-5022-4000-8000-0000000000a1";
+const SALE = "11111111-5022-4111-8111-111111111111";
+const BRAND = "22222222-5022-4222-8222-222222222222";
+const success = (data: unknown) => ({ data: { kind: "success", data }, error: null });
+/** The same words with ordinary spaces (two of them hold together on screen). */
+const plain = (words: string): string => words.replace(/\u00a0/g, " ");
+const money = (minor: number): string => `$${(minor / 100).toFixed(2)}`;
+const pay = { id: "p", method: "scan", state: "refunded", amountMinor: 900, tipMinor: 0, refundedMinor: 900 };
+const one = (over: Record<string, unknown>) => mapTillSale({ id: SALE, payments: [{ ...pay, ...over }] }).payments[0];
+
+beforeEach(() => {
+  mockInvoke.mockReset();
+  clearAllTillStaffSessions();
+});
+
+describe("rule 3: the fields are only there when the server sends them", () => {
+  test("a payment and Checks from an older server", async () => {
+    const old = one({});
+    expect("refundStatus" in old || "refundStatusMinor" in old || "refundCanSort" in old).toBe(false);
+    expect(refundView(old, money)).toBeNull();
+    mockInvoke.mockResolvedValueOnce(success({ open: [], paid: [{ id: SALE }] }));
+    const checks = await fetchTillChecks(VENUE);
+    expect("refundStatus" in checks.paid[0]).toBe(false);
+    expect(checks.refundsToSort).toEqual([]);
+  });
+  test("a status this app does not know says nothing rather than something wrong", () => {
+    expect(refundView(one({ refundStatus: "something_new", refundStatusMinor: 900 }), money)).toBeNull();
+  });
+});
+
+describe("rule 1: what is offered", () => {
+  test("the amount is the refund's own, not the payment's", () => {
+    expect(refundView(one({ refundStatus: "failed", refundStatusMinor: 450, refundCanSort: true }), money))
+      .toMatchObject({ body: "The guest still needs their $4.50 back.", canSort: true });
+  });
+  test("Refund is not offered while a failed one waits, or once all of it is on its way", () => {
+    expect(refundButtonShown(one({ state: "paid", refundedMinor: 0 }), true)).toBe(true);
+    expect(refundButtonShown(one({ state: "paid", refundedMinor: 0 }), false)).toBe(false);
+    expect(refundButtonShown(one({ state: "paid", refundedMinor: 0, refundStatus: "failed", refundStatusMinor: 900 }), true)).toBe(false);
+    expect(refundButtonShown(one({ state: "paid", refundStatus: "sent", refundStatusMinor: 900 }), true)).toBe(false);
+    expect(refundButtonShown(one({ state: "partially_refunded", refundedMinor: 400, refundStatus: "sent", refundStatusMinor: 400 }), true)).toBe(true);
+  });
+  test("a late payment whose refund didn't go through is sorted as a refund, not asked about twice", () => {
+    const late = (over: Record<string, unknown>) => mapTillSale({ id: SALE, payments: [{ ...pay, state: "paid", lateAt: "2026-12-27T20:00:00Z", refundedMinor: 0, ...over }] });
+    expect(latePayments(late({ refundStatus: "failed", refundStatusMinor: 900 }))).toHaveLength(0);
+  });
+  test("refusals in words", () => {
+    expect(plain(tillErrorCopy("till_refund_already_sorted"))).toBe("Someone already sorted this refund.");
+    expect(tillErrorCopy("till_refund_not_failed")).toBe("This card refund can still go through, so nothing changed.");
+  });
+});
+
+test("rule 2: an item refund spread over cash and card says the card part is on its way", () => {
+  const before = { payments: [one({ id: "c", method: "cash", state: "paid", refundedMinor: 0, refundStatus: null }), one({ id: "s", state: "paid", refundedMinor: 0, refundStatus: null })] };
+  const after = { payments: [one({ id: "c", method: "cash", refundStatus: "refunded" }), one({ id: "s", refundStatus: "sent" })] };
+  expect(plain(refundAnswerWords(before, after).message)).toBe("Refund sent. It can take a few days to reach the guest.");
+  expect(refundAnswerWords(before, { payments: [after.payments[0], before.payments[1]] }).message).toBe("Refunded");
+});
+
+describe("what is sent", () => {
+  test.each<[string, () => Promise<{ id: string }>, Record<string, unknown>]>([
+    ["refund_retry", () => retryTillRefund({ venueId: VENUE, paymentId: "p", clientRequestId: "r1" }), {}],
+    ["refund_give_back", () => giveBackTillRefund({ venueId: VENUE, paymentId: "p", method: "cash", clientRequestId: "r1" }), { method: "cash" }],
+  ])("%s carries the request id, and on a Till device asks for a refund PIN with the same id", async (action, call, extra) => {
+    setTillStaffSession({ venueId: VENUE, token: "ab".repeat(32), memberId: "m1", memberUserId: "u1", name: "Ada", canApprove: true, autoLockMinutes: 2 });
+    mockInvoke
+      .mockResolvedValueOnce({ data: null, error: { message: "x", context: { json: async () => ({ code: "pin_step_up_required" }) } } })
+      .mockResolvedValueOnce(success({ sale: { id: SALE } }));
+    const result = call();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerStepUp({ pin: "2580", memberId: null });
+    expect((await result).id).toBe(SALE);
+    const bodies = mockInvoke.mock.calls.map((c) => c[1].body);
+    expect(bodies[0]).toMatchObject({ action, venueId: VENUE, paymentId: "p", clientRequestId: "r1", ...extra });
+    expect(bodies[1]).toMatchObject({ action, clientRequestId: "r1", stepUp: { pin: "2580" } });
+  });
+});
+
+describe("rule 1: the alert opens its check", () => {
+  const open = (data: Record<string, unknown>) => resolvePushOpen({ type: "business.refund_stuck", brandId: BRAND, ...data });
+  const CHECK = `/venue/${VENUE}/till?checks=1&check=${SALE}`;
+  test("from its ids, and from its link alone", () => {
+    expect(JSON.stringify(open({ venueId: VENUE, saleId: SALE, deepLink: `mingla-business://venue/${VENUE}/till/${SALE}` }))).toContain(CHECK);
+    expect(JSON.stringify(open({ deepLink: `mingla-business://venue/${VENUE}/till/${SALE}` }))).toContain(CHECK);
+  });
+  test("a stuck refund that is not a Till one still opens the brand's payments", () => {
+    const answer = JSON.stringify(open({ deepLink: `mingla-business://brand/${BRAND}/payments` }));
+    expect(answer).toContain(`/brand/${BRAND}/payments`);
+    expect(answer).not.toContain("/till");
+  });
+});

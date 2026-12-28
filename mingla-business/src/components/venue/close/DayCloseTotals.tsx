@@ -16,7 +16,7 @@ import { GlassCard } from "../../ui/GlassCard";
 import { KpiTile } from "../../ui/KpiTile";
 import { ListRow } from "../../ui/ListRow";
 import { CLOSE_COPY } from "./dayCloseCopy";
-import { methodLabel, personName } from "./dayCloseModel";
+import { methodLabel, personName, refundLines } from "./dayCloseModel";
 
 export interface DayCloseTotalsProps {
   summary: DaySummary;
@@ -27,6 +27,7 @@ export interface DayCloseTotalsProps {
 export function DayCloseTotals({ summary, wide }: DayCloseTotalsProps): React.ReactElement {
   const t = summary.totals;
   const money = (minor: number): string => formatCurrency(minor, summary.currency, true);
+  const refunds = refundLines(t, money);
   const sellers = t.people.filter((p) => p.salesCount > 0 || p.refundCount > 0 || p.voidCount > 0);
   return (
     <View style={styles.root} testID="day-close-totals">
@@ -44,6 +45,19 @@ export function DayCloseTotals({ summary, wide }: DayCloseTotalsProps): React.Re
         <KpiTile style={[styles.tile, wide && styles.tileWide]} wrapValue label={CLOSE_COPY.voids} value={money(t.voids.amountMinor)}
           sub={`${t.voids.count} · ${CLOSE_COPY.beforePayment}`} />
       </View>
+
+      {refunds.length > 0 ? (
+        <GlassCard padding={0} testID="day-close-refund-lines">
+          {refunds.map((r, i) => (
+            // The amount drops under its name when both don't fit; neither is ever cut.
+            <View key={r.key} accessible accessibilityLabel={`${r.label}, ${r.value}`} style={[styles.line, i > 0 && styles.divider]}
+              testID={`day-close-refunds-${r.key}`}>
+              <Text style={styles.lineLabel}>{r.label}</Text>
+              <Text style={styles.lineValue}>{r.value}</Text>
+            </View>
+          ))}
+        </GlassCard>
+      ) : null}
 
       <GlassCard padding={0} testID="day-close-by-method">
         <Text style={styles.cardTitle}>{CLOSE_COPY.byPaymentType}</Text>
@@ -119,5 +133,12 @@ const styles = StyleSheet.create({
   // inside the number as "₦78,000. / 00"). Amounts are never shrunk.
   tile: { flexBasis: "100%", flexGrow: 1 },
   tileWide: { flexBasis: "30%" },
+  line: {
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", justifyContent: "space-between", columnGap: space[3], rowGap: 2,
+    minHeight: 56, paddingHorizontal: space[4], paddingVertical: space[2],
+  },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
+  lineLabel: { ...type.row, color: color.text1, flexShrink: 1 },
+  lineValue: { ...type.small, fontWeight: "600", color: color.text1 },
   cardTitle: { ...type.label, color: color.text3, paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: space[1] },
 });

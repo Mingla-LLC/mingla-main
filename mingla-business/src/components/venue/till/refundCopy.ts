@@ -1,0 +1,29 @@
+/**
+ * #5022: every word about a refund on the Till, in Checks and on Close the day
+ * (the approved wording). A leaf, so Close the day can load it on its own.
+ */
+export const REFUND_COPY = {
+  // A toast's last two words hold together (\u00a0), so none is left alone on a line.
+  sentToast: "Refund sent. It can take a few days to reach the\u00a0guest.",
+  sent: (amount: string): string => `Refund sent, ${amount}`,
+  sentShort: "Refund sent",
+  sentBody: "It can take a few days to reach the guest.",
+  done: (amount: string): string => `Refunded, ${amount}`,
+  doneShort: "Refunded",
+  failed: "Refund didn’t go through",
+  failedBody: (amount: string): string => `The guest still needs their ${amount} back.`,
+  giveBack: "Give it back another way",
+  tryAgain: "Try the card again",
+  giveBackTitle: (amount: string): string => `Give ${amount} back`,
+  giveBackBody: "This stops the card refund for good, so the guest can’t be paid twice.",
+  chosen: "Chosen",
+  gaveBack: (amount: string): string => `I gave ${amount} back`,
+  gaveBackToast: "Saved. The guest has been paid\u00a0back.",
+  toSort: (n: number): string => `${n} ${n === 1 ? "refund" : "refunds"} to sort out`,
+  // Close the day
+  cardRefunds: "Card refunds",
+  returned: "Refunds that didn’t go through",
+  cashRefunds: "Cash refunds",
+  machineRefunds: "Card machine refunds",
+  stillClose: "You can still close the day.",
+} as const;

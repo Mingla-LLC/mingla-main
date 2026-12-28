@@ -1,0 +1,96 @@
+/**
+ * #5022: what the Till says about a refund, and what it offers. Pure: no React,
+ * no network. The server says where a refund stands (`refundStatus`); a server
+ * that does not say leaves the Till exactly as it was.
+ *
+ * I-5022-REFUND-STATUS-IS-THE-SERVERS | issue #5022 | The Till never works out a refund's state itself, offers Give it back another way and Try the card again only when the server says this person may (`refundCanSort`), and shows no new words to an older server. Enforced by tillRefunds.issue5022.implementor.test.ts and tillRefunds.issue5022.render.test.tsx.
+ */
+import type { TillPayment, TillRefundStatus, TillRefundToSort, TillSale } from "../../../services/venueTillService";
+import { REFUND_COPY } from "./refundCopy";
+
+export type RefundTone = "plain" | "ok" | "bad";
+
+export interface RefundView {
+  title: string;
+  body: string | null;
+  tone: RefundTone;
+  /** Give it back another way / Try the card again. */
+  canSort: boolean;
+}
+
+type RefundFacts = Pick<TillPayment, "refundStatus" | "refundStatusMinor" | "refundedMinor" | "refundCanSort">;
+
+/** The amount a refund's status is about. */
+export const refundMinorOf = (p: Pick<TillPayment, "refundStatusMinor" | "refundedMinor">): number =>
+  p.refundStatusMinor ?? p.refundedMinor;
+
+/** The refund on one payment, in words; null when there is nothing to say. */
+export function refundView(p: RefundFacts, money: (minor: number) => string): RefundView | null {
+  const status = p.refundStatus ?? null;
+  if (status === null) return null;
+  const amount = money(refundMinorOf(p));
+  switch (status) {
+    case "sent":
+      return { title: REFUND_COPY.sent(amount), body: REFUND_COPY.sentBody, tone: "plain", canSort: false };
+    case "refunded":
+    case "returned":
+      return { title: REFUND_COPY.done(amount), body: null, tone: "ok", canSort: false };
+    case "failed":
+      return { title: REFUND_COPY.failed, body: REFUND_COPY.failedBody(amount), tone: "bad", canSort: p.refundCanSort === true };
+    default: {
+      const never: never = status;
+      return never;
+    }
+  }
+}
+
+/** The line under a check in Checks. */
+export function checkRefundNote(status: TillRefundStatus | null | undefined): { text: string; tone: RefundTone } | null {
+  switch (status) {
+    case "failed":
+      return { text: REFUND_COPY.failed, tone: "bad" };
+    case "sent":
+      return { text: REFUND_COPY.sentShort, tone: "plain" };
+    case "refunded":
+    case "returned":
+      return { text: REFUND_COPY.doneShort, tone: "plain" };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The ordinary Refund button. A refund that didn't go through is sorted first,
+ * and one on its way for the whole payment leaves nothing to refund.
+ */
+export function refundButtonShown(
+  p: Pick<TillPayment, "state" | "amountMinor" | "tipMinor" | "refundStatus" | "refundStatusMinor" | "refundedMinor">,
+  canManageMoney: boolean,
+): boolean {
+  if (!canManageMoney || p.state === "refunded" || p.refundStatus === "failed") return false;
+  return !(p.refundStatus === "sent" && refundMinorOf(p) >= p.amountMinor + p.tipMinor);
+}
+
+/**
+ * What to say once a refund was answered. Card money is on its way, not there
+ * yet; cash and the venue's own machine have already given it back. The
+ * payments the refund touched are the ones the answer changed.
+ */
+export function refundAnswerWords(
+  before: Pick<TillSale, "payments"> | null | undefined,
+  after: Pick<TillSale, "payments"> | null | undefined,
+): { kind: "success" | "error"; message: string } {
+  const touched = (after?.payments ?? []).filter((p) => {
+    const was = before?.payments.find((b) => b.id === p.id);
+    return was === undefined || was.refundedMinor !== p.refundedMinor || was.refundStatus !== p.refundStatus ||
+      was.refundStatusMinor !== p.refundStatusMinor;
+  }).filter((p) => (p.refundStatus ?? null) !== null);
+  if (touched.some((p) => p.refundStatus === "failed")) return { kind: "error", message: REFUND_COPY.failed };
+  if (touched.some((p) => p.method === "tap" || p.method === "scan")) return { kind: "success", message: REFUND_COPY.sentToast };
+  return { kind: "success", message: REFUND_COPY.doneShort };
+}
+
+/** Paid today, less the checks already listed on top because their refund needs sorting. */
+export function paidWithoutToSort<T extends { id: string }>(paid: readonly T[], toSort: readonly TillRefundToSort[]): T[] {
+  return paid.filter((c) => !toSort.some((r) => r.saleId === c.id));
+}

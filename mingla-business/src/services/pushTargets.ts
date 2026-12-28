@@ -160,6 +160,14 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
       return venueId ? withQuery(`/venue/${venueId}/till?checks=1`, { check }) : null;
     }
 
+    // #5022: a Till refund that didn't go through opens its check. Every other
+    // stuck refund has no Till link and keeps opening the brand's payments.
+    case "business.refund_stuck": {
+      const till = head === "venue" && third === "till";
+      const check = idOf(data, "checkId", "saleId") ?? (till ? uuid(fourth) : null);
+      return venueId && (till || check) ? withQuery(`/venue/${venueId}/till?checks=1`, { check }) : null;
+    }
+
     case "business.stay_request_received":
     case "business.stay_reconciliation_attention":
     case "business.stay_booking_confirmed":

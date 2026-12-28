@@ -80,6 +80,11 @@ export interface DayTotals {
   };
   paidInToday: { paidInMinor: number; atVenueMinor: number; onlineMinor: number } | null;
   reconciles: boolean;
+  /**
+   * #5022: card refunds that didn't go through, on the day we learned it. Absent
+   * from a server, or a day closed, before it was counted.
+   */
+  refundsReturned?: DayCountAmount;
 }
 
 export interface DayOpenCheck {
@@ -143,6 +148,8 @@ export interface DaySummary {
   canClose: boolean;
   history: DayHistoryEntry[];
   replayed: boolean;
+  /** #5022: refunds still to sort out at the venue, live; never blocks the close. */
+  refundsToSort?: number;
 }
 
 function mapPerson(v: unknown): DayPerson {
@@ -246,6 +253,7 @@ export function mapDayTotals(v: unknown): DayTotals {
     },
     reconciles: reconcile.byMethodMatches === true && reconcile.byPersonMatches === true
       && reconcile.atVenueMatches === true && reconcile.onlineMatches === true,
+    ...(t.refundsReturned === null || t.refundsReturned === undefined ? {} : { refundsReturned: mapCountAmount(t.refundsReturned) }),
   };
 }
 
@@ -271,7 +279,8 @@ export function mapDaySummary(v: unknown): DaySummary {
       reopenCount: num(close.reopenCount),
       canReopen: close.canReopen === true,
     },
-    totals: mapDayTotals(r.totals),
+    // #5022: the day's returned refunds may sit beside the totals or in them.
+    totals: mapDayTotals(r.refundsReturned === undefined ? r.totals : { ...obj(r.totals), refundsReturned: r.refundsReturned }),
     late: {
       count: num(late.count),
       amountMinor: num(late.amountMinor),
@@ -320,6 +329,7 @@ export function mapDaySummary(v: unknown): DaySummary {
       };
     }),
     replayed: r.replayed === true,
+    refundsToSort: num(r.refundsToSort ?? obj(r.totals).refundsToSort),
   };
 }
 
