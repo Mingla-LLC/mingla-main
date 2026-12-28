@@ -61,7 +61,7 @@ export const TILL_ERROR_COPY = {
   till_refund_line_invalid: "Only an entry or package can be refunded on its own. Refund food and drink from the payment.",
   till_line_not_paid: "This line isn't paid yet, so there's nothing to refund. Void it instead.",
   // #5022: a refund that didn't go through, being sorted.
-  till_refund_already_sorted: "Someone already sorted this refund.",
+  till_refund_already_sorted: "Someone already sorted this\u00a0refund.",
   till_refund_not_failed: "This card refund can still go through, so nothing changed.",
   till_card_refunded_once: "This card payment was already refunded once. Pay the rest back in cash.",
   // Tap to pay and scan to pay (O2)

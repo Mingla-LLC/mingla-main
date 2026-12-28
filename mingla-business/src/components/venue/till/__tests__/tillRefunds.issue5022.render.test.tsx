@@ -352,6 +352,16 @@ describe("rule 1: Give it back another way", () => {
 });
 
 describe("rule 1: Try the card again", () => {
+  test("refused as already sorted: Give it back closes even before the new state is here", async () => {
+    pay = payment(FAILED);
+    answers.refund_give_back = () => "till_refund_already_sorted";
+    tree = await mount();
+    await press(tree, GIVE);
+    await press(tree, "till-give-back-confirm");
+    expect(sheetOpen(tree, "till-give-back-confirm")).toBe(false);
+  });
+
+
   test("one tap asks again and the payment says it is on its way", async () => {
     pay = payment(FAILED);
     answers.refund_retry = () => {

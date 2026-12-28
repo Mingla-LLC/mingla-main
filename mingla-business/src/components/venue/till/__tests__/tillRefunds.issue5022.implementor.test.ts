@@ -24,6 +24,8 @@ const VENUE = "00000000-5022-4000-8000-0000000000a1";
 const SALE = "11111111-5022-4111-8111-111111111111";
 const BRAND = "22222222-5022-4222-8222-222222222222";
 const success = (data: unknown) => ({ data: { kind: "success", data }, error: null });
+/** The same words with ordinary spaces (two of them hold together on screen). */
+const plain = (words: string): string => words.replace(/\u00a0/g, " ");
 const money = (minor: number): string => `$${(minor / 100).toFixed(2)}`;
 const pay = { id: "p", method: "scan", state: "refunded", amountMinor: 900, tipMinor: 0, refundedMinor: 900 };
 const one = (over: Record<string, unknown>) => mapTillSale({ id: SALE, payments: [{ ...pay, ...over }] }).payments[0];
@@ -65,7 +67,7 @@ describe("rule 1: what is offered", () => {
     expect(latePayments(late({ refundStatus: "failed", refundStatusMinor: 900 }))).toHaveLength(0);
   });
   test("refusals in words", () => {
-    expect(tillErrorCopy("till_refund_already_sorted")).toBe("Someone already sorted this refund.");
+    expect(plain(tillErrorCopy("till_refund_already_sorted"))).toBe("Someone already sorted this refund.");
     expect(tillErrorCopy("till_refund_not_failed")).toBe("This card refund can still go through, so nothing changed.");
   });
 });
@@ -73,7 +75,7 @@ describe("rule 1: what is offered", () => {
 test("rule 2: an item refund spread over cash and card says the card part is on its way", () => {
   const before = { payments: [one({ id: "c", method: "cash", state: "paid", refundedMinor: 0, refundStatus: null }), one({ id: "s", state: "paid", refundedMinor: 0, refundStatus: null })] };
   const after = { payments: [one({ id: "c", method: "cash", refundStatus: "refunded" }), one({ id: "s", refundStatus: "sent" })] };
-  expect(refundAnswerWords(before, after).message).toBe("Refund sent. It can take a few days to reach the guest.");
+  expect(plain(refundAnswerWords(before, after).message)).toBe("Refund sent. It can take a few days to reach the guest.");
   expect(refundAnswerWords(before, { payments: [after.payments[0], before.payments[1]] }).message).toBe("Refunded");
 });
 

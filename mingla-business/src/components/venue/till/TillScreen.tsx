@@ -76,7 +76,6 @@ import { SheetScrollLayout } from "../../ui/SheetScrollLayout";
 import { Skeleton } from "../../ui/Skeleton";
 import { Switch } from "../../ui/Switch";
 import { Toast } from "../../ui/Toast";
-import { keepLastWords } from "../../ui/Words";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useUnsavedChangesGuard } from "../../../hooks/useUnsavedChangesGuard";
 import { PaymentSheet } from "./PaymentSheet";
@@ -1211,7 +1210,7 @@ export function TillScreen({
         setToast(failed ? { kind: "error", message: REFUND_COPY.failed } : { kind: "success", message: REFUND_COPY.sentToast });
       } else {
         await actions.refundGiveBack.mutateAsync({ paymentId, method: how, clientRequestId: current.id });
-        setToast({ kind: "success", message: keepLastWords(REFUND_COPY.gaveBackToast) });
+        setToast({ kind: "success", message: REFUND_COPY.gaveBackToast });
       }
       sortAttempt.current = null;
       setGiveBackFor(null);
