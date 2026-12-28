@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 
--- #4931 (20290404004931): "All n" counts the guests the Host list shows.
+-- #4931 (20290405014931): "All n" counts the guests the Host list shows.
 -- Two open invites and one removed one: the list still returns three rows (the
 -- app hides the removed one, #4764) and All says 2. Everything rolls back.
 --
@@ -8,7 +8,7 @@
 
 -- The lane shares one database, and an older roster suite re-applies its own
 -- migration: put this one back first (running it twice is safe).
-\ir ../20290404004931_issue_4931_roster_all_count.sql
+\ir ../20290405014931_issue_4931_roster_all_count.sql
 
 BEGIN;
 
