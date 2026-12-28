@@ -16,6 +16,7 @@ import { GlassCard } from "../../ui/GlassCard";
 import { KpiTile } from "../../ui/KpiTile";
 import { ListRow } from "../../ui/ListRow";
 import { CLOSE_COPY } from "./dayCloseCopy";
+import { DayCloseLine } from "./DayCloseLine";
 import { methodLabel, personName, refundLines } from "./dayCloseModel";
 
 export interface DayCloseTotalsProps {
@@ -49,12 +50,7 @@ export function DayCloseTotals({ summary, wide }: DayCloseTotalsProps): React.Re
       {refunds.length > 0 ? (
         <GlassCard padding={0} testID="day-close-refund-lines">
           {refunds.map((r, i) => (
-            // The amount drops under its name when both don't fit; neither is ever cut.
-            <View key={r.key} accessible accessibilityLabel={`${r.label}, ${r.value}`} style={[styles.line, i > 0 && styles.divider]}
-              testID={`day-close-refunds-${r.key}`}>
-              <Text style={styles.lineLabel}>{r.label}</Text>
-              <Text style={styles.lineValue}>{r.value}</Text>
-            </View>
+            <DayCloseLine key={r.key} label={r.label} value={r.value} divider={i > 0} testID={`day-close-refunds-${r.key}`} />
           ))}
         </GlassCard>
       ) : null}
@@ -133,12 +129,5 @@ const styles = StyleSheet.create({
   // inside the number as "₦78,000. / 00"). Amounts are never shrunk.
   tile: { flexBasis: "100%", flexGrow: 1 },
   tileWide: { flexBasis: "30%" },
-  line: {
-    flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", justifyContent: "space-between", columnGap: space[3], rowGap: 2,
-    minHeight: 56, paddingHorizontal: space[4], paddingVertical: space[2],
-  },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
-  lineLabel: { ...type.row, color: color.text1, flexShrink: 1 },
-  lineValue: { ...type.small, fontWeight: "600", color: color.text1 },
   cardTitle: { ...type.label, color: color.text3, paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: space[1] },
 });

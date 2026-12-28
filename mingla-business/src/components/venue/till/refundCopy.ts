@@ -20,6 +20,8 @@ export const REFUND_COPY = {
   gaveBack: (amount: string): string => `I gave ${amount} back`,
   gaveBackToast: "Saved. The guest has been paid\u00a0back.",
   toSort: (n: number): string => `${n} ${n === 1 ? "refund" : "refunds"} to sort out`,
+  // Close the day's export: the card refund was paid after the money was given back another way.
+  paidAfter: "Card refund also went through",
   // Close the day
   cardRefunds: "Card refunds",
   returned: "Refunds that didn’t go through",

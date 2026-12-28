@@ -83,9 +83,13 @@ export const CLOSE_COPY = {
   export: "Export",
   exported: "Exported. One row per payment.",
   exportShared: "Shared. One row per payment.",
+  // #5022: the file also lists what refunds did, so it is not one row per payment.
+  exportedWithRefunds: "Exported.",
+  exportSharedWithRefunds: "Shared.",
   print: "Print",
   reopen: "Reopen this day", // S
   reopenHint: "Export is one row per payment. Reopen needs money rights and your PIN again, within 7 days.",
+  reopenHintWithRefunds: "Reopen needs money rights and your PIN again, within 7 days.",
   reopenTitle: "Reopen this day",
   reopenReason: "Reason",
   reopenReasonPlaceholder: "Like: miscounted the float",
