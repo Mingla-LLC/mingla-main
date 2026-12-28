@@ -18,20 +18,13 @@ import {
   alertRefundReview,
   liveProviderRefund,
   recordSourceRefundNews,
+  type SourceRefundState,
   stripeRefundState as stripeState,
   stripeRefundTarget,
   type StripeRow,
 } from "./sourceRefundProvider.ts";
 
-export type SourceRefundState =
-  | "queued"
-  | "provider_pending"
-  | "needs_attention"
-  | "processed"
-  | "failed_retryable"
-  | "failed_terminal"
-  /** #5022: the venue gave the money back another way. */
-  | "cancelled_no_refund_due";
+export type { SourceRefundState };
 
 export interface SourceRefundOperation {
   id: string;

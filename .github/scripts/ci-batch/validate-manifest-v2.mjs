@@ -1034,7 +1034,8 @@ export function phase3dContractDigest(manifest) {
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
 // #5022 Till checks: migration 20290403000000_issue_5022_till_close_empty registered after 20290402007000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "194df14a2dbe5176968436fddd0b448d3026b219a3df8b6f122925b4a1f551e7";
+// #5022 Till refunds: migrations 20290406000000 through 20290406005000 registered after 20290403000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 7 pg17 suites and their shared fixture added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "69dd9c63838a015aa130eb8090d99932277d5395f1c05efc2e668151146ae5b1";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

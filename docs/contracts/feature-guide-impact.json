@@ -7510,6 +7510,14 @@
         "mingla-business/src/utils/venueStaffRefusal.ts",
         "supabase/migrations/20290401090000_issue_5022_stock_take_lock.sql",
         "supabase/migrations/20290403000000_issue_5022_till_close_empty.sql",
+        "supabase/migrations/20290406000000_issue_5022_refund_whole_fee.sql",
+        "supabase/migrations/20290406001000_issue_5022_till_refund_truth.sql",
+        "supabase/migrations/20290406002000_issue_5022_till_refund_figures.sql",
+        "supabase/migrations/20290406003000_issue_5022_till_refund_told.sql",
+        "supabase/migrations/20290406004000_issue_5022_till_refund_receipt.sql",
+        "supabase/migrations/20290406005000_issue_5022_refund_admin.sql",
+        "supabase/functions/_shared/venueTillRefund.ts",
+        "supabase/functions/_shared/sourceRefundProvider.ts",
         "supabase/functions/_shared/orderMoneyLines.ts"
       ]
     },

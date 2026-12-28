@@ -7,7 +7,6 @@
  */
 import { listPaystackTransactionRefunds, paystackRefundCanonicalState } from "./paystackRefunds.ts";
 import { apiHealthAlertRecipients } from "./secretBundle.ts";
-import type { SourceRefundOperation, SourceRefundState } from "./sourceRefundControlPlane.ts";
 import { stripeTicketRefund } from "./stripe.ts";
 import { isStripeChargeId } from "./stripeChargeId.ts";
 import { type OpsAlertEmailInput, sendOpsAlertEmail } from "./stripeOpsAlertEmail.ts";
@@ -15,10 +14,24 @@ import { type OpsAlertEmailInput, sendOpsAlertEmail } from "./stripeOpsAlertEmai
 // deno-lint-ignore no-explicit-any
 type ServiceClient = any;
 
-export type RefundPayment = Pick<
-  SourceRefundOperation,
-  "id" | "provider" | "currency" | "provider_payment_reference" | "provider_account_reference"
->;
+export type SourceRefundState =
+  | "queued"
+  | "provider_pending"
+  | "needs_attention"
+  | "processed"
+  | "failed_retryable"
+  | "failed_terminal"
+  /** #5022: the venue gave the money back another way. */
+  | "cancelled_no_refund_due";
+
+/** The parts of a refund operation needed to ask its provider about it. */
+export interface RefundPayment {
+  id: string;
+  provider: "stripe" | "paystack";
+  currency: string;
+  provider_payment_reference: string;
+  provider_account_reference: string | null;
+}
 
 /** The parts of a Stripe refund this reads (the Deno SDK types are runtime provided). */
 export interface StripeRow {
