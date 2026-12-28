@@ -16,8 +16,10 @@ import {
 } from "./marketingSubNavTabs";
 import {
   MARKETING_TAB_ACTIONS,
+  marketingActionHref,
   type MarketingActionDefinition,
 } from "./marketingTabActions";
+import { useCurrentBrand } from "../../hooks/useCurrentBrand";
 export { MARKETING_TAB_ACTIONS } from "./marketingTabActions";
 
 export interface MarketingAction extends Omit<MarketingActionDefinition, "href"> {
@@ -48,6 +50,7 @@ export function MarketingActionProvider({
   const router = useRouter();
   const activeTab = detectMarketingSubNavActive(pathname);
   const [registered, setRegistered] = React.useState<RegisteredAction | null>(null);
+  const brandId = useCurrentBrand()?.id ?? null;
   const definition = MARKETING_TAB_ACTIONS[activeTab];
   const fallback = React.useMemo<MarketingAction>(
     () => ({
@@ -55,9 +58,9 @@ export function MarketingActionProvider({
       label: definition.label,
       compactLabel: definition.compactLabel,
       icon: definition.icon,
-      onPress: () => router.push(definition.href as never),
+      onPress: () => router.push(marketingActionHref(activeTab, brandId) as never),
     }),
-    [activeTab, definition, router],
+    [activeTab, brandId, definition, router],
   );
   const register = React.useCallback(
     (action: MarketingAction): (() => void) => {

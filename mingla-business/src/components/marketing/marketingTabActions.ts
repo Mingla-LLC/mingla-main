@@ -61,3 +61,17 @@ export const MARKETING_TAB_ACTIONS: Readonly<
     href: "/(tabs)/marketing/templates/new",
   },
 };
+
+/**
+ * #4764 — where a Blast tab's button goes. /people/import opens only for the
+ * brand named in its address, so the People action must carry the current one.
+ */
+export function marketingActionHref(
+  tab: MarketingSubNavId,
+  brandId: string | null,
+): string {
+  const { href } = MARKETING_TAB_ACTIONS[tab];
+  return tab === "people" && brandId !== null
+    ? `${href}&brandId=${encodeURIComponent(brandId)}`
+    : href;
+}
