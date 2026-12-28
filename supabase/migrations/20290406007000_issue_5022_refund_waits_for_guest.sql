@@ -1,0 +1,499 @@
+-- #5022: a card refund waiting for the guest's bank details, or for the guest
+-- to accept it, does not wait for ever.
+--
+-- 1. While the guest can still use the link it stays sent. Once the link is
+--    over, or none could be sent, and the provider has still not paid, it did
+--    not go through: the team and the guest are told, and it can be tried again
+--    or, at the Till, given back another way. Ending it and closing the link
+--    are one step under the refund's lock, never while details are being sent
+--    in, so an old link cannot lead to a payment.
+-- 2. Trying it again sends a fresh link for the same provider refund; the
+--    provider never holds two.
+-- 3. The same news again does not close a link that is still good.
+-- 4. A refund that was sorted leaves Admin's review list by itself, unless
+--    something about it still needs a person.
+-- Only venue orders: every other refund goes on as before.
+
+CREATE OR REPLACE FUNCTION public.record_source_refund_provider_event(p_refund_id uuid, p_leg_type text, p_attempt_no integer, p_event_key text, p_provider_event_type text, p_provider_event_id text, p_next_state text, p_amount_observed_cents integer, p_provider_operation_id text DEFAULT NULL::text, p_safe_reason_code text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_refund public.source_refunds%ROWTYPE; v_result jsonb;
+DECLARE v_attempt integer:=p_attempt_no; v_other boolean; v_confirmed boolean;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  SELECT * INTO v_refund FROM public.source_refunds WHERE id=p_refund_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'refund_not_found'; END IF;
+  -- I-5022-REFUND-NEWS-IN-ANY-ORDER (#5022): news about a venue order's refund
+  -- may come twice, late, or about an earlier try.
+  IF v_refund.source_type='venue_menu_order' AND p_leg_type='buyer_refund' THEN
+    SELECT * INTO v_refund FROM public.source_refunds WHERE id=p_refund_id FOR UPDATE;
+    SELECT public.issue_1221_source_refund_summary(v_refund)
+        ||jsonb_build_object('source_refund_event_id',e.id,'replayed',true) INTO v_result
+      FROM public.source_refund_events e WHERE e.event_key=p_event_key;
+    IF FOUND THEN RETURN v_result; END IF;
+    -- The provider's own id says which try this is about.
+    SELECT a.attempt_no INTO v_attempt FROM public.source_refund_attempts a
+      WHERE a.refund_id=p_refund_id AND a.leg_type='buyer_refund'
+        AND a.provider_operation_id=p_provider_operation_id;
+    v_attempt:=COALESCE(v_attempt,p_attempt_no);
+    v_confirmed:=COALESCE(p_safe_reason_code,'')='provider_status_confirmed';
+    -- A refund the provider made that is not the one this try is waiting for.
+    v_other:=v_attempt<>v_refund.active_buyer_attempt_no OR EXISTS (
+      SELECT 1 FROM public.source_refund_attempts a
+      WHERE a.refund_id=p_refund_id AND a.leg_type='buyer_refund' AND a.attempt_no=v_attempt
+        AND p_provider_operation_id IS NOT NULL AND a.provider_operation_id<>p_provider_operation_id);
+    IF v_refund.settled_elsewhere_at IS NOT NULL OR v_other THEN
+      IF p_next_state<>'processed' AND NOT (v_confirmed AND v_refund.settled_elsewhere_at IS NULL
+           AND v_refund.buyer_state='failed_terminal' AND v_attempt<v_refund.active_buyer_attempt_no
+           AND p_next_state IN ('provider_pending','needs_attention')) THEN
+        RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
+      END IF;
+      IF NOT v_confirmed THEN
+        RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+      END IF;
+      IF v_refund.settled_elsewhere_at IS NULL AND v_attempt<v_refund.active_buyer_attempt_no
+         AND v_refund.buyer_state<>'processed' AND EXISTS (
+           SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id=p_refund_id
+             AND a.leg_type='buyer_refund' AND a.attempt_no=v_attempt)
+         AND (v_refund.buyer_state='failed_terminal' OR NOT EXISTS (
+           SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id=p_refund_id
+             AND a.leg_type='buyer_refund' AND a.attempt_no=v_refund.active_buyer_attempt_no)) THEN
+        -- The earlier try paid the guest after all (or still can), and no later one can: that
+        -- try is the refund, and nothing more is sent.
+        UPDATE public.source_refunds SET active_buyer_attempt_no=v_attempt,provider_refund_id=NULL,
+          updated_at=now() WHERE id=p_refund_id;
+      ELSE
+        -- The guest may have been paid twice. A person looks at it.
+        INSERT INTO public.source_refund_events(
+          refund_id,leg_type,event_key,event_type,from_state,to_state,amount_observed_cents,
+          provider_event_type,provider_event_id,safe_reason_code,actor_type
+        ) VALUES(
+          p_refund_id,p_leg_type,p_event_key,'ops_escalated',v_refund.buyer_state,'processed',
+          p_amount_observed_cents,p_provider_event_type,p_provider_event_id,
+          CASE WHEN v_refund.settled_elsewhere_at IS NULL THEN 'refund_paid_by_two_tries'
+            ELSE 'refund_paid_after_given_back' END,'provider'
+        );
+        UPDATE public.source_refunds SET ops_status='needs_review',
+          ops_note=CASE WHEN settled_elsewhere_at IS NULL
+            THEN 'The provider reports two refunds as paid. Check whether the guest was paid twice.'
+            ELSE 'The card refund was paid after the venue had already given the money back another way.' END,
+          updated_at=now()
+        WHERE id=p_refund_id RETURNING * INTO v_refund;
+        IF v_refund.settled_elsewhere_at IS NOT NULL THEN
+          INSERT INTO public.venue_till_refund_moves(
+            refund_id,kind,method,amount_minor,tip_minor,attempt_no,business_date
+          )
+          SELECT r.id,'paid_after',r.method,r.amount_minor,r.tip_minor,GREATEST(v_attempt,1),
+            public.issue_4490_till_business_date(v_refund.venue_id,now())
+          FROM public.venue_till_refunds r WHERE r.source_refund_id=p_refund_id
+          ON CONFLICT DO NOTHING;
+        END IF;
+        RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('review',true);
+      END IF;
+    ELSIF v_refund.buyer_state='failed_terminal' AND NOT v_confirmed
+          AND p_next_state NOT IN ('processed','failed_terminal') THEN
+      RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
+    ELSIF NOT v_confirmed AND (
+      (v_refund.buyer_state='failed_terminal' AND p_next_state='processed')
+      OR (v_refund.buyer_state='processed' AND p_next_state='failed_terminal')) THEN
+      RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+    END IF;
+    -- Still waiting for the guest: their link stays as it is. link_due says
+    -- that no link was sent for it yet.
+    IF NOT v_other AND v_refund.buyer_state='needs_attention' AND p_next_state='needs_attention'
+       AND p_provider_event_type<>'paystack_customer_details_submitted' THEN
+      RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object(
+        'ignored',true,'attention_generation',v_refund.attention_generation,
+        'source_refund_event_id',(SELECT max(e.id) FROM public.source_refund_events e
+          WHERE e.refund_id=p_refund_id AND e.leg_type='buyer_refund' AND e.to_state='needs_attention'),
+        'link_due',v_refund.provider='paystack' AND v_refund.attention_completed_at IS NULL
+          AND v_refund.attention_expires_at>now() AND NOT EXISTS (
+            SELECT 1 FROM public.source_refund_notification_deliveries d
+            WHERE d.refund_id=p_refund_id AND d.audience='buyer'
+              AND d.attention_generation=v_refund.attention_generation));
+    END IF;
+  END IF;
+  v_result:=public.issue_1930_record_source_refund_provider_event_base(
+    p_refund_id,p_leg_type,v_attempt,p_event_key,p_provider_event_type,
+    p_provider_event_id,p_next_state,p_amount_observed_cents,
+    p_provider_operation_id,p_safe_reason_code);
+  IF v_refund.source_type='ticket_checkout_session'
+     AND p_leg_type='buyer_refund' AND p_next_state='processed' THEN
+    UPDATE public.ticket_checkout_sessions SET reversal_state='paid_reversed',
+      reversed_at=COALESCE(reversed_at,now()),updated_at=now()
+    WHERE id=v_refund.subject_id AND reversal_state IN ('paid_reversal_pending','failed_terminal')
+      AND order_id IS NULL;
+    UPDATE public.ticket_checkout_provider_attempts SET state='paid_reversed',
+      reversed_at=COALESCE(reversed_at,now()),updated_at=now()
+    WHERE checkout_session_id=v_refund.subject_id AND state IN ('paid_reversal_pending','terminal_failed');
+  ELSIF v_refund.source_type='ticket_checkout_session'
+     AND p_leg_type='buyer_refund' AND p_next_state='failed_terminal' THEN
+    UPDATE public.ticket_checkout_sessions SET reversal_state='failed_terminal',updated_at=now()
+    WHERE id=v_refund.subject_id AND order_id IS NULL;
+    UPDATE public.ticket_checkout_provider_attempts SET state='terminal_failed',updated_at=now()
+    WHERE checkout_session_id=v_refund.subject_id AND state='paid_reversal_pending';
+  ELSIF v_refund.source_type='rsvp_contribution'
+     AND p_leg_type='buyer_refund' AND p_next_state='processed' THEN
+    UPDATE public.event_rsvp_contributions SET reversal_state='paid_reversed',
+      provider_attempt_state='paid_reversed',updated_at=now()
+    WHERE id=v_refund.subject_id AND reversal_state IN ('paid_reversal_pending','failed_terminal');
+  ELSIF v_refund.source_type='rsvp_contribution'
+     AND p_leg_type='buyer_refund' AND p_next_state='failed_terminal' THEN
+    UPDATE public.event_rsvp_contributions SET reversal_state='failed_terminal',
+      provider_attempt_state='terminal_failed',updated_at=now()
+    WHERE id=v_refund.subject_id;
+  END IF;
+  RETURN v_result;
+END $function$;
+
+-- True once the guest can no longer do anything about it. The provider was
+-- asked just before; p_generation is the link it was asked about.
+CREATE FUNCTION public.issue_5022_refund_attention_end(p_refund_id uuid, p_generation integer, p_now timestamp with time zone DEFAULT now())
+ RETURNS boolean
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+  v_reason text;
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id FOR UPDATE;
+  IF NOT FOUND OR v.source_type <> 'venue_menu_order' OR v.provider <> 'paystack' OR v.buyer_state <> 'needs_attention'
+     OR v.attention_generation IS DISTINCT FROM p_generation
+     -- Details are being sent in, or were a moment ago without a clear answer.
+     OR v.attention_submission_claim_expires_at > p_now - interval '5 minutes' THEN
+    RETURN false;
+  END IF;
+  v_reason := CASE
+    WHEN COALESCE(v.attention_expires_at, '-infinity') <= p_now THEN 'attention_expired'
+    WHEN v.provider_state_at <= p_now - interval '15 minutes' AND NOT EXISTS (
+      SELECT 1 FROM public.source_refund_notification_deliveries d
+      WHERE d.refund_id = v.id AND d.audience = 'buyer' AND d.attention_generation = v.attention_generation
+        AND d.status IN ('queued', 'dispatching', 'retry_wait', 'sent', 'delivered', 'ambiguous')) THEN 'attention_unreachable' END;
+  IF v_reason IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM public.issue_3645_flag_source_refund_stopped(v.id, v_reason);
+  PERFORM public.record_source_refund_provider_event(v.id, 'buyer_refund', GREATEST(v.active_buyer_attempt_no, 1),
+    'attention-over:' || v.id || ':' || v.attention_generation, 'attention_over', 'attention-over:' || v.id || ':' || v.attention_generation,
+    'failed_terminal', 0, v.provider_refund_id, v_reason);
+  RETURN true;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.issue_5022_refund_requeue(p_refund_id uuid, p_note text) RETURNS public.source_refunds
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+  v_left bigint;
+  v_same boolean;
+BEGIN
+  SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id FOR UPDATE;
+  IF v.settled_elsewhere_at IS NOT NULL AND v.fee_state <> 'failed_terminal' THEN
+    RAISE EXCEPTION 'till_refund_already_sorted' USING ERRCODE = 'PT409';
+  END IF;
+  IF NOT public.issue_5022_refund_retryable(v) THEN
+    RAISE EXCEPTION 'retry_not_allowed';
+  END IF;
+  IF v.source_type = 'venue_menu_order' AND v.buyer_state = 'failed_terminal' THEN
+    -- Never more than the guest paid, whatever was refunded since.
+    PERFORM 1 FROM public.venue_orders o WHERE o.id = v.source_id FOR UPDATE;
+    SELECT o.total_cents - COALESCE((
+      SELECT sum(sr.buyer_refund_requested_cents) FROM public.source_refunds sr
+      WHERE sr.source_type = v.source_type AND sr.source_id = v.source_id AND sr.id <> v.id
+        AND (sr.buyer_state NOT IN ('failed_terminal', 'cancelled_no_refund_due') OR sr.settled_elsewhere_at IS NOT NULL)), 0)
+      INTO v_left
+    FROM public.venue_orders o WHERE o.id = v.source_id;
+    IF v.buyer_refund_requested_cents > v_left THEN
+      RAISE EXCEPTION 'refund_over_paid' USING ERRCODE = 'PT409';
+    END IF;
+  END IF;
+  -- Paystack still holds a refund that Mingla stopped waiting for, not one that
+  -- it refused: it goes on with that one (a guest who has to give their bank
+  -- details gets a fresh link), and no other is made.
+  v_same := v.source_type = 'venue_menu_order' AND v.provider = 'paystack' AND EXISTS (
+    SELECT 1 FROM public.source_refund_attempts a
+    WHERE a.refund_id = v.id AND a.leg_type = 'buyer_refund' AND a.attempt_no = v.active_buyer_attempt_no
+      AND a.provider_operation_id IS NOT NULL
+      AND a.last_error_code IN ('attention_expired', 'attention_unreachable', 'refund_unanswered'));
+  UPDATE public.source_refunds SET
+    active_buyer_attempt_no = active_buyer_attempt_no + CASE WHEN buyer_state = 'failed_terminal' AND NOT v_same THEN 1 ELSE 0 END,
+    active_fee_attempt_no = active_fee_attempt_no + CASE WHEN fee_state = 'failed_terminal' THEN 1 ELSE 0 END,
+    provider_refund_id = CASE WHEN buyer_state = 'failed_terminal' AND NOT v_same THEN NULL ELSE provider_refund_id END,
+    buyer_state = CASE WHEN buyer_state = 'failed_terminal' THEN 'queued' ELSE buyer_state END,
+    fee_state = CASE WHEN fee_state = 'failed_terminal' THEN 'queued' ELSE fee_state END,
+    financial_state = CASE WHEN financial_state = 'needs_attention' THEN financial_state ELSE 'pending' END, next_retry_at = now(), 
+    -- What was already taken from a payout still needs a person.
+    ops_note = CASE WHEN ops_note LIKE 'Refund failed after %' THEN ops_note || ' ' || p_note ELSE p_note END, updated_at = now()
+  WHERE id = v.id RETURNING * INTO v;
+  RETURN v;
+END;
+$function$;
+
+-- As before, and a link the guest was sent since counts as money on its way.
+CREATE OR REPLACE FUNCTION public.issue_5022_till_refund_tell() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v record;
+  v_words jsonb;
+  v_payload jsonb;
+  v_told bigint;
+BEGIN
+  SELECT s.id AS sale_id, s.brand_id, s.venue_id, r.source_refund_id, p.id AS payment_id,
+    COALESCE(NULLIF(btrim(l.name), ''), 'the venue') AS venue,
+    NULLIF(btrim(COALESCE(s.check_label, (SELECT q.label FROM public.qr_spots q WHERE q.id = s.qr_spot_id), '')), '') AS check_label,
+    public.issue_5022_exact_money(NEW.amount_minor + NEW.tip_minor, s.currency) AS money,
+    COALESCE(p.receipt_email, NULLIF(btrim(o.buyer_email), '')) AS email,
+    COALESCE(p.receipt_phone_e164, NULLIF(btrim(o.buyer_phone_e164), '')) AS phone
+  INTO STRICT v
+  FROM public.venue_till_refunds r
+  JOIN public.venue_till_payments p ON p.id = r.payment_id
+  JOIN public.venue_till_sales s ON s.id = p.sale_id
+  JOIN public.venue_listings l ON l.id = s.venue_id
+  LEFT JOIN public.venue_orders o ON o.id = p.carrier_order_id
+  WHERE r.id = NEW.refund_id;
+
+  -- A message that cannot be written never undoes the record of the failure:
+  -- the check, the Till's list and Admin still show it.
+  BEGIN
+    v_words := jsonb_build_object('check and venue', CASE WHEN v.check_label IS NULL THEN v.venue
+      ELSE v.check_label || ' at ' || v.venue END, 'amount', v.money);
+    PERFORM public.host_moment_say_v1('refund_stuck', v.brand_id, u, 'till:' || NEW.id, 'till_failed', v_words,
+      'mingla-business://venue/' || v.venue_id || '/till/' || v.sale_id,
+      jsonb_build_object('venueId', v.venue_id, 'saleId', v.sale_id), NEW.created_at)
+    FROM public.issue_5022_till_refund_people(NEW.refund_id) u;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'issue_5022 team not told about refund %: %', NEW.refund_id, SQLERRM;
+  END;
+
+  -- The guest hears once, and again only if a later try had told them the
+  -- money was coming.
+  BEGIN
+    SELECT max(e.id) INTO v_told FROM public.source_refund_events e
+    WHERE e.refund_id = v.source_refund_id AND e.event_key LIKE 'guest-told:%';
+    IF (v.email IS NULL AND v.phone IS NULL) OR (v_told IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.source_refund_events e WHERE e.refund_id = v.source_refund_id AND e.id > v_told
+        AND e.leg_type = 'buyer_refund' AND e.to_state IN ('provider_pending', 'needs_attention', 'processed'))) THEN
+      RETURN NULL;
+    END IF;
+    v_payload := jsonb_build_object('till_payment_id', v.payment_id, 'till_refund_move_id', NEW.id, 'venue_id', v.venue_id,
+      'venue_name', v.venue, 'amount', v.money);
+    INSERT INTO public.notification_outbox (category_key, user_id, contact, brand_id, payload, idempotency_key, country_code, status)
+    SELECT 'buyer_till_refund_failed', NULL, c.contact, v.brand_id, v_payload || jsonb_build_object('channel_hint', c.channel),
+      'buyer_till_refund_failed:' || NEW.id || ':' || c.channel,
+      CASE WHEN c.channel = 'sms' THEN public.mingla_e164_country(c.contact) END, 'pending'
+    FROM (VALUES ('email', v.email), ('sms', v.phone)) c (channel, contact)
+    WHERE c.contact IS NOT NULL
+    ON CONFLICT (idempotency_key) DO NOTHING;
+    UPDATE public.venue_till_refund_moves SET guest_told_at = clock_timestamp() WHERE id = NEW.id;
+    INSERT INTO public.source_refund_events (refund_id, event_key, event_type, to_state, actor_type)
+    VALUES (v.source_refund_id, 'guest-told:' || NEW.id, 'notification_enqueued', 'failed_terminal', 'system');
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'issue_5022 guest not told about refund %: %', NEW.refund_id, SQLERRM;
+  END;
+  RETURN NULL;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.authorize_source_refund_attention(p_refund_id uuid, p_user_id uuid, p_attention_token_hash text, p_now timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v public.source_refunds%ROWTYPE; v_owned boolean:=false;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  SELECT * INTO v FROM public.source_refunds WHERE id=p_refund_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF v.attention_expires_at IS NULL OR v.attention_expires_at<=p_now THEN
+    -- #5022: a venue order's refund is ended by issue_5022_refund_attention_end.
+    IF v.source_type='venue_menu_order' THEN RETURN NULL; END IF;
+    UPDATE public.source_refunds SET attention_token_hash=NULL,
+      attention_token_key_id=NULL,attention_submission_claim_id=NULL,
+      attention_submission_claimed_at=NULL,
+      attention_submission_claim_expires_at=NULL,
+      attention_submission_claim_renewed_at=NULL,ops_status='needs_review',
+      last_error_code='attention_expired',updated_at=p_now WHERE id=v.id;
+    RETURN NULL;
+  END IF;
+  IF p_user_id IS NOT NULL THEN
+    IF v.source_type='venue_reservation' THEN
+      SELECT EXISTS(SELECT 1 FROM public.reservations r
+        WHERE r.id=v.subject_id AND r.consumer_user_id=p_user_id) INTO v_owned;
+    ELSIF v.source_type='rsvp_contribution' THEN
+      SELECT EXISTS(SELECT 1 FROM public.event_rsvp_contributions c
+        WHERE c.id=v.subject_id AND c.user_id=p_user_id) INTO v_owned;
+    END IF;
+  ELSE
+    v_owned:=p_attention_token_hash IS NOT NULL
+      AND v.attention_token_hash IS NOT NULL
+      AND p_attention_token_hash=v.attention_token_hash
+      AND split_part(p_attention_token_hash,':',2)=v.attention_token_key_id;
+  END IF;
+  IF NOT v_owned OR v.provider<>'paystack' OR v.currency<>'NGN'
+     OR v.buyer_state<>'needs_attention'
+     OR v.attention_action_type<>'paystack_customer_details'
+     OR v.attention_completed_at IS NOT NULL THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'refundId',v.id,'sourceType',v.source_type,'sourceId',v.source_id,
+    'subjectId',v.subject_id,'brandId',v.brand_id,'provider',v.provider,
+    'currency',v.currency,'providerRefundId',v.provider_refund_id,
+    'providerReference',v.provider_payment_reference,
+    'providerAccountReference',v.provider_account_reference,
+    'integrationFingerprint',v.integration_fingerprint,
+    'amountCents',v.buyer_refund_requested_cents,
+    'attemptNo',v.active_buyer_attempt_no,
+    'generation',v.attention_generation,'expiresAt',v.attention_expires_at
+  );
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.prepare_source_refund_attention_delivery(p_refund_id uuid, p_attention_generation integer, p_attention_token_hash text, p_now timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v public.source_refunds%ROWTYPE; v_kid text;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  IF p_attention_token_hash !~ '^v1:[a-z0-9_-]{1,16}:[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'invalid_attention_hash';
+  END IF;
+  v_kid:=split_part(p_attention_token_hash,':',2);
+  SELECT * INTO v FROM public.source_refunds WHERE id=p_refund_id FOR UPDATE;
+  IF NOT FOUND OR v.provider<>'paystack' OR v.currency<>'NGN'
+     OR v.buyer_state<>'needs_attention'
+     OR v.attention_action_type<>'paystack_customer_details'
+     OR v.attention_generation<>p_attention_generation
+     OR v.attention_completed_at IS NOT NULL
+     OR v.attention_expires_at IS NULL OR v.attention_expires_at<=p_now THEN
+    IF FOUND AND v.attention_expires_at<=p_now
+       -- #5022: ended by issue_5022_refund_attention_end.
+       AND v.source_type<>'venue_menu_order' THEN
+      UPDATE public.source_refunds SET attention_token_hash=NULL,
+        attention_token_key_id=NULL,attention_submission_claim_id=NULL,
+        attention_submission_claimed_at=NULL,
+        attention_submission_claim_expires_at=NULL,
+        attention_submission_claim_renewed_at=NULL,ops_status='needs_review',
+        last_error_code='attention_expired',updated_at=p_now WHERE id=v.id;
+    END IF;
+    RETURN jsonb_build_object('deliverable',false);
+  END IF;
+  IF v.attention_token_hash IS NOT NULL
+     AND v.attention_token_hash<>p_attention_token_hash THEN
+    RAISE EXCEPTION 'attention_hash_conflict';
+  END IF;
+  UPDATE public.source_refunds SET
+    attention_token_hash=COALESCE(attention_token_hash,p_attention_token_hash),
+    attention_token_key_id=COALESCE(attention_token_key_id,v_kid),updated_at=p_now
+  WHERE id=v.id RETURNING * INTO v;
+  RETURN jsonb_build_object(
+    'deliverable',true,'refundId',v.id,'generation',v.attention_generation,
+    'keyId',v.attention_token_key_id,'expiresAt',v.attention_expires_at
+  );
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.cleanup_expired_source_refund_attention(p_now timestamp with time zone DEFAULT now(), p_limit integer DEFAULT 500)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_hashes integer:=0; v_claims integer:=0; v_rates integer:=0;
+DECLARE v_backlog integer:=0; v_oldest integer:=0; v_current integer:=0; v_previous integer:=0;
+BEGIN
+  IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
+  IF p_limit<1 OR p_limit>500 THEN RAISE EXCEPTION 'invalid_limit'; END IF;
+  WITH expired AS (
+    SELECT id FROM public.source_refunds
+    WHERE attention_expires_at<=p_now
+      -- #5022: a venue order's link and what was sent in with it are cleared
+      -- when the refund moves on, or by issue_5022_refund_attention_end.
+      AND source_type<>'venue_menu_order'
+      AND (attention_token_hash IS NOT NULL OR attention_submission_claim_id IS NOT NULL)
+    ORDER BY attention_expires_at,id FOR UPDATE SKIP LOCKED LIMIT p_limit
+  ), cleared AS (
+    UPDATE public.source_refunds sr SET attention_token_hash=NULL,
+      attention_token_key_id=NULL,attention_submission_claim_id=NULL,
+      attention_submission_claimed_at=NULL,
+      attention_submission_claim_expires_at=NULL,
+      attention_submission_claim_renewed_at=NULL,ops_status='needs_review',
+      last_error_code='attention_expired',updated_at=p_now
+    WHERE sr.id IN (SELECT id FROM expired)
+    RETURNING 1
+  ) SELECT count(*) INTO v_hashes FROM cleared;
+  WITH expired_claims AS (
+    SELECT id FROM public.source_refunds
+    WHERE attention_submission_claim_expires_at<=p_now
+      AND source_type<>'venue_menu_order'
+    ORDER BY attention_submission_claim_expires_at,id
+    FOR UPDATE SKIP LOCKED LIMIT p_limit
+  ), cleared AS (
+    UPDATE public.source_refunds sr SET attention_submission_claim_id=NULL,
+      attention_submission_claimed_at=NULL,
+      attention_submission_claim_expires_at=NULL,
+      attention_submission_claim_renewed_at=NULL,updated_at=p_now
+    WHERE sr.id IN (SELECT id FROM expired_claims) RETURNING 1
+  ) SELECT count(*) INTO v_claims FROM cleared;
+  WITH doomed AS (
+    SELECT ctid FROM public.source_refund_attention_rate_limits
+    WHERE expires_at<=p_now ORDER BY expires_at LIMIT 1000
+  ), deleted AS (
+    DELETE FROM public.source_refund_attention_rate_limits
+    WHERE ctid IN (SELECT ctid FROM doomed) RETURNING 1
+  ) SELECT count(*) INTO v_rates FROM deleted;
+  SELECT count(*),COALESCE(max(extract(epoch from p_now-attention_expires_at))::integer,0)
+    INTO v_backlog,v_oldest FROM public.source_refunds
+    WHERE attention_expires_at<=p_now AND attention_token_hash IS NOT NULL
+      AND source_type<>'venue_menu_order';
+  SELECT count(*) FILTER(WHERE attention_token_key_id IS NOT NULL),
+    0 INTO v_current,v_previous FROM public.source_refunds
+    WHERE attention_token_hash IS NOT NULL;
+  INSERT INTO public.source_refund_attention_cleanup_metrics(
+    expired_hashes_cleared,expired_claims_cleared,cleanup_backlog,
+    oldest_expired_age_seconds,active_current_kid,active_previous_kid,
+    rate_rows_deleted,warning_code
+  ) VALUES(
+    v_hashes,v_claims,v_backlog,v_oldest,v_current,v_previous,v_rates,
+    CASE WHEN v_backlog>0 OR v_oldest>600
+      THEN 'source_refund_attention_cleanup_lagging' END
+  );
+  DELETE FROM public.source_refund_attention_cleanup_metrics
+  WHERE run_at<p_now-interval '30 days';
+  RETURN jsonb_build_object(
+    'source_refund_attention_expired_hashes_cleared',v_hashes,
+    'source_refund_attention_expired_claims_cleared',v_claims,
+    'source_refund_attention_cleanup_backlog',v_backlog,
+    'source_refund_attention_oldest_expired_age_seconds',v_oldest,
+    'source_refund_attention_active_current_kid',v_current,
+    'source_refund_attention_active_previous_kid',v_previous,
+    'source_refund_attention_rate_rows_deleted',v_rates
+  );
+END $function$;
+
+-- MINGLA-INVARIANT: I-5022-SORTED-REFUND-LEAVES-REVIEW | issue #5022 | A venue order's refund that is sorted leaves the review list, unless the guest may have been paid twice, Mingla's fee is stuck, or a payout has to be put right
+CREATE FUNCTION public.issue_5022_refund_review_done() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF COALESCE(NEW.ops_note, '') NOT LIKE 'Refund failed after %' AND NOT EXISTS (
+    SELECT 1 FROM public.source_refund_events e
+    WHERE e.refund_id = NEW.id AND e.safe_reason_code IN ('refund_paid_by_two_tries', 'refund_paid_after_given_back')) THEN
+    NEW.ops_status := 'resolved';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER issue_5022_refund_review_done BEFORE UPDATE OF buyer_state, fee_state ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.ops_status = 'needs_review'
+    AND NEW.buyer_state IN ('processed', 'cancelled_no_refund_due') AND NEW.fee_state <> 'failed_terminal'
+    AND (OLD.buyer_state <> NEW.buyer_state OR OLD.fee_state <> NEW.fee_state))
+  EXECUTE FUNCTION public.issue_5022_refund_review_done();
+
+REVOKE ALL ON FUNCTION public.issue_5022_refund_attention_end(uuid, integer, timestamp with time zone), public.issue_5022_refund_review_done()
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_5022_refund_attention_end(uuid, integer, timestamp with time zone) TO service_role;

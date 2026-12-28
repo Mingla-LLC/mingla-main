@@ -1158,9 +1158,8 @@ async function handleRefundEvent(
       p_refund_id: sourceRefundId,
       p_leg_type: "buyer_refund",
       // #5022: news of an earlier try is about that try.
-      p_attempt_no: operation.source_type === "venue_menu_order" &&
-          Number.isSafeInteger(attemptHint) && attemptHint > 0
-        ? attemptHint
+      p_attempt_no: operation.source_type === "venue_menu_order"
+        ? Number.isSafeInteger(attemptHint) && attemptHint > 0 ? attemptHint : 1
         : Number(operation.active_buyer_attempt_no || 1),
       p_event_key: `stripe:${event.id}:buyer_refund`,
       p_provider_event_type: event.type,

@@ -902,7 +902,9 @@ export async function processGenericOutcome(
     // #5022: a guest who was paid back, or whose refund is on its way again,
     // is not told that it did not go through.
     if (row.category_key === "buyer_till_refund_failed") {
-      const due = await admin.rpc("issue_5022_till_refund_notice_due", { p_move_id: payload.till_refund_move_id });
+      const due = payload.refund_event_id === undefined
+        ? await admin.rpc("issue_5022_till_refund_notice_due", { p_move_id: payload.till_refund_move_id })
+        : await admin.rpc("issue_5022_order_refund_notice_due", { p_event_id: payload.refund_event_id });
       if (due.error) throw new Error("till_refund_notice_unreadable");
       if (due.data !== true) {
         await admin.from("notification_outbox").update({

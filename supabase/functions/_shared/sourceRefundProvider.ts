@@ -38,7 +38,15 @@ export interface StripeRow {
   id: string;
   amount: number;
   status?: string | null;
+  created?: number | null;
   metadata?: Record<string, string> | null;
+  /** While Stripe waits for the guest: until when, and whether it could write to them. */
+  next_action?: {
+    display_details?: {
+      expires_at?: number | null;
+      email_sent?: { email_sent_at?: number | null } | null;
+    } | null;
+  } | null;
 }
 
 /** One refund the provider holds for this operation. */
@@ -121,10 +129,11 @@ export async function providerRefundState(
   return row?.state ?? null;
 }
 
-/** The refund that has paid the guest, or still can. A paid one wins. */
+/** The refund that has paid the guest, or still can. A paid one wins, then one on its way. */
 export async function liveProviderRefund(payment: RefundPayment): Promise<ProviderRefund | null> {
   const live = (await providerRefundsFor(payment)).filter((row) => row.state !== "failed_terminal");
-  return live.find((row) => row.state === "processed") ?? live[0] ?? null;
+  return live.find((row) => row.state === "processed") ??
+    live.find((row) => row.state !== "needs_attention") ?? live[0] ?? null;
 }
 
 export interface RefundNews {

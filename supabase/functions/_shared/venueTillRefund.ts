@@ -48,7 +48,9 @@ export async function stoppedCardRefund(
   } catch {
     return NO_CLEAR_ANSWER.includes(String(refund.last_error_code)) ? "unknown" : "stopped";
   }
-  if (!live) return "stopped";
+  // Paystack waits for bank details that only a link of ours can send, and the
+  // link of a refund that did not go through is closed.
+  if (!live || (refund.provider === "paystack" && live.state === "needs_attention")) return "stopped";
   const found = live;
   await recordSourceRefundNews(client, {
     p_refund_id: refund.id,

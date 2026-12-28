@@ -20,6 +20,8 @@ type Provider = {
   feeAmount: number;
   asked: string[];
   mails: string[];
+  /** What a waiting refund turned into just before it was called off. */
+  late?: string;
 };
 
 function reply(body: unknown, status = 200): Response {
@@ -53,7 +55,8 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
     if (p.answer === "down") return reply({ status: false, message: "away", error: { type: "api_error", message: "away" } }, 503);
     if (hostname === "api.paystack.co") {
       if (pathname.startsWith("/transaction/verify/")) return reply({ status: true, data: { id: 71, reference: "ref_1", status: "success", currency: "NGN", amount: 500000 } });
-      if (!post) return reply({ status: true, data: p.refunds });
+      const one = pathname.match(/^\/refund\/(\d+)$/);
+      if (!post) return reply({ status: true, data: one ? p.refunds.find((r) => String(r.id) === one[1]) : p.refunds });
       const body = await req.json();
       p.asked.push(`refund ${body.merchant_note}`);
       if (p.answer === "refuse") return reply({ status: false, message: "Your balance is not enough" }, 400);
@@ -69,6 +72,15 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
       const form = new URLSearchParams(await req.text());
       p.asked.push(`fee ${form.get("amount")}`);
       return reply({ id: "fr_1", amount: Number(form.get("amount")) });
+    }
+    const cancel = pathname.match(/^\/v1\/refunds\/(\w+)\/cancel$/);
+    if (cancel) {
+      p.asked.push(`cancel ${cancel[1]}`);
+      const row = p.refunds.find((r) => r.id === cancel[1]);
+      if (p.late) row.status = p.late;
+      if (row.status !== "requires_action") return reply({ error: { type: "invalid_request_error", message: "no" } }, 400);
+      row.status = "canceled";
+      return reply(row);
     }
     if (pathname.startsWith("/v1/refunds/")) return reply(p.refunds.find((r) => pathname.endsWith(r.id)));
     if (pathname === "/v1/refunds" && !post) return reply({ data: p.refunds, has_more: false });
@@ -90,17 +102,19 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
   }
 }
 
-type Db = { news: RefundNews[]; flagged: string[]; client: Any };
+type Db = { news: RefundNews[]; flagged: string[]; ended: number[]; client: Any };
 function database(options: {
   firstRun?: boolean;
   attempt?: number;
   operationId?: string | null;
+  /** Whether the wait for the guest's bank details is over. */
+  waitOver?: boolean;
   /** How the database answers news, in order; then as recorded. */
   answers?: Any[];
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
 } = {}): Db {
-  const db: Db = { news: [], flagged: [], client: null };
+  const db: Db = { news: [], flagged: [], ended: [], client: null };
   const answers = [...(options.answers ?? [])];
   const table = (name: string) => {
     let retries = false;
@@ -138,6 +152,10 @@ function database(options: {
       if (name === "issue_3645_flag_source_refund_stopped") {
         db.flagged.push(args.p_safe_reason_code);
         return done(true);
+      }
+      if (name === "issue_5022_refund_attention_end") {
+        db.ended.push(args.p_generation);
+        return done(options.waitOver === true);
       }
       return done(true);
     },
@@ -198,9 +216,89 @@ Deno.test("#5022 a Till refund the provider refuses is failed at once, on both p
     await runSourceRefundOperation(db.client, naira());
     assertEquals([p.asked.length, told(db)], [1, ["guest 1 failed_terminal paystack_refund_refused"]]);
   });
-  // A venue order that staff are not waiting on keeps its own retries.
+});
+
+Deno.test("#5022 a phone order's refund stops under the same limits as a check's", async () => {
+  for (const refund_kind of ["venue_order_venue_approved", "venue_order_line_refund_2"]) {
+    await withProvider({ answer: "refuse" }, async (p) => {
+      const [dollars, nairas] = [database(), database()];
+      await runSourceRefundOperation(dollars.client, refund({ refund_kind }));
+      await runSourceRefundOperation(nairas.client, naira({ refund_kind }));
+      assertEquals([told(dollars), told(nairas), p.asked.length], [["guest 1 failed_terminal stripe_refund_refused"], ["guest 1 failed_terminal paystack_refund_refused"], 2]);
+    });
+    await withProvider({ answer: "down" }, async () => {
+      const day = database({ retries: { count: 12, since: new Date(Date.now() - 25 * 3_600_000).toISOString() } });
+      await runSourceRefundOperation(day.client, refund({ refund_kind }));
+      assertEquals(told(day), ["guest 1 failed_terminal refund_unanswered"]);
+    });
+    // Its first request is what it always was, and a second names itself.
+    await withProvider({}, async (p) => {
+      await runSourceRefundOperation(database().client, refund({ refund_kind }));
+      assertEquals(p.asked, ["refund null", "fee 19"]);
+      p.refunds[0].status = "failed";
+      await runSourceRefundOperation(database({ attempt: 2 }).client, refund({ refund_kind, active_buyer_attempt_no: 2 }));
+      assertEquals(p.asked.slice(2), ["refund 2", "fee 19"]);
+    });
+    // The first went through after all: it is known by having no number.
+    await withProvider({ refunds: [{ id: "re_1", amount: 900, status: "succeeded", metadata: { source_refund_id: ID } }] }, async (p) => {
+      const db = database({ attempt: 2 });
+      await runSourceRefundOperation(db.client, refund({ refund_kind, active_buyer_attempt_no: 2 }));
+      assertEquals([p.asked, told(db)[0]], [["fee 19"], "guest 1 processed earlier_try_reconciled"]);
+    });
+  }
+  // Any other kind of refund keeps its own retries.
   await withProvider({ answer: "refuse" }, async () => {
-    await assertRejects(() => runSourceRefundOperation(database().client, refund({ refund_kind: "buyer_refund" })));
+    const other = database();
+    await assertRejects(() => runSourceRefundOperation(other.client, refund({ source_type: "venue_reservation", refund_kind: "buyer_refund" })));
+    assertEquals(told(other), []);
+  });
+});
+
+const now = () => Math.floor(Date.now() / 1000);
+const waitingRow = (over: Any = {}) => ({
+  id: "re_1", amount: 900, status: "requires_action", created: now() - 3600, metadata: { source_refund_id: ID, attempt_no: "1" },
+  next_action: { type: "display_details", display_details: { expires_at: now() + 86_400, email_sent: { email_sent_at: now() - 3600, email_sent_to: "guest@example.test" } } }, ...over,
+});
+const waiting = (minutes = 60) => ({ buyer_state: "needs_attention" as const, active_buyer_attempt_no: 1, provider_state_at: new Date(Date.now() - minutes * 60_000).toISOString() });
+
+Deno.test("#5022 Stripe waits for the guest: sent until its link ends, then called off there before it is failed", async () => {
+  const run = async (row: Any, over: Partial<SourceRefundOperation> = waiting(), late?: string) =>
+    await withProvider({ refunds: [row], late }, async (p) => {
+      const db = database({ firstRun: false, operationId: "re_1" });
+      await runSourceRefundOperation(db.client, refund(over));
+      return [p.asked.filter((a) => !a.startsWith("fee")), told(db)[0], db.flagged];
+    });
+  assertEquals(await run(waitingRow()), [[], "guest 1 needs_attention stripe_verified_refund", []]);
+  const ended = { display_details: { expires_at: now() - 60, email_sent: { email_sent_at: now() - 7200 } } };
+  assertEquals(await run(waitingRow({ next_action: ended })), [["cancel re_1"], "guest 1 failed_terminal attention_expired", ["attention_expired"]]);
+  // The guest answered in the same moment: what Stripe says then counts.
+  assertEquals(await run(waitingRow({ next_action: ended }), waiting(), "succeeded"), [["cancel re_1"], "guest 1 processed stripe_verified_refund", []]);
+  assertEquals(await run(waitingRow({ next_action: ended }), waiting(), "pending"), [["cancel re_1"], "guest 1 provider_pending stripe_verified_refund", []]);
+  // Its email never left: a quarter of an hour, then the same.
+  const unsent = { display_details: { expires_at: now() + 86_400, email_sent: null } };
+  assertEquals(await run(waitingRow({ next_action: unsent }), waiting(5)), [[], "guest 1 needs_attention stripe_verified_refund", []]);
+  assertEquals(await run(waitingRow({ next_action: unsent })), [["cancel re_1"], "guest 1 failed_terminal attention_unreachable", ["attention_unreachable"]]);
+});
+
+Deno.test("#5022 Paystack waits for the guest: the database says when their link is over", async () => {
+  const row = { id: 901, status: "needs-attention", amount: 500000, currency: "NGN", merchant_note: `mingla_source_refund:${ID}:1`, transaction: { id: 71, reference: "ref_1" } };
+  const op = (over = {}) => naira({ ...waiting(), attention_generation: 2, ...over });
+  await withProvider({ refunds: [row] }, async (p) => {
+    const db = database({ firstRun: false, operationId: "901", answers: [{ ignored: true, buyer_state: "needs_attention" }] });
+    await runSourceRefundOperation(db.client, op());
+    assertEquals([p.asked, db.ended], [[], [2]]);
+    // Each round of waiting is its own news.
+    assertEquals(String((db.news[0] as Any).p_event_key).endsWith(":needs_attention:901:g2"), true);
+    // The first time it is only told; the wait has just begun.
+    const first = database({ firstRun: false, operationId: "901", answers: [{ ignored: true, buyer_state: "needs_attention" }] });
+    await runSourceRefundOperation(first.client, op({ buyer_state: "provider_pending" }));
+    assertEquals(first.ended, []);
+  });
+  // The guest answered in time: it is on its way, and nothing is ended.
+  await withProvider({ refunds: [{ ...row, status: "processing" }] }, async () => {
+    const db = database({ firstRun: false, operationId: "901" });
+    await runSourceRefundOperation(db.client, op());
+    assertEquals([db.ended, told(db)], [[], ["guest 1 provider_pending paystack_verified_refund"]]);
   });
 });
 
@@ -281,6 +379,10 @@ Deno.test("#5022 a Stripe webhook is about the try that made the refund, and ask
     const charge = database({ rows: { source_refunds: [stripeRow({ provider_payment_reference: "ch_t5022fee" })] } });
     await stripeNews(charge);
     assertEquals(charge.news.length, 1);
+    // An order's first try has no number, and is not taken for a later one.
+    const first = database({ rows: { source_refunds: [stripeRow({ refund_kind: "venue_order_venue_approved" })] } });
+    await stripeNews(first, { metadata: { source_refund_id: ID } });
+    assertEquals(first.news[0].p_attempt_no, 1);
     // Another kind of refund stays on its active try.
     const other = database({ rows: { source_refunds: [stripeRow({ source_type: "venue_reservation" })] } });
     await stripeNews(other);
@@ -308,6 +410,11 @@ Deno.test("#5022 the money is given back only when the card refund cannot pay an
   const live = db();
   assertEquals(await stoppedCardRefund(live.client, "p", () => Promise.resolve({ id: "re_1", amount: 900, state: "provider_pending", attemptNo: 1 })), "alive");
   assertEquals(told(live), ["guest 1 provider_pending provider_status_confirmed"]);
+  // Paystack waits for bank details that nobody can send any more; Stripe can still take them itself.
+  const attention = { id: "9", amount: 900, state: "needs_attention" as const, attemptNo: 1 };
+  const paystack = database({ rows: { venue_till_refunds: [{ source_refund_id: ID }], source_refunds: [naira({ active_buyer_attempt_no: 1, buyer_state: "failed_terminal" })] } });
+  assertEquals(await stoppedCardRefund(paystack.client, "p", () => Promise.resolve(attention)), "stopped");
+  assertEquals(await stoppedCardRefund(db().client, "p", () => Promise.resolve(attention)), "alive");
   // Refused in plain words: nothing was sent, so the guest need not wait for the provider.
   assertEquals(await stoppedCardRefund(db("stripe_refund_refused").client, "p", away), "stopped");
   for (const code of ["refund_unanswered", "paystack_refund_transaction_state_ambiguous", "paystack_refund_duplicate_ambiguous"]) {

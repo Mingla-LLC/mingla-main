@@ -18,6 +18,14 @@ describe("#5022 the guest's receipt page", () => {
     );
     expect(tillReceiptView(RECEIPT)?.refundFailed).toBeNull();
   });
+  it("is sent until the bank has paid it back, and only then refunded", () => {
+    const refunds = (refundedMinor: number, refundSentMinor?: number) =>
+      tillReceiptView({ ...RECEIPT, refundedMinor, refundSentMinor })?.refunds;
+    expect(refunds(0)).toEqual([]);
+    expect(refunds(900, 900)).toEqual(["Refund sent, $9.00"]);
+    expect(refunds(900, 0)).toEqual(["Refunded, $9.00"]);
+    expect(refunds(900, 600)).toEqual(["Refunded, $3.00", "Refund sent, $6.00"]);
+  });
   it("a finished check has nothing left to pay", () => {
     expect(keys(RECEIPT)).toContain("left");
     expect(keys({ ...RECEIPT, finished: true })).not.toContain("left");

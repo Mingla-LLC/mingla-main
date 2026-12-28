@@ -47,7 +47,7 @@ describe("08-O1 the guest's receipt page", () => {
 
   it("RP-2 refunds show; a late payment never says what is left; an unreadable receipt is null", () => {
     const refunded = tillReceiptView({ ...RECEIPT, refundedMinor: 100000 });
-    expect(refunded?.payment.map((p) => p.key)).toContain("refunded");
+    expect(refunded?.refunds).toHaveLength(1);
     const late = tillReceiptView({ ...RECEIPT, payment: { ...RECEIPT.payment, paidLate: true } });
     expect(late?.paidLate).toBe(true);
     expect(late?.payment.map((p) => p.key)).not.toContain("left");

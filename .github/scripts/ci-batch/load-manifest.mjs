@@ -784,7 +784,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
 // #5022 Till checks: migration 20290405120000_issue_5022_till_close_empty registered after 20290403005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
 // #5022 Till refunds: migrations 20290406000000 through 20290406005000 registered after 20290405120000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 7 pg17 suites and their shared fixture added to both suite lists.
-export const BOOTSTRAP_SHA256 = "90cd01751e1bc8689f288c90493275e1272c9833ea8a85ecb72047afaf0825ad";
+// Failed order refunds, refunds that wait for the guest, sent or refunded (#5022)
+export const BOOTSTRAP_SHA256 = "b382cdf90d18232e2194fbf9cb806a1df67a1fe1ce3b4d8ab610c7909088e8e7";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

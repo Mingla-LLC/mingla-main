@@ -77,10 +77,12 @@ const rows: Record<string, PushKind> = {
   "business.booking_cancelled_by_guest": { ...booking, link: at("venue", "venueId", "/requests") },
   "business.refund_stuck": {
     ...money,
-    // #5022: a refund made at the Till opens its check, where it can be sorted out.
+    // #5022: a refund made at the Till opens its check, and one on a phone order
+    // opens the order, where it can be sorted out.
     link: (data) => {
-      const [venue, sale] = [idIn(data, "venueId"), idIn(data, "saleId")];
-      return venue && sale ? `mingla-business://venue/${venue}/till/${sale}` : at("brand", "brandId", "/payments")(data);
+      const [venue, sale, order] = [idIn(data, "venueId"), idIn(data, "saleId"), idIn(data, "orderId")];
+      if (venue && sale) return `mingla-business://venue/${venue}/till/${sale}`;
+      return venue && order ? `mingla-business://venue/${venue}/orders/${order}` : at("brand", "brandId", "/payments")(data);
     },
   },
   "business.dispute_due_soon": { ...dispute },

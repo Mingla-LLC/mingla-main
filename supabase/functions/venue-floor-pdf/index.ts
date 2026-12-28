@@ -152,6 +152,7 @@ export function tillReceiptInput(source: Source): TillReceiptPdfInput {
     cashGivenMinor: numOrNull(payment.cashGivenMinor),
     changeMinor: numOrNull(payment.changeMinor),
     refundedMinor: num(receipt.refundedMinor),
+    refundSentMinor: num(receipt.refundSentMinor),
     refundFailedMinor: num(receipt.refundFailedMinor),
     paidLate: payment.paidLate === true,
     reference: str(payment.reference),

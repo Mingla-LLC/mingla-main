@@ -20,6 +20,18 @@ BEGIN
   FOREACH k IN ARRAY ARRAY['gg', 'gr', 'rg', 'ga', 'ag', 'gw', 'wg', 'rw', 'wr', 'gs', 'sg', 'kl'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 30) n) LOOP
     PERFORM public.t50_card(k); PERFORM public.t50_refund(k); PERFORM public.t50_said(k, 'failed_terminal');
   END LOOP;
+  -- Two that wait for the guest's bank details, with a link.
+  FOREACH k IN ARRAY ARRAY['de', 'ed'] LOOP
+    PERFORM public.t50_card(k, NULL, 50, 0, true); PERFORM public.t50_refund(k);
+    PERFORM public.t50_said(k, 'needs_attention', 'buyer_refund', NULL, NULL, NULL, 'pr_' || k);
+    PERFORM public.prepare_source_refund_attention_delivery(public.t50_id(k || '_ref'), 1, 'v1:k1:' || encode(sha256(convert_to(k, 'UTF8')), 'hex'), now());
+  END LOOP;
+  -- And a phone order's.
+  PERFORM public.t50_order('oo', '[{"item":"bread","qty":1}]'::jsonb, '{}'::jsonb);
+  PERFORM public.t50_pay(public.t50_id('oo'));
+  PERFORM public.pg_venue_order_mint_refund(public.t50_id('oo'), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
+  INSERT INTO t50_ids SELECT 'oo_ref', id FROM public.source_refunds WHERE source_id = public.t50_id('oo');
+  PERFORM public.t50_said('oo', 'failed_terminal');
 END $open$;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 CREATE OR REPLACE FUNCTION public.t50_id(p_k text) RETURNS uuid LANGUAGE sql AS $f$ SELECT v FROM public.t50_race_ids WHERE k = p_k $f$;
@@ -44,6 +56,14 @@ BEGIN
     WHEN 'paid' THEN
       v := public.t50_said(p_k, 'processed', 'buyer_refund', NULL, 'provider_status_confirmed', 1, 're_t5022_' || left(public.t50_id(p_k || '_ref')::text, 8) || '_1');
       RETURN CASE WHEN v ? 'review' THEN 'for a person' ELSE 'counted' END;
+    -- The guest sends their bank details in the link's last seconds; the worker
+    -- ends the wait just after; staff give back this naira one.
+    WHEN 'details' THEN
+      RETURN CASE WHEN (public.claim_source_refund_attention_submission(public.t50_id(p_k || '_ref'), 1, 'attention_token_guest', (SELECT attention_expires_at - interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref')))->>'claimed')::boolean THEN 'sent in' ELSE 'refused' END;
+    WHEN 'end' THEN
+      RETURN CASE WHEN public.issue_5022_refund_attention_end(public.t50_id(p_k || '_ref'), 1, (SELECT COALESCE(attention_expires_at, now()) + interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref'))) THEN 'over' ELSE 'not over' END;
+    WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid());
+    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid());
   END CASE;
   RETURN 'done';
 EXCEPTION WHEN deadlock_detected THEN RETURN 'deadlock'; WHEN OTHERS THEN RETURN SQLERRM;
@@ -140,6 +160,27 @@ BEGIN
   SELECT r INTO v_b FROM dblink('t50_b', 'SELECT public.t50_step(''paid'', ''kl'')') t(r text);
   PERFORM dblink_exec('t50_a', 'COMMIT');
   PERFORM public.t50_ok(v_b = 'counted' AND (SELECT updated_at > v_was FROM public.venue_till_sales WHERE id = public.t50_id('kl')), 'R4 the check is touched while a payment is being added to it');
+  -- 5. The guest's details against the end of the wait, and then the cash.
+  FOR x IN SELECT * FROM (VALUES
+    ('de', 'details', 'end', 'sent in', 'not over', 'till_refund_not_failed', 'sent:', 'details came first: the card refund goes on, and there is no cash'),
+    ('ed', 'end', 'details', 'over', 'refused', 'done', 'returned:failed,given_back', 'the wait ended first: late details are refused, and the cash is the only way'),
+    ('oo', 'again', 'again', 'done', 'order_refund_not_failed', NULL, NULL, 'two people try an order''s refund again: one does')
+  ) t(k, one, two, got_one, got_two, give, how, label) LOOP
+    PERFORM dblink_exec('t50_a', 'BEGIN');
+    SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_step(%L, %L)', x.one, x.k)) t(r text);
+    PERFORM dblink_send_query('t50_b', format('SELECT public.t50_step(%L, %L)', x.two, x.k));
+    PERFORM pg_sleep(0.3);
+    IF dblink_is_busy('t50_b') <> 1 THEN RAISE EXCEPTION 'T5022 FAIL: R5 % did not wait for %', x.two, x.one; END IF;
+    PERFORM dblink_exec('t50_a', 'COMMIT');
+    SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
+    PERFORM * FROM dblink_get_result('t50_b') t(r text);
+    PERFORM public.t50_eq(v_a || ' / ' || v_b, x.got_one || ' / ' || x.got_two, 'R5 ' || x.label);
+    IF x.give IS NOT NULL THEN
+      SELECT r INTO v_b FROM dblink('t50_b', format('SELECT public.t50_step(''give2'', %L)', x.k)) t(r text);
+      PERFORM public.t50_eq(v_b || ' / ' || public.t50_how(x.k), x.give || ' / ' || x.how, 'R5 then giving it back');
+    END IF;
+  END LOOP;
+  PERFORM public.t50_eq((SELECT count(*) || ' ' || max(active_buyer_attempt_no) FROM public.source_refunds WHERE source_id = public.t50_id('oo')), '1 2', 'R5 one refund, one new try');
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;

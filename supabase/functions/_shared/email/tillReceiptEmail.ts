@@ -87,8 +87,11 @@ export function renderTillReceiptEmailBody(receiptRaw: unknown): string | null {
   if (payment.paidLate !== true && r.finished !== true && left > 0) {
     out.push(`Left to pay  ${money(left)}`);
   }
-  const refunded = num(r.refundedMinor) ?? 0;
-  if (refunded > 0) out.push(`Refunded  ${money(refunded)}`);
+  // #5022: a card refund is sent until the bank has paid it back.
+  const sent = num(r.refundSentMinor) ?? 0;
+  const refunded = (num(r.refundedMinor) ?? 0) - sent;
+  if (refunded > 0) out.push(`Refunded, ${money(refunded)}`);
+  if (sent > 0) out.push(`Refund sent, ${money(sent)}`);
   const failed = num(r.refundFailedMinor) ?? 0;
   if (failed > 0) {
     out.push("");

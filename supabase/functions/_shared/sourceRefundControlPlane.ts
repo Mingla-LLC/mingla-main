@@ -55,6 +55,9 @@ export interface SourceRefundOperation {
   attention_recipient_email_override?: string | null;
   attention_recipient_phone_e164_override?: string | null;
   provider_account_reference: string | null;
+  /** The link the guest was last sent to give their details, and since when it waits. */
+  attention_generation?: number | null;
+  provider_state_at?: string | null;
   stripe_application_fee_id: string | null;
   provider_refund_id: string | null;
 }
@@ -87,12 +90,19 @@ async function record(
   reasonCode: string,
 ): Promise<SourceRefundState> {
   const fingerprint = providerOperationId?.slice(-12) ?? "none";
+  // #5022: a refund that waited for the guest may wait, or be on its way, again.
+  const waited = operation.source_type === "venue_menu_order" &&
+      legType === "buyer_refund" &&
+      ["needs_attention", "provider_pending"].includes(nextState)
+    ? Number(operation.attention_generation ?? 0)
+    : 0;
+  const round = waited > 0 ? `:g${waited}` : "";
   const recorded = await recordSourceRefundNews(client, {
     p_refund_id: operation.id,
     p_leg_type: legType,
     p_attempt_no: attemptNo,
     p_event_key:
-      `runner:${operation.id}:${legType}:${attemptNo}:${nextState}:${fingerprint}`,
+      `runner:${operation.id}:${legType}:${attemptNo}:${nextState}:${fingerprint}${round}`,
     p_provider_event_type: "worker_reconciliation",
     p_provider_event_id:
       `worker:${operation.id}:${legType}:${attemptNo}:${fingerprint}`,
@@ -103,10 +113,14 @@ async function record(
     // What the runner records is the provider's own answer, just read.
   }, () => Promise.resolve(nextState));
   if (
-    recorded.ignored === true || recorded.review === true ||
-    // #5022: the guest and the team are told by the database, on every path.
-    (operation.refund_kind === "venue_till_refund" &&
-      nextState === "failed_terminal")
+    // link_due: still waiting for the guest, who has not been sent a link yet.
+    (recorded.ignored === true && recorded.link_due !== true) ||
+    recorded.review === true ||
+    // #5022: the guest and the team are told by the database, on every path,
+    // and Stripe writes to the guest itself when it needs them.
+    (operation.source_type === "venue_menu_order" &&
+      (nextState === "failed_terminal" ||
+        (nextState === "needs_attention" && operation.provider === "stripe")))
   ) {
     return (recorded.buyer_state as SourceRefundState | undefined) ?? nextState;
   }
@@ -405,8 +419,8 @@ async function stopPaystackRefundOrThrow(
   if (failure.kind === "other") throw error;
   if (
     failure.kind === "capped" &&
-    // #5022: staff are waiting at the Till, and can give it back another way.
-    !(operation.refund_kind === "venue_till_refund" &&
+    // #5022: the venue is told at once, and can sort it out.
+    !(operation.source_type === "venue_menu_order" &&
       failure.code === PAYSTACK_REFUND_REFUSED_CODE)
   ) {
     let history: { retries: number; firstRetryAt: string | null } | null;
@@ -492,8 +506,8 @@ function stripeRefusedRefund(error: unknown): boolean {
     row.code !== "lock_timeout" && row.code !== "idempotency_key_in_use";
 }
 
-/** #5022: has a Till refund gone unanswered for a day, however often it was tried? */
-async function tillRefundUnansweredTooLong(
+/** #5022: has a venue order's refund gone unanswered for a day, however often it was tried? */
+async function refundUnansweredTooLong(
   client: ServiceClient,
   operation: SourceRefundOperation,
 ): Promise<boolean> {
@@ -885,8 +899,9 @@ async function runVenueOrderRefund(
         "processed";
     } catch (error) {
       if (
-        operation.refund_kind !== "venue_till_refund" ||
-        !await tillRefundUnansweredTooLong(client, operation)
+        // While it waits for the guest, their link decides when it is over.
+        operation.buyer_state === "needs_attention" ||
+        !await refundUnansweredTooLong(client, operation)
       ) throw error;
       const attempt = await ensureAttempt(client, operation, "buyer_refund");
       await stopVenueOrderRefund(
@@ -933,12 +948,17 @@ async function sendVenueOrderRefund(
   // An earlier try that stopped may have gone through after all.
   if (active > 1) {
     const live = await liveProviderRefund(operation);
-    if (live && live.attemptNo !== active) {
+    // Orders have named the try since their second one.
+    if (live && (live.attemptNo ?? 1) !== active) {
+      if (operation.provider === "paystack" && live.state === "needs_attention") {
+        // No link of ours is open for it, so nothing will move it.
+        throw new Error("source_refund_earlier_try_waiting");
+      }
       return await record(
         client,
         operation,
         "buyer_refund",
-        live.attemptNo ?? active - 1,
+        live.attemptNo ?? 1,
         live.state,
         live.amount,
         live.id,
@@ -987,7 +1007,7 @@ async function sendVenueOrderRefund(
       );
       return "failed_terminal";
     }
-    return await record(
+    const state = await record(
       client,
       operation,
       "buyer_refund",
@@ -997,12 +1017,27 @@ async function sendVenueOrderRefund(
       refund.id,
       "paystack_verified_refund",
     );
+    if (state === "needs_attention" && operation.buyer_state === state) {
+      // Still waiting. It is over once the guest can no longer use their link;
+      // the database closes the link in that same step.
+      const { data: ended, error } = await client.rpc(
+        "issue_5022_refund_attention_end",
+        {
+          p_refund_id: operation.id,
+          p_generation: Number(operation.attention_generation ?? 0),
+        },
+      );
+      if (error) throw new Error("source_refund_attention_end_failed");
+      if (ended === true) return "failed_terminal";
+    }
+    return state;
   }
 
   const stripe = stripeTicketRefund();
   const account = { stripeAccount: operation.provider_account_reference ?? "" };
   let refund: { id: string; amount: number; state: SourceRefundState } | null =
     sent;
+  let over: string | null = null;
   if (attempt.providerOperationId) {
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
     const row = await stripe.refunds.retrieve(
@@ -1010,11 +1045,25 @@ async function sendVenueOrderRefund(
       {},
       account,
     );
+    over = stripeWaitOver(row, operation);
+    const now = over === null
+      ? row
+      : await cancelStripeRefund(stripe, row, operation, account);
     refund = {
-      id: String(row.id),
-      amount: Number(row.amount ?? 0),
-      state: stripeState(row.status),
+      id: String(now.id),
+      amount: Number(now.amount ?? 0),
+      state: stripeState(now.status),
     };
+  }
+  if (over !== null && refund?.state === "failed_terminal") {
+    await stopVenueOrderRefund(
+      client,
+      operation,
+      "buyer_refund",
+      attempt.attemptNo,
+      over,
+    );
+    return "failed_terminal";
   }
   if (!refund) {
     try {
@@ -1026,7 +1075,8 @@ async function sendVenueOrderRefund(
         metadata: {
           source_refund_id: operation.id,
           source_type: operation.source_type,
-          ...(operation.refund_kind === "venue_till_refund"
+          ...(operation.refund_kind === "venue_till_refund" ||
+              attempt.attemptNo > 1
             ? { attempt_no: String(attempt.attemptNo) }
             : {}),
         },
@@ -1037,10 +1087,7 @@ async function sendVenueOrderRefund(
         state: stripeState(row.status),
       };
     } catch (error) {
-      if (
-        operation.refund_kind !== "venue_till_refund" ||
-        !stripeRefusedRefund(error)
-      ) throw error;
+      if (!stripeRefusedRefund(error)) throw error;
       await stopVenueOrderRefund(
         client,
         operation,
@@ -1061,6 +1108,52 @@ async function sendVenueOrderRefund(
     refund.id,
     "stripe_verified_refund",
   );
+}
+
+const DAY_MS = 86_400_000;
+const LINK_GRACE_MS = 15 * 60_000;
+
+/**
+ * Stripe asked the guest for something and wrote to them. Why that is over:
+ * its link has ended, or its email never left. Null while it can be answered.
+ */
+function stripeWaitOver(
+  row: StripeRow,
+  operation: SourceRefundOperation,
+): string | null {
+  if (row.status !== "requires_action") return null;
+  const asked = row.next_action?.display_details;
+  const ends = Number(asked?.expires_at ?? 0) * 1000 ||
+    (row.created ? Number(row.created) * 1000 + 45 * DAY_MS : Infinity);
+  if (ends <= Date.now()) return "attention_expired";
+  const since = Date.parse(operation.provider_state_at ?? "");
+  return asked && !asked.email_sent?.email_sent_at &&
+      operation.buyer_state === "needs_attention" &&
+      Date.now() - since >= LINK_GRACE_MS
+    ? "attention_unreachable"
+    : null;
+}
+
+/** Stripe can still pay a refund that waits for the guest, so it is called off there first. */
+async function cancelStripeRefund(
+  // deno-lint-ignore no-explicit-any
+  stripe: any,
+  row: StripeRow,
+  operation: SourceRefundOperation,
+  account: { stripeAccount: string },
+): Promise<StripeRow> {
+  try {
+    return await stripe.refunds.cancel(row.id, {}, {
+      idempotencyKey: `source_refund_cancel:${operation.id}:${row.id}`,
+      ...account,
+    });
+  } catch (error) {
+    // The guest may have answered in between: what Stripe says now counts.
+    // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
+    const now: StripeRow = await stripe.refunds.retrieve(row.id, {}, account);
+    if (now.status === "requires_action") throw error;
+    return now;
+  }
 }
 
 async function giveBackVenueOrderFee(
