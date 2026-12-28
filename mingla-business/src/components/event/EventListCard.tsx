@@ -94,6 +94,17 @@ export const isHubEventCardType = (
   eventType === "event" ||
   eventType === "rsvp";
 
+/**
+ * #4764 — what a Hub › Events row is when it is shared. The share service looks
+ * the row up by its type, so an RSVP asked for as an "event" is never found and
+ * the host is told that a live RSVP isn't public.
+ */
+export const hubEventShareKind = (row: {
+  event_type?: string;
+  isRsvp?: boolean;
+}): "event" | "rsvp_event" =>
+  row.isRsvp === true || row.event_type === "rsvp" ? "rsvp_event" : "event";
+
 export const EventListCard: React.FC<EventListCardProps> = (props) => {
   const eventType = (props.event as { event_type?: string }).event_type;
   if (!isHubEventCardType(eventType)) {
