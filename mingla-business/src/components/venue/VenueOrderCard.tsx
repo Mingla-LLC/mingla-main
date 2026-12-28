@@ -27,6 +27,7 @@ import { GlassCard } from "../ui/GlassCard";
 import {
   VENUE_ORDER_STATUS_PRESENTATION,
   escalationNotice,
+  hasFailedRefund,
   hasOpenRefundRequest,
   venueOrderDestinationLabel,
   waitingLabel,
@@ -34,6 +35,7 @@ import {
   type VenueOrder,
 } from "./venueOrderViews";
 import { STOCK_COPY } from "./stock/stockCopy";
+import { REFUND_COPY } from "./till/refundCopy";
 
 const TONE_COLOR: Record<string, string> = {
   neutral: color.text2,
@@ -122,6 +124,12 @@ export function VenueOrderCard({
         {refundOpen ? (
           <Text style={styles.refundNote} testID={`venue-order-refund-flag-${order.id}`}>
             The guest has asked for a refund — approve it or tell them why not.
+          </Text>
+        ) : null}
+
+        {hasFailedRefund(order) ? (
+          <Text style={styles.escalation} testID={`venue-order-refund-failed-flag-${order.id}`}>
+            {REFUND_COPY.failed}
           </Text>
         ) : null}
 

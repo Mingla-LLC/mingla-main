@@ -116,6 +116,8 @@ jest.mock("../../../hooks/useVenueOrders", () => ({
     mutate: () => undefined,
     isPending: false,
   }),
+  useVenueOrder: () => ({ data: undefined, isError: false }),
+  useRetryVenueOrderRefund: () => ({ mutate: () => undefined, isPending: false }),
   useDecideVenueOrderRefund: () => ({
     mutate: () => undefined,
     isPending: false,

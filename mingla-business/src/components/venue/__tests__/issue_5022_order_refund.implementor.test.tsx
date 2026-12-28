@@ -1,0 +1,266 @@
+/* eslint-disable import/first, @typescript-eslint/no-require-imports */
+/**
+ * Issue #5022 — a card refund of a phone order that didn't go through, in Orders.
+ *
+ * The real queue, card, order sheet, reads and mutation run on a real
+ * QueryClient against a small server that keeps the database's own rules:
+ * one request id is one try, and a try is refused when nothing is owed.
+ */
+import React from "react";
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Row { id: string; brand_id: string; venue_id: string; created_at: string; refund_failed_minor: number; [k: string]: unknown }
+type Loss = "answer" | "request" | null;
+const mockDb = {
+  rows: [] as Row[],
+  older: false,
+  tries: [] as string[],
+  seen: new Set<string>(),
+  bodies: [] as Record<string, unknown>[],
+  lose: null as Loss,
+};
+const mockRead = () => {
+  const has: ((r: Row) => boolean)[] = [];
+  let columns = "";
+  const q: Record<string, unknown> = {
+    select: (c: string) => { columns = c; return q; },
+    eq: (k: string, v: unknown) => { has.push((r) => r[k] === v); return q; },
+    gte: (k: string, v: string) => { has.push((r) => String(r[k]) >= v); return q; },
+    not: () => q, or: () => q, order: () => q, limit: () => q,
+    returns: () => {
+      const asks = columns.includes("refund_failed_minor");
+      if (mockDb.older && asks) return Promise.resolve({ data: null, error: { code: "42703", message: "column does not exist" } });
+      return Promise.resolve({
+        data: mockDb.rows.filter((r) => has.every((f) => f(r))).map(({ refund_failed_minor, ...r }) => asks ? { ...r, refund_failed_minor } : r),
+        error: null,
+      });
+    },
+  };
+  return q;
+};
+const mockRetry = (body: Record<string, unknown>): unknown => {
+  mockDb.bodies.push(body);
+  const lost = mockDb.lose;
+  mockDb.lose = null;
+  const dropped = { data: null, error: Object.assign(new Error("Failed to send a request to the Edge Function"), { name: "FunctionsFetchError" }) };
+  if (lost === "request") return dropped;
+  const row = mockDb.rows.find((r) => r.id === body.orderId) as Row;
+  const id = String(body.clientRequestId);
+  const replayed = mockDb.seen.has(id);
+  if (!replayed && row.refund_failed_minor <= 0) {
+    return { data: null, error: Object.assign(new Error("non-2xx"), { context: { json: () => Promise.resolve({ error: "order_refund_not_failed", message: "This refund is already sorted out." }) } }) };
+  }
+  if (!replayed) { mockDb.seen.add(id); mockDb.tries.push(id); row.refund_failed_minor = 0; }
+  return lost === "answer" ? dropped
+    : { data: { kind: "refund_retried", orderId: row.id, refundFailedMinor: row.refund_failed_minor, replayed }, error: null };
+};
+jest.mock("../../../services/supabase", () => ({
+  supabase: {
+    functions: { invoke: (_n: string, o: { body: Record<string, unknown> }) => Promise.resolve(mockRetry(o.body)) },
+    from: () => mockRead(),
+    rpc: jest.fn(),
+    channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+    removeChannel: jest.fn(),
+  },
+}));
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true, user: { id: "user-1" } }) }));
+jest.mock("expo-router", () => ({ __esModule: true, router: { push: jest.fn() } }));
+jest.mock("lucide-react-native", () => ({ __esModule: true, ClipboardList: () => null, ChevronRight: () => null }));
+let mockRank = 60;
+jest.mock("../../../hooks/useCurrentBrandRole", () => ({ useCurrentBrandRole: () => ({ rank: mockRank }) }));
+jest.mock("../../../hooks/useQrSpots", () => ({ useQrSpotVenues: () => ({ data: [] }), useQrSpots: () => ({ data: [] }) }));
+jest.mock("../../../hooks/useVenueListings", () => ({ useVenueListing: () => ({ data: { claimStatus: "verified" } }) }));
+jest.mock("../../../hooks/useVenueOrderTabs", () => ({ useVenueTabs: () => ({ data: [] }) }));
+jest.mock("../../../hooks/useStationsEntry", () => ({ useStationsEntry: () => false }));
+jest.mock("../../../hooks/useVenueOrderingSettings", () => ({
+  useVenueOrderingSettings: () => ({ data: { orderingEnabled: true, paused: false } }),
+  useSetVenueOrderingPaused: () => ({ mutate: jest.fn(), isPending: false }),
+  useSetVenueOrderingEnabled: () => ({ mutate: jest.fn(), isPending: false }),
+}));
+const mockHost = (name: string) => (props: Record<string, unknown>) =>
+  (require("react") as typeof React).createElement(name, props, props.children as React.ReactNode);
+jest.mock("../../ui/BrandSwitch", () => ({ BrandSwitch: () => null }));
+jest.mock("../../ui/GlassCard", () => ({ GlassCard: mockHost("GlassCard") }));
+jest.mock("../../ui/Button", () => ({ Button: mockHost("Button") }));
+jest.mock("../../ui/HintInput", () => ({ HintInput: () => null }));
+jest.mock("../../ui/Words", () => ({ Words: mockHost("Words") }));
+jest.mock("../../ui/FitSheet", () => ({
+  FitSheet: (props: { visible: boolean; footer?: React.ReactNode; children?: React.ReactNode }) =>
+    props.visible ? (mockHost("FitSheet") as (p: unknown) => unknown)({ ...props, children: [props.children, props.footer] }) : null,
+}));
+jest.mock("../orderPad/VenueOrderPadSheet", () => ({ VenueOrderPadSheet: () => null }));
+jest.mock("../orderPad/VenueTabsCard", () => ({ VenueTabsCard: () => null }));
+jest.mock("../stock/OrderSoldOutSection", () => ({ OrderSoldOutSection: () => null }));
+jest.mock("../../money/LazyOrderMoney", () => ({ LazyHostOrderMoney: mockHost("Money") }));
+
+import { VenueOrdersModule, type VenueOrdersModuleProps } from "../VenueOrdersModule";
+
+interface Node { type: unknown; props: Record<string, unknown>; children: (Node | string)[]; findAll: (p: (n: Node) => boolean) => Node[] }
+interface Tree { root: Node; unmount: () => void }
+const TestRenderer = require("react-test-renderer") as {
+  create: (el: React.ReactElement) => Tree;
+  act: (fn: () => Promise<void> | void) => Promise<void>;
+};
+const settle = (): Promise<void> => TestRenderer.act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+const byId = (t: Tree, id: string): Node | undefined => t.root.findAll((n) => n.props.testID === id)[0];
+const textOf = (n: Node | string): string => (typeof n === "string" ? n : n.children.map(textOf).join(" ")).replace(/\u00a0/g, " ");
+
+const ORDER = "33333333-5022-4333-8333-333333333333";
+const RETRY = `till-refund-retry-${ORDER}`;
+const WORDS = `till-refund-words-${ORDER}`;
+const SHEET = "venue-order-detail-sheet";
+const FAILED = "Refund didn’t go through";
+const row = (over: Partial<Row> = {}): Row => ({
+  id: ORDER, brand_id: "brand-1", venue_id: "venue-1", session_id: "s", fulfillment_status: "cancelled", payment_status: "paid",
+  source: "qr", spot_label_at_order: "Table 7", pickup_code: null, zone_at_order: null, buyer_name: "Ada", currency: "USD",
+  total_cents: 900, tip_cents: 0, created_at: new Date().toISOString(), acknowledged_at: null, acknowledged_by_user_id: null,
+  ready_at: null, delivered_at: null, refund_requested_at: null, refund_decision: null, escalation_level: 0, sold_out: null,
+  venue_order_items: [], refund_failed_minor: 900, ...over,
+});
+
+let client: QueryClient;
+/** The next poll. */
+const refresh = async (): Promise<void> => { await TestRenderer.act(async () => { await client.invalidateQueries(); }); await settle(); };
+const mount = async (props: Partial<VenueOrdersModuleProps> = {}): Promise<Tree> => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  let tree!: Tree;
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(
+      <QueryClientProvider client={client}>
+        <VenueOrdersModule brandId="brand-1" venueId="venue-1" initialOrderId={ORDER} {...props} />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  await settle();
+  return tree;
+};
+const tap = async (t: Tree, times = 1): Promise<void> => {
+  const press = byId(t, RETRY)?.props.onPress as (() => void) | undefined;
+  if (press === undefined) throw new Error("no Try the card again");
+  await TestRenderer.act(async () => { for (let i = 0; i < times; i += 1) press(); });
+  await settle();
+};
+const sheet = (t: Tree): string => { const n = byId(t, SHEET); return n === undefined ? "" : textOf(n); };
+
+beforeEach(() => {
+  mockRank = 60;
+  Object.assign(mockDb, { rows: [row()], older: false, tries: [], seen: new Set(), bodies: [], lose: null });
+});
+
+describe("#5022 what Orders says", () => {
+  test("the approved words, and one button", async () => {
+    const t = await mount();
+    expect(byId(t, WORDS)?.props.accessibilityLabel).toBe(`${FAILED}. The guest still needs their $9.00 back.`);
+    expect(byId(t, RETRY)?.props.label).toBe("Try the card again");
+    expect(byId(t, `till-refund-give-back-${ORDER}`)).toBeUndefined();
+    expect(sheet(t)).not.toContain("nothing left to do");
+    t.unmount();
+  });
+
+  test("it is found under Refunds, and its card says so", async () => {
+    const t = await mount({ initialOrderId: null });
+    await TestRenderer.act(async () => { (byId(t, "venue-orders-view-refunds")?.props.onPress as () => void)(); });
+    expect(textOf(byId(t, `venue-order-refund-failed-flag-${ORDER}`) as Node)).toBe(FAILED);
+    t.unmount();
+  });
+
+  test.each([
+    ["a finance manager", 30, undefined, true, false],
+    ["the owner", 60, true, true, false],
+    ["venue staff given the right to refund", -1, true, true, false],
+    ["a marketing manager", 20, undefined, false, true],
+    ["a scanner", 10, false, false, true],
+  ])("%s", async (_who, rank, canManageMoney, may, works) => {
+    mockRank = rank;
+    mockDb.rows = [row({ fulfillment_status: "placed" })];
+    const t = await mount({ canManageMoney });
+    expect(sheet(t)).toContain(FAILED);
+    expect(byId(t, RETRY) !== undefined).toBe(may);
+    if (works || rank < 0) expect(byId(t, "venue-order-action-acknowledge") !== undefined).toBe(works);
+    t.unmount();
+  });
+
+  test("an older server: the queue loads as before, with none of it", async () => {
+    mockDb.older = true;
+    const t = await mount();
+    expect(sheet(t)).toContain("Table 7");
+    expect(sheet(t)).toContain("nothing left to do");
+    expect(textOf(t.root)).not.toContain(FAILED);
+    expect(byId(t, "venue-orders-retry")).toBeUndefined();
+    t.unmount();
+  });
+});
+
+describe("#5022 Try the card again", () => {
+  test("two taps at once send it once, and then it says it was sent", async () => {
+    const t = await mount();
+    await tap(t, 2);
+    expect(mockDb.bodies).toEqual([{ action: "refund_retry", orderId: ORDER, clientRequestId: mockDb.tries[0] }]);
+    expect(mockDb.tries[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(byId(t, WORDS)?.props.accessibilityLabel).toBe("Refund sent, $9.00. It can take a few days to reach the guest.");
+    expect(byId(t, RETRY)).toBeUndefined();
+    t.unmount();
+  });
+
+  test("no answer, and the request never arrived: the same id is sent, once", async () => {
+    const t = await mount();
+    mockDb.lose = "request";
+    await tap(t);
+    expect(textOf(byId(t, "venue-order-detail-error") as Node)).toBe("That didn't go through. Try again.");
+    await tap(t);
+    expect(mockDb.bodies[1]?.clientRequestId).toBe(mockDb.bodies[0]?.clientRequestId);
+    expect(mockDb.tries).toHaveLength(1);
+    expect(sheet(t)).toContain("Refund sent, $9.00");
+    t.unmount();
+  });
+
+  test("a lost answer, then the card refused it again: one tap asks about the old try, then starts one new one", async () => {
+    const t = await mount();
+    mockDb.lose = "answer";
+    await tap(t);
+    // The order itself says the money is on its way, so that is what is said.
+    expect(sheet(t)).toContain("Refund sent, $9.00");
+    expect(byId(t, "venue-order-detail-error")).toBeUndefined();
+    (mockDb.rows[0] as Row).refund_failed_minor = 900;
+    await refresh();
+    await tap(t);
+    expect(mockDb.bodies).toHaveLength(3);
+    expect(mockDb.bodies[1]?.clientRequestId).toBe(mockDb.bodies[0]?.clientRequestId);
+    expect(mockDb.bodies[2]?.clientRequestId).not.toBe(mockDb.bodies[0]?.clientRequestId);
+    expect(mockDb.tries).toHaveLength(2);
+    t.unmount();
+  });
+
+  test("sorted out somewhere else: the server's own words, and the button goes", async () => {
+    const t = await mount();
+    (mockDb.rows[0] as Row).refund_failed_minor = 0;
+    await tap(t);
+    expect(textOf(byId(t, "venue-order-detail-error") as Node)).toBe("This refund is already sorted out.");
+    expect(byId(t, RETRY)).toBeUndefined();
+    expect(mockDb.tries).toHaveLength(0);
+    t.unmount();
+  });
+});
+
+describe("#5022 the alert's order", () => {
+  test("opens however old it is, and can be sorted out there", async () => {
+    mockDb.rows = [row({ created_at: "2026-01-05T20:00:00.000Z" })];
+    const t = await mount();
+    expect(sheet(t)).toContain("The guest still needs their $9.00 back.");
+    await tap(t);
+    expect(sheet(t)).toContain("Refund sent, $9.00");
+    t.unmount();
+  });
+
+  test.each([["gone", []], ["another venue's", [row({ venue_id: "venue-2" })]]])("one that is %s opens nothing, and says so", async (_why, rows) => {
+    mockDb.rows = rows as Row[];
+    const t = await mount();
+    expect(byId(t, SHEET)).toBeUndefined();
+    expect(textOf(byId(t, "venue-orders-scope-error") as Node)).toBe("That order isn't in this list any more.");
+    t.unmount();
+  });
+});

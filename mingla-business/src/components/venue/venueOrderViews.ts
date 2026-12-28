@@ -98,6 +98,8 @@ export interface VenueOrder {
   escalationLevel: number;
   /** #4490 O5 part C (T16): a line sold out after the guest paid (flag on the order). */
   soldOutAfterPayment?: boolean;
+  /** #5022: what the guest still needs back because a card refund didn't go through; absent from an older server. */
+  refundFailedMinor?: number;
 }
 
 /** The 5 segmented views in display order — a control INSIDE the module. */
@@ -228,6 +230,11 @@ export function hasOpenRefundRequest(order: VenueOrder): boolean {
   return order.refundRequestedAt !== null && order.refundDecision === null;
 }
 
+/** #5022: a card refund of this order didn't go through and the guest is still owed it. */
+export function hasFailedRefund(order: VenueOrder): boolean {
+  return (order.refundFailedMinor ?? 0) > 0;
+}
+
 /**
  * Which orders each view shows.
  *
@@ -252,7 +259,7 @@ export function filterVenueOrdersForView(
     case "ready":
       return orders.filter((o) => o.fulfillmentStatus === "ready");
     case "refunds":
-      return orders.filter(hasOpenRefundRequest);
+      return orders.filter((o) => hasOpenRefundRequest(o) || hasFailedRefund(o));
     case "done":
       return orders.filter(
         (o) =>

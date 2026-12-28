@@ -90,7 +90,8 @@ import { TillStepUpHost, useStepUpSheet } from "./TillStepUp";
 import type { TillPinPerson } from "../../../services/venueTillService";
 import { TILL_COPY, tillErrorCopy } from "./tillCopy";
 import { REFUND_COPY } from "./refundCopy";
-import { CheckRefundRow, GiveBackSheet, RefundsToSort, RefundStatus, RetryPinSheet, type GiveBackMethod } from "./TillRefunds";
+import { RefundStatus } from "./RefundStatus";
+import { CheckRefundRow, GiveBackSheet, RefundsToSort, RetryPinSheet, type GiveBackMethod } from "./TillRefunds";
 import {
   checkMoney,
   lastFailedAt,

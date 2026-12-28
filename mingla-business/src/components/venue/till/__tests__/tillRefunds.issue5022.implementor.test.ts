@@ -5,6 +5,8 @@
  *
  * FAILS ON REVERT: each test names the rule it holds.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 const mockInvoke = jest.fn<(fn: string, options: { body: Record<string, unknown> }) => Promise<unknown>>();
@@ -15,6 +17,7 @@ jest.mock("@react-native-async-storage/async-storage", () => ({ __esModule: true
 
 import { answerStepUp, clearAllTillStaffSessions, setTillStaffSession } from "../../../../services/tillStaffSession";
 import { fetchTillChecks, giveBackTillRefund, mapTillSale, retryTillRefund } from "../../../../services/venueTillService";
+import { parseBusinessDeepLink } from "../../../../services/businessNotificationRouting";
 import { resolvePushOpen } from "../../../../services/pushTargets";
 import { tillErrorCopy } from "../tillErrorCopy";
 import { latePayments } from "../tillPayModel";
@@ -22,6 +25,7 @@ import { refundAnswerWords, refundButtonShown, refundView } from "../tillRefundM
 
 const VENUE = "00000000-5022-4000-8000-0000000000a1";
 const SALE = "11111111-5022-4111-8111-111111111111";
+const ORDER = "33333333-5022-4333-8333-333333333333";
 const BRAND = "22222222-5022-4222-8222-222222222222";
 const success = (data: unknown) => ({ data: { kind: "success", data }, error: null });
 /** The same words with ordinary spaces (two of them hold together on screen). */
@@ -104,6 +108,22 @@ describe("rule 1: the alert opens its check", () => {
   test("from its ids, and from its link alone", () => {
     expect(JSON.stringify(open({ venueId: VENUE, saleId: SALE, deepLink: `mingla-business://venue/${VENUE}/till/${SALE}` }))).toContain(CHECK);
     expect(JSON.stringify(open({ deepLink: `mingla-business://venue/${VENUE}/till/${SALE}` }))).toContain(CHECK);
+  });
+  test("one of a phone order opens that order, from the very link the server writes", () => {
+    const root = join(__dirname, "../../../../../../supabase");
+    const sql = readFileSync(join(root, "migrations/20290409006000_issue_5022_order_refund_failed.sql"), "utf8");
+    const written = /'(mingla-business:[^']+)' \|\| v\.venue_id \|\| '([^']+)' \|\| v\.id,/.exec(sql);
+    const link = `${written?.[1]}${VENUE}${written?.[2]}${ORDER}`;
+    expect(link).toBe(`mingla-business://venue/${VENUE}/orders/${ORDER}`);
+    // The push sender writes the same link from the ids.
+    expect(readFileSync(join(root, "functions/_shared/push/kinds/hostMoments.ts"), "utf8"))
+      .toContain("`mingla-business://venue/${venue}/orders/${order}`");
+    const target = `/venue/${VENUE}?module=orders&item=${ORDER}`;
+    expect(open({ venueId: VENUE, orderId: ORDER, deepLink: link }).target).toBe(target);
+    expect(open({ deepLink: link }).target).toBe(target);
+    // Any other alert with that link opens it too; one that names no order opens the list.
+    expect(parseBusinessDeepLink(link)).toBe(target);
+    expect(parseBusinessDeepLink(`mingla-business://venue/${VENUE}/orders`)).toBe(`/venue/${VENUE}?module=orders`);
   });
   test("a stuck refund that is not a Till one still opens the brand's payments", () => {
     const answer = JSON.stringify(open({ deepLink: `mingla-business://brand/${BRAND}/payments` }));

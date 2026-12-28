@@ -24,7 +24,7 @@
  * React-Query caches, which is the shipped rule (persist IDs, not records).
  */
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   useMutation,
   useQuery,
@@ -35,6 +35,7 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
+import { randomUuid } from "../utils/randomId";
 import { staffError } from "../utils/venueStaffRefusal";
 import type {
   VenueOrder,
@@ -102,6 +103,8 @@ interface OrderRow {
   escalation_level: number;
   /** #4490 O5 part C: metadata->sold_out_after_payment (a JSON path, any database). */
   sold_out?: boolean | null;
+  /** #5022: absent from a server before it. */
+  refund_failed_minor?: number | null;
   venue_order_items: ItemRow[] | null;
 }
 
@@ -109,6 +112,20 @@ interface OrderRow {
 // type of the select string, and a `+` concatenation erases it.
 const ORDER_COLUMNS =
   "id, brand_id, venue_id, session_id, fulfillment_status, payment_status, source, spot_label_at_order, pickup_code, zone_at_order, buyer_name, currency, total_cents, tip_cents, created_at, acknowledged_at, acknowledged_by_user_id, ready_at, delivered_at, refund_requested_at, refund_decision, escalation_level, sold_out:metadata->sold_out_after_payment, venue_order_items(id, line_no, item_name_at_order, quantity, notes, prep_state, venue_order_item_modifiers(modifier_name_at_order))";
+
+/**
+ * #5022: what the guest still needs back is a newer column. A server without it
+ * answers 42703 (undefined column); the same read without it is what the queue
+ * always did, so an older server never empties it.
+ */
+const readOrderRows = async <T>(
+  read: (columns: string) => PromiseLike<{ data: T | null; error: { code?: string } | null }>,
+): Promise<T | null> => {
+  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor`);
+  if (answer.error?.code === "42703") answer = await read(ORDER_COLUMNS);
+  if (answer.error !== null) throw answer.error;
+  return answer.data;
+};
 
 const mapLine = (row: ItemRow): VenueOrderLine => ({
   id: row.id,
@@ -155,6 +172,9 @@ const mapRow = (row: OrderRow): VenueOrder => {
     refundDecision: row.refund_decision,
     escalationLevel: Number(row.escalation_level ?? 0),
     soldOutAfterPayment: row.sold_out === true,
+    ...(typeof row.refund_failed_minor === "number"
+      ? { refundFailedMinor: row.refund_failed_minor }
+      : {}),
   };
 };
 
@@ -167,6 +187,13 @@ export const venueOrdersKeys = {
     venueId: string,
   ): readonly ["venueOrders", string, string] =>
     ["venueOrders", brandId, venueId] as const,
+  /** #5022: one order by its id; under the venue, so its changes refresh it too. */
+  one: (
+    brandId: string,
+    venueId: string,
+    orderId: string,
+  ): readonly ["venueOrders", string, string, string] =>
+    ["venueOrders", brandId, venueId, orderId] as const,
   /** #4490 spec 08 O3: a kitchen or bar screen's board (useStationBoard). */
   station: (
     venueId: string,
@@ -182,26 +209,66 @@ export const fetchVenueOrders = async (
   const since = new Date(
     Date.now() - VENUE_ORDERS_WINDOW_HOURS * 60 * 60 * 1000,
   ).toISOString();
-  let query = supabase
-    .from("venue_orders")
-    .select(ORDER_COLUMNS)
-    .eq("brand_id", brandId)
-    .gte("created_at", since)
-    // #4490 spec 08 §11 T2: the queue lists only orders a kitchen should make:
-    // never a held Till round or a Till payment carrier, never a tab settlement,
-    // and a guest checkout only once it is paid (or refunded) — an unpaid or
-    // failed online checkout is not an order yet (N146).
-    .not("fulfillment_status", "in", "(held,payment_only)")
-    .or("metadata->>tab_settlement.is.null,metadata->>tab_settlement.neq.true")
-    .or("money_path.eq.venue_collected,payment_status.in.(paid,partial_refund,refunded)");
-  if (venueId !== null) query = query.eq("venue_id", venueId);
-  const { data, error } = await query
-    .order("created_at", { ascending: false })
-    .limit(VENUE_ORDERS_MAX_ROWS)
-    .returns<OrderRow[]>();
-  if (error !== null) throw error;
+  const data = await readOrderRows((columns) => {
+    let query = supabase
+      .from("venue_orders")
+      .select(columns)
+      .eq("brand_id", brandId)
+      .gte("created_at", since)
+      // #4490 spec 08 §11 T2: the queue lists only orders a kitchen should make:
+      // never a held Till round or a Till payment carrier, never a tab settlement,
+      // and a guest checkout only once it is paid (or refunded) — an unpaid or
+      // failed online checkout is not an order yet (N146).
+      .not("fulfillment_status", "in", "(held,payment_only)")
+      .or("metadata->>tab_settlement.is.null,metadata->>tab_settlement.neq.true")
+      .or("money_path.eq.venue_collected,payment_status.in.(paid,partial_refund,refunded)");
+    if (venueId !== null) query = query.eq("venue_id", venueId);
+    return query
+      .order("created_at", { ascending: false })
+      .limit(VENUE_ORDERS_MAX_ROWS)
+      .returns<OrderRow[]>();
+  });
   return (data ?? []).map(mapRow);
 };
+
+/** #5022: one order of this venue, however old; null when there is none to see. */
+export const fetchVenueOrder = async (
+  brandId: string,
+  venueId: string,
+  orderId: string,
+): Promise<VenueOrder | null> => {
+  const rows = await readOrderRows((columns) =>
+    supabase
+      .from("venue_orders")
+      .select(columns)
+      .eq("brand_id", brandId)
+      .eq("venue_id", venueId)
+      .eq("id", orderId)
+      .limit(1)
+      .returns<OrderRow[]>()
+  );
+  const row = rows?.[0];
+  return row === undefined ? null : mapRow(row);
+};
+
+/** #5022: the order an alert names, when the queue's window no longer holds it. */
+export function useVenueOrder(
+  brandId: string | null,
+  venueId: string | null,
+  orderId: string | null,
+): UseQueryResult<VenueOrder | null> {
+  const { isAuthReady } = useAuth();
+  const enabled = isAuthReady && brandId !== null && venueId !== null && orderId !== null;
+  return useQuery<VenueOrder | null>({
+    queryKey: enabled
+      ? venueOrdersKeys.one(brandId, venueId, orderId)
+      : ["venueOrders", "disabled", "one"],
+    enabled,
+    staleTime: VENUE_ORDERS_STALE_MS,
+    refetchInterval: VENUE_ORDERS_POLL_MS,
+    queryFn: () => enabled ? fetchVenueOrder(brandId, venueId, orderId) : Promise.resolve(null),
+  });
+}
 
 /**
  * The query options, as data, so the poll floor is provable without a React
@@ -380,6 +447,64 @@ export function useDecideVenueOrderRefund(
       });
     },
     onSuccess: () => {
+      if (brandId !== null) {
+        void queryClient.invalidateQueries({
+          queryKey: venueOrdersKeys.list(brandId),
+        });
+      }
+    },
+  });
+}
+
+export interface VenueOrderRefundRetryVars {
+  orderId: string;
+  /** What the guest still needed back when it was tapped, for the words after it. */
+  amountMinor: number;
+}
+
+/**
+ * #5022: a card refund of this order did not go through; send it again.
+ *
+ * I-5022-ORDER-REFUND-RETRY-ONE-ID | issue #5022 | One request id per attempt. It is kept until the server answers, so a lost answer is asked about, never sent twice; an answer that the attempt was already taken while money is still owed means that attempt has failed since, and only then does the same tap start a new one. Enforced by issue_5022_order_refund.implementor.test.tsx.
+ */
+export function useRetryVenueOrderRefund(
+  brandId: string | null,
+): UseMutationResult<void, Error, VenueOrderRefundRetryVars> {
+  const queryClient = useQueryClient();
+  const attempts = useRef(new Map<string, string>());
+  const inFlight = useRef(new Map<string, Promise<void>>());
+
+  const retry = async (orderId: string): Promise<void> => {
+    const send = async (): Promise<Record<string, unknown>> => {
+      const id = attempts.current.get(orderId) ?? randomUuid();
+      attempts.current.set(orderId, id);
+      const answer = await invokeStaff({ action: "refund_retry", orderId, clientRequestId: id });
+      attempts.current.delete(orderId);
+      return answer;
+    };
+    let answer = await send();
+    if (answer.replayed === true && Number(answer.refundFailedMinor) > 0) answer = await send();
+    const left = Number(answer.refundFailedMinor);
+    if (brandId === null || !Number.isFinite(left)) return;
+    const patch = (order: VenueOrder): VenueOrder =>
+      order.id === orderId ? { ...order, refundFailedMinor: left } : order;
+    queryClient.setQueriesData<VenueOrder[] | VenueOrder | null>(
+      { queryKey: venueOrdersKeys.list(brandId) },
+      (seen) => Array.isArray(seen) ? seen.map(patch) : seen ? patch(seen) : seen,
+    );
+  };
+
+  return useMutation<void, Error, VenueOrderRefundRetryVars>({
+    // Two taps in one moment are one try.
+    mutationFn: ({ orderId }) => {
+      const running = inFlight.current.get(orderId);
+      if (running !== undefined) return running;
+      const started = retry(orderId).finally(() => inFlight.current.delete(orderId));
+      inFlight.current.set(orderId, started);
+      return started;
+    },
+    // After a refusal too: it may have been sorted out somewhere else.
+    onSettled: () => {
       if (brandId !== null) {
         void queryClient.invalidateQueries({
           queryKey: venueOrdersKeys.list(brandId),
