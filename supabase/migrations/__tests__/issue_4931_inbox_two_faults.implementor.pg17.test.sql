@@ -202,10 +202,14 @@ SELECT pg_temp.id(e * 10 + 6), pg_temp.id(6), pg_temp.id(80), 'business.rsvp_app
 SET LOCAL session_replication_role = origin;
 
 CREATE EXTENSION IF NOT EXISTS dblink SCHEMA extensions;
+-- The suites share one database, and an earlier one may have put dblink in another schema.
+SELECT set_config('search_path', current_setting('search_path') || ', ' || quote_ident(n.nspname), true)
+  FROM pg_extension x JOIN pg_namespace n ON n.oid = x.extnamespace WHERE x.extname = 'dblink';
 -- Another session holds what settling event 206 and 207 needs.
-SELECT extensions.dblink_connect('held', 'dbname=' || current_database() || ' user=' || current_user);
-SELECT extensions.dblink_exec('held', 'BEGIN');
-SELECT * FROM extensions.dblink('held', format('SELECT count(pg_advisory_xact_lock(hashtextextended(%L || e, 0))) FROM unnest(%L::uuid[]) e', 'rsvp_asks:', ARRAY[pg_temp.id(206), pg_temp.id(207)])) AS t(n bigint);
+-- By address: the image asks for a password on its socket.
+SELECT dblink_connect('held', 'host=127.0.0.1 dbname=' || current_database() || ' user=' || current_user);
+SELECT dblink_exec('held', 'BEGIN');
+SELECT * FROM dblink('held', format('SELECT count(pg_advisory_xact_lock(hashtextextended(%L || e, 0))) FROM unnest(%L::uuid[]) e', 'rsvp_asks:', ARRAY[pg_temp.id(206), pg_temp.id(207)])) AS t(n bigint);
 CREATE TEMP TABLE took (s numeric) ON COMMIT DROP;
 CREATE FUNCTION pg_temp.answer(e int[]) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE v timestamptz := clock_timestamp();
@@ -221,8 +225,8 @@ SELECT pg_temp.ok(pg_temp.row(206, 6) = 'asks' AND pg_temp.row(207, 6) = 'asks' 
   AND (SELECT count(*) FROM private.rsvp_asks_late) = 2, 'C-3 what was held is left for the sweep, once per event; the free one is settled');
 SELECT public.push_sweep_v1();
 SELECT pg_temp.ok((SELECT count(*) FROM private.rsvp_asks_late) = 2 AND pg_temp.row(206, 6) = 'asks', 'C-4 still held: the sweep keeps it for later');
-SELECT extensions.dblink_exec('held', 'ROLLBACK');
-SELECT extensions.dblink_disconnect('held');
+SELECT dblink_exec('held', 'ROLLBACK');
+SELECT dblink_disconnect('held');
 SELECT public.push_sweep_v1();
 SELECT pg_temp.ok(pg_temp.row(206, 6) = 'settled read' AND pg_temp.row(207, 6) = 'settled read' AND NOT EXISTS (SELECT 1 FROM private.rsvp_asks_late),
   'C-5 free again: the sweep that is already there settles both');
