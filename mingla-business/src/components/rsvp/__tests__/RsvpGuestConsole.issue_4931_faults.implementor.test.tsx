@@ -48,7 +48,7 @@ jest.mock("../../scanner/loyalty/DoorLoyalty", () => ({ DoorLoyalty: () => null 
 for (const name of ["Button", "Icon", "Input", "ScreenHeader", "ConfirmDialog", "Toast"]) {
   jest.doMock(`../../ui/${name}`, () => ({ [name]: mockProbe(name) }));
 }
-jest.doMock("../../ui/Sheet", () => ({ Sheet: () => null }));
+jest.doMock("../../ui/Sheet", () => ({ Sheet: (props: { visible: boolean; children: React.ReactNode }) => (props.visible ? props.children : null) }));
 jest.mock("../../../wrappers/SmartScrollView", () => ({ ScrollView: mockProbe("ScrollView") }));
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -142,5 +142,12 @@ describe("#4931 fault 7: names at the largest text", () => {
     const row = screen.root.findAll((n) => typeof n.type === "string" && StyleSheet.flatten(n.props.style)?.flexWrap === "wrap"
       && n.children.some((c) => typeof c !== "string" && JSON.stringify(Object.keys(c.props)).includes("testID") && c.props.testID === "rsvp-row-r2"));
     expect(row.length).toBeGreaterThan(0);
+  });
+  it("the guest sheet shows the whole name too", async () => {
+    mockGuests = [guest("r2", "Maximilian Okonkwo-Hartmann", "pending")];
+    await open();
+    await act(async () => byId("rsvp-row-r2").props.onPress());
+    const names = screen.root.findAll((n) => n.type === "Text" && n.children[0] === "Maximilian Okonkwo-Hartmann");
+    expect(names.map((n) => n.props.numberOfLines)).toEqual([undefined, undefined]);
   });
 });

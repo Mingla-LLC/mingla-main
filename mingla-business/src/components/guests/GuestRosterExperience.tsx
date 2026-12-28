@@ -272,7 +272,7 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
       <Avatar row={row} />
       <View style={styles.rowMain}>
         <View style={styles.rowTitleLine}>
-          <Text style={styles.rowName} numberOfLines={1} ellipsizeMode="tail">{row.displayName}</Text>
+          <Text style={styles.rowName}>{row.displayName}</Text>
           <Text style={styles.rowTime} numberOfLines={1}>{relativeTime(row.latestActivityAt)}</Text>
         </View>
         <View style={styles.metaLine}>

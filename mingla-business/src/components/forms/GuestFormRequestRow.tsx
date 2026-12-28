@@ -31,8 +31,8 @@ export const GuestFormRequestRow: React.FC<{ eventId: string; eventTitle?: strin
     <View style={styles.row} testID="guest-form-request-row">
       <View style={styles.tile}><Icon name="template" size={18} color={color.text2} /></View>
       <View style={styles.text}>
-        <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">{index.formName}</Text>
-        <Text style={styles.line} numberOfLines={1} testID="guest-form-request-count">{countLine}</Text>
+        <Text style={styles.title}>{index.formName}</Text>
+        <Text style={styles.line} testID="guest-form-request-count">{countLine}</Text>
       </View>
       <Button label="Ask" accessibilityLabel={COPY.askTitle} variant="secondary" size="sm" onPress={() => setOpen(true)} testID="guest-form-request-open" />
       {open ? (

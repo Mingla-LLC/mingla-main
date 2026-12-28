@@ -240,7 +240,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
           {/* WHO — identity */}
           <View style={styles.identityBlock}>
             <AvatarLarge guest={guest} />
-            <Text style={styles.name} numberOfLines={2}>
+            <Text style={styles.name}>
               {guest.displayName}
             </Text>
             {guest.username !== null && guest.username.length > 0 ? (
