@@ -164,8 +164,9 @@ export const RULES = [
   },
   ...["app/messages/[conversationId].tsx", "src/components/messages/BrandEnquiryThreadScreen.tsx"].map((file) => ({
     file,
-    why: "every pinned chat screen is capped clear of the privacy strip",
-    has: ["webPrivacyMaxHeight()"],
+    why: "every pinned chat screen fits its slot: under the shell's brand strip (#4931) and clear of the privacy strip",
+    has: ["useContext(HostShellTopContext)", /messagesScreenWebSize\(windowHeight, [^)]*shellActive, shellTop\)/],
+    lacks: [/height: windowHeight,/],
   })),
   { file: "src/components/messages/webViewportPin.ts", why: "the pin is capped by the app root, which ends at the privacy strip (#2331)", has: ['document.getElementById("root")'] },
   {

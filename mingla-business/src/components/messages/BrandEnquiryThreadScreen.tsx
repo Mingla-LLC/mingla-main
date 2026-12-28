@@ -8,7 +8,7 @@
  * members and Mingla staff (D8) get the "no access" state.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -56,8 +56,9 @@ import { Modal } from "../ui/Modal";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { SafeScreen } from "../ui/SafeScreen";
+import { HostShellInsetContext, HostShellTopContext } from "../ui/hostShellContext";
 import { Toast } from "../ui/Toast";
-import { webPrivacyMaxHeight } from "./webViewportPin";
+import { messagesScreenWebSize } from "./webViewportPin";
 import { BrandEnquiryStatusPill } from "./BrandEnquiryListSection";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
@@ -92,6 +93,8 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   const { t, language } = useBusinessMediaTranslation();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const shellActive = useContext(HostShellInsetContext);
+  const shellTop = useContext(HostShellTopContext);
   const { isWideDesktop } = useResponsiveLayout();
   const keyboardHeight = useKeyboardHeight();
   const queryClient = useQueryClient();
@@ -280,11 +283,10 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
       edges={["top"]}
       style={[
         styles.screen,
-        Platform.OS === "web" && windowHeight > 0
-          ? { height: windowHeight, flexGrow: 0, flexShrink: 0, flexBasis: "auto" }
-          : null,
-        // #4420: capped clear of the Privacy & ad choices strip.
-        webPrivacyMaxHeight(),
+        // #4931: fills its slot in the desktop shell; on phones the visible
+        // height under the shell's brand strip, capped clear of the Privacy &
+        // ad choices strip (#4420), so the composer rides the keyboard.
+        messagesScreenWebSize(windowHeight, shellActive, shellTop),
       ]}
       testID="brand-enquiry-thread"
     >

@@ -78,6 +78,7 @@ jest.mock("../../../hooks/useManagedEventRoute", () => ({
 jest.mock("../../../hooks/useCurrentBrandRole", () => ({ useCurrentBrandRole: () => ({ rank: 40 }) }));
 jest.mock("../../../hooks/useRsvpApprovals", () => ({
   useRsvpGuestList: () => ({ ...mockIdle, data: mockGuests }),
+  useRsvpApprovalMode: () => ({ data: "auto" }),
   useSetRsvpStatus: () => ({ mutate: jest.fn(), isPending: false }),
   useBulkApproveRsvps: () => ({ mutate: jest.fn(), isPending: false }),
   useCheckInRsvpGuest: () => ({

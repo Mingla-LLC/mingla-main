@@ -45,7 +45,7 @@ import { visibleTabsForRank } from "../../utils/navTabGate";
 import { DesktopSidebar, SIDEBAR_SOURCE_TABS } from "./DesktopSidebar";
 import { useDesktopSidebarStore } from "./desktopSidebarState";
 import { hostDesktopShellModeFor } from "./hostDesktopShellRoutes";
-import { HostShellInsetContext, WorkspaceRouteContext } from "./hostShellContext";
+import { HostShellInsetContext, HostShellTopContext, WorkspaceRouteContext } from "./hostShellContext";
 import { TopBar } from "./TopBar";
 
 const loadBrandSwitcherSheet = () => import("../brand/BrandSwitcherSheet");
@@ -158,6 +158,8 @@ export const HostDesktopShell: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [active]);
   // The sheet belongs to the screen it was opened on: another screen (back, a link) starts without it.
   useEffect(() => setSwitcherOpen(false), [pathname]);
+  // #4931: the strip's real height, for screens that size themselves to the visible height.
+  const [stripHeight, setStripHeight] = useState(PHONE_BRAND_HEIGHT);
 
   return (
     <WorkspaceRouteContext.Provider value={workspaceRoute}>
@@ -165,11 +167,17 @@ export const HostDesktopShell: React.FC<{ children: React.ReactNode }> = ({ chil
       <View style={[styles.host, active ? [styles.canvas, { paddingLeft: inset + DESKTOP_BEZEL_MARGIN }] : null]}>
         {active ? <ShellTopBar onBrandTap={() => setSwitcherOpen(true)} aboveBrand={isAboveBrandScreen(pathname)} brandLoading={itemBrand.pending} /> : null}
         {phoneBrand !== null ? (
-          <View style={styles.phoneBrand} testID="host-phone-brand-strip">
+          <View
+            style={styles.phoneBrand}
+            onLayout={(event) => setStripHeight(event.nativeEvent.layout.height)}
+            testID="host-phone-brand-strip"
+          >
             <WorkspaceBrandSwitcher brandId={phoneBrand.brandId} compact brandLoading={itemBrand.pending} testID="host-phone-brand-switcher" />
           </View>
         ) : null}
-        <View style={styles.stack}>{children}</View>
+        <HostShellTopContext.Provider value={phoneBrand !== null ? stripHeight : 0}>
+          <View style={styles.stack}>{children}</View>
+        </HostShellTopContext.Provider>
         {/* Desktop: beside the sidebar. Phones and native (opened from a menu's "Manage brands"): the whole screen. */}
         {switcherOpen && user != null ? (
           <View
@@ -188,11 +196,14 @@ export const HostDesktopShell: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 };
 
+/** The strip's least height, and the first frame's value until it is measured. */
+const PHONE_BRAND_HEIGHT = 48;
+
 const styles = StyleSheet.create({
   host: { flex: 1 },
   canvas: { backgroundColor: color.canvas },
   topBar: { paddingTop: space[4], paddingRight: DESKTOP_BEZEL_MARGIN, paddingBottom: space[2] },
-  phoneBrand: { minHeight: 48, flexDirection: "row", alignItems: "center", paddingHorizontal: space[4], backgroundColor: color.canvas },
+  phoneBrand: { minHeight: PHONE_BRAND_HEIGHT, flexDirection: "row", alignItems: "center", paddingHorizontal: space[4], backgroundColor: color.canvas },
   stack: { flex: 1 },
   overlayLayer: { position: "absolute", top: 0, bottom: 0, right: 0, zIndex: SHELL_SWITCHER_OVERLAY_Z },
 });

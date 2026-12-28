@@ -117,6 +117,18 @@ export const listRsvpGuests = async (eventId: string): Promise<RsvpGuest[]> => {
   return rows.map(rowToGuest);
 };
 
+/** #4931: "auto" (taps Going, is in) or "manual" (the host approves each one); null when the listing has none. */
+export const fetchRsvpApprovalMode = async (eventId: string): Promise<"auto" | "manual" | null> => {
+  const { data, error } = await supabase
+    .from("events")
+    .select("rsvp_approval_mode")
+    .eq("id", eventId)
+    .maybeSingle();
+  if (error !== null) throw new RsvpRpcError(error, "rsvp_approval_mode_failed");
+  const mode: unknown = data?.rsvp_approval_mode;
+  return mode === "auto" || mode === "manual" ? mode : null;
+};
+
 export interface SetRsvpStatusResult {
   ok: boolean;
   rsvpId: string;

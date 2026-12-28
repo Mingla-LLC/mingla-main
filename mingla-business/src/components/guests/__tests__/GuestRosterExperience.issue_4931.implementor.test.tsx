@@ -212,6 +212,16 @@ describe("issue #4931 guest list behaviour", () => {
     expect(r.root.findAll((n) => n.children.some((c) => typeof c === "string" && /active ticket/.test(c)))).toHaveLength(0);
   });
 
+  // #4931 fault 7: at the largest text a one-line label ended in "..." ("Remove from guest list").
+  test("the sheet's long buttons wrap instead of being cut", async () => {
+    const r = await mount(<GuestRosterExperience {...baseProps} />);
+    const [row] = r.root.findAll((n) => String(n.props.accessibilityLabel ?? "").startsWith("Maximilian") && typeof n.props.onPress === "function");
+    await act(async () => { (row.props.onPress as () => void)(); });
+    const label = "Remove from guest list";
+    const [button] = r.root.findAll((n) => n.type === "ButtonProbe" && n.props.label === label);
+    expect(button.props.wrapLabel).toBe(true);
+  });
+
   test("Remove is the last control in the sheet and asks before removing", async () => {
     const r = await mount(<GuestRosterExperience {...baseProps} />);
     const [row] = r.root.findAll((n) => String(n.props.accessibilityLabel ?? "").startsWith("Maximilian") && typeof n.props.onPress === "function");

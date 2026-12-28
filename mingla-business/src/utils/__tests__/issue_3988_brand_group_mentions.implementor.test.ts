@@ -51,7 +51,7 @@ describe("#3988 Brand group composer and mentions", () => {
     expect(kitComposer).toContain('from "../../wrappers/SmartKeyboardAvoidingView"');
     expect(kitComposer).toContain("keyboardVerticalOffset={DONE_BAR_OCCUPIED}");
     // #4420 A2: the web pin moved into messagesScreenWebSize (visible height off the desktop shell).
-    expect(route).toContain("messagesScreenWebSize(windowHeight, embedded || shellActive)");
+    expect(route).toContain("messagesScreenWebSize(windowHeight, embedded || shellActive, shellTop)");
     expect(fs.readFileSync(path.join(ROOT, "src/components/hostChat/HostChatThread.tsx"), "utf8")).toContain('keyboardShouldPersistTaps="handled"');
     expect(route).toContain("listBrandGroupMentionCandidates");
     expect(route).toContain("mentionedUserIds: selectedMentions.map");

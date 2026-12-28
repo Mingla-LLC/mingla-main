@@ -9,23 +9,36 @@
  * ORCH-1150: do NOT merge back into the event/ticket path. See SPEC §5.4.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
 import { checkInRsvpGuestByHand, type RsvpScanResponse } from "../services/scanRsvpService";
 import {
   bulkApproveRsvps,
+  fetchRsvpApprovalMode,
   listRsvpGuests,
   setRsvpStatus,
   type BulkApproveResult,
   type RsvpGuest,
   type SetRsvpStatusResult,
 } from "../services/rsvpApprovals";
+import { brandFormKeys } from "./brandFormKeys";
 
 export const rsvpGuestKeys = {
   all: ["rsvp-guests"] as const,
   list: (eventId: string) => [...rsvpGuestKeys.all, eventId] as const,
+  approvalMode: (eventId: string) => [...rsvpGuestKeys.all, "approval-mode", eventId] as const,
 };
+
+/**
+ * #4931: a decision changes who is asked and who answered, so "a of n answered"
+ * and each row's answered dot are read again with the guest list.
+ */
+function refreshAfterDecision(queryClient: QueryClient, eventId: string | null): void {
+  if (eventId === null || eventId.length === 0) return;
+  void queryClient.invalidateQueries({ queryKey: rsvpGuestKeys.list(eventId) });
+  void queryClient.invalidateQueries({ queryKey: brandFormKeys.rosterAnswers(eventId) });
+}
 
 export function useRsvpGuestList(eventId: string | null, enabled = true) {
   const { isAuthReady } = useAuth();
@@ -33,6 +46,17 @@ export function useRsvpGuestList(eventId: string | null, enabled = true) {
     queryKey: rsvpGuestKeys.list(eventId ?? ""),
     queryFn: () => listRsvpGuests(eventId!),
     enabled: isAuthReady && enabled && eventId !== null && eventId.length > 0,
+    staleTime: 10_000,
+  });
+}
+
+/** #4931: whether this RSVP lets people straight in or the host approves each one; undefined until read. */
+export function useRsvpApprovalMode(eventId: string) {
+  const { isAuthReady } = useAuth();
+  return useQuery({
+    queryKey: rsvpGuestKeys.approvalMode(eventId),
+    queryFn: () => fetchRsvpApprovalMode(eventId),
+    enabled: isAuthReady && eventId.length > 0,
     staleTime: 10_000,
   });
 }
@@ -45,11 +69,7 @@ export function useSetRsvpStatus(eventId: string | null) {
     { rsvpId: string; status: "approved" | "denied" }
   >({
     mutationFn: ({ rsvpId, status }) => setRsvpStatus(eventId!, rsvpId, status),
-    onSuccess: () => {
-      if (eventId !== null && eventId.length > 0) {
-        void queryClient.invalidateQueries({ queryKey: rsvpGuestKeys.list(eventId) });
-      }
-    },
+    onSuccess: () => refreshAfterDecision(queryClient, eventId),
   });
 }
 
@@ -57,11 +77,7 @@ export function useBulkApproveRsvps(eventId: string | null) {
   const queryClient = useQueryClient();
   return useMutation<BulkApproveResult, Error, void>({
     mutationFn: () => bulkApproveRsvps(eventId!),
-    onSuccess: () => {
-      if (eventId !== null && eventId.length > 0) {
-        void queryClient.invalidateQueries({ queryKey: rsvpGuestKeys.list(eventId) });
-      }
-    },
+    onSuccess: () => refreshAfterDecision(queryClient, eventId),
   });
 }
 

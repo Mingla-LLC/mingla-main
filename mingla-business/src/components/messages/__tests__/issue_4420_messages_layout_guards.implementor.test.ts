@@ -116,8 +116,8 @@ describe("#4420 A2 the thread fills the desktop shell (SC-9)", () => {
 
   test("the thread route sizes both desktop panes through the shell-aware helper", () => {
     const route = source("app/messages/[conversationId].tsx");
-    expect(route).toContain("messagesScreenWebSize(windowHeight, shellActive)");
-    expect(route).toContain("messagesScreenWebSize(windowHeight, embedded || shellActive)");
+    expect(route).toContain("messagesScreenWebSize(windowHeight, shellActive, shellTop)");
+    expect(route).toContain("messagesScreenWebSize(windowHeight, embedded || shellActive, shellTop)");
     expect(route).toContain("React.useContext(HostShellInsetContext)");
     // The old full-window pin that pushed the page past the screen is gone.
     expect(route).not.toMatch(/\{ height: windowHeight, flexGrow: 0, flexShrink: 0/);

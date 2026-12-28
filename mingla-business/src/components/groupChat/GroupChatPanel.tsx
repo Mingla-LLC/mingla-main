@@ -45,7 +45,8 @@ import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
 import { useRouter } from "expo-router";
 import { copyAddressText as copyTextToClipboard } from "../../utils/copyAddressText";
 
-import { color, materials, radius, space } from "../../constants/designSystem";
+import { color, materials, radius, size, space } from "../../constants/designSystem";
+import { useTouchFloor } from "../../hooks/useTouchFloor";
 import { supabase } from "../../services/supabase";
 import { getSessionUser } from "../../services/sessionUser";
 import {
@@ -82,7 +83,6 @@ import {
   insertMention,
   mentionsStillInText,
   type GuestMention,
-  guestMediaSendNeedsConfirm,
 } from "./guestChatComposerModel";
 import { useEventGroupChat } from "../../hooks/useEventGroupChat";
 import { useEventGroupChatModeration } from "../../hooks/useEventGroupChatModeration";
@@ -171,6 +171,7 @@ export interface GroupChatPanelProps {
 export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId, embedded = false, thread, teamUnavailable = false, focusMessageId = null }) => {
   const router = useRouter();
   const { t, language } = useBusinessMediaTranslation();
+  const touchFloor = useTouchFloor();
   const kit = groupChatKit();
   const jumpLabel = t("messages.jump_latest");
   // #4734 SC-5..7: a link in a guest message opens in the app, the store or a
@@ -386,10 +387,10 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     await chat.refresh();
   };
 
-  // #4931: in Broadcast, media asks the same confirm as text (once per thread open).
+  // #4931: a photo, video or file asks the same confirm as text, in Broadcast and in Open chat (once per thread open).
   const sendMediaFiles = async (files: BrandGroupPickedFile[]): Promise<void> => {
     if (conversationId === null || files.length === 0) return;
-    if (!guestMediaSendNeedsConfirm(broadcastOnly, sendConfirmed)) {
+    if (!threadSupport().guestSendNeedsConfirm("guests", sendConfirmed)) {
       await sendMediaFilesNow(files);
       return;
     }
@@ -425,11 +426,11 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     await chat.refresh();
   };
 
-  // In Broadcast a GIF asks the same confirm as text and media (a native alert,
+  // A GIF asks the same confirm as text and media (a native alert,
   // raised only after the attach sheet has gone: see the GIF step's onPick).
   const sendGif = (gif: GifRef): void => {
     if (conversationId === null) return;
-    if (!guestMediaSendNeedsConfirm(broadcastOnly, sendConfirmed)) {
+    if (!threadSupport().guestSendNeedsConfirm("guests", sendConfirmed)) {
       void sendGifNow(gif);
       return;
     }
@@ -604,14 +605,14 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           accessibilityRole="button"
           accessibilityLabel={t("messages.manage_a11y")}
           onPress={() => setModerationOpen(true)}
-          style={styles.modeManage}
+          style={[styles.modeManage, touchFloor > 0 && styles.touch44]}
           hitSlop={4}
           testID="brand-guests-manage"
         >
           <Icon name="moreH" size={18} color={color.text1} />
         </Pressable>
       </View>
-      <Text style={styles.modeLine} numberOfLines={1} testID="brand-guests-hint">
+      <Text style={styles.modeLine} testID="brand-guests-hint">
         {broadcastOnly ? "Only you post. Guests read." : "Guests can reply. Everyone sees replies."}
       </Text>
     </View>
@@ -1011,7 +1012,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
             palette={GUEST_CHAT_MEDIA_PALETTE}
             onBack={() => setAttachStep("menu")}
             onClose={attach.close}
-            // The sheet closes first; the send (and Broadcast's confirm) waits for it to be gone.
+            // The sheet closes first; the send (and its confirm) waits for it to be gone.
             onPick={(gif) => attach.closeThen(() => sendGif(gif))}
             testID="brand-guests-gif-picker"
           />
@@ -1191,10 +1192,12 @@ const styles = StyleSheet.create({
   jump: { position: "absolute", right: space[4], bottom: space[2], minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.card2 },
   jumpText: { color: color.text1, fontSize: 14, fontWeight: "600" },
   // #4931: graphite and paper, no blue. Mode bar: switch + one hint line.
-  modeBar: { gap: 6, paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: 1, borderBottomColor: color.line },
+  modeBar: { gap: space[1], paddingHorizontal: space[4], paddingVertical: space[1], borderBottomWidth: 1, borderBottomColor: color.line },
   modeRow: { flexDirection: "row", alignItems: "center", gap: space[2] },
-  modeSeg: { flex: 1, minWidth: 0, height: 38 },
+  // No fixed height: the track is 38 around its 36 options, and grows with their 44 touch size in a phone browser.
+  modeSeg: { flex: 1, minWidth: 0, padding: 1 },
   modeLine: { color: color.text3, fontSize: 13, lineHeight: 18 },
+  touch44: { width: size.btn.md, height: size.btn.md, borderRadius: size.btn.md / 2 },
   modeManage: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.inset, borderWidth: 1, borderColor: color.line },
   sheetBody: { paddingHorizontal: space[2], paddingBottom: space[4] },
   sheetRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: space[3], paddingHorizontal: space[3] },
@@ -1245,14 +1248,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space[2],
     paddingHorizontal: space[4],
-    paddingVertical: space[4],
+    paddingVertical: space[2],
     borderBottomWidth: 1,
     borderBottomColor: color.line,
   },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: size.btn.md,
+    height: size.btn.md,
+    borderRadius: size.btn.md / 2,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
