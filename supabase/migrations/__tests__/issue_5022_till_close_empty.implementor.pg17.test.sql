@@ -1,6 +1,7 @@
 -- #5022: closing a Till check with nothing on it (issue_5022_till_close_empty),
 -- and the refusal of a cancel from the order list (order_on_open_check).
--- MINGLA-INVARIANT: I-5022-EMPTY-CHECK-CLOSES | issue #5022 | A check is closed with no payment only when nothing in its sitting is due, paid or live; the close frees the table and takes no money
+-- MINGLA-INVARIANT: I-5022-EMPTY-CHECK-CLOSES | issue #5022 | A check with nothing left on it is closed only when nothing in its sitting is due, held or payable now; the close frees the table and takes no money
+-- MINGLA-INVARIANT: I-5022-REFUND-ORDER-SAME-END | issue #5022 | A check whose items were voided and payments refunded ends the same whichever came first, in its records and in the day's figures
 -- MINGLA-INVARIANT: I-5022-OPEN-CHECK-REFUSAL-NAMED | issue #5022 | An order on an open Till check is never cancelled from the order list, and the refusal has its own code
 \set ON_ERROR_STOP on
 BEGIN;
@@ -53,7 +54,7 @@ SELECT public.t50_open('listed', 'spot1');
 SELECT public.t50_round('listed_r', 'listed');
 SELECT public.t50_as(public.t50_id('owner'));
 SELECT public.t50_raises(format('SELECT public.biz_venue_order_transition(%L, ''cancelled'')', public.t50_id('listed_r')),
-  'order_on_open_check', 'E1 an order on an open check is not cancelled from the order list, and says why');
+  'transition_not_allowed: order_on_open_check', 'E1 an order on an open check is not cancelled from the order list, and says why (the older code too, for an edge function deployed before this one)');
 SELECT public.t50_raises(format('SELECT public.biz_venue_order_transition(%L, ''delivered'')', public.t50_id('listed_r')),
   'transition_not_allowed', 'E2 a move the order cannot make keeps its own code');
 SELECT public.t50_service();
@@ -109,27 +110,96 @@ SELECT public.t50_refused('held', 'till_check_not_empty', 'E24 a round not sent 
 SELECT public.t50_open('guest');
 SELECT public.t50_round('guest_r', 'guest', '{"source":"guest_page","taken_by_user_id":null,"money_path":"mingla","provider":"stripe","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111","metadata":{}}');
 SELECT public.t50_eq((SELECT count(*)::int FROM public.venue_till_lines WHERE sale_id = public.t50_id('guest')), 0, 'E25 a guest order the check does not list yet');
-SELECT public.t50_refused('guest', 'till_check_not_empty', 'E26 a guest order being paid');
-UPDATE public.venue_orders SET payment_status = 'failed' WHERE id = public.t50_id('guest_r');
-SELECT public.t50_refused('guest', 'till_check_not_empty', 'E27 a guest order whose payment failed and can be tried again');
-UPDATE public.venue_orders SET payment_status = 'cancelled', fulfillment_status = 'cancelled', cancelled_at = now() WHERE id = public.t50_id('guest_r');
-SELECT public.t50_ok((public.t50_close('guest')->>'closed')::boolean, 'E28 once it is cancelled the check closes');
-SELECT public.t50_open('bill');
-SELECT public.t50_round('bill_r', 'bill', '{"source":"guest_page","taken_by_user_id":null,"money_path":"mingla","provider":"stripe","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111","fulfillment_status":"payment_only","metadata":{"tab_settlement":"true"}}');
-SELECT public.t50_refused('bill', 'till_check_not_empty', 'E29 a bill out on a phone');
+SELECT public.t50_refused('guest', 'till_payment_in_progress', 'E26 a guest order being paid');
+UPDATE public.venue_orders SET expires_at = now() + interval '30 minutes' WHERE id = public.t50_id('guest_r');
+SELECT public.t50_refused('guest', 'till_payment_in_progress', 'E26b and while its 30 minutes run');
+-- Phone money that never came does not hold the table. Each row: the order as
+-- it stands, and what its late payment comes to after the close.
+CREATE FUNCTION public.t50_phone(p_k text, p_change text, p_bill boolean) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_open(p_k);
+  PERFORM public.t50_round(p_k || '_r', p_k);
+  PERFORM public.t50_round(p_k || '_p', p_k, '{"source":"guest_page","taken_by_user_id":null,"money_path":"mingla","provider":"stripe","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111","metadata":{}}');
+  IF p_bill THEN
+    UPDATE public.venue_orders SET source = 'staff', taken_by_user_id = public.t50_id('owner'), fulfillment_status = 'payment_only',
+      metadata = '{"tab_settlement":"true"}' WHERE id = public.t50_id(p_k || '_p');
+  END IF;
+  EXECUTE format('UPDATE public.venue_orders SET %s WHERE id = %L', p_change, public.t50_id(p_k || '_p'));
+  PERFORM public.t50_void(p_k, p_k || '_r');
+END $f$;
+-- The order's late payment is recorded and goes back in full by itself.
+CREATE FUNCTION public.t50_late(p_k text, p_reason text, p_label text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v jsonb := public.t50_pay(public.t50_id(p_k || '_p'));
+BEGIN
+  PERFORM public.t50_ok(v->'lateRefund' IS NOT NULL AND o.payment_status = 'paid' AND o.metadata->'provider_money_review'->>'reason' = p_reason
+      AND EXISTS (SELECT 1 FROM public.source_refunds r WHERE r.subject_id = o.id AND r.buyer_refund_requested_cents = o.total_cents)
+      AND (public.t50_sale(p_k)).state = 'voided' AND (public.t50_sale(p_k)).overpaid_minor = 0, p_label)
+  FROM public.venue_orders o WHERE o.id = public.t50_id(p_k || '_p');
+END $f$;
+SELECT public.t50_phone('declined', 'payment_status = ''failed''', false);
+SELECT public.t50_ok((s).total_due_minor = 0 AND (SELECT count(*) FROM public.venue_till_lines WHERE sale_id = (s).id) = 1,
+  'E27 a guest order paid on a phone is not on the check''s bill') FROM (SELECT public.t50_sale('declined') s) x;
+SELECT public.t50_ok((public.t50_close('declined')->>'closed')::boolean, 'E27b declined: the check closes');
+SELECT public.t50_eq((SELECT fulfillment_status || ' ' || payment_status FROM public.venue_orders WHERE id = public.t50_id('declined_p')), 'cancelled failed', 'E27c and the order is cancelled');
+SELECT public.t50_late('declined', 'paid_after_cancel', 'E27d paid after all, it is refunded in full');
+SELECT public.t50_phone('lapsed', 'expires_at = now() - interval ''1 minute''', false);
+SELECT public.t50_ok((public.t50_close('lapsed')->>'closed')::boolean, 'E28 not paid in its time: the check closes');
+SELECT public.t50_late('lapsed', 'paid_after_cancel', 'E28b paid after all, it is refunded in full');
+-- A guest order that was paid is finished in the order list.
+SELECT public.t50_phone('served', 'currency = currency', false);
+SELECT public.t50_pay(public.t50_id('served_p'));
+SELECT public.t50_refused('served', 'till_check_not_empty', 'E28c a guest''s paid order still to be served');
+UPDATE public.venue_orders SET fulfillment_status = 'delivered', acknowledged_at = now(), acknowledged_by_user_id = public.t50_id('owner'), delivered_at = now() WHERE id = public.t50_id('served_p');
+SELECT public.t50_ok((public.t50_close('served')->>'closed')::boolean, 'E28d once served the check closes');
+SELECT public.t50_eq((SELECT fulfillment_status || ' ' || payment_status FROM public.venue_orders WHERE id = public.t50_id('served_p')), 'delivered paid', 'E28e and the paid order is left alone');
+-- An order listed before guest orders came off the bill is taken off it.
+SELECT public.t50_phone('older', 'payment_status = ''failed''', false);
+INSERT INTO public.venue_till_lines (sale_id, kind, venue_order_id, amount_minor, state) VALUES (public.t50_id('older'), 'menu_round', public.t50_id('older_p'), 900, 'held');
+SELECT public.t50_ok((public.t50_close('older')->>'closed')::boolean, 'E28f one already listed does not hold the check either');
+-- The same table still takes money for its own items while a guest order is there.
+SELECT public.t50_open('beside');
+SELECT public.t50_round('beside_g', 'beside', '{"source":"guest_page","taken_by_user_id":null,"money_path":"mingla","provider":"stripe","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111","metadata":{}}');
+SELECT public.t50_round('beside_r', 'beside');
+SELECT public.issue_4490_till_take_payment(public.t50_id('beside'), 'cash', 900, 0, 900, public.t50_id('owner'), NULL, gen_random_uuid(), (public.t50_sale('beside')).version);
+SELECT public.t50_eq((public.t50_sale('beside')).state, 'paid', 'E28g a guest order beside them does not stop the staff items being paid');
+-- A tab's bill on the guest's phone.
+SELECT public.t50_phone('bill', 'currency = currency', true);
+SELECT public.t50_refused('bill', 'till_payment_in_progress', 'E29 a bill out on a phone');
+UPDATE public.venue_orders SET payment_status = 'failed', stripe_payment_intent_id = 'pi_t5022_' || id WHERE id = public.t50_id('bill_p');
+SELECT public.t50_refused('bill', 'tab_card_bill_open', 'E29b declined: the card bill is cancelled with the provider first');
+SELECT public.t50_ok(public.issue_4490_mark_card_bill_cancelled(public.t50_id('bill_p'), public.t50_id('bill_tab')), 'E29c the edge function has cancelled it');
+SELECT public.t50_ok((public.t50_close('bill')->>'closed')::boolean, 'E29d then the check closes');
+SELECT public.t50_late('bill', 'paid_after_tab_moved_on', 'E29e a payment that lands all the same is refunded in full');
+SELECT public.t50_phone('unsent', 'money_path = ''venue_collected'', provider = NULL', true);
+SELECT public.t50_ok((public.t50_close('unsent')->>'closed')::boolean, 'E29f a bill that never went out does not hold the check');
+SELECT public.t50_eq((SELECT payment_status FROM public.venue_orders WHERE id = public.t50_id('unsent_p')), 'cancelled', 'E29g and is cancelled, so it cannot go out later');
+-- Two refusals at once: nothing is cancelled with the provider for a check that stays open anyway.
+SELECT public.t50_phone('both', 'payment_status = ''failed'', stripe_payment_intent_id = ''pi_t5022_both''', true);
+SELECT public.t50_round('both_r2', 'both');
+SELECT public.t50_refused('both', 'till_check_not_empty', 'E29h an item on the check is said before the card bill');
 
 -- 6. Money: paid, being paid, or a deposit on the check.
 SELECT public.t50_open('part');
 SELECT public.t50_round('part_r', 'part');
 SELECT public.issue_4490_till_take_payment(public.t50_id('part'), 'cash', 400, 0, 400, public.t50_id('owner'), NULL, gen_random_uuid(), (public.t50_sale('part')).version);
 SELECT public.t50_refused('part', 'till_check_not_empty', 'E30 a part payment');
-SELECT public.t50_open('refunded');
-SELECT public.t50_round('refunded_r', 'refunded');
-SELECT public.issue_4490_till_take_payment(public.t50_id('refunded'), 'cash', 400, 0, 400, public.t50_id('owner'), NULL, gen_random_uuid(), (public.t50_sale('refunded')).version);
-UPDATE public.venue_till_payments SET state = 'refunded' WHERE sale_id = public.t50_id('refunded');
-UPDATE public.venue_till_sales SET paid_minor = 0 WHERE id = public.t50_id('refunded');
-UPDATE public.venue_orders SET payment_status = 'cancelled', fulfillment_status = 'cancelled', cancelled_at = now() WHERE id = public.t50_id('refunded_r');
-SELECT public.t50_refused('refunded', 'till_check_not_empty', 'E31 a payment given back is still a payment');
+-- Money and items are two rules: each refuses on its own.
+SELECT public.t50_open('kept');
+SELECT public.t50_round('kept_r', 'kept');
+SELECT public.issue_4490_till_take_payment(public.t50_id('kept'), 'cash', 400, 50, 450, public.t50_id('owner'), NULL, gen_random_uuid(), (public.t50_sale('kept')).version);
+SELECT public.issue_4490_till_refund(p.id, 400, 0, 'Mistake', false, public.t50_id('owner'), NULL, gen_random_uuid()) FROM public.venue_till_payments p WHERE p.sale_id = public.t50_id('kept');
+UPDATE public.venue_orders SET payment_status = 'cancelled', fulfillment_status = 'cancelled', cancelled_at = now() WHERE id = public.t50_id('kept_r');
+SELECT public.issue_4490_till_reprice(public.t50_id('kept'));
+SELECT public.t50_ok((s).total_due_minor = 0 AND (s).paid_minor = 0 AND (s).overpaid_minor = 0
+  AND NOT EXISTS (SELECT 1 FROM public.venue_till_lines WHERE sale_id = (s).id AND state <> 'voided'), 'E31 no item, nothing due, and only a tip is held') FROM (SELECT public.t50_sale('kept') s) x;
+SELECT public.t50_refused('kept', 'till_check_not_empty', 'E31b money alone refuses it');
+SELECT public.t50_open('free');
+SELECT public.t50_round('free_r', 'free');
+SET LOCAL session_replication_role = replica;
+UPDATE public.venue_till_lines SET kind = 'by_the_hour', venue_order_id = NULL, stay_group_id = gen_random_uuid(), amount_minor = 0 WHERE sale_id = public.t50_id('free');
+UPDATE public.venue_orders SET payment_status = 'cancelled', fulfillment_status = 'cancelled', cancelled_at = now() WHERE id = public.t50_id('free_r');
+SET LOCAL session_replication_role = origin;
+SELECT public.t50_refused('free', 'till_check_not_empty', 'E31c an item that costs nothing refuses it alone, with no money and no order');
 SELECT public.t50_open('credit');
 SET LOCAL session_replication_role = replica; -- the line only, without its booking
 INSERT INTO public.venue_till_lines (sale_id, kind, reservation_id, amount_minor, state) VALUES (public.t50_id('credit'), 'deposit_credit', gen_random_uuid(), 500, 'held');
@@ -167,10 +237,153 @@ BEGIN
   PERFORM public.t50_ok(EXISTS (SELECT 1 FROM public.source_refunds WHERE subject_id = v_car), 'E37b and it can be refunded');
 END $code$;
 
+-- 7b. The same check ends the same whether its items are voided before its
+-- payments are refunded or after: its records, the lists and the day. Each run
+-- is rolled back; what it left is compared with the ids masked.
+CREATE FUNCTION public.t50_norm(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
+BEGIN
+  IF jsonb_typeof(p) = 'object' THEN
+    RETURN (SELECT COALESCE(jsonb_object_agg(regexp_replace(k, '[0-9a-f]{8}-[0-9a-f-]{27}', 'id'), public.t50_norm(v)), '{}') FROM jsonb_each(p) e(k, v)
+            WHERE k NOT IN ('seq', 'generatedAt', 'version', 'station_rev', 'reference', 'idempotency_key', 'client_request_id', 'pickup_code', 'pickupCode', 'carrier_order_id', 'close_id', 'code'));
+  ELSIF jsonb_typeof(p) = 'array' THEN
+    RETURN (SELECT COALESCE(jsonb_agg(n ORDER BY n::text), '[]') FROM (SELECT public.t50_norm(v) AS n FROM jsonb_array_elements(p) e(v)) x);
+  ELSIF jsonb_typeof(p) = 'string' THEN
+    RETURN to_jsonb(regexp_replace(p #>> '{}', '[0-9a-f]{8}-[0-9a-f-]{27}', 'id', 'g'));
+  END IF;
+  RETURN p;
+END $f$;
+-- p_pays: the shares paid, e.g. {cash,card}. p_first: 'void' or 'refund'.
+CREATE FUNCTION public.t50_ending(p_first text, p_pays text[], p_tip integer) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE
+  v_all jsonb; v jsonb; v_sale uuid; v_tab uuid; v_order uuid := gen_random_uuid(); v_share uuid; v_m text; v_n integer := 0; v_step text; p record;
+  d date := public.issue_4490_till_business_date(public.t50_id('venue'), now()); v_note text;
+BEGIN
+  BEGIN
+    v_sale := (public.issue_4490_till_open(public.t50_id('venue'), public.t50_id('seller'), NULL, 'Same end', public.t50_id('spot3'), 't5022-same-end')->>'id')::uuid;
+    SELECT session_id INTO v_tab FROM public.venue_till_sales WHERE id = v_sale;
+    PERFORM public.t50_add(v_order, v_tab, public.t50_id('bread'), 1, '{}');
+    PERFORM public.issue_4490_till_set_split(v_sale, 'even', '{"count": 3}', public.t50_id('owner'), (SELECT version FROM public.venue_till_sales WHERE id = v_sale));
+    FOREACH v_m IN ARRAY p_pays LOOP
+      v_n := v_n + 1;
+      SELECT id INTO v_share FROM public.venue_till_shares WHERE sale_id = v_sale AND share_no = v_n;
+      IF v_m = 'cash' THEN
+        PERFORM public.issue_4490_till_pay_share(v_sale, v_share, 'cash', 300, p_tip, 300 + p_tip, public.t50_id('owner'), NULL, gen_random_uuid(), (SELECT version FROM public.venue_till_sales WHERE id = v_sale));
+      ELSE
+        v := public.issue_4490_till_card_prepare_share(v_sale, v_share, public.t50_id('owner'), (SELECT version FROM public.venue_till_sales WHERE id = v_sale));
+        v := public.issue_4490_till_card_start_share(v_sale, v_share, 'scan', p_tip, public.t50_id('owner'), NULL, gen_random_uuid(), (v->>'version')::integer,
+          jsonb_build_object('provider', 'stripe', 'stripeAccountId', 'acct_t5022', 'currency', 'USD', 'subtotalCents', 300, 'serviceChargeCents', 0, 'tipCents', p_tip,
+            'effectiveTakeRateBps', 150, 'serviceFeeBps', 0, 'minglaFeeCents', 5, 'platformServiceFeeCents', 0, 'passMinglaFee', false, 'passServiceFee', false, 'passTax', false,
+            'buyerSubtotalCents', 300, 'taxAmountCents', 0, 'totalCents', 300 + p_tip, 'pricingBreakdown', '{}'::jsonb), 'TFBBBBB' || chr(65 + v_n));
+        PERFORM public.t50_pay((SELECT carrier_order_id FROM public.venue_till_payments WHERE id = (v->>'paymentId')::uuid));
+      END IF;
+    END LOOP;
+    FOREACH v_step IN ARRAY CASE p_first WHEN 'void' THEN ARRAY['void', 'refund'] ELSE ARRAY['refund', 'void'] END LOOP
+      IF v_step = 'void' THEN
+        PERFORM public.issue_4490_till_void(v_sale, NULL, public.t50_line(v_order, 1), public.t50_id('owner'), 'Mistake', true, NULL);
+      ELSE
+        FOR p IN SELECT * FROM public.venue_till_payments WHERE sale_id = v_sale ORDER BY seq LOOP
+          IF p.method = 'cash' THEN
+            PERFORM public.issue_4490_till_refund(p.id, 300, p_tip, 'Mistake', false, public.t50_id('owner'), NULL, gen_random_uuid());
+          ELSE
+            v := public.issue_4490_till_mint_carrier_refund(p.id, 300, p_tip, public.t50_id('owner'), NULL, 'Mistake', gen_random_uuid());
+            IF p_first = 'refund' THEN
+              v_note := COALESCE(v_note, '') || public.t50_said(v_sale) || ' ';
+            END IF;
+            PERFORM public.t50_settle((v->>'sourceRefundId')::uuid);
+          END IF;
+        END LOOP;
+      END IF;
+    END LOOP;
+    IF p_first = 'refund' THEN
+      -- Before the close it is open, with nothing due and every payment refunded.
+      SELECT COALESCE(v_note, '') || state || ' ' || total_due_minor || ' ' || paid_minor INTO v_note FROM public.venue_till_sales WHERE id = v_sale;
+      v := public.issue_5022_till_close_empty(v_sale, public.t50_id('owner'), (SELECT version FROM public.venue_till_sales WHERE id = v_sale));
+      v_note := v_note || ' > ' || (v->>'state') || ' ' || (v->>'closed') || ' '
+        || (public.issue_5022_till_close_empty(v_sale, public.t50_id('owner'), 1)->>'replayed');
+    END IF;
+    v_all := jsonb_build_object(
+      'sale', (SELECT to_jsonb(s) FROM public.venue_till_sales s WHERE id = v_sale),
+      'sitting', (SELECT to_jsonb(s) FROM public.venue_order_sessions s WHERE id = v_tab),
+      'orders', (SELECT jsonb_agg(to_jsonb(o)) FROM public.venue_orders o WHERE session_id = v_tab),
+      'lines', (SELECT jsonb_agg(to_jsonb(l)) FROM public.venue_till_lines l WHERE sale_id = v_sale),
+      'payments', (SELECT jsonb_agg(to_jsonb(q)) FROM public.venue_till_payments q WHERE sale_id = v_sale),
+      'refunds', (SELECT jsonb_agg(to_jsonb(r)) FROM public.venue_till_refunds r JOIN public.venue_till_payments q ON q.id = r.payment_id WHERE q.sale_id = v_sale),
+      'checks', public.issue_4490_till_checks(public.t50_id('venue'), public.t50_id('owner')),
+      'summary', public.issue_4490_day_summary(public.t50_id('venue'), d, public.t50_id('owner'), NULL));
+    UPDATE public.venue_till_sales SET state = 'voided', voided_at = now(), voided_by_user_id = public.t50_id('owner')
+    WHERE venue_id = public.t50_id('venue') AND state = 'open' AND id <> v_sale;
+    v_all := v_all || jsonb_build_object(
+      'close', public.issue_4490_day_close(public.t50_id('venue'), d, 0, public.t50_id('owner'), NULL, gen_random_uuid()),
+      'closed_day', (SELECT to_jsonb(c) FROM public.venue_day_closes c WHERE venue_id = public.t50_id('venue') AND business_date = d),
+      'export', public.issue_4490_day_export(public.t50_id('venue'), d, public.t50_id('owner'), NULL));
+    RAISE EXCEPTION 't50_undo';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 't50_undo' THEN RAISE; END IF;
+  END;
+  RETURN jsonb_build_object('all', public.t50_norm(v_all), 'note', v_note);
+END $f$;
+-- What the close says now.
+CREATE FUNCTION public.t50_said(p_sale uuid) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.issue_5022_till_close_empty(p_sale, public.t50_id('owner'), (SELECT version FROM public.venue_till_sales WHERE id = p_sale));
+  RETURN 'closed';
+EXCEPTION WHEN SQLSTATE 'PT409' THEN RETURN SQLERRM; END $f$;
+DO $same$
+DECLARE v_pays text[]; v_tip integer; a jsonb; b jsonb; v_key text; v_name text;
+BEGIN
+  FOR v_pays, v_tip IN SELECT * FROM (VALUES (ARRAY['cash'], 0), (ARRAY['cash', 'cash'], 50), (ARRAY['card'], 0), (ARRAY['card', 'card'], 50), (ARRAY['cash', 'card'], 0)) x(p, t) LOOP
+    v_name := array_to_string(v_pays, '+') || ' tip ' || v_tip;
+    a := public.t50_ending('void', v_pays, v_tip);
+    b := public.t50_ending('refund', v_pays, v_tip);
+    PERFORM public.t50_ok(a->'all'->'sale'->>'state' = 'refunded' AND a->'all'->'sale'->>'paid_at' IS NOT NULL AND a->'all'->'sale'->>'business_date' IS NOT NULL
+      AND a->'all'->'checks'->'paid' @> '[{"checkLabel":"Same end","state":"refunded"}]' AND jsonb_array_length(a->'all'->'export'->'rows') >= cardinality(v_pays),
+      format('E37c %s: voided first, it ends refunded, in the paid list and the export', v_name));
+    PERFORM public.t50_ok(b->>'note' LIKE '%open 0 0 > refunded true true', format('E37d %s: refunded first, it is open with nothing due and Close check ends it, once: %s', v_name, b->>'note'));
+    FOR v_key IN SELECT jsonb_object_keys(a->'all') LOOP
+      PERFORM public.t50_eq(b->'all'->v_key, a->'all'->v_key, format('E37e %s: %s is the same in either order', v_name, v_key));
+    END LOOP;
+  END LOOP;
+END $same$;
+
+-- 7c. A card refund counts once the provider has finished it.
+SELECT public.t50_open('slow');
+SELECT public.t50_round('slow_r', 'slow');
+DO $slow$
+DECLARE v jsonb; v_share uuid; v_refund uuid; v_state text;
+BEGIN
+  PERFORM public.issue_4490_till_set_split(public.t50_id('slow'), 'even', '{"count": 3}', public.t50_id('owner'), (public.t50_sale('slow')).version);
+  SELECT id INTO v_share FROM public.venue_till_shares WHERE sale_id = public.t50_id('slow') AND share_no = 1;
+  v := public.issue_4490_till_card_prepare_share(public.t50_id('slow'), v_share, public.t50_id('owner'), (public.t50_sale('slow')).version);
+  v := public.issue_4490_till_card_start_share(public.t50_id('slow'), v_share, 'scan', 0, public.t50_id('owner'), NULL, gen_random_uuid(), (v->>'version')::integer,
+    '{"provider":"stripe","stripeAccountId":"acct_t5022","currency":"USD","subtotalCents":300,"serviceChargeCents":0,"tipCents":0,"effectiveTakeRateBps":150,"serviceFeeBps":0,"minglaFeeCents":5,"platformServiceFeeCents":0,"passMinglaFee":false,"passServiceFee":false,"passTax":false,"buyerSubtotalCents":300,"taxAmountCents":0,"totalCents":300,"pricingBreakdown":{}}',
+    'TFCCCCCC');
+  PERFORM public.t50_pay((SELECT carrier_order_id FROM public.venue_till_payments WHERE id = (v->>'paymentId')::uuid));
+  v := public.issue_4490_till_mint_carrier_refund((v->>'paymentId')::uuid, 300, 0, public.t50_id('owner'), NULL, 'Mistake', gen_random_uuid());
+  v_refund := (v->>'sourceRefundId')::uuid;
+  PERFORM public.t50_void('slow', 'slow_r');
+  FOREACH v_state IN ARRAY ARRAY['queued', 'provider_pending', 'needs_attention', 'failed_retryable', 'failed_terminal'] LOOP
+    UPDATE public.source_refunds SET buyer_state = v_state WHERE id = v_refund;
+    PERFORM public.t50_refused('slow', 'till_refund_not_finished', 'E37f a card refund that is ' || v_state);
+  END LOOP;
+  UPDATE public.source_refunds SET buyer_state = 'provider_pending' WHERE id = v_refund;
+  PERFORM public.t50_settle(v_refund);
+  PERFORM public.t50_ok(r->>'state' = 'refunded' AND (r->>'closed')::boolean, 'E37g once it is done the check closes') FROM (SELECT public.t50_close('slow') r) x;
+END $slow$;
+
+-- 7d. Only a tip was kept: the check ends with the last void, as it does the
+-- other way round (a card payment is refunded once, so no one could finish it).
+SELECT public.t50_open('tip');
+SELECT public.t50_round('tip_r', 'tip');
+SELECT public.issue_4490_till_take_payment(public.t50_id('tip'), 'cash', 400, 50, 450, public.t50_id('owner'), NULL, gen_random_uuid(), (public.t50_sale('tip')).version);
+SELECT public.issue_4490_till_refund(p.id, 400, 0, 'Mistake', false, public.t50_id('owner'), NULL, gen_random_uuid()) FROM public.venue_till_payments p WHERE p.sale_id = public.t50_id('tip');
+SELECT public.t50_void('tip', 'tip_r');
+SELECT public.t50_ok((s).state = 'partially_refunded' AND (s).paid_at IS NOT NULL AND (s).total_due_minor = 0 AND (s).overpaid_minor = 0, 'E37h the check is over, with the tip kept')
+FROM (SELECT public.t50_sale('tip') s) x;
+
 -- 8. The business day: a check with nothing on it is not takings and does not
 -- hold the day open; the voids it held are still reported.
 UPDATE public.venue_orders SET payment_status = 'cancelled', fulfillment_status = 'cancelled', cancelled_at = now()
-WHERE id IN (public.t50_id('held_r'), public.t50_id('bill_r'), public.t50_id('part_r'));
+WHERE id IN (public.t50_id('held_r'), public.t50_id('part_r'), public.t50_id('both_r2'));
 -- The checks left over from parts 4 to 6 are put out of the way.
 UPDATE public.venue_till_sales SET state = 'voided', voided_at = now(), voided_by_user_id = public.t50_id('owner')
 WHERE venue_id = public.t50_id('venue') AND state = 'open';
@@ -188,8 +401,10 @@ BEGIN
   PERFORM public.t50_close('late_day');
   PERFORM public.t50_ok(public.issue_4490_day_summary(public.t50_id('venue'), d, public.t50_id('owner'), NULL) - 'generatedAt' = v - 'generatedAt'
     AND v::text LIKE '%void%', 'E39 closing it changes nothing in the day''s summary');
-  PERFORM public.t50_ok((public.issue_4490_day_totals(public.t50_id('venue'), d)->'voids'->>'count')::int = 3
-    AND (public.issue_4490_day_totals(public.t50_id('venue'), d)->'voids'->>'amountMinor')::int = 2700, 'E40 the three voided items are still counted');
+  PERFORM public.t50_ok((public.issue_4490_day_totals(public.t50_id('venue'), d)->'voids'->>'count')::int = n AND n > 3
+    AND (public.issue_4490_day_totals(public.t50_id('venue'), d)->'voids'->>'amountMinor')::int = n * 900, 'E40 every voided item is still counted')
+  FROM (SELECT count(*)::int AS n FROM public.venue_order_items i JOIN public.venue_orders o ON o.id = i.venue_order_id
+        WHERE o.venue_id = public.t50_id('venue') AND i.voided_at IS NOT NULL) x;
   PERFORM public.t50_raises(format('SELECT public.issue_4490_till_carry_over(%L, %L, %L, NULL)', v_id, d, public.t50_id('owner')), 'till_check_closed', 'E41 it is not moved to tomorrow');
   v := public.issue_4490_day_close(public.t50_id('venue'), d, 0, public.t50_id('owner'), NULL, gen_random_uuid());
   PERFORM public.t50_ok(NOT (v->>'replayed')::boolean AND EXISTS (SELECT 1 FROM public.venue_day_closes WHERE venue_id = public.t50_id('venue') AND business_date = d AND state = 'closed'), 'E42 and the day closes');

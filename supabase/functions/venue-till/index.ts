@@ -50,7 +50,9 @@
 //   close_covered  { saleId, expectedVersion } — 08-O4 fix 1 (O4-T2): a check the table
 //                  deposit fully pays is closed with no payment (no money moves)
 //   close_empty    { saleId, expectedVersion } — #5022: a check with nothing left on it
-//                  (every item voided, or nothing added) is closed and its table freed
+//                  (every item voided, or nothing added; any payment refunded in full)
+//                  is closed and its table freed. A declined card bill of the tab is
+//                  cancelled with Stripe first, as a cash close does
 //   pay_cash / pay_own_machine / pay_tap_start / pay_code_create take an
 //                  optional shareId: the share pays exactly its amount (the
 //                  body's amountMinor must equal it) through the same path.
@@ -106,6 +108,11 @@ import {
   confirmVenueOrderPaystackOnReturn,
   venueOrderPaystackReference,
 } from "../_shared/venueOrderWebhook.ts";
+import {
+  cancelOpenCardBills,
+  type CardBillCancelDeps,
+  closeTabForCash,
+} from "../_shared/venueCardBillCancel.ts";
 import { venueOrderEmailUndeliverable } from "../_shared/venueOrderPricing.ts";
 import { venueOrderSplitFields } from "../venue-order-create/ngPaystackSplit.ts";
 import { sha256Hex } from "../_shared/ticketCheckout.ts";
@@ -154,6 +161,8 @@ export const TILL_SAFE_CODES = [
   "till_close_not_covered",
   // #5022: Close check on a check with something still in its sitting.
   "till_check_not_empty",
+  // #5022: a card refund on it has not finished.
+  "till_refund_not_finished",
   "till_amount_over_due",
   "till_payment_too_large",
   "till_tip_invalid",
@@ -586,6 +595,21 @@ function runtimeEnv(name: string): string | undefined {
     default:
       return undefined;
   }
+}
+
+/** #5022 — the Stripe calls a card bill cancel makes, on the venue's account. */
+// deno-lint-ignore no-explicit-any
+function cardBillCancelDeps(stripe: () => any): CardBillCancelDeps {
+  return {
+    retrievePaymentIntent: async (id, account) =>
+      // orch-strict-grep-allow stripe-no-idempotency-key — read-only retrieve
+      await stripe().paymentIntents.retrieve(id, {}, { stripeAccount: account }) as Record<string, unknown>,
+    cancelPaymentIntent: async (id, account, idempotencyKey) =>
+      await stripe().paymentIntents.cancel(id, {}, {
+        idempotencyKey: idempotencyKey,
+        stripeAccount: account,
+      }) as Record<string, unknown>,
+  };
 }
 
 export function createVenueTillHandler(deps: VenueTillDeps = {}) {
@@ -1377,12 +1401,26 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         if (!UUID.test(saleId) || expectedVersion === null) {
           return json(400, { code: "till_invalid_payload" });
         }
-        if (!(await loadSale())) return json(404, { code: "till_sale_not_found" });
-        const r = await rpc("issue_5022_till_close_empty", {
-          p_sale_id: saleId,
-          p_actor: actor,
-          p_expected_version: expectedVersion,
-        });
+        const sale = await loadSale();
+        if (!sale) return json(404, { code: "till_sale_not_found" });
+        const close = () =>
+          rpc("issue_5022_till_close_empty", {
+            p_sale_id: saleId,
+            p_actor: actor,
+            p_expected_version: expectedVersion,
+          });
+        // A declined card bill the guest's phone could still pay is the last
+        // thing the database checks: it is cancelled with Stripe, then the
+        // check closes, as a cash close does.
+        const r = await closeTabForCash(
+          close,
+          () => cancelOpenCardBills(client, String(sale.session_id), cardBillCancelDeps(stripeClient)),
+        );
+        if ("refusal" in r) {
+          return r.refusal === "tab_bill_paid_by_card"
+            ? json(409, { code: "till_payment_in_progress" })
+            : json(502, { code: "till_failed" });
+        }
         return r.error ? tillFailure(r.error) : ok({ sale: r.data });
       }
 

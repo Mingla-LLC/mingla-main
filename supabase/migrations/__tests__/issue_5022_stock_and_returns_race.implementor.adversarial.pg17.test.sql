@@ -170,7 +170,7 @@ BEGIN
   SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_race_close(%L, %L)', v_id->>'pc_tab', v_id->>'owner')) t(r jsonb);
   PERFORM public.t50_ok(v_a = '"tab_on_till"', 'R9 with the Till on, the tab has no phone bill');
   SELECT r INTO v_a FROM dblink('t50_a', format('SELECT to_jsonb(public.t50_race_cancel(%L, %L))', v_id->>'pa2', v_id->>'owner')) t(r jsonb);
-  PERFORM public.t50_ok(v_a = '"order_on_open_check"', 'R10 nor is a round on a check cancelled from the queue');
+  PERFORM public.t50_ok(v_a = '"transition_not_allowed: order_on_open_check"', 'R10 nor is a round on a check cancelled from the queue');
   -- Without a Till row the cancel is allowed, and must not cross the late payment.
   PERFORM public.t50_ok(public.issue_4490_till_enabled((v_id->>'venue')::uuid)
     AND NOT EXISTS (SELECT 1 FROM public.venue_till_sales WHERE session_id = (v_id->>'ph_tab')::uuid), 'R10b the Till is on, this tab has no Till row');

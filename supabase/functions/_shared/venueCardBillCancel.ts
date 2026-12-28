@@ -170,18 +170,19 @@ export interface TabCloseAnswer {
 }
 
 /**
- * The cash close as the edge runs it: close; if the database refused
- * `tab_card_bill_open`, cancel the open card bills and close once more. A
+ * The cash close as the edge runs it (and #5022's Close check): close; if the
+ * database refused `tab_card_bill_open`, cancel the open card bills and close
+ * once more. A
  * cancel that cannot proceed answers its own code and nothing is closed. Only
  * the database's refusal triggers the cancel, so the caller's rank, the Till
  * guard and the tab state were already checked.
  */
-export async function closeTabForCash(
-  close: () => Promise<TabCloseAnswer>,
+export async function closeTabForCash<A extends { error: { message?: string } | null }>(
+  close: () => Promise<A>,
   cancel: () => Promise<CardBillCancelResult>,
-): Promise<TabCloseAnswer | { refusal: "tab_bill_paid_by_card" | "internal_error" }> {
+): Promise<A | { refusal: "tab_bill_paid_by_card" | "internal_error" }> {
   const first = await close();
-  if (!first.error || !first.error.message.includes(TAB_CARD_BILL_OPEN)) return first;
+  if (!first.error || !first.error.message?.includes(TAB_CARD_BILL_OPEN)) return first;
   const cancelled = await cancel();
   if (!cancelled.ok) return { refusal: cancelled.code };
   return await close();

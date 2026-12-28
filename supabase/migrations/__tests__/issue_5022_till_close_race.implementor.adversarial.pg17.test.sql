@@ -21,7 +21,7 @@ SELECT public.t50_service();
 DO $open$
 DECLARE k text; v uuid;
 BEGIN
-  FOREACH k IN ARRAY ARRAY['ga', 'gb', 'sa', 'sb', 'till', 'twice'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 24) n) LOOP
+  FOREACH k IN ARRAY ARRAY['ga', 'gb', 'sa', 'sb', 'till', 'twice', 'paya', 'payb'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 24) n) LOOP
     v := (public.issue_4490_till_open(public.t50_id('venue'), public.t50_id('seller'), NULL, k, NULL, 't5022-race-' || k)->>'id')::uuid;
     INSERT INTO t50_ids VALUES (k, v), (k || '_tab', (SELECT session_id FROM public.venue_till_sales WHERE id = v)), (k || '_order', gen_random_uuid());
   END LOOP;
@@ -35,6 +35,13 @@ BEGIN
   r := public.issue_5022_till_close_empty(public.t50_race_id(p_k), public.t50_race_id('seller'), 1);
   RETURN CASE WHEN (r->>'replayed')::boolean THEN 'replayed' ELSE 'closed' END;
 EXCEPTION WHEN deadlock_detected THEN RETURN 'deadlock'; WHEN SQLSTATE 'PT409' THEN RETURN SQLERRM;
+END $f$;
+-- The guest pays an order whose card was declined, after all.
+CREATE FUNCTION public.t50_race_pay(p_k text) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_service();
+  RETURN CASE WHEN public.t50_pay(public.t50_race_id(p_k || '_order'))->'lateRefund' IS NULL THEN 'paid' ELSE 'refunded' END;
+EXCEPTION WHEN deadlock_detected THEN RETURN 'deadlock';
 END $f$;
 -- An order as the edge functions send it: a guest's own, or staff's.
 CREATE FUNCTION public.t50_race_order(p_k text, p_guest boolean) RETURNS text LANGUAGE plpgsql AS $f$
@@ -72,7 +79,7 @@ BEGIN
     SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
     PERFORM * FROM dblink_get_result('t50_b') t(r text);
     -- A staff round moves the check's version; a guest's joins it later.
-    PERFORM public.t50_eq(v_a || ' / ' || v_b, 'placed / ' || CASE WHEN v_guest THEN 'till_check_not_empty' ELSE 'till_check_changed' END, format('C2 guest=%s: the close is refused', v_guest));
+    PERFORM public.t50_eq(v_a || ' / ' || v_b, 'placed / ' || CASE WHEN v_guest THEN 'till_payment_in_progress' ELSE 'till_check_changed' END, format('C2 guest=%s: the close is refused', v_guest));
     PERFORM public.t50_eq(public.t50_race_state(v_k), 'open none 1', format('C3 guest=%s: the order is on an open check', v_guest));
 
     -- 2. The close first: the order waits, then is told the sitting ended.
@@ -112,7 +119,33 @@ BEGIN
   PERFORM * FROM dblink_get_result('t50_b') t(r text);
   PERFORM public.t50_eq(v_a || ' / ' || v_b, 'closed / replayed', 'C9 one closes it, the other gets the same answer');
 
-  -- 5. Both sent at once, 24 times, with nothing held to order them.
+  -- 5. A declined guest order is paid after all as the check is closed. The
+  -- payment locks its order before the sitting, so the close does not wait.
+  FOREACH v_k IN ARRAY ARRAY['paya', 'payb'] LOOP
+    PERFORM * FROM dblink('t50_a', format('SELECT public.t50_race_order(%L, true)', v_k)) t(r text);
+    PERFORM dblink_exec('t50_a', format('UPDATE public.venue_orders SET payment_status = ''failed'' WHERE id = %L', public.t50_race_id(v_k || '_order')));
+  END LOOP;
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', 'SELECT public.t50_race_pay(''paya'')') t(r text);
+  PERFORM dblink_exec('t50_b', 'SET lock_timeout = ''3s''');
+  v_from := clock_timestamp();
+  SELECT r INTO v_b FROM dblink('t50_b', 'SELECT public.t50_race_close(''paya'')') t(r text);
+  PERFORM public.t50_ok(v_a = 'paid' AND v_b = 'till_check_changed' AND clock_timestamp() - v_from < interval '2 seconds', 'C11 the payment first: the close is refused, with no wait');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink('t50_b', 'SELECT public.t50_race_close(''paya'')') t(r text);
+  PERFORM public.t50_eq(v_b || ' ' || public.t50_race_state('paya'), 'till_check_not_empty open none 1', 'C12 and the paid order is served from an open check');
+  PERFORM dblink_exec('t50_b', 'RESET lock_timeout');
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', 'SELECT public.t50_race_close(''payb'')') t(r text);
+  PERFORM dblink_send_query('t50_b', 'SELECT public.t50_race_pay(''payb'')');
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'C13 the close first: the payment waits for it');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
+  PERFORM * FROM dblink_get_result('t50_b') t(r text);
+  PERFORM public.t50_eq(v_a || ' / ' || v_b || ' / ' || public.t50_race_state('payb'), 'closed / refunded / voided voided 1', 'C14 and goes back to the guest in full');
+
+  -- 6. Both sent at once, 24 times, with nothing held to order them.
   FOR n IN 1..24 LOOP
     v_k := 'm' || n;
     -- Half the time the order starts a little ahead, so both ends are met.
@@ -128,7 +161,7 @@ BEGIN
     PERFORM * FROM dblink_get_result('t50_b') t(r text);
     IF (v_a = 'closed' OR v_b = 'closed') AND 'session_not_addable:voided' IN (v_a, v_b) AND public.t50_race_state(v_k) = 'voided voided 0' THEN
       v_closed := v_closed + 1;
-    ELSIF 'placed' IN (v_a, v_b) AND (v_a IN ('till_check_not_empty', 'till_check_changed') OR v_b IN ('till_check_not_empty', 'till_check_changed'))
+    ELSIF 'placed' IN (v_a, v_b) AND (v_a IN ('till_payment_in_progress', 'till_check_changed') OR v_b IN ('till_payment_in_progress', 'till_check_changed'))
       AND public.t50_race_state(v_k) = 'open none 1' THEN
       v_placed := v_placed + 1;
     ELSE

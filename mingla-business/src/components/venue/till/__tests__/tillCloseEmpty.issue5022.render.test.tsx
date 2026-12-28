@@ -227,6 +227,8 @@ import { TillScreen } from "../TillScreen";
 // eslint-disable-next-line import/first
 import { nothingLeftOnCheck } from "../tillModel";
 
+const payment = (state: string): Record<string, unknown> =>
+  ({ id: `p-${state}`, state, method: "cash", amountMinor: 100, tipMinor: 0, refundedMinor: state === "refunded" ? 100 : 0, reference: "T1", lines: [] });
 const find = (tree: RenderTree, testID: string): RenderTreeNode => {
   const target = tree.root.findAll((n) => n.props.testID === testID && typeof n.props.onPress === "function")[0];
   expect({ testID, found: target !== undefined }).toEqual({ testID, found: true });
@@ -270,6 +272,7 @@ describe("#5022: Close check on a check with nothing left on it", () => {
   test.each([
     ["every item voided", EMPTY_SALE],
     ["nothing ever added", { ...EMPTY_SALE, lines: [] }],
+    ["its payment refunded in full", { ...EMPTY_SALE, payments: [payment("refunded")] }],
   ])("%s: one tap closes it with the check version, says so, and shows a new sale", async (_name, sale) => {
     mockState.sale = sale;
     const t = await openCheck();
@@ -283,20 +286,22 @@ describe("#5022: Close check on a check with nothing left on it", () => {
     await settle();
     expect(mockCalls.closeEmpty.mock.calls).toEqual([[{ saleId: EMPTY_SALE.id, expectedVersion: 7 }]]);
     expect(mockCalls.pay).not.toHaveBeenCalled();
-    expect(t.root.findAll((n) => n.props.message === "Check closed. Nothing was on it.").length).toBeGreaterThan(0);
+    expect(t.root.findAll((n) => n.props.message === "Check closed. Nothing was left on it.").length).toBeGreaterThan(0);
     expect(has(t, "till-close-empty")).toBe(false);
     t.unmount();
   });
 
-  test("a guest ordered just now: the refusal is said, the check is read again and stays on screen", async () => {
+  test.each([
+    ["till_check_not_empty", "Something is still on this check. A guest may have just ordered. Finish or void what's left, then close it."],
+    ["till_refund_not_finished", "A card refund on this check hasn't finished yet. Close the check once it has."],
+  ])("%s: the refusal is said, the check is read again and stays on screen", async (code, words) => {
     mockState.sale = EMPTY_SALE;
-    mockState.refuse = "till_check_not_empty";
+    mockState.refuse = code;
     const t = await openCheck();
     if (!has(t, "till-close-empty")) await press(t, "till-bar-pay");
     await press(t, "till-close-empty");
     await settle();
-    expect(t.root.findAll((n) => n.props.message ===
-      "Something is still on this check. A guest may have just ordered. Finish or void what's left, then close it.").length).toBeGreaterThan(0);
+    expect(t.root.findAll((n) => n.props.message === words).length).toBeGreaterThan(0);
     expect(mockCalls.refreshSale).toHaveBeenCalledWith(EMPTY_SALE.id);
     expect(has(t, "till-close-empty")).toBe(true);
     t.unmount();
@@ -308,7 +313,8 @@ describe("#5022: Close check on a check with nothing left on it", () => {
     ["a payment is waiting", { pendingPayment: true }],
     ["money was taken", { paidMinor: 100, overpaidMinor: 100 }],
     ["a deposit is on it", { creditMinor: 500000 }],
-    ["it was refunded", { payments: [{ id: "p1", state: "refunded", method: "cash", amountMinor: 100, tipMinor: 0, refundedMinor: 100, reference: "T1", lines: [] }] }],
+    ["a payment is still held", { payments: [payment("refunded"), payment("paid")] }],
+    ["only part of a payment went back", { payments: [payment("partially_refunded")] }],
     ["it is already closed", { state: "voided" }],
   ])("not offered when %s", (_why, change) => {
     expect(nothingLeftOnCheck({ ...EMPTY_SALE, ...change } as never, [])).toBe(false);

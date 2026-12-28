@@ -19,6 +19,7 @@ type RpcAnswer = { data: unknown; error: unknown };
 function world(
   rpcAnswer: (name: string, params: Row) => RpcAnswer,
   tables: Record<string, Row[]> = {},
+  stripe?: () => unknown,
 ) {
   const calls: Array<{ name: string; params: Row }> = [];
   const all: Record<string, Row[]> = {
@@ -42,6 +43,8 @@ function world(
     const b: Record<string, unknown> = {
       select: () => b,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
+      not: (c: string, _op: string, v: unknown) => (filters.push((r) => r[c] !== v), b),
+      then: (done: (a: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(done),
       maybeSingle: () =>
         Promise.resolve({ data: rows()[0] ?? null, error: null }),
     };
@@ -75,6 +78,8 @@ function world(
     client: () => client,
     env: (n) => env[n],
     notifyPlaced: () => Promise.resolve(),
+    // deno-lint-ignore no-explicit-any
+    stripe: (stripe ?? (() => { throw new Error("no Stripe call expected"); })) as any,
   });
   return { handler, calls };
 }
@@ -142,6 +147,7 @@ Deno.test("#5022 each refusal of the close reaches the Till as its own code", as
     const [message, code, status] of [
       ["till_check_not_empty", "PT409", 409],
       ["till_payment_in_progress", "PT409", 409],
+      ["till_refund_not_finished", "PT409", 409],
       ["till_check_changed", "PT409", 409],
       ["not_authorized", "42501", 403],
     ] as const
@@ -153,4 +159,78 @@ Deno.test("#5022 each refusal of the close reaches the Till as its own code", as
     assertEquals([res.status, (await res.json()).code], [status, message]);
   }
   assertEquals(TILL_SAFE_CODES.includes("till_check_not_empty"), true);
+  assertEquals(TILL_SAFE_CODES.includes("till_refund_not_finished"), true);
+});
+
+// A declined card bill of the tab. The database refuses tab_card_bill_open
+// until it is stamped cancelled.
+const BILL = {
+  id: "00000000-4490-4000-8000-0000000008e1",
+  session_id: "s",
+  money_path: "mingla",
+  provider: "stripe",
+  payment_status: "failed",
+  stripe_payment_intent_id: "pi_1",
+  stripe_account_id: "acct_1",
+  metadata: { tab_settlement: "true" },
+};
+function billWorld(status: string, stripeFails = false) {
+  const stripeCalls: string[] = [];
+  let stamped = false;
+  const w = world(
+    (name) => {
+      if (name === "issue_4490_mark_card_bill_cancelled") {
+        stamped = true;
+        return { data: true, error: null };
+      }
+      return stamped ? answer(name) : { data: null, error: { message: "tab_card_bill_open", code: "PT409" } };
+    },
+    { venue_orders: [BILL] },
+    () => ({
+      paymentIntents: {
+        retrieve: (id: string, _p: unknown, o: Row) => {
+          stripeCalls.push(`retrieve ${id} ${o.stripeAccount}`);
+          return stripeFails ? Promise.reject(new Error("down")) : Promise.resolve({ status, latest_charge: "ch_1" });
+        },
+        cancel: (id: string, _p: unknown, o: Row) => {
+          stripeCalls.push(`cancel ${id} ${o.stripeAccount} ${o.idempotencyKey}`);
+          return Promise.resolve({ status: "canceled" });
+        },
+      },
+    }),
+  );
+  return { ...w, stripeCalls };
+}
+const closeCheck = () => post({ action: "close_empty", saleId: SALE, expectedVersion: 4 });
+
+Deno.test("#5022 a declined card bill is cancelled with Stripe on the venue's account, stamped, and the check closes", async () => {
+  const { handler, calls, stripeCalls } = billWorld("requires_payment_method");
+  const res = await handler(closeCheck());
+  assertEquals([res.status, (await res.json()).data.sale.closed], [200, true]);
+  assertEquals(stripeCalls, ["retrieve pi_1 acct_1", `cancel pi_1 acct_1 venue_card_bill_cancel:${BILL.id}:ch_1`]);
+  assertEquals(calls.map((c) => c.name), [
+    "issue_5022_till_close_empty",
+    "issue_4490_mark_card_bill_cancelled",
+    "issue_5022_till_close_empty",
+  ]);
+});
+
+Deno.test("#5022 a bill the guest paid or is paying, or that Stripe cannot answer for, leaves the check open", async () => {
+  for (
+    const [status, fails, http, code] of [
+      ["succeeded", false, 409, "till_payment_in_progress"],
+      ["processing", false, 409, "till_payment_in_progress"],
+      ["requires_payment_method", true, 502, "till_failed"],
+    ] as const
+  ) {
+    const { handler, calls } = billWorld(status, fails);
+    const res = await handler(closeCheck());
+    assertEquals([res.status, (await res.json()).code], [http, code]);
+    assertEquals(calls.map((c) => c.name), ["issue_5022_till_close_empty"]);
+  }
+});
+
+Deno.test("#5022 any other refusal never reaches Stripe", async () => {
+  const { handler } = world(() => ({ data: null, error: { message: "till_check_not_empty", code: "PT409" } }), { venue_orders: [BILL] });
+  assertEquals((await handler(closeCheck())).status, 409);
 });

@@ -1500,12 +1500,13 @@ function mapQueueRpcError(message: string): Response {
   if (message.includes("not_authorized")) {
     return jsonResponse({ error: "not_authorized" }, 403);
   }
-  if (message.includes("transition_not_allowed")) {
-    return fail("transition_not_allowed");
-  }
-  // Issue #5022 — the order is on an open Till check: it is voided there.
+  // Issue #5022 — the order is on an open Till check: it is voided there. The
+  // database's message names the older code too, so this one is read first.
   if (message.includes("order_on_open_check")) {
     return fail("order_on_open_check");
+  }
+  if (message.includes("transition_not_allowed")) {
+    return fail("transition_not_allowed");
   }
   // Issue #5022 — the guest can pay a bill with this round on it right now.
   if (message.includes("round_on_sent_bill")) {
