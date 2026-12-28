@@ -208,7 +208,7 @@ UPDATE public.city_report_events e SET proof = NULL
  WHERE e.proof = 'page' AND e.ends_on >= current_date
    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(e.links) l WHERE split_part(l ->> 'url', '/', 3) !~ '(conferences?-?(alerts?|index|next|monkey|lists?)\M|(^|\.)(waset\.org|idp\.com)$)');
 UPDATE public.city_report_events e SET proof = NULL
- WHERE e.proof = 'page' AND e.ends_on >= current_date AND e.title_norm ~ '\mhop on hop off\M|\mbillets? d entree\M|\mreservations?$|^10 experiences immersives |^presidential and national assembly election$|^rabah asma cancelled$';
+ WHERE e.proof = 'page' AND e.ends_on >= current_date AND e.title_norm ~ '\mhop on hop off\M|\mbillets? d entree\M|^10 experiences immersives |^presidential and national assembly election$|^rabah asma cancelled$';
 UPDATE public.city_report_events e SET proof = NULL FROM public.city_reports r
  WHERE r.id = e.report_id AND e.proof IS NOT NULL AND e.ends_on >= current_date
    AND EXISTS (SELECT 1 FROM unnest(r.away) a WHERE ' ' || public.city_report_norm(e.venue) || ' ' LIKE '% ' || public.city_report_norm(a) || ' %');

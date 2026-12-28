@@ -144,7 +144,7 @@ export function siteOf(link: string): { name: string; host: string } | null {
 
 const JUNK = [
   // Tickets to a place that is open every day.
-  /\bhop[- ]on\b.*\bhop[- ]off\b|\bbig bus\b|\bbillets? d.entree\b|\b(entry|entrance) tickets?\b/, /\breservations?$/,
+  /\bhop[- ]on\b.*\bhop[- ]off\b|\bbig bus\b|\bbillets? d.entree\b|\b(entry|entrance) tickets?\b/,
   // A headline: "10 immersive experiences to try in Paris this winter".
   /^(the |les )?(top |best )?\d{1,3} (\S+ ){0,3}?(things|ways|places|events|spots|ideas|experiences|idees|sorties|lieux)\b.* (to|a|in|this|cet|cette|ce)\b/,
   /\b(application days?|application fees?|fee waive[dr]|application waived)\b/, /\b(presidential|governorship|gubernatorial|national assembly|general) elections?\b/,

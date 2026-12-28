@@ -33,8 +33,9 @@ export type AskTicketmaster = (params: Record<string, string>) => Promise<unknow
 
 /** The most one answer can hold. */
 const PAGE = 200;
-/** How far out a venue still counts as in the city. Ticketmaster measures loosely, so it is asked for more and each venue is measured here. */
-const AREA_KM = 25;
+/** How far out a venue still counts as in the city. Ticketmaster measures loosely, so it is asked for more and each venue is measured here.
+ * It puts Fort Lauderdale's own arena, in Sunrise, 26.6 km out. */
+const AREA_KM = 27;
 /** A venue about as near to two cities is in both reports. */
 const SHARED_KM = 8;
 const STANDING_DAYS = 10;
