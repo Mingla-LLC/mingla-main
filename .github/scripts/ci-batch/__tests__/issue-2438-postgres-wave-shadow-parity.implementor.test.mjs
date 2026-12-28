@@ -1029,9 +1029,12 @@ test("no retired wrapper filename survives outside its authorised historical car
     const offenders = [];
     for (const relative of tracked) {
       if (CARRIERS.has(relative) || isNonAuthoritativeProviderEvidence(relative)) continue;
-      let source;
-      try { source = fs.readFileSync(path.join(root, relative), "utf8"); } catch { continue; }
-      if (!source.includes(".yml")) continue;
+      let bytes;
+      try { bytes = fs.readFileSync(path.join(root, relative)); } catch { continue; }
+      // [#5022] An ASCII literal is in the bytes exactly when it is in the text, so
+      // only a file that passes is decoded.
+      if (!bytes.includes(".yml")) continue;
+      const source = bytes.toString("utf8");
       if (names.some((name) => source.includes(name))) offenders.push(relative);
     }
     return offenders.sort();

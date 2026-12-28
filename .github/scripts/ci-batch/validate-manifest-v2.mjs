@@ -2030,7 +2030,7 @@ export function trackedFiles(root) {
 
 const requireFromValidator = createRequire(import.meta.url);
 
-function globToRegExp(glob) {
+export function globToRegExp(glob) {
   let source = "";
   for (let index = 0; index < glob.length; index += 1) {
     const character = glob[index];
@@ -2122,13 +2122,24 @@ function selectFilesByJestConfig(configRelative, cwd, root, commandTestMatch) {
   const configuredRoots = (Array.isArray(config.roots) && config.roots.length ? config.roots : [rootDir])
     .map((configuredRoot) => path.resolve(rootDir, String(configuredRoot).replaceAll("<rootDir>", rootDir)));
 
-  return trackedFiles(root).filter((relative) => {
-    const absolute = path.resolve(root, relative);
-    const normalized = absolute.replaceAll(path.sep, "/");
-    if (!configuredRoots.some((configuredRoot) => absolute === configuredRoot || absolute.startsWith(`${configuredRoot}${path.sep}`))) return false;
+  const rootPrefixes = configuredRoots.map((configuredRoot) => `${configuredRoot}${path.sep}`);
+
+  return trackedPathForms(root).filter(({ absolute, normalized }) => {
+    if (!configuredRoots.some((configuredRoot, index) => absolute === configuredRoot || absolute.startsWith(rootPrefixes[index]))) return false;
     if (ignores.some((ignore) => ignore.test(normalized))) return false;
     return matchers.some((matcher) => matcher.test(normalized)) || regexes.some((regex) => regex.test(normalized));
-  });
+  }).map(({ relative }) => relative);
+}
+
+// [#5022] The absolute and slash-normalized form of every tracked path. Each Jest
+// config used to resolve all of them again: 29 configs over about 25,000 paths in
+// one validation. They follow from the root and the listing alone, so one scope
+// derives them once. Outside a scope every call derives them again.
+function trackedPathForms(root) {
+  return observeOnce(root, "tracked-path-forms", "", () => trackedFiles(root).map((relative) => {
+    const absolute = path.resolve(root, relative);
+    return { relative, absolute, normalized: absolute.replaceAll(path.sep, "/") };
+  }));
 }
 
 export function discoverLiveOrigins(root = DEFAULT_ROOT) {
@@ -2645,10 +2656,43 @@ function filesUnderSuiteCwd(root, cwd) {
   });
 }
 
-function trackedFilesMatchingGlob(root, repositoryFiles, glob) {
+const slashCount = (value) => value.split("/").length - 1;
+
+// [#5022] Which tracked paths a glob could possibly match, read off the glob text.
+// Every distinct glob used to be tested against every tracked path: about 14
+// million regular-expression runs in one validation, nearly all of them for
+// commands' `*word*` tokens that can only name a file at the repository root.
+//   - globToRegExp() anchors the pattern, so the text before the first special
+//     character must open every match.
+//   - `*` and `?` never cross a slash, so without `**`, `[` or `{` a match has
+//     exactly the glob's own number of slashes. Those three CAN cross or vary
+//     slashes, so a glob holding any of them is narrowed by its prefix only.
+// This only skips paths the matcher must refuse. The same matcher still decides
+// every path that is left.
+export function globCandidateBounds(glob) {
+  return {
+    prefix: glob.slice(0, glob.search(/[*?[{]|$/)),
+    slashes: /\*\*|[[{]/.test(glob) ? null : slashCount(glob),
+  };
+}
+
+export function trackedFilesMatchingGlob(root, repositoryFiles, glob) {
   return observeOnce(root, "tracked-glob", glob, () => {
     const matcher = globToRegExp(glob);
-    return [...repositoryFiles].filter((tracked) => matcher.test(tracked.replaceAll(path.sep, "/")));
+    const { prefix, slashes } = globCandidateBounds(glob);
+    const index = observeOnce(root, "tracked-by-slashes", "", () => {
+      const all = [...repositoryFiles].map((tracked) => ({ tracked, normalized: tracked.replaceAll(path.sep, "/") }));
+      const bySlashes = new Map();
+      for (const entry of all) {
+        const count = slashCount(entry.normalized);
+        if (!bySlashes.has(count)) bySlashes.set(count, []);
+        bySlashes.get(count).push(entry);
+      }
+      return { all, bySlashes };
+    });
+    return (slashes === null ? index.all : index.bySlashes.get(slashes) ?? [])
+      .filter(({ normalized }) => normalized.startsWith(prefix) && matcher.test(normalized))
+      .map(({ tracked }) => tracked);
   });
 }
 
@@ -2788,9 +2832,9 @@ export function discoverWorkflowProviders(root = DEFAULT_ROOT) {
     ) continue;
     accounting.eligible += 1;
     const absolute = path.join(root, relative);
-    let source;
+    let bytes;
     try {
-      source = fs.readFileSync(absolute, "utf8");
+      bytes = fs.readFileSync(absolute);
     } catch {
       accounting.skippedUnreadable += 1;
       continue;
@@ -2806,7 +2850,12 @@ export function discoverWorkflowProviders(root = DEFAULT_ROOT) {
     // Both literals are load-bearing: `.yaml` is forward defence for a future
     // `.yaml` workflow and has no falsifiable guard today (there are 165 `.yml`
     // and 0 `.yaml` files in .github/workflows), so no mutant asserts it RED.
-    if (!source.includes(".yml") && !source.includes(".yaml")) continue;
+    // [#5022] The filter looks at the bytes, and only a file that passes is decoded.
+    // UTF-8 never changes, drops or invents an ASCII byte, so the bytes hold a
+    // literal exactly when the text does. Decoding every file, images included, was
+    // about 0.9 s of each 1.3 s discovery.
+    if (!bytes.includes(".yml") && !bytes.includes(".yaml")) continue;
+    const source = bytes.toString("utf8");
     accounting.filesPatternScanned += 1;
     const mentioned = new Set(source.match(/[A-Za-z0-9_.-]+\.ya?ml/g) || []);
     for (const name of mentioned) {
