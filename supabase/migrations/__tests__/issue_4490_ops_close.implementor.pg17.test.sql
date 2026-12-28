@@ -690,8 +690,10 @@ BEGIN
   PERFORM public.t5b_ok((t#>>'{door,amountMinor}')::bigint = 600000 AND (t#>>'{door,byMethod,0,method}') = 'door_cash',
     'C-SUM-13 sold at the door outside the Till: the gate sale 6,000.00 in cash ' || (t->'door')::text);
   PERFORM public.t5b_ok((t#>>'{card,chargedMinor}')::bigint = 3963250 AND (t#>>'{card,minglaFeesMinor}')::bigint = 173250
-      AND (t#>>'{card,refundedMinor}')::bigint = 550000 AND (t#>>'{card,toBankMinor}')::bigint = 3240000,
-    'C-SUM-14 card money: charged 39,632.50, Mingla fees 1,732.50, card refunds 5,500.00, to your bank 32,400.00 ' || (t->'card')::text);
+      AND (t#>>'{card,refundedMinor}')::bigint = 550000 AND (t#>>'{card,toBankMinor}')::bigint = 3264750
+      -- #5022: the refund's own fee came back too.
+      AND (t#>>'{card,minglaFeesReturnedMinor}')::bigint = 24750,
+    'C-SUM-14 card money: charged 39,632.50, Mingla fees 1,732.50, card refunds 5,500.00, fee given back 247.50, to your bank 32,647.50 ' || (t->'card')::text);
   PERFORM public.t5b_ok((t#>>'{cash,floatMinor}')::bigint = 5500000 AND (t#>>'{cash,cashPaymentsMinor}')::bigint = 7450000
       AND (t#>>'{cash,cashTipsMinor}')::bigint = 110000 AND (t#>>'{cash,doorCashMinor}')::bigint = 600000
       AND (t#>>'{cash,cashRefundsMinor}')::bigint = 1150000 AND (t#>>'{cash,paidOutMinor}')::bigint = 300000
