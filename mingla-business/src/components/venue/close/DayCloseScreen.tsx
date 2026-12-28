@@ -35,6 +35,8 @@ import { stationErrorCopy } from "../station/stationCopy";
 import { TillStepUpHost, useStepUpSheet } from "../till/TillStepUp";
 import { newTillRequestId } from "../till/tillPayModel";
 import { tillHref } from "../till/tillRoute";
+import { REFUND_COPY } from "../till/refundCopy";
+import { Banner } from "../../ui/Banner";
 import { CLOSE_COPY, closeErrorCopy } from "./dayCloseCopy";
 import { DayCloseChecks } from "./DayCloseChecks";
 import { DayCloseCount } from "./DayCloseCount";
@@ -218,15 +220,25 @@ export function DayCloseScreen({ venueId, approvers, sellerSlot = null }: DayClo
   }, [errorCode, summary, summaryQuery]);
 
   const view = summary !== null ? dayView(summary) : null;
+  // #5022: said, never a reason not to close.
+  const toSort = summary?.refundsToSort ?? 0;
+  const refundsBanner = toSort > 0 ? (
+    <Banner tone="danger" title={REFUND_COPY.toSort(toSort)} body={view === "closed" ? undefined : REFUND_COPY.stillClose}
+      testID="day-close-refunds-to-sort" />
+  ) : null;
   const body = summary === null ? content : (
     <View style={styles.column}>
       {view === "closed" ? (
+        <>
+        {refundsBanner}
         <DayCloseDone summary={summary} exporting={exporting} printing={printing}
           onExport={() => void exportDay()} onPrint={() => void printDay()} onReopen={() => openSheet({ kind: "reopen" })} />
+        </>
       ) : (
         <>
           <DayCloseChecks stacked={!wide} checks={summary.openChecks} currency={summary.currency} busySaleId={movingSaleId}
             onOpenInTill={() => router.push(`${tillHref(venueId)}?checks=1` as never)} onMove={(c) => void moveCheck(c)} />
+          {refundsBanner}
           <View style={styles.actions}>
             <Button label={CLOSE_COPY.cashDrawer} variant="secondary" leadingIcon="cash" style={styles.grow}
               onPress={() => openSheet({ kind: "drawer", step: "list" })} testID="day-close-drawer-open" />
