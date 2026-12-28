@@ -49,7 +49,7 @@ export const show = (brand, mayChange) => renderToStaticMarkup(<LoyaltyBrand nam
         }));
       },
     }],
-    banner: { js: 'import { createRequire as __r } from "node:module"; const require = __r(import.meta.url);' },
+    banner: { js: 'import { createRequire as __r } from "node:module"; const require = __r(import.meta.url); if (typeof globalThis.WebSocket === "undefined") globalThis.WebSocket = class { constructor() { throw new Error("issue5022 render test: no network"); } };' },
     define: { "process.env.NODE_ENV": '"production"', "import.meta.env": '{"VITE_SUPABASE_URL":"https://x.supabase.test","VITE_SUPABASE_ANON_KEY":"test"}' },
   });
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "issue5022-")), "harness.mjs");
