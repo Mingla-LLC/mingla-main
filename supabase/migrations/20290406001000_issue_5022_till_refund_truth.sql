@@ -785,6 +785,13 @@ END $function$;
 
 -- A stopped refund goes back in the queue: the Till's Try the card again and
 -- Admin's Retry are this one step.
+CREATE FUNCTION public.issue_5022_refund_retryable(r public.source_refunds) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  -- A part of it stopped, or Mingla's fee could not be checked and nothing was sent.
+  SELECT (r.settled_elsewhere_at IS NULL OR r.fee_state = 'failed_terminal')
+    AND (r.buyer_state = 'failed_terminal' OR r.fee_state = 'failed_terminal'
+      OR (r.fee_state = 'needs_attention' AND r.buyer_state = 'queued'))
+$function$;
 CREATE FUNCTION public.issue_5022_refund_requeue(p_refund_id uuid, p_note text) RETURNS public.source_refunds
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
@@ -795,7 +802,7 @@ BEGIN
   IF v.settled_elsewhere_at IS NOT NULL AND v.fee_state <> 'failed_terminal' THEN
     RAISE EXCEPTION 'till_refund_already_sorted' USING ERRCODE = 'PT409';
   END IF;
-  IF v.buyer_state <> 'failed_terminal' AND v.fee_state <> 'failed_terminal' THEN
+  IF NOT public.issue_5022_refund_retryable(v) THEN
     RAISE EXCEPTION 'retry_not_allowed';
   END IF;
   IF v.source_type = 'venue_menu_order' AND v.buyer_state = 'failed_terminal' THEN
@@ -817,7 +824,7 @@ BEGIN
     provider_refund_id = CASE WHEN buyer_state = 'failed_terminal' THEN NULL ELSE provider_refund_id END,
     buyer_state = CASE WHEN buyer_state = 'failed_terminal' THEN 'queued' ELSE buyer_state END,
     fee_state = CASE WHEN fee_state = 'failed_terminal' THEN 'queued' ELSE fee_state END,
-    financial_state = 'pending', next_retry_at = now(), ops_note = p_note, updated_at = now()
+    financial_state = CASE WHEN financial_state = 'needs_attention' THEN financial_state ELSE 'pending' END, next_retry_at = now(), ops_note = p_note, updated_at = now()
   WHERE id = v.id RETURNING * INTO v;
   RETURN v;
 END;
@@ -965,6 +972,7 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.issue_5022_refund_moves_append_only(), public.issue_5022_settled_refund_stays(),
   public.issue_5022_till_refund_status(uuid), public.issue_5022_till_refund_moved(), public.issue_5022_refund_came_back(uuid),
+  public.issue_5022_refund_retryable(public.source_refunds),
   public.issue_5022_refund_requeue(uuid, text), public.issue_5022_till_refund_sort(text, uuid, text, uuid, uuid, uuid),
   public.issue_5022_till_refund_retry(uuid, uuid, uuid, uuid), public.issue_5022_till_refund_give_back(uuid, text, uuid, uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
