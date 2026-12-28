@@ -76,6 +76,8 @@ Deno.test("P3-1: a claimed guest pass shows as the viewer's state on the event p
   assertEquals(claimedGuestPassFor(undefined, "e1"), null);
   // Their own RSVP on the same event wins.
   assertEquals(claimedGuestPassFor([...rows, { eventId: "e1", role: "primary" as const, invitedBy: null }], "e1"), null);
+  // #4764: a cancelled event has no pass to open.
+  assertEquals(claimedGuestPassFor([{ ...rows[0], status: "cancelled" }], "e1"), null);
   assertEquals(guestPassHeadline("Rita Okafor"), "You're going with Rita");
   assertEquals(guestPassHeadline("Rita O."), "You're going with Rita");
   assertEquals(guestPassHeadline(null), "You're going");

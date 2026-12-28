@@ -783,7 +783,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5023 City report leftovers: migration 20290405005023_issue_5023_city_report_leftovers registered after 20290403005023 in the same three inventories and skipped by EXACT filename in both filtered replays, for the same reason.
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
-export const BOOTSTRAP_SHA256 = "f4996e32b35efd7f89785074f749465cf2d53f9babe488fbe0013325cb233319";
+// #4764 cancelled RSVP: migration 20290406004764_issue_4764_cancelled_rsvp_reads_cancelled registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; its pg17 suite and sidecar added to both suite lists.
+export const BOOTSTRAP_SHA256 = "cfe1211daecf4d47b7d69681cf261312978c2e4a9dacf58c3d634432798230c4";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

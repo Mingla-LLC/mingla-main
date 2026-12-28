@@ -452,3 +452,23 @@ Deno.test("#4265 Calendar copy is translated in all 29 locales", async () => {
     for (const key of RETIRED) assert(!(key in cal), `${locale} still carries retired calendarTab.${key}`);
   }
 });
+
+// #4764 — FAILS ON REVERT: a cancelled event's RSVP kept its pass and its place in Upcoming.
+Deno.test("#4764: an RSVP to a cancelled event is past, says Cancelled and has no pass", () => {
+  const rsvp = (rsvpId: string, status: string, approvalStatus: string) => ({
+    rsvpId, guestId: null, eventTitle: "Gallery", brandName: "G", coverMediaUrl: null,
+    masterDateUtc: iso(2026, 10, 5, 18), masterDateEndUtc: null, approvalStatus, status,
+    venue: { locationText: null },
+  });
+  const rows = buildUnifiedRows({
+    ...empty,
+    rsvps: [rsvp("on", "going", "approved"), rsvp("off", "cancelled", "approved"), rsvp("off2", "cancelled", "pending")],
+  }, NOW);
+  const read = (id: string) => {
+    const row = rows.find((r) => r.key === `rsvp:${id}:primary`);
+    return [row.isPast, row.hasTicket, row.statusNote];
+  };
+  assertEquals(read("on"), [false, true, null]);
+  assertEquals(read("off"), [true, false, "cancelled"]);
+  assertEquals(read("off2"), [true, false, "cancelled"]);
+});

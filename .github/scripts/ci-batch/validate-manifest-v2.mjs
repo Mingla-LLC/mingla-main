@@ -1035,7 +1035,8 @@ export function phase3dContractDigest(manifest) {
 // #5023 City report leftovers: migration 20290405005023_issue_5023_city_report_leftovers registered after 20290403005023 in the same three inventories and skipped by EXACT filename in both filtered replays, for the same reason.
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "ac210024485dcbdc195b9e5508389c78c4ed844ca8b324ed917a511cda08aa99";
+// #4764 cancelled RSVP: migration 20290406004764_issue_4764_cancelled_rsvp_reads_cancelled registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; its pg17 suite and sidecar added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "c6ee33556f5bc28dca07d8b8be6fe86e83ab3bbf63679c6edf5d431bb1688c0f";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -133,3 +133,37 @@ test("uses effective end so an in-progress event remains Upcoming", () => {
   const result = buildPurchaseTimeline(input, NOW);
   assert.equal(result.upcoming[0]?.items[0]?.id, "tonight");
 });
+
+// #4764 — FAILS ON REVERT: a guest of a cancelled event read "Going" under Tonight.
+test("an RSVP to a cancelled event is Past and Cancelled, approved or not", () => {
+  const rsvp = (id: string, status: string, approvalStatus: string) => ({
+    id,
+    eventId: id,
+    eventTitle: id,
+    brandName: "Mingla",
+    coverMediaUrl: null,
+    startAt: "2026-10-24T19:30:00.000Z",
+    endAt: "2026-10-24T22:00:00.000Z",
+    timezone: "Europe/London",
+    venueLine: null,
+    status,
+    approvalStatus,
+    guestCount: 1,
+    raw: {},
+  });
+  const input = sources();
+  input.orders = [];
+  input.reservations = [];
+  input.venueOrders = [];
+  input.rsvps = [
+    rsvp("on", "going", "approved"),
+    rsvp("waiting", "going", "pending"),
+    rsvp("off", "cancelled", "approved"),
+    rsvp("off-waiting", "cancelled", "pending"),
+  ];
+  const result = buildPurchaseTimeline(input, NOW, "en-GB");
+  const read = (groups: typeof result.past) =>
+    Object.fromEntries(groups.flatMap((group) => group.items.map((item) => [item.id, item.status])));
+  assert.deepEqual(read(result.upcoming), { on: "going", waiting: "pending" });
+  assert.deepEqual(read(result.past), { off: "cancelled", "off-waiting": "cancelled" });
+});
