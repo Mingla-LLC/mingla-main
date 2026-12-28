@@ -152,6 +152,7 @@ export function tillReceiptInput(source: Source): TillReceiptPdfInput {
     cashGivenMinor: numOrNull(payment.cashGivenMinor),
     changeMinor: numOrNull(payment.changeMinor),
     refundedMinor: num(receipt.refundedMinor),
+    refundFailedMinor: num(receipt.refundFailedMinor),
     paidLate: payment.paidLate === true,
     reference: str(payment.reference),
     footer: str(receipt.footer) || null,
@@ -213,9 +214,14 @@ export function dayCloseInput(summary: Source): DayClosePdfInput {
     detail: num(r.count) > 0 ? `${num(r.count)}` : null,
   });
   const pair = (label: string, minor: number, detail?: string | null): DayClosePdfRow => ({ label, amountMinor: minor, detail: detail ?? null });
+  // #5022: card refunds that came back, on the day we learned it.
+  const cameBack = (totals.refundsReturned ?? {}) as Source;
   const lines: DayClosePdfRow[] = [
     pair("Service charge (inside takings)", num(totals.serviceChargeMinor)),
     pair("Refunds", num((totals.refunds as Source | undefined)?.amountMinor), `${num((totals.refunds as Source | undefined)?.count)}`),
+    ...(num(cameBack.count) > 0
+      ? [pair("Refunds that didn't go through", num(cameBack.amountMinor), `${num(cameBack.count)}`)]
+      : []),
     pair("Voids before payment", num((totals.voids as Source | undefined)?.amountMinor), `${num((totals.voids as Source | undefined)?.count)}`),
     pair("Deposits used (paid when booked)", num((totals.depositsUsed as Source | undefined)?.amountMinor)),
     pair("Deposit refunded to guests", num((totals.depositRefunded as Source | undefined)?.amountMinor)),
@@ -223,6 +229,9 @@ export function dayCloseInput(summary: Source): DayClosePdfInput {
     pair("Sold at the door outside the Till", num((totals.door as Source | undefined)?.amountMinor)),
     pair("Guest-paid card fees", num(takings.guestFeesMinor)),
     pair("Mingla fees", num(card.minglaFeesMinor)),
+    ...(num(card.minglaFeesReturnedMinor) !== 0
+      ? [pair("Mingla fees given back", num(card.minglaFeesReturnedMinor))]
+      : []),
     pair("Card money to your bank", num(card.toBankMinor)),
   ];
   const drawer: DayClosePdfRow[] = [

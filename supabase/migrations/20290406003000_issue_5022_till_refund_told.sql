@@ -10,7 +10,7 @@ ON CONFLICT (key) DO UPDATE SET section = EXCLUDED.section, is_transactional = E
   urgency = EXCLUDED.urgency, default_channels = EXCLUDED.default_channels, reach_mode = EXCLUDED.reach_mode, active = true;
 
 -- The same words as supabase/functions/_shared/push/alerts/host.ts.
-UPDATE public.push_alerts SET originals = originals || '[{"body":"{check and venue}: the guest still needs {amount} back.","label":"At the Till","title":"A refund didn’t go through","details":[{"name":"check and venue","sample":"Table 3 at Harmattan Kitchen"},{"name":"amount","sample":"$9.00"}],"outcome":"till_failed"}]'::jsonb
+UPDATE public.push_alerts SET originals = originals || '[{"body":"{check and venue}: the guest still needs {amount} back.","label":"At the Till","title":"A refund didn’t go through","details":[{"name":"check and venue","sample":"Table 3 at Harmattan Kitchen"},{"name":"amount","sample":"₦25,000"}],"outcome":"till_failed"}]'::jsonb
 WHERE id = 'business.refund_stuck' AND NOT originals @> '[{"outcome":"till_failed"}]';
 
 -- An amount with its cents always shown, as the Till shows it.

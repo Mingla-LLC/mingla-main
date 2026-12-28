@@ -189,4 +189,19 @@ SELECT public.schedule_source_refund_retry(public.t50_id('stuck_ref'), 'provider
 SELECT public.t50_eq((public.t50_ref('stuck')).ops_status, 'none', 'T8 a first hiccup is not news');
 SELECT public.schedule_source_refund_retry(public.t50_id('stuck_ref'), 'provider_unavailable', now() + interval '25 hours');
 SELECT public.t50_eq((public.t50_ref('stuck')).ops_status, 'needs_review', 'T8 a day of them is');
+-- A stopped refund the provider still holds: once the provider itself says so, the guest can be paid by it, so nobody may give the money back.
+SELECT public.t50_card('held');
+SELECT public.t50_refund('held');
+SELECT public.t50_said('held', 'failed_terminal');
+SELECT public.t50_eq((public.t50_said('held', 'provider_pending')->>'ignored')::boolean, true, 'T9 old news of it waiting changes nothing');
+SELECT public.t50_said('held', 'provider_pending', 'buyer_refund', NULL, 'provider_status_confirmed');
+SELECT public.t50_eq(public.issue_5022_till_refund_status(public.t50_id('held_ref')), 'sent', 'T9 the provider says it still holds it: sent');
+SELECT public.t50_no($$SELECT public.issue_5022_till_refund_give_back(public.t50_id('held_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid())$$, 'till_refund_already_sorted', 'T9 nobody can give it back now');
+SELECT public.t50_said('held', 'failed_terminal', 'buyer_refund', 'held-again');
+SELECT public.t50_eq(public.issue_5022_till_refund_status(public.t50_id('held_ref')), 'failed', 'T9 it stops after all: shown again');
+-- The same, held by the first try while the second has stopped too.
+SELECT public.issue_5022_till_refund_retry(public.t50_id('held_pay'), public.t50_id('owner'), NULL, gen_random_uuid());
+SELECT public.t50_said('held', 'failed_terminal');
+SELECT public.t50_said('held', 'needs_attention', 'buyer_refund', NULL, 'provider_status_confirmed', 1, 're_t5022_' || left(public.t50_id('held_ref')::text, 8) || '_1');
+SELECT public.t50_eq((public.t50_ref('held')).active_buyer_attempt_no || ' ' || public.issue_5022_till_refund_status(public.t50_id('held_ref')), '1 sent', 'T9 the first try is the refund again');
 ROLLBACK;

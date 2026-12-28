@@ -322,11 +322,13 @@ export function RefundOperationsPage() {
     ? [
       ["Operation", selected.summary.refund_id],
       ["Source", selected.summary.source_type],
-      ["Buyer state", selected.summary.buyer_state],
+      ...(selected.summary.venue_name ? [["Venue", selected.summary.venue_name]] : []),
+      ["Buyer state", selected.summary.sorted === true ? "given back another way" : selected.summary.buyer_state],
       ["Fee state", selected.summary.fee_state],
       ["Financial state", selected.summary.financial_state],
       ["Ops state", selected.summary.ops_status],
       ["Generation", selected.summary.attention_generation],
+      ...(selected.summary.ops_note ? [["Note", selected.summary.ops_note]] : []),
       ["Updated", selected.summary.updated_at],
     ]
     : [];

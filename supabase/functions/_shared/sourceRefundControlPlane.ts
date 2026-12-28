@@ -8,11 +8,20 @@ import {
 import {
   classifyPaystackSourceRefundError,
   PAYSTACK_REFUND_CAPPED_CODES,
+  PAYSTACK_REFUND_REFUSED_CODE,
   paystackSourceRefundShouldStop,
 } from "./paystackSourceRefundStop.ts";
 import { enqueueSourceRefundNotifications } from "./sourceRefundNotifications.ts";
 import { resolvePaymentOperationFlagValue } from "./secretBundle.ts";
 import { isStripeChargeId } from "./stripeChargeId.ts";
+import {
+  alertRefundReview,
+  liveProviderRefund,
+  recordSourceRefundNews,
+  stripeRefundState as stripeState,
+  stripeRefundTarget,
+  type StripeRow,
+} from "./sourceRefundProvider.ts";
 
 export type SourceRefundState =
   | "queued"
@@ -20,7 +29,9 @@ export type SourceRefundState =
   | "needs_attention"
   | "processed"
   | "failed_retryable"
-  | "failed_terminal";
+  | "failed_terminal"
+  /** #5022: the venue gave the money back another way. */
+  | "cancelled_no_refund_due";
 
 export interface SourceRefundOperation {
   id: string;
@@ -68,20 +79,6 @@ export function sourceRefundPostsEnabled(): boolean {
   return postsDisabled === false;
 }
 
-function stripeState(status: string | null | undefined): SourceRefundState {
-  switch ((status ?? "").toLowerCase()) {
-    case "succeeded":
-      return "processed";
-    case "failed":
-    case "canceled":
-      return "failed_terminal";
-    case "requires_action":
-      return "needs_attention";
-    default:
-      return "provider_pending";
-  }
-}
-
 function nonEmpty(value: string | null | undefined): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -95,27 +92,30 @@ async function record(
   amount: number,
   providerOperationId: string | null,
   reasonCode: string,
-): Promise<void> {
+): Promise<SourceRefundState> {
   const fingerprint = providerOperationId?.slice(-12) ?? "none";
-  const { data: recorded, error } = await client.rpc(
-    "record_source_refund_provider_event",
-    {
-      p_refund_id: operation.id,
-      p_leg_type: legType,
-      p_attempt_no: attemptNo,
-      p_event_key:
-        `runner:${operation.id}:${legType}:${attemptNo}:${nextState}:${fingerprint}`,
-      p_provider_event_type: "worker_reconciliation",
-      p_provider_event_id:
-        `worker:${operation.id}:${legType}:${attemptNo}:${fingerprint}`,
-      p_next_state: nextState,
-      p_amount_observed_cents: amount,
-      p_provider_operation_id: providerOperationId,
-      p_safe_reason_code: reasonCode,
-    },
-  );
-  if (error) {
-    throw new Error(`source_refund_state_commit_failed:${error.message}`);
+  const recorded = await recordSourceRefundNews(client, {
+    p_refund_id: operation.id,
+    p_leg_type: legType,
+    p_attempt_no: attemptNo,
+    p_event_key:
+      `runner:${operation.id}:${legType}:${attemptNo}:${nextState}:${fingerprint}`,
+    p_provider_event_type: "worker_reconciliation",
+    p_provider_event_id:
+      `worker:${operation.id}:${legType}:${attemptNo}:${fingerprint}`,
+    p_next_state: nextState,
+    p_amount_observed_cents: amount,
+    p_provider_operation_id: providerOperationId,
+    p_safe_reason_code: reasonCode,
+    // What the runner records is the provider's own answer, just read.
+  }, () => Promise.resolve(nextState));
+  if (
+    recorded.ignored === true || recorded.review === true ||
+    // #5022: the guest and the team are told by the database, on every path.
+    (operation.refund_kind === "venue_till_refund" &&
+      nextState === "failed_terminal")
+  ) {
+    return (recorded.buyer_state as SourceRefundState | undefined) ?? nextState;
   }
   if (legType === "buyer_refund") {
     let buyerUserId: string | null = null;
@@ -224,6 +224,7 @@ async function record(
       console.warn("source_refund_notification_enqueue_failed");
     }
   }
+  return nextState;
 }
 
 async function ensureAttempt(
@@ -236,6 +237,8 @@ async function ensureAttempt(
   merchantNote: string | null;
   providerOperationId: string | null;
   reconcileOnly: boolean;
+  /** #5022: false when an earlier run may already have sent it. */
+  firstRun: boolean;
 }> {
   const { data, error } = await client.rpc("ensure_source_refund_attempt", {
     p_refund_id: operation.id,
@@ -256,6 +259,7 @@ async function ensureAttempt(
       ? null
       : String(data.provider_operation_id),
     reconcileOnly: data.reconcile_only === true,
+    firstRun: data.first_run !== false,
   };
 }
 
@@ -406,7 +410,12 @@ async function stopPaystackRefundOrThrow(
 ): Promise<void> {
   const failure = classifyPaystackSourceRefundError(error);
   if (failure.kind === "other") throw error;
-  if (failure.kind === "capped") {
+  if (
+    failure.kind === "capped" &&
+    // #5022: staff are waiting at the Till, and can give it back another way.
+    !(operation.refund_kind === "venue_till_refund" &&
+      failure.code === PAYSTACK_REFUND_REFUSED_CODE)
+  ) {
     let history: { retries: number; firstRetryAt: string | null } | null;
     try {
       history = await cappedPaystackRetryHistory(client, operation, attemptNo);
@@ -446,6 +455,76 @@ async function stopPaystackRefundOrThrow(
     null,
     failure.code,
   );
+}
+
+/**
+ * #5022: a venue order's refund stops where people can see it: the Till says
+ * it did not go through, the team is told, and Admin can try it again.
+ */
+async function stopVenueOrderRefund(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+  legType: "buyer_refund" | "application_fee_reversal",
+  attemptNo: number,
+  reasonCode: string,
+): Promise<void> {
+  const { data: flagged, error } = await client.rpc(
+    "issue_3645_flag_source_refund_stopped",
+    { p_refund_id: operation.id, p_safe_reason_code: reasonCode },
+  );
+  if (error || flagged !== true) {
+    throw new Error("source_refund_stop_unavailable");
+  }
+  await record(
+    client,
+    operation,
+    legType,
+    attemptNo,
+    "failed_terminal",
+    0,
+    null,
+    reasonCode,
+  );
+}
+
+/** Stripe looked at the request and said no. Asking again gives the same answer; nothing was sent. */
+function stripeRefusedRefund(error: unknown): boolean {
+  const row = error && typeof error === "object"
+    ? error as Record<string, unknown>
+    : {};
+  const status = Number(row.statusCode ?? 0);
+  return ["StripeInvalidRequestError", "StripePermissionError", "StripeCardError"]
+    .includes(String(row.type)) &&
+    [400, 402, 403, 404].includes(status) &&
+    row.code !== "lock_timeout" && row.code !== "idempotency_key_in_use";
+}
+
+/** #5022: has a Till refund gone unanswered for a day, however often it was tried? */
+async function tillRefundUnansweredTooLong(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+): Promise<boolean> {
+  const stopped = await client.from("source_refund_events").select("created_at")
+    .eq("refund_id", operation.id).eq("leg_type", "buyer_refund")
+    .eq("to_state", "failed_terminal")
+    .order("created_at", { ascending: false }).limit(1);
+  if (stopped.error || !Array.isArray(stopped.data)) return false;
+  const since = typeof stopped.data[0]?.created_at === "string"
+    ? stopped.data[0].created_at
+    : "1970-01-01T00:00:00Z";
+  const { data, count, error } = await client.from("source_refund_events")
+    .select("created_at", { count: "exact" })
+    .eq("refund_id", operation.id).eq("event_type", "retry_scheduled")
+    .gte("created_at", since)
+    .order("created_at", { ascending: true }).limit(1);
+  if (error || typeof count !== "number") return false;
+  return paystackSourceRefundShouldStop({
+    priorRetries: count,
+    firstRetryAt: typeof data?.[0]?.created_at === "string"
+      ? data[0].created_at
+      : null,
+    now: new Date(),
+  });
 }
 
 function isStripeFeeIdentityPermissionDenied(error: unknown): boolean {
@@ -540,6 +619,9 @@ export async function runSourceRefundOperation(
   operation: SourceRefundOperation,
 ): Promise<void> {
   if (!sourceRefundPostsEnabled()) return;
+  if (operation.source_type === "venue_menu_order") {
+    return await runVenueOrderRefund(client, operation);
+  }
 
   if (
     operation.provider === "stripe" &&
@@ -790,6 +872,273 @@ export async function runSourceRefundOperation(
       "stripe_verified_application_fee_refund",
     );
   }
+}
+
+/**
+ * #5022: a venue order's refund (I-5022-REFUND-SENT-ONCE). The guest first,
+ * then Mingla's fee once the guest is sorted. Before any second try the
+ * provider is asked what it already did, so no order of events pays twice.
+ */
+async function runVenueOrderRefund(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+): Promise<void> {
+  // Given back another way: only Mingla's fee is still to go back.
+  const settled = operation.buyer_state === "cancelled_no_refund_due";
+  let guestSorted = settled || operation.buyer_state === "processed";
+  if (!guestSorted) {
+    try {
+      guestSorted = await sendVenueOrderRefund(client, operation) ===
+        "processed";
+    } catch (error) {
+      if (
+        operation.refund_kind !== "venue_till_refund" ||
+        !await tillRefundUnansweredTooLong(client, operation)
+      ) throw error;
+      const attempt = await ensureAttempt(client, operation, "buyer_refund");
+      await stopVenueOrderRefund(
+        client,
+        operation,
+        "buyer_refund",
+        attempt.attemptNo,
+        "refund_unanswered",
+      );
+      return;
+    }
+  }
+  if (
+    guestSorted && operation.fee_reversal_required_cents > 0 &&
+    operation.fee_state !== "processed"
+  ) {
+    await giveBackVenueOrderFee(client, operation);
+  }
+}
+
+/** Null when the fee is proven (or none is due), otherwise why it is not. */
+async function venueOrderFeeProblem(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+): Promise<string | null> {
+  if (operation.provider !== "stripe") return null;
+  if (!operation.provider_account_reference) return "connected_account_unproven";
+  if (operation.fee_reversal_required_cents <= 0) return null;
+  try {
+    return await proveStripeApplicationFee(client, operation)
+      ? null
+      : "application_fee_identity_unproven";
+  } catch (error) {
+    if (!isStripeFeeIdentityPermissionDenied(error)) throw error;
+    return "stripe_fee_identity_permission_denied";
+  }
+}
+
+async function sendVenueOrderRefund(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+): Promise<SourceRefundState> {
+  const active = Math.max(1, operation.active_buyer_attempt_no);
+  // An earlier try that stopped may have gone through after all.
+  if (active > 1) {
+    const live = await liveProviderRefund(operation);
+    if (live && live.attemptNo !== active) {
+      return await record(
+        client,
+        operation,
+        "buyer_refund",
+        live.attemptNo ?? active - 1,
+        live.state,
+        live.amount,
+        live.id,
+        "earlier_try_reconciled",
+      );
+    }
+  }
+  const problem = await venueOrderFeeProblem(client, operation);
+  const attempt = await ensureAttempt(client, operation, "buyer_refund");
+  if (problem && attempt.providerOperationId === null) {
+    await stopVenueOrderRefund(
+      client,
+      operation,
+      "buyer_refund",
+      attempt.attemptNo,
+      problem,
+    );
+    await alertRefundReview(operation.id, "refund_stopped_before_sending");
+    return "failed_terminal";
+  }
+  if (operation.provider === "paystack") {
+    let refund;
+    try {
+      // Looks for this try's own refund first, and sends only if there is none.
+      refund = await createPaystackRefund({
+        transaction: operation.provider_payment_reference,
+        expectedTransactionId: paystackExpectedTransaction(operation),
+        merchantNote: attempt.merchantNote ??
+          `mingla_source_refund:${operation.id}:${attempt.attemptNo}`,
+        amountSubunits: operation.buyer_refund_requested_cents,
+        currency: operation.currency,
+      });
+    } catch (error) {
+      // Throws unless the refund is stopped.
+      await stopPaystackRefundOrThrow(
+        client,
+        operation,
+        attempt.attemptNo,
+        error,
+      );
+      return "failed_terminal";
+    }
+    return await record(
+      client,
+      operation,
+      "buyer_refund",
+      attempt.attemptNo,
+      paystackRefundCanonicalState(refund.status),
+      Number(refund.amount ?? 0),
+      refund.id,
+      "paystack_verified_refund",
+    );
+  }
+
+  const stripe = stripeTicketRefund();
+  const account = { stripeAccount: operation.provider_account_reference ?? "" };
+  let refund: { id: string; amount: number; state: SourceRefundState } | null =
+    null;
+  if (attempt.providerOperationId) {
+    // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
+    const row = await stripe.refunds.retrieve(
+      attempt.providerOperationId,
+      {},
+      account,
+    );
+    refund = {
+      id: String(row.id),
+      amount: Number(row.amount ?? 0),
+      state: stripeState(row.status),
+    };
+  } else if (!attempt.firstRun) {
+    refund = await liveProviderRefund(operation);
+  }
+  if (!refund) {
+    try {
+      const row = await stripe.refunds.create({
+        ...stripeRefundTarget(operation.provider_payment_reference),
+        amount: operation.buyer_refund_requested_cents,
+        reason: "requested_by_customer",
+        refund_application_fee: false,
+        metadata: {
+          source_refund_id: operation.id,
+          source_type: operation.source_type,
+          ...(operation.refund_kind === "venue_till_refund"
+            ? { attempt_no: String(attempt.attemptNo) }
+            : {}),
+        },
+      }, { idempotencyKey: attempt.idempotencyKey, ...account });
+      refund = {
+        id: String(row.id),
+        amount: Number(row.amount ?? 0),
+        state: stripeState(row.status),
+      };
+    } catch (error) {
+      if (
+        operation.refund_kind !== "venue_till_refund" ||
+        !stripeRefusedRefund(error)
+      ) throw error;
+      await stopVenueOrderRefund(
+        client,
+        operation,
+        "buyer_refund",
+        attempt.attemptNo,
+        "stripe_refund_refused",
+      );
+      return "failed_terminal";
+    }
+  }
+  return await record(
+    client,
+    operation,
+    "buyer_refund",
+    attempt.attemptNo,
+    refund.state,
+    refund.amount,
+    refund.id,
+    "stripe_verified_refund",
+  );
+}
+
+async function giveBackVenueOrderFee(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+): Promise<void> {
+  const problem = await venueOrderFeeProblem(client, operation);
+  const attempt = await ensureAttempt(
+    client,
+    operation,
+    "application_fee_reversal",
+  );
+  const stop = async (reasonCode: string): Promise<void> => {
+    await stopVenueOrderRefund(
+      client,
+      operation,
+      "application_fee_reversal",
+      attempt.attemptNo,
+      reasonCode,
+    );
+    await alertRefundReview(operation.id, "fee_not_given_back");
+  };
+  if (problem) return await stop(problem);
+  if (operation.provider === "paystack") {
+    // Paystack exposes no fee-refund API: this leg is the ledger's.
+    await record(
+      client,
+      operation,
+      "application_fee_reversal",
+      attempt.attemptNo,
+      "processed",
+      operation.fee_reversal_required_cents,
+      `paystack-ledger:${operation.id}`,
+      "paystack_exact_ledger_allocation",
+    );
+    return;
+  }
+  const feeId = operation.stripe_application_fee_id;
+  if (!feeId) throw new Error("application_fee_identity_unproven");
+  const stripe = stripeTicketRefund();
+  let feeRefund: StripeRow | undefined;
+  if (!attempt.firstRun) {
+    // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe lists do not accept idempotency keys
+    const page = await stripe.applicationFees.listRefunds(feeId, { limit: 100 });
+    feeRefund = (page.data as StripeRow[]).find((row) =>
+      row.metadata?.source_refund_id === operation.id
+    );
+  }
+  if (!feeRefund) {
+    try {
+      feeRefund = await stripe.applicationFees.createRefund(feeId, {
+        amount: operation.fee_reversal_required_cents,
+        metadata: {
+          source_refund_id: operation.id,
+          source_type: operation.source_type,
+        },
+      }, { idempotencyKey: attempt.idempotencyKey });
+    } catch (error) {
+      if (!stripeRefusedRefund(error)) throw error;
+      return await stop("application_fee_refund_refused");
+    }
+  }
+  if (!feeRefund) throw new Error("application_fee_refund_missing");
+  await record(
+    client,
+    operation,
+    "application_fee_reversal",
+    attempt.attemptNo,
+    feeRefund.amount === operation.fee_reversal_required_cents
+      ? "processed"
+      : "needs_attention",
+    Number(feeRefund.amount ?? 0),
+    String(feeRefund.id),
+    "stripe_verified_application_fee_refund",
+  );
 }
 
 export function safeSourceRefundSummary(operation: SourceRefundOperation) {

@@ -65,10 +65,18 @@ export async function getSourceRefundOperation(
  */
 export function sourceRefundOperatorActions(summary) {
   if (!summary) return [];
-  const stopped = summary.buyer_state === "failed_terminal" ||
-    summary.fee_state === "failed_terminal";
+  // #5022: the server says which can be tried again, one stopped by the fee
+  // check too, and never one the venue already gave back another way.
+  const stopped = typeof summary.retryable === "boolean"
+    ? summary.retryable
+    : summary.buyer_state === "failed_terminal" ||
+      summary.fee_state === "failed_terminal";
   if (stopped) return ["retry_terminal", "escalate", "resolve_ops"];
-  if (summary.buyer_state === "processed") return [];
+  if (summary.buyer_state === "processed" || summary.sorted === true) {
+    return ["needs_review", "escalated"].includes(summary.ops_status)
+      ? ["escalate", "resolve_ops"]
+      : [];
+  }
   return ["reconcile_provider", "escalate", "resolve_ops"];
 }
 
@@ -87,7 +95,7 @@ export async function actOnSourceRefund(
     "admin-source-refund-action",
     { body: { refundId, action, reason } },
   );
-  if (error) throw error;
+  if (error) throw await edgeError(error);
   return data?.refund ?? null;
 }
 

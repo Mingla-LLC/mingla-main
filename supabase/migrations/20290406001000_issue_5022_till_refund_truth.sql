@@ -592,7 +592,9 @@ BEGIN
       WHERE a.refund_id=p_refund_id AND a.leg_type='buyer_refund' AND a.attempt_no=v_attempt
         AND p_provider_operation_id IS NOT NULL AND a.provider_operation_id<>p_provider_operation_id);
     IF v_refund.settled_elsewhere_at IS NOT NULL OR v_other THEN
-      IF p_next_state<>'processed' THEN
+      IF p_next_state<>'processed' AND NOT (v_confirmed AND v_refund.settled_elsewhere_at IS NULL
+           AND v_refund.buyer_state='failed_terminal' AND v_attempt<v_refund.active_buyer_attempt_no
+           AND p_next_state IN ('provider_pending','needs_attention')) THEN
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
       END IF;
       IF NOT v_confirmed THEN
@@ -605,7 +607,7 @@ BEGIN
          AND (v_refund.buyer_state='failed_terminal' OR NOT EXISTS (
            SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id=p_refund_id
              AND a.leg_type='buyer_refund' AND a.attempt_no=v_refund.active_buyer_attempt_no)) THEN
-        -- The earlier try paid the guest after all, and no later one can: that
+        -- The earlier try paid the guest after all (or still can), and no later one can: that
         -- try is the refund, and nothing more is sent.
         UPDATE public.source_refunds SET active_buyer_attempt_no=v_attempt,provider_refund_id=NULL,
           updated_at=now() WHERE id=p_refund_id;
@@ -637,7 +639,8 @@ BEGIN
         END IF;
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('review',true);
       END IF;
-    ELSIF v_refund.buyer_state='failed_terminal' AND p_next_state NOT IN ('processed','failed_terminal') THEN
+    ELSIF v_refund.buyer_state='failed_terminal' AND NOT v_confirmed
+          AND p_next_state NOT IN ('processed','failed_terminal') THEN
       RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
     ELSIF NOT v_confirmed AND (
       (v_refund.buyer_state='failed_terminal' AND p_next_state='processed')

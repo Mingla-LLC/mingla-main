@@ -125,7 +125,13 @@ const allowedFilters = new Set([
   "updatedTo",
 ]);
 const allowedEnumValues: Record<string, ReadonlySet<string>> = {
-  sourceType: new Set(["venue_reservation", "rsvp_contribution"]),
+  sourceType: new Set([
+    "venue_reservation",
+    "rsvp_contribution",
+    "stay_reservation",
+    "venue_menu_order",
+    "ticket_checkout_session",
+  ]),
   provider: new Set(["stripe", "paystack"]),
   buyerState: new Set([
     "queued",

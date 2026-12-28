@@ -8,7 +8,7 @@ export function isHostMoment(category: string): boolean {
 
 /** Only ids leave Mingla in the push data; the title and body go once, as the push itself. */
 export const HOST_MOMENT_SAFE_KEYS = [
-  "brandId", "eventId", "eventKind", "venueId", "bookingId", "orderId", "disputeId", "inviteId",
+  "brandId", "eventId", "eventKind", "venueId", "bookingId", "orderId", "saleId", "disputeId", "inviteId",
 ];
 
 /** The brand a host moment belongs to, so the Host inbox files it under that brand. */

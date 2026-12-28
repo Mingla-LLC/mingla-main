@@ -452,7 +452,15 @@ export function createAdminSourceRefundActionHandler(
         p_actor_email: context.userEmail,
       },
     );
-    if (error) return reply({ error: "action_failed" }, 409);
+    if (error) {
+      // #5022: this one is final, so the page can say so.
+      const sorted = (error as { message?: string }).message ===
+        "till_refund_already_sorted";
+      return reply(
+        { error: sorted ? "till_refund_already_sorted" : "action_failed" },
+        409,
+      );
+    }
     return reply({ refund: data }, 202);
   };
 }

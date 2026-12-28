@@ -984,6 +984,8 @@ export interface TillReceiptPdfInput {
   cashGivenMinor: number | null;
   changeMinor: number | null;
   refundedMinor: number;
+  /** #5022: a card refund that did not go through and is not given back yet. */
+  refundFailedMinor?: number;
   paidLate: boolean;
   reference: string;
   footer: string | null;
@@ -1020,6 +1022,12 @@ export async function buildTillReceiptPdf(
   if (input.cashGivenMinor !== null) rows.push({ left: "Cash given", right: money(input.cashGivenMinor) });
   if (input.changeMinor !== null && input.changeMinor > 0) rows.push({ left: "Change", right: money(input.changeMinor) });
   if (input.refundedMinor > 0) rows.push({ left: "Refunded", right: money(input.refundedMinor) });
+  if ((input.refundFailedMinor ?? 0) > 0) {
+    rows.push(
+      { left: `Your ${money(input.refundFailedMinor ?? 0)} refund didn't go through.`, size: 0.9 },
+      { left: `Ask ${floorText(input.venueName)} to give it back another way.`, size: 0.9 },
+    );
+  }
   if (input.paidLate) rows.push({ left: "Paid after the payment was cancelled", size: 0.9 });
   rows.push({ left: "Ref", right: floorText(input.reference) });
   if (input.footer && floorText(input.footer).length > 0) {

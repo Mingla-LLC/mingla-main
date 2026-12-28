@@ -899,6 +899,21 @@ export async function processGenericOutcome(
     if (isVenueMembershipCategory(String(row.category_key ?? ""))) {
       venueVisitUrl = await resolveVenueMemberDispatch(admin, row);
     }
+    // #5022: a guest who was paid back, or whose refund is on its way again,
+    // is not told that it did not go through.
+    if (row.category_key === "buyer_till_refund_failed") {
+      const due = await admin.rpc("issue_5022_till_refund_notice_due", { p_move_id: payload.till_refund_move_id });
+      if (due.error) throw new Error("till_refund_notice_unreadable");
+      if (due.data !== true) {
+        await admin.from("notification_outbox").update({
+          status: "done",
+          processed_at: new Date().toISOString(),
+          next_attempt_at: null,
+          last_error: "refund_sorted",
+        }).eq("id", id);
+        return "done";
+      }
+    }
     let tillReceiptUrl: string | null = null;
     if (row.category_key === TILL_RECEIPT_CATEGORY) {
       const till = await resolveTillReceiptDispatch(admin, row);

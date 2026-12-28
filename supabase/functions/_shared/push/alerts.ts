@@ -72,6 +72,7 @@ export const SAMPLES: Record<string, string> = {
   card: "· #612",
   cards: "2 cards",
   change: "New opening hours",
+  "check and venue": "Table 3 at Harmattan Kitchen",
   city: "Lagos",
   code: "4821",
   connections: "1 new connection",
