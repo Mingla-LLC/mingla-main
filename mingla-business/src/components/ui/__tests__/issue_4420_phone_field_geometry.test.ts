@@ -59,4 +59,10 @@ describe("#4420 PhoneField geometry", () => {
     expect(pkg).toMatch(/container: \{\s*flexDirection: "row",\s*alignItems: "center",\s*minHeight: 56,\s*borderRadius: radius\.md,\s*borderWidth: 2,/);
     expect(pkg).toContain("metrics?.errorIndent !== undefined ? { paddingLeft: metrics.errorIndent } : null");
   });
+
+  // #4508: without minWidth 0 a web <input> keeps its natural width, grows past
+  // its card on a narrow phone, and focus slides the card sideways.
+  test("the number box can shrink inside a narrow card", () => {
+    expect(pkg).toMatch(/textInput: \{[\s\S]{0,420}Platform\.OS === "web" \? \{ minWidth: 0 \}/);
+  });
 });

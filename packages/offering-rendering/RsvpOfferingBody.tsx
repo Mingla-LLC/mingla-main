@@ -2513,11 +2513,14 @@ export const RsvpOfferingBody: React.FC<
       : null;
 
   // ── address privacy (§0-8). The anon RPC already returns city-only when hidden;
-  //    the client reveals the street once the viewer's own RSVP is going/maybe. ──
+  //    the client reveals the street once the viewer's own RSVP is going/maybe
+  //    and the host is not still deciding (#4508): no maps, no copy, until then. ──
+  const awaitingHost = state.guestApproval === "pending";
   const addressRevealed =
     !event.hideAddressUntilTicket ||
-    state.guestStatus === "going" ||
-    state.guestStatus === "maybe";
+    (!awaitingHost &&
+      (state.guestStatus === "going" ||
+        state.guestStatus === "maybe"));
   const cityCountry =
     normalizeCityCountry(event.venueName) ??
     normalizeCityCountry(event.address);
@@ -2536,7 +2539,9 @@ export const RsvpOfferingBody: React.FC<
   const addressUnlockCaption: string | null =
     event.format === "online" || addressRevealed || passHolderAddress
       ? null
-      : "Full address shared once you're going";
+      : awaitingHost
+        ? "Full address shared once the host approves you"
+        : "Full address shared once you're going";
   /*
     issue #2468 — ONE owner for the privacy gate, the label AND the pin. The
     gate here is `!addressRevealed` (the RSVP page reveals the street once the

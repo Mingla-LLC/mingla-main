@@ -3450,6 +3450,7 @@
         "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20281119004508_issue_4508_guest_phone_match.sql",
         "supabase/migrations/20290410004508_issue_4508_web_plus_ones.sql",
+        "supabase/migrations/20290410014508_issue_4508_plus_ones_wait_until_in.sql",
         "supabase/migrations/20281119014508_issue_4508_bring_a_friend.sql"
       ]
     },
@@ -7194,6 +7195,7 @@
         "app-mobile/src/components/deckCard/deckCardAnalytics.ts",
         "app-mobile/src/components/discover/DiscoverCard.tsx",
         "app-mobile/src/components/discover/DiscoverEmptyState.tsx",
+        "app-mobile/src/components/discover/discoverCardDate.ts",
         "app-mobile/src/components/discover/discoverCardRoute.ts",
         "app-mobile/src/components/discover/discoverFilterState.ts",
         "app-mobile/src/components/discover/discoverVenueCard.ts",
