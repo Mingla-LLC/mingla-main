@@ -230,6 +230,17 @@ describe("#5022 what Orders says", () => {
     today.unmount();
   });
 
+  test.each([["six days", 6, false], ["an hour", 1 / 24, true]])("an order still marked new after %s: says New %s", async (_age, days, isNew) => {
+    mockDb.rows = [row({ created_at: new Date(Date.now() - days * 86_400_000).toISOString(), fulfillment_status: "placed" })];
+    const t = await mount();
+    await TestRenderer.act(async () => { (byId(t, "venue-orders-view-refunds")?.props.onPress as () => void)(); });
+    const card = byId(t, `venue-order-card-${ORDER}`) as Node;
+    expect(/\bNew\b/.test(textOf(card))).toBe(isNew);
+    expect(/\bNew\b/.test(String(card.props.accessibilityLabel))).toBe(isNew);
+    expect(/Status:\s+New\b/.test(textOf(byId(t, SHEET) as Node))).toBe(isNew);
+    t.unmount();
+  });
+
   test("a full list keeps the owed order, stays newest first and stays with its own venue", async () => {
     const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
     mockDb.rows = [

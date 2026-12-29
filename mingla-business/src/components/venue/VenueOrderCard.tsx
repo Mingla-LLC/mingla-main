@@ -25,10 +25,12 @@ import {
 import { formatCurrency } from "../../utils/currency";
 import { GlassCard } from "../ui/GlassCard";
 import {
+  VENUE_ORDER_DAY_MINUTES,
   VENUE_ORDER_STATUS_PRESENTATION,
   escalationNotice,
   hasFailedRefund,
   hasOpenRefundRequest,
+  isPastNew,
   venueOrderDestinationLabel,
   waitingLabel,
   waitingMinutes,
@@ -62,13 +64,14 @@ export function VenueOrderCard({
   testID,
 }: VenueOrderCardProps): React.ReactElement {
   const presentation = VENUE_ORDER_STATUS_PRESENTATION[order.fulfillmentStatus];
+  const showsStatus = !isPastNew(order);
   const destination = venueOrderDestinationLabel(order);
   const notice = escalationNotice(order);
   const refundOpen = hasOpenRefundRequest(order);
   const minutes = waitingMinutes(order.placedAt);
   // #5022: an order still owed a refund can be days old: past a day it reads
   // as the venue's Requests do ("6 days ago").
-  const placed = (minutes >= 24 * 60 ? agoWords(order.placedAt, Date.now()) : null) ?? waitingLabel(minutes);
+  const placed = (minutes >= VENUE_ORDER_DAY_MINUTES ? agoWords(order.placedAt, Date.now()) : null) ?? waitingLabel(minutes);
   const summary = order.lines
     .map((l) => (l.quantity > 1 ? `${l.quantity}× ${l.itemName}` : l.itemName))
     .join(", ");
@@ -77,7 +80,7 @@ export function VenueOrderCard({
     <Pressable
       onPress={() => onPress(order)}
       accessibilityRole="button"
-      accessibilityLabel={`Order for ${destination}, ${presentation.label}, ${placed}`}
+      accessibilityLabel={`Order for ${destination}, ${showsStatus ? `${presentation.label}, ` : ""}${placed}`}
       testID={testID ?? `venue-order-card-${order.id}`}
     >
       <GlassCard variant="elevated" style={styles.card}>
@@ -92,11 +95,13 @@ export function VenueOrderCard({
               </Text>
             ) : null}
           </View>
-          <View style={styles.pill}>
-            <Text style={[styles.pillLabel, { color: TONE_COLOR[presentation.tone] }]}>
-              {presentation.label}
-            </Text>
-          </View>
+          {showsStatus ? (
+            <View style={styles.pill}>
+              <Text style={[styles.pillLabel, { color: TONE_COLOR[presentation.tone] }]}>
+                {presentation.label}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {summary.length > 0 ? (

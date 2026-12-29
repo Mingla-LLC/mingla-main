@@ -42,6 +42,7 @@ import {
   escalationNotice,
   hasFailedRefund,
   hasOpenRefundRequest,
+  isPastNew,
   legalActionsFor,
   venueOrderDestinationLabel,
   type VenueOrder,
@@ -200,6 +201,7 @@ export function VenueOrderDetailSheet({
               variant="primary"
               size="md"
               fullWidth
+              wrapLabel
               testID="venue-order-detail-open-till"
             />
           ) : null}
@@ -211,15 +213,17 @@ export function VenueOrderDetailSheet({
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
         ) : null}
-        <View style={styles.statusRow}>
-          <Text style={styles.statusLabel}>Status:</Text>
-          <Text style={styles.statusValue}>{presentation.label}</Text>
-          {order.acknowledgedAt !== null ? (
-            <Words style={styles.statusMeta}>
-              · picked up by a member of your team
-            </Words>
-          ) : null}
-        </View>
+        {isPastNew(order) ? null : (
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Status:</Text>
+            <Text style={styles.statusValue}>{presentation.label}</Text>
+            {order.acknowledgedAt !== null ? (
+              <Words style={styles.statusMeta}>
+                · picked up by a member of your team
+              </Words>
+            ) : null}
+          </View>
+        )}
 
         {notice !== null ? (
           <Words style={styles.escalation} testID="venue-order-detail-escalation">

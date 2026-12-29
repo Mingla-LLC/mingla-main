@@ -227,6 +227,9 @@ export function venueOrderDestinationLabel(order: {
   return name.length > 0 ? name : "Counter";
 }
 
+/** Past this an order is no longer today's. */
+export const VENUE_ORDER_DAY_MINUTES = 24 * 60;
+
 /** A refund the guest asked for and the venue has not answered yet. */
 export function hasOpenRefundRequest(order: VenueOrder): boolean {
   return order.refundRequestedAt !== null && order.refundDecision === null;
@@ -365,6 +368,11 @@ export function waitingMinutes(placedAtIso: string, now: number = Date.now()): n
   const placed = new Date(placedAtIso).getTime();
   if (!Number.isFinite(placed)) return 0;
   return Math.max(0, Math.floor((now - placed) / 60000));
+}
+
+/** #5022: placed over a day ago and never picked up, so its status must not say "New". */
+export function isPastNew(order: VenueOrder): boolean {
+  return order.fulfillmentStatus === "placed" && waitingMinutes(order.placedAt) >= VENUE_ORDER_DAY_MINUTES;
 }
 
 export function waitingLabel(minutes: number): string {
