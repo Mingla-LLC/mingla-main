@@ -320,7 +320,11 @@ describe("#2649 T-6 — the event group chat is a bottom-anchored virtualised li
 
     // The KeyboardAwareScrollView that used to host this thread — and its
     // keyboardHeight+1 phantom spacer — is gone from the rendered tree.
-    expect(findFirst(json, "ScrollView")).toBeNull();
+    // #4931: the only scroller is the switch and hint above the list; it holds no messages.
+    const above = findFirst(json, "ScrollView");
+    expect(above?.props.testID).toBe("brand-guests-top");
+    expect(above && findFirst(above, "FlatList")).toBeNull();
+    expect(above && collectText(above).filter((text) => text.endsWith("message"))).toEqual([]);
   });
 
   it("feeds the list newest-first so the newest message paints at the bottom", async () => {
