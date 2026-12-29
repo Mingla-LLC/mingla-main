@@ -11,6 +11,7 @@ export {
   stopNotificationsLive,
 } from "./businessNotificationsLive";
 export { joinConversationLive, stopAllConversationLive } from "./businessChatLive";
+export { createTopicHub } from "./chatLive";
 // #4943 B13 group 4 — the door and guest list broadcasts (./doorTopics, ./doorLive).
 export { startDoorLive } from "./doorTopics";
 export { DOOR_LIVE_FRESH_MS } from "./doorLive";

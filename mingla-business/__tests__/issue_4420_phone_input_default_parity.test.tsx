@@ -10,6 +10,9 @@
  * by this same harness (pointed at a copy of that package). Byte-identical
  * tree, byte-identical field.
  *
+ * #4508: this harness renders as web, where the number box now also carries
+ * minWidth 0 (the only fixture change). Explorer is native and does not get it.
+ *
  * FAILS ON REVERT of the default guard: any default style key, value or order
  * that moves (height, border width, radius, padding, error indent, focus
  * shadow, fill) changes the serialized tree.

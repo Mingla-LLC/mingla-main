@@ -118,7 +118,7 @@ describe("rule 1: the alert opens its check", () => {
   });
   test("one of a phone order opens that order, from the very link the server writes", () => {
     const root = join(__dirname, "../../../../../../supabase");
-    const sql = readFileSync(join(root, "migrations/20290412006000_issue_5022_order_refund_failed.sql"), "utf8");
+    const sql = readFileSync(join(root, "migrations/20290413006000_issue_5022_order_refund_failed.sql"), "utf8");
     const written = /'(mingla-business:[^']+)' \|\| v\.venue_id \|\| '([^']+)' \|\| v\.id,/.exec(sql);
     const link = `${written?.[1]}${VENUE}${written?.[2]}${ORDER}`;
     expect(link).toBe(`mingla-business://venue/${VENUE}/orders/${ORDER}`);

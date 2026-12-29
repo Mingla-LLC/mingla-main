@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useReadingChat } from "../../utils/activeChat";
 import { showAlert } from "../ui/showAlert";
+import { GuestChatTopArea } from "./GuestChatTopArea";
 // Library-recommended primitive for sticky-composer-above-keyboard pattern.
 // react-native-keyboard-controller is the canonical Mingla keyboard library
 // per I-PROPOSED-KEYBOARD-LIBRARY-ONLY (ORCH-0892-C) — already a project dep.
@@ -229,7 +230,9 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     error: moderation.error ?? null,
   });
   const conversationId = chat.conversation?.id ?? null;
-  const onRead = thread?.onRead;
+  // Callers pass a new function each render, so it is read here and never re-runs the mark.
+  const onReadRef = useRef(thread?.onRead);
+  onReadRef.current = thread?.onRead;
 
   const keyboardHeight = useKeyboardHeight();
 
@@ -268,16 +271,17 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   }, [focusId, invertedMessages]);
 
   // #4420: the team member has now seen the Guests side (inbox + switcher
-  // badges). A failed mark only leaves a badge up, so it is logged.
+  // badges). A failed mark only leaves a badge up, so it is logged. Marks once
+  // when the chat has loaded, then once for each new newest message.
   const newestMessageId = sortedMessages[sortedMessages.length - 1]?.id ?? null;
   useEffect(() => {
-    if (conversationId === null) return;
+    if (conversationId === null || chat.loading) return;
     let active = true;
     void (async () => {
       try {
         const result = await markBrandGuestChatRead(conversationId);
         if (result.error) throw new Error(result.error);
-        if (active) onRead?.();
+        if (active) onReadRef.current?.();
       } catch (err) {
         console.warn("[GroupChatPanel] could not mark the Guests side read", err);
       }
@@ -285,7 +289,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     return () => {
       active = false;
     };
-  }, [conversationId, newestMessageId, onRead]);
+  }, [chat.loading, conversationId, newestMessageId]);
 
   // #4931 D8 / G2: guests' reactions plus the brand's. A failed read only
   // hides the pills until the next one, so it is logged.
@@ -1062,7 +1066,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   if (thread) {
     return (
       <View style={styles.threadRoot} testID="brand-guests-side">
-        {guestsBand}
+        <GuestChatTopArea>{guestsBand}</GuestChatTopArea>
         {body}
         {moderationSheet}
         {messageOptionsSheet}
@@ -1094,6 +1098,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         </View>
         {/* #4931: members and settings live behind the mode bar's one ⋯ (also the only one in the embedded thread). */}
       </View>
+      <GuestChatTopArea>
       {teamUnavailable ? (
         <View style={styles.teamUnavailable} testID="brand-guests-team-unavailable">
           <View accessibilityRole="tab" accessibilityState={{ disabled: true, selected: false }} accessibilityLabel={t("messages.team_unavailable_a11y", { reason: t("messages.team_unavailable") })} style={styles.teamUnavailablePill}>
@@ -1104,6 +1109,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         </View>
       ) : null}
       {guestsBand}
+      </GuestChatTopArea>
       {body}
       {moderationSheet}
       {messageOptionsSheet}

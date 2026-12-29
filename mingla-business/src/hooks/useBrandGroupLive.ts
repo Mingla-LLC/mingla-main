@@ -30,9 +30,53 @@ import {
 import { describeUserFacingError } from "../utils/paidPublishGuards";
 import { joinHostRealtime } from "../realtime/lazyRealtime";
 import type { ConversationLiveHandle } from "../realtime/businessChatLive";
+import type { TopicHub, TopicOpen } from "../realtime/chatLive";
 
 const TYPING_TTL_MS = 6_000;
 const TYPING_THROTTLE_MS = 2_500;
+const REACTION_ADDED = "reaction_added";
+const REACTION_REMOVED = "reaction_removed";
+
+/**
+ * One `brand-group-live:<id>` channel per conversation, shared by every open screen on it.
+ * The topic is how phones reach each other, so it cannot be unique per screen, and Realtime
+ * hands a second subscriber the first one's joined channel, which refuses new bindings.
+ * The last screen to leave closes it; a reopened topic waits for that to finish.
+ */
+let liveHub: TopicHub | null = null;
+let leaving: Promise<unknown> = Promise.resolve();
+
+const openLiveChannel: TopicOpen = (topic, onMessage, onStatus) => {
+  let closed = false;
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  void leaving.then(() => {
+    if (closed) return;
+    channel = supabase
+      .channel(topic)
+      .on("broadcast", { event: "typing" }, (message: { payload?: unknown }) => onMessage("typing", message.payload))
+      .on("broadcast", { event: "read" }, (message: { payload?: unknown }) => onMessage("read", message.payload))
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "direct_message_reactions" },
+        (change: { new?: unknown }) => onMessage(REACTION_ADDED, change.new),
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "direct_message_reactions" },
+        (change: { old?: unknown }) => onMessage(REACTION_REMOVED, change.old),
+      )
+      .subscribe((status: string, error?: Error) => onStatus(status, error?.message));
+  });
+  return {
+    send: (event, payload) => {
+      void Promise.resolve(channel?.send({ type: "broadcast", event, payload })).catch(() => undefined);
+    },
+    close: () => {
+      closed = true;
+      if (channel !== null) leaving = Promise.allSettled([leaving, supabase.removeChannel(channel)]);
+    },
+  };
+};
 
 interface TypingPayload {
   user_id?: unknown;
@@ -61,7 +105,10 @@ export function useBrandGroupLive(input: {
   const [rows, setRows] = useState<BrandGroupReactionRow[]>([]);
   const [reads, setReads] = useState<BrandGroupReadState[]>([]);
   const [typing, setTyping] = useState<Map<string, { name: string; until: number }>>(new Map());
-  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const channelRef = useRef<{ send: (event: string, payload: Record<string, unknown>) => void } | null>(null);
+  const joinedRef = useRef(false);
+  /** A read announced before the channel joined (opening the chat does this): sent on joining. */
+  const waitingRead = useRef<Record<string, unknown> | null>(null);
   const privateRef = useRef<ConversationLiveHandle | null>(null);
   const lastTypingSent = useRef(0);
   const onErrorRef = useRef(onError);
@@ -138,40 +185,42 @@ export function useBrandGroupLive(input: {
         },
       }),
     );
-    const channel = supabase
-      .channel(`brand-group-live:${conversationId}`)
-      .on("broadcast", { event: "typing" }, (message: { payload?: TypingPayload }) => {
-        onTyping(message.payload ?? {});
-      })
-      .on("broadcast", { event: "read" }, () => {
-        void refreshReads();
-      })
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "direct_message_reactions" },
-        (change: { new?: Partial<BrandGroupReactionRow> }) => {
-          const row = change.new;
-          if (!row?.id || !row.message_id || !row.user_id || !row.emoji) return;
-          if (!loadedIds.current.has(row.message_id)) return;
-          const complete = row as BrandGroupReactionRow;
-          setRows((current) => current.some((item) => item.id === complete.id) ? current : [...current, complete]);
+    const leaveLive = joinHostRealtime((rt) => {
+      liveHub ??= rt.createTopicHub(openLiveChannel);
+      const mine = liveHub.acquire(
+        `brand-group-live:${conversationId}`,
+        (event, raw) => {
+          if (event === "typing") onTyping((raw ?? {}) as TypingPayload);
+          else if (event === "read") void refreshReads();
+          else if (event === REACTION_ADDED) {
+            const row = raw as Partial<BrandGroupReactionRow> | undefined;
+            if (!row?.id || !row.message_id || !row.user_id || !row.emoji) return;
+            if (!loadedIds.current.has(row.message_id)) return;
+            const complete = row as BrandGroupReactionRow;
+            setRows((current) => current.some((item) => item.id === complete.id) ? current : [...current, complete]);
+          } else if (event === REACTION_REMOVED) {
+            const id = (raw as { id?: string } | undefined)?.id;
+            if (id) setRows((current) => current.filter((item) => item.id !== id));
+          }
         },
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "direct_message_reactions" },
-        (change: { old?: { id?: string } }) => {
-          const id = change.old?.id;
-          if (id) setRows((current) => current.filter((item) => item.id !== id));
+        (status) => {
+          joinedRef.current = status === "SUBSCRIBED";
+          if (joinedRef.current && waitingRead.current !== null) {
+            mine.send("read", waitingRead.current);
+            waitingRead.current = null;
+          }
         },
-      )
-      .subscribe();
-    channelRef.current = channel;
+      );
+      channelRef.current = mine;
+      return mine.release;
+    });
     return () => {
       channelRef.current = null;
+      joinedRef.current = false;
+      waitingRead.current = null;
       privateRef.current = null;
       leavePrivate();
-      void supabase.removeChannel(channel);
+      leaveLive();
     };
   }, [conversationId, refreshReads, viewerId]);
 
@@ -189,11 +238,10 @@ export function useBrandGroupLive(input: {
   }, [typing.size]);
 
   const broadcast = useCallback((event: string, payload: Record<string, unknown>): void => {
-    const channel = channelRef.current as { send?: (message: Record<string, unknown>) => unknown } | null;
-    if (!channel || typeof channel.send !== "function") return;
     // Typing and read announcements are best-effort hints; the durable state
     // (messages, read pointers) is refetched on its own.
-    void Promise.resolve(channel.send({ type: "broadcast", event, payload })).catch(() => undefined);
+    if (event === "read" && !joinedRef.current) waitingRead.current = payload;
+    else channelRef.current?.send(event, payload);
     // #4943 B13: typing also goes on the private typing:<id> topic (the only chat topic clients write).
     if (event === "typing") privateRef.current?.sendTyping(event, payload);
   }, []);

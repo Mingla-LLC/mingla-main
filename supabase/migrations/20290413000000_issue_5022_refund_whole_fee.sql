@@ -11,7 +11,7 @@
 --    * A Till card refund on Stripe now names the payment the way the other two
 --      makers do (the payment intent first), which is what Stripe reports back.
 -- source_refunds.settled_elsewhere_at is the mark for a refund that the venue
--- gave back another way; nothing sets it yet (see 20290412001000).
+-- gave back another way; nothing sets it yet (see 20290413001000).
 --
 -- Production has no refund of these kinds. One made earlier with the smaller
 -- fee keeps its numbers: the fee check stops it where the venue and Mingla see
@@ -40,7 +40,7 @@ ALTER TABLE public.source_refunds ADD CONSTRAINT source_refunds_refund_kind_chec
   OR refund_kind ~ '^venue_order_line_refund_[1-9][0-9]{0,3}$' OR refund_kind ~ '^venue_till_refund_[1-9][0-9]{0,3}$');
 
 -- How much of Mingla's fee is with the venue already for refunds that arrived,
--- came back and will not be sent again. 20290412006000 has the rule; until
+-- came back and will not be sent again. 20290413006000 has the rule; until
 -- then none is known. p_covers: how much of what failed before the new refund
 -- takes the place of (I-5022-FEE-GOES-BACK-ONCE).
 CREATE FUNCTION public.issue_5022_order_fee_spare(p_order_id uuid, p_covers bigint) RETURNS bigint
