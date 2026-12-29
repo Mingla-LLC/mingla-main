@@ -176,6 +176,12 @@ export const setRsvpStatus = async (
   };
 };
 
+/** #4508 - frees the extra seat of a plus-one who is already on the list. */
+export const removeHeldRsvpGuest = async (guestId: string): Promise<void> => {
+  const { error } = await supabase.rpc("host_remove_held_rsvp_guest", { p_guest_id: guestId });
+  if (error !== null) throw new RsvpRpcError(error, "rsvp_guest_remove_failed");
+};
+
 export interface BulkApproveResult {
   approvedCount: number;
   skippedForCapacity: number;

@@ -2,6 +2,7 @@
 // (resolveGuestMessage), without the network.
 //
 // MINGLA-INVARIANT: I-4508-GUEST-TEXT-NAMES-INVITER | issue #4508 | a brought guest's invite text names the inviter ("Ada O. is bringing you to ..."), carries the guest's own /c/ claim link, says the pass is in the Mingla app, fits one GSM-7 segment with the STOP line, and is never sent to a released guest; the reminder is never sent after a claim.
+// MINGLA-INVARIANT: I-4508-WEB-TEXT-WAITS-SENDER | issue #4508 | the sender asks rsvp_guest_web_text_slot last, right before a guest's text goes: past the daily limit the text is deferred to the time given (web_guest_text_limit), with no later time it ends unsent, and a failed read retries; an email or a row already finished never asks.
 //
 // fails-on-revert: resolveGuestMessage returning not_guest_row for every row
 // (the pre-#4508 behaviour) reds every case below.
@@ -9,8 +10,10 @@ import { finalSmsLength } from "../../_shared/sms/buyerSms.ts";
 import {
   buildFriendGoingCopy,
   type GuestMessageContext,
+  type GuestTextSlot,
   inviterForText,
   parseGuestMessageContext,
+  parseGuestTextSlot,
   resolveGuestMessage,
 } from "../guestInvite.ts";
 import { alertFriendGoingFailures } from "../friendGoingFailureAlert.ts";
@@ -30,7 +33,11 @@ const CODE = "ABCDEFGHJK";
 const LONG =
   "An Extremely Long Event Name That Goes On And On Through The Whole Evening Edition";
 
-function deps(ctx: GuestMessageContext | "unavailable", link = true) {
+function deps(
+  ctx: GuestMessageContext | "unavailable",
+  link = true,
+  slot: GuestTextSlot | "unavailable" = { allowed: true, retryAt: null },
+) {
   const calls: string[] = [];
   return {
     calls,
@@ -49,6 +56,10 @@ function deps(ctx: GuestMessageContext | "unavailable", link = true) {
             }
             : null,
         );
+      },
+      textSlot: (id: string, kind: "invite" | "reminder") => {
+        calls.push(`slot:${kind}:${id}`);
+        return Promise.resolve(slot);
       },
     },
   };
@@ -451,6 +462,32 @@ Deno.test("N-8: a failed alert leaves the day unreported; no day, no alert", asy
     }) === "none" && sends === 0,
     "no ceiling day, no alert",
   );
+});
+
+Deno.test("web plus-ones: a text past the daily limit waits, is never lost, and never sends unasked", async () => {
+  const retryAt = "2026-12-05T10:00:00Z";
+  const wait = deps(live(), true, { allowed: false, retryAt });
+  const waited = await resolveGuestMessage(wait.deps, guestRow());
+  assert(
+    JSON.stringify(waited) === JSON.stringify({ kind: "defer", code: "web_guest_text_limit", retryAt }),
+    JSON.stringify(waited),
+  );
+  assert(wait.calls.at(-1) === `slot:invite:${GUEST_ID}`, `asked last: ${wait.calls}`);
+  const late = await resolveGuestMessage(deps(live(), true, { allowed: false, retryAt: null }).deps, guestRow());
+  assert(late.kind === "finish" && late.status === "failed_terminal" && late.code === "rsvp_guest_text_too_late", JSON.stringify(late));
+  const down = await resolveGuestMessage(deps(live(), true, "unavailable").deps, guestRow());
+  assert(down.kind === "finish" && down.status === "failed_retryable", `fails closed: ${JSON.stringify(down)}`);
+  const claimed = deps(live({ exists: false }));
+  await resolveGuestMessage(claimed.deps, guestRow());
+  const email = deps(live());
+  await resolveGuestMessage(email.deps, { ...guestRow(), channel: "email" });
+  assert(![...claimed.calls, ...email.calls].some((c) => c.startsWith("slot:")), "no slot is spent on what is not a text");
+  const reminder = deps(live());
+  await resolveGuestMessage(reminder.deps, guestRow("rsvp_guest_reminder"));
+  assert(reminder.calls.includes(`slot:reminder:${GUEST_ID}`), `a reminder says so: ${reminder.calls}`);
+  assert(parseGuestTextSlot({ allowed: "yes" }) === null && parseGuestTextSlot(null) === null, "an odd answer is no answer");
+  const src = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
+  assert(/decision\.kind === "defer"\) \{\s+await deferDelivery\(admin, claim, decision\.code, decision\.retryAt\);/.test(src), "the tick defers it");
 });
 
 Deno.test("N-8 wiring: the tick raises the ceiling alert", async () => {

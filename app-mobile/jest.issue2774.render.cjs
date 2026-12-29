@@ -438,5 +438,6 @@ module.exports = {
     // issue #4995 — a guest waiting for RSVP approval reads Pending (no pass,
     // no withheld address), and an owner's own pass link opens the pass.
     "**/__tests__/issue_4995_rsvp_pending_pass.implementor.render.test.tsx",
+    "**/__tests__/issue_4508_ticket_open_maps.implementor.render.test.tsx",
   ],
 };

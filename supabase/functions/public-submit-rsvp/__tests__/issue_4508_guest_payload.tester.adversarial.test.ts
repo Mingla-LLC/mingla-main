@@ -3,7 +3,7 @@
 // implementor suites do not take.
 //
 // MINGLA-INVARIANT: I-4508-TESTER-OLD-APP-PAYLOAD | issue #4508 | public-submit-rsvp still accepts every guest shape the pre-#4508 app sends ({name,email,phone,phoneCountryIso} with plusCount), still ignores a stray guest array when plusCount is 0, and refuses the same malformed numbers the old edge refused.
-// MINGLA-INVARIANT: I-4508-TESTER-SIGNED-OUT-SHAPE | issue #4508 | a signed-out submit answer carries no guest id, link, account, name, claim or reason even when the database row it is shaped from carries them; only phoneLast4 and willText pass.
+// MINGLA-INVARIANT: I-4508-TESTER-SIGNED-OUT-SHAPE | issue #4508 | a signed-out submit answer carries no guest id, link, account, name, claim or reason even when the database row it is shaped from carries them; only phoneLast4 passes, and willText is always true (web plus-ones: a false one would set a number apart).
 // MINGLA-INVARIANT: I-4508-TESTER-GUEST-TEXT | issue #4508 | the guest invite text names the inviter (letters only, at most 24 characters, never a link) and the event, carries the /c/ link, ends with the STOP line and fits one GSM-7 segment even for a very long title; a +234 number routes to Termii and every other mapped number to Twilio at the adapter.
 import {
   mapGuestRpcError,
@@ -37,7 +37,7 @@ Deno.test("old app: a {name,email,phone,phoneCountryIso} party with plusCount is
     rawPlusCount: 2,
     rsvpStatus: "going",
     primaryPhone: "+15550301001",
-    signedIn: false,
+    signedIn: true,
   });
   assert(r.ok && r.plusCount === 2 && r.guests.length === 2, `old payload accepted: ${JSON.stringify(r)}`);
   assert(r.ok && "phone" in r.guests[1] && r.guests[1].phone === "+2348030301004" &&
@@ -114,7 +114,7 @@ Deno.test("{userId} guests: signed in only, alone, a real uuid, never twice (any
   assert(!twice.ok && twice.error === "rsvp_guest_duplicate", "the same friend in two cases is a duplicate");
 });
 
-Deno.test("signed-out answer: nothing beyond phoneLast4 and willText survives, even if the row leaks", () => {
+Deno.test("signed-out answer: nothing beyond phoneLast4 survives, even if the row leaks", () => {
   const leaky = {
     guestId: "45089000-0000-4000-8000-000000000099",
     phoneLast4: "1003",
@@ -131,7 +131,7 @@ Deno.test("signed-out answer: nothing beyond phoneLast4 and willText survives, e
   assert(out.onMingla === false && out.displayName === null && out.claimed === false &&
     out.addedFromFriend === false && out.notTextedReason === null,
     `no account, name, claim, friend flag or reason signed out: ${JSON.stringify(out)}`);
-  assert(out.phoneLast4 === "1003" && out.willText === false, "phoneLast4 and willText pass");
+  assert(out.phoneLast4 === "1003" && out.willText === true, "phoneLast4 passes; willText never sets a number apart");
   const signedIn = shapeSubmitGuest(leaky, { url: "https://usemingla.com/c/7KQ2M9XRTD", code: "7KQ2M9XRTD" }, true);
   assert(signedIn.guestId === leaky.guestId && signedIn.inviteUrl !== null && signedIn.notTextedReason === "suppressed",
     "signed in keeps the detail");
