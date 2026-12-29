@@ -321,6 +321,8 @@ export default function PurchaseDetailRoute(): React.ReactElement {
     !shared && item?.kind === "rsvp" ? (item.raw as ConsumerRsvpRow) : null;
   // #4995: a guest waiting for the host's approval is not going yet.
   const rsvpPending = isRsvpAwaitingApproval(rsvp);
+  // #4764: the event was cancelled; the server sends no pass for it.
+  const rsvpCancelled = rsvp?.status === "cancelled";
   const pendingPublic = usePublicRsvpBySlug(
     rsvpPending && rsvp?.brandSlug ? rsvp.brandSlug : null,
     rsvpPending && rsvp?.eventSlug ? rsvp.eventSlug : null,
@@ -1205,6 +1207,16 @@ export default function PurchaseDetailRoute(): React.ReactElement {
               />
             ) : null}
 
+            {rsvpCancelled ? (
+              <View style={styles.passSection} testID="issue-4764-cancelled-rsvp">
+                <View style={styles.unavailableQr}>
+                  <Text style={styles.unavailableQrText}>
+                    {t("ticket.status.void")}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
             {reservation && reservationCanShow ? (
               <View style={styles.passSection}>
                 <Text style={styles.sectionTitle}>
@@ -1458,14 +1470,16 @@ export default function PurchaseDetailRoute(): React.ReactElement {
                   onOpened={() => captureQuietAction("group_chat")}
                 />
               ) : null}
-              <QuietAction
-                icon="calendar-outline"
-                label={t("ticket.addToCalendar")}
-                onPress={() => {
-                  void handleAddToCalendar();
-                }}
-              />
-              {order || rsvp ? (
+              {rsvpCancelled ? null : (
+                <QuietAction
+                  icon="calendar-outline"
+                  label={t("ticket.addToCalendar")}
+                  onPress={() => {
+                    void handleAddToCalendar();
+                  }}
+                />
+              )}
+              {order || (rsvp && !rsvpCancelled) ? (
                 <QuietAction
                   disabled={pdfPreparing}
                   icon="download-outline"
@@ -1505,7 +1519,7 @@ export default function PurchaseDetailRoute(): React.ReactElement {
                   onPress={handleManageReservation}
                 />
               ) : null}
-              {rsvp ? (
+              {rsvp && !rsvpCancelled ? (
                 <QuietAction
                   icon="create-outline"
                   label={t("ticket.manageRsvp")}

@@ -783,9 +783,10 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5023 City report leftovers: migration 20290405005023_issue_5023_city_report_leftovers registered after 20290403005023 in the same three inventories and skipped by EXACT filename in both filtered replays, for the same reason.
 // #5022 loyalty: the two-session suite (issue_5022_loyalty_races) added to both suite lists.
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
-// #5022 Till checks: migration 20290408000000_issue_5022_till_close_empty registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
+// #4764 cancelled RSVP: migration 20290406004764_issue_4764_cancelled_rsvp_reads_cancelled registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; its pg17 suite and sidecar added to both suite lists.
+// #5022 Till checks: migration 20290408000000_issue_5022_till_close_empty registered after 20290406004764 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
 // #5022 Till refunds: migrations 20290409000000 through 20290409008000 registered after 20290408000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 9 pg17 suites and their shared fixture added to both suite lists.
-export const BOOTSTRAP_SHA256 = "0ae5ef82b0f87710bea1657d2bf71f81f075621d11f4c5516e9fdda80b79dbb7";
+export const BOOTSTRAP_SHA256 = "f9a5a53c7127c577aca262f77230cd4d0fdab56593249f171ca2196afa0eefcc";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

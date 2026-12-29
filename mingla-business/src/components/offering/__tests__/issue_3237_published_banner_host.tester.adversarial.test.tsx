@@ -40,11 +40,17 @@ jest.mock("../../ui/IconChrome", () => ({
 jest.mock("../../ui/Sheet", () => ({
   Sheet: ({
     visible,
+    onDismissed,
     children,
   }: {
     visible: boolean;
+    onDismissed?: () => void;
     children?: React.ReactNode;
-  }) => (visible ? React.createElement("MockSheet", null, children) : null),
+  }) => {
+    // #4764: like the real Sheet, say so once it has really gone.
+    React.useEffect(() => { if (!visible) onDismissed?.(); }, [visible, onDismissed]);
+    return visible ? React.createElement("MockSheet", null, children) : null;
+  },
 }));
 
 // eslint-disable-next-line import/first

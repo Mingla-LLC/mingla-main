@@ -177,6 +177,23 @@ describe("#4995 pending RSVP", () => {
     expect(isRsvpAwaitingApproval({ approvalStatus: "denied" })).toBe(true);
     expect(isRsvpAwaitingApproval({ approvalStatus: "approved" })).toBe(false);
     expect(isRsvpAwaitingApproval(null)).toBe(false);
+    // #4764: once the event is cancelled nobody is waiting for the host.
+    expect(isRsvpAwaitingApproval({ approvalStatus: "pending", status: "cancelled" })).toBe(false);
+  });
+
+  // #4764 — FAILS ON REVERT: the page offered a calendar entry, a PDF and
+  // "Change or cancel this RSVP" for an event that is off.
+  test("a cancelled event's RSVP shows Cancelled where the pass goes, and no pass actions", () => {
+    const route = fs.readFileSync(
+      path.resolve(__dirname, "../../../../app/purchases/[kind]/[id].tsx"),
+      "utf8",
+    ).replace(/\s+/g, " ");
+    expect(route).toContain('const rsvpCancelled = rsvp?.status === "cancelled";');
+    expect(route).toMatch(/\{rsvpCancelled \? \( <View [^>]*testID="issue-4764-cancelled-rsvp"> <View style=\{styles\.unavailableQr\}>/);
+    expect(route).toMatch(/\{rsvpCancelled \? null : \( <QuietAction icon="calendar-outline"/);
+    expect(route).toContain("{order || (rsvp && !rsvpCancelled) ? (");
+    expect(route).toContain("{rsvp && !rsvpCancelled ? (");
+    expect(purchasesCopy.ticket.status.void).toBe("Cancelled");
   });
 
   test("the purchase detail wires the pending pass, the Where row and an address-free calendar entry", () => {
