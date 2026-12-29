@@ -1,8 +1,8 @@
 // #5022 (I-5022-REFUND-SENT-ONCE): a venue order's card refund at the provider.
 // The real runner and webhook routers, with a stand-in for the provider's own
 // HTTP answers and for the database functions (proved in the SQL suites).
-import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
+import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { checkPaidRefundFee, runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
 import { enqueueSourceRefundNotifications } from "../sourceRefundNotifications.ts";
 import { checkSourceRefund, recordSourceRefundNews, type RefundNews } from "../sourceRefundProvider.ts";
 import { routeStripeEvent } from "../stripeWebhookRouter.ts";
@@ -283,14 +283,16 @@ Deno.test("#5022 (I-5022-FEE-NEVER-HOLDS-THE-GUEST) a refund that needs no fee i
   for (const [feeTotal, same] of [[undefined, true], [0, false], [18, false]] as [number | undefined, boolean][]) {
     await withProvider({ feeRows: [older(19)], feeTotal }, async (p) => {
       const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
-      assertEquals(await checkSourceRefund(db.client, paid), true);
+      await checkPaidRefundFee(db.client, paid);
       assertEquals([p.asked, db.flagged, p.mails.length], [[], same ? [] : ["application_fee_returned_differs"], same ? 0 : 1]);
     });
   }
+  const sweep = await Deno.readTextFile(new URL("../../source-refund-sweep/index.ts", import.meta.url));
+  assert(/if \(await checkSourceRefund\(client, refund\)\) \{\s+await checkPaidRefundFee\(client, refund\);\s+await client\.rpc\("issue_5022_refund_checked"/.test(sweep), "the sweep compares before it calls a refund checked");
   // Stripe does not answer: the question stays open.
   await withProvider({ feeRows: [older(19)], feeMode: "down" }, async () => {
     const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
-    await assertRejects(() => checkSourceRefund(db.client, paid));
+    await assertRejects(() => checkPaidRefundFee(db.client, paid));
     assertEquals(db.flagged, []);
   });
 });

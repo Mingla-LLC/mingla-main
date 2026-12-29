@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { serviceClient } from "../_shared/ticketCheckout.ts";
 import {
+  checkPaidRefundFee,
   runSourceRefundOperation,
   safeSourceRefundSummary,
   type SourceRefundOperation,
@@ -63,6 +64,7 @@ serve(async (req) => {
   for (const refund of (checks ?? []) as RefundToCheck[]) {
     try {
       if (await checkSourceRefund(client, refund)) {
+        await checkPaidRefundFee(client, refund);
         await client.rpc("issue_5022_refund_checked", { p_refund_id: refund.id, p_due_at: refund.provider_check_due_at });
       }
     } catch (caught) {
