@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-4508-HOST-GUEST-DISPLAY-NULL-SAFE | issue #4508 | Host guest list and scanner render a guest name that is never empty, null or undefined, plus Invited by and Claimed status
+// MINGLA-INVARIANT: I-4508-HOST-SEES-ALREADY-LISTED | issue #4508 | a web plus-one who already has a place reads "Already on your list" with Remove, which frees only that extra seat; they are never checked in on it by hand.
 /**
  * #4508 1.11 / 1.25 / 1.26 (Host side): plus-one guests never render an empty
  * name or "null", show "Invited by", a Claimed pill, and the door scanner names
@@ -123,7 +124,6 @@ Deno.test("P3-H2: the list's checkedInByHand reaches the row, now and after a re
   assertEquals(marked.checkedInByHand, true);
 });
 
-// MINGLA-INVARIANT: I-4508-HOST-SEES-ALREADY-LISTED | issue #4508 | a web plus-one who already has a place reads "Already on your list" with Remove, which frees only that extra seat; they are never checked in on it by hand.
 Deno.test("a plus-one already on the list is marked, removable, and not checked in twice", async () => {
   const [held, normal] = normalisePlusGuests([
     { id: "g1", phoneLast4: "0117", alreadyListed: true, invitedByName: "Ada O." },

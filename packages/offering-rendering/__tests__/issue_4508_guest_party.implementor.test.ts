@@ -2,6 +2,8 @@
 // model (spec 1.1-1.8 with amendments 1-4). Deno-runnable: rsvpGuestPartyModel.ts is
 // pure.
 //
+// MINGLA-INVARIANT: I-4508-WEB-GUEST-NO-LOOKUP | issue #4508 | a signed-out viewer's guest number is never looked up and every number that can be texted reads the same on the page: same row line, same confirm line, no account, name or "already" word.
+//
 // FAILS-ON-REVERT: send name / email / phone guests again (the pre-#4508 shape)
 // -> P-1 fails; drop the own-number check -> R-2 fails; drop the cross-route
 // de-duplication -> D-1 / D-2 fail; drop the limit -> L-1 fails.
@@ -355,7 +357,6 @@ Deno.test("refusal copy: the server's and the form's limit and own-number lines 
 // FAILS-ON-REVERT: drop the unsupported_region branch -> P3-R fails; drop the new codes
 // from rsvpGuestErrorMessage -> T1-E / P3-O fail.
 
-// MINGLA-INVARIANT: I-4508-WEB-GUEST-NO-LOOKUP | issue #4508 | a signed-out viewer's guest number is never looked up and every number that can be texted reads the same on the page: same row line, same confirm line, no account, name or "already" word.
 Deno.test("T1-C signed out: no lookup, and every number reads the same", async () => {
   const src = await Deno.readTextFile(new URL("../RsvpOfferingBody.tsx", import.meta.url));
   assert(src.includes("const guestLookup = isLoggedIn ? props.guestLookup : undefined;"), "never looked up");

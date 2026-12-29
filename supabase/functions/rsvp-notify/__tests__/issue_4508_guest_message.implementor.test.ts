@@ -2,6 +2,7 @@
 // (resolveGuestMessage), without the network.
 //
 // MINGLA-INVARIANT: I-4508-GUEST-TEXT-NAMES-INVITER | issue #4508 | a brought guest's invite text names the inviter ("Ada O. is bringing you to ..."), carries the guest's own /c/ claim link, says the pass is in the Mingla app, fits one GSM-7 segment with the STOP line, and is never sent to a released guest; the reminder is never sent after a claim.
+// MINGLA-INVARIANT: I-4508-WEB-TEXT-WAITS-SENDER | issue #4508 | the sender asks rsvp_guest_web_text_slot last, right before a guest's text goes: past the daily limit the text is deferred to the time given (web_guest_text_limit), with no later time it ends unsent, and a failed read retries; an email or a row already finished never asks.
 //
 // fails-on-revert: resolveGuestMessage returning not_guest_row for every row
 // (the pre-#4508 behaviour) reds every case below.
@@ -463,7 +464,6 @@ Deno.test("N-8: a failed alert leaves the day unreported; no day, no alert", asy
   );
 });
 
-// MINGLA-INVARIANT: I-4508-WEB-TEXT-WAITS-SENDER | issue #4508 | the sender asks rsvp_guest_web_text_slot last, right before a guest's text goes: past the daily limit the text is deferred to the time given (web_guest_text_limit), with no later time it ends unsent, and a failed read retries; an email or a row already finished never asks.
 Deno.test("web plus-ones: a text past the daily limit waits, is never lost, and never sends unasked", async () => {
   const retryAt = "2026-12-05T10:00:00Z";
   const wait = deps(live(), true, { allowed: false, retryAt });

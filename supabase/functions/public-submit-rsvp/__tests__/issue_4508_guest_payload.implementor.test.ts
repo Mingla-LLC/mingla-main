@@ -1,6 +1,7 @@
 // Issue #4508 1.9 / amendment 4 / 2.5 — public-submit-rsvp's guest contract.
 //
 // MINGLA-INVARIANT: I-4508-SUBMIT-ACCEPTS-BOTH-GUEST-SHAPES | issue #4508 | public-submit-rsvp accepts a plus-one as {phone, phoneCountryIso} and still accepts the old {name, email, phone} guest; it refuses the inviter's own number and duplicates before the write, maps the database's refusals (plus-one limit, already listed, released, daily cap) to plain error codes, and a signed-out guest_lookup or guest_bring is refused (rsvp_guest_sign_in_required) before anything is read.
+// MINGLA-INVARIANT: I-4508-WEB-GUEST-REGION | issue #4508 | a signed-out inviter's guest in a country the SMS adapter has no route for refuses the RSVP (rsvp_guest_region_unsupported) before anything is counted or written, decided from the number alone; signed-in inviters are told per guest instead.
 //
 // fails-on-revert: restoring the name+email requirement reds the number-only
 // case; dropping the T1 signed-out refusal reds the lookup case.
@@ -569,7 +570,6 @@ import { passAccess } from "../../rsvp-pass-fetch/passAccess.ts";
 import { smsProviderForDestination } from "../../_shared/adapters/smsAdapter.ts";
 import { countryFromE164 } from "../../_shared/e164Country.ts";
 
-// MINGLA-INVARIANT: I-4508-WEB-GUEST-REGION | issue #4508 | a signed-out inviter's guest in a country the SMS adapter has no route for refuses the RSVP (rsvp_guest_region_unsupported) before anything is counted or written, decided from the number alone; signed-in inviters are told per guest instead.
 Deno.test("web plus-ones: a country we cannot text is refused, everyone else passes", () => {
   const routable = (phone: string) => smsProviderForDestination(phone) !== null;
   const us = { phone: "+15550104508" };
