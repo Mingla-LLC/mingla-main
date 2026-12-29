@@ -1050,6 +1050,29 @@ async function handleDeauthorized(
 }
 
 /**
+ * #5022: a refund somebody made in the Stripe dashboard. When the payment is a
+ * phone order's, it counts towards what its guest has had back. False when it
+ * is not.
+ */
+async function recordOutsideOrderRefund(
+  supabase: SupabaseClient,
+  refund: Record<string, unknown>,
+  account: string | null,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc("issue_5022_order_outside_refund", {
+    p_provider: "stripe",
+    p_payment_reference: objectString(refund, "payment_intent") ?? objectString(refund, "charge"),
+    p_account: account,
+    p_provider_refund_id: objectString(refund, "id"),
+    p_amount_minor: Number(refund.amount ?? 0),
+    p_currency: char3(refund.currency),
+    p_failed: ["failed", "canceled"].includes(String(refund.status)),
+  });
+  if (error) throw new Error(`outside_refund_commit_failed: ${error.message}`);
+  return data === true;
+}
+
+/**
  * ORCH-0787: handle refund event family (charge.refund.updated, charge.refunded,
  * refund.created, refund.updated).
  *
@@ -1168,7 +1191,7 @@ async function handleRefundEvent(
       p_amount_observed_cents: amountCents,
       p_provider_operation_id: refundId,
       p_safe_reason_code: "stripe_verified_refund_lifecycle",
-    }, () => providerRefundState(operation, refundId));
+    }, operation.source_type === "venue_menu_order" ? () => providerRefundState(operation, refundId) : null);
     return String(operation.brand_id);
   }
 
@@ -1268,6 +1291,8 @@ async function handleRefundEvent(
   }
 
   if (refundStatus !== "succeeded") {
+    // #5022: one still on its way counts for a phone order, and one that failed no longer does.
+    await recordOutsideOrderRefund(supabase, { ...refund, status: refundStatus }, stripeAccountId);
     await writeAudit(supabase, {
       user_id: null,
       brand_id: brandId,
@@ -1300,6 +1325,8 @@ async function handleRefundEvent(
       "[stripe-webhook] refund order hint does not match its payment; using the payment's order",
     );
   }
+
+  if (!orderId && await recordOutsideOrderRefund(supabase, refund, stripeAccountId)) return brandId;
 
   if (!orderId) {
     // Truly orphan: no matching order. Audit and let the orphan section surface it.

@@ -12,7 +12,14 @@
 -- 3. The same news again does not close a link that is still good.
 -- 4. A refund that was sorted leaves Admin's review list by itself, unless
 --    something about it still needs a person.
+-- 5. Functions from before this release record their news as they did
+--    (I-5022-OLD-CALLERS-RECORD-IT), and the sweep checks it with the provider.
 -- Only venue orders: every other refund goes on as before.
+
+ALTER TABLE public.source_refunds ADD COLUMN provider_check_due_at timestamptz;
+CREATE INDEX source_refunds_provider_check_idx ON public.source_refunds (provider_check_due_at) WHERE provider_check_due_at IS NOT NULL;
+COMMENT ON COLUMN public.source_refunds.provider_check_due_at IS
+  '#5022: news about this refund disagreed with what was recorded: from then on the sweep asks the provider how it stands.';
 
 CREATE OR REPLACE FUNCTION public.record_source_refund_provider_event(p_refund_id uuid, p_leg_type text, p_attempt_no integer, p_event_key text, p_provider_event_type text, p_provider_event_id text, p_next_state text, p_amount_observed_cents integer, p_provider_operation_id text DEFAULT NULL::text, p_safe_reason_code text DEFAULT NULL::text)
  RETURNS jsonb
@@ -45,14 +52,24 @@ BEGIN
       SELECT 1 FROM public.source_refund_attempts a
       WHERE a.refund_id=p_refund_id AND a.leg_type='buyer_refund' AND a.attempt_no=v_attempt
         AND p_provider_operation_id IS NOT NULL AND a.provider_operation_id<>p_provider_operation_id);
+    -- MINGLA-INVARIANT: I-5022-OLD-CALLERS-RECORD-IT | issue #5022 | News of a venue order's refund that disagrees with what is recorded is never refused with an error: a webhook gives up after five or six of those and the news is lost
+    -- News that disagrees with what is recorded is asked about
+    -- first (issue_5022_record_refund_news). A caller that cannot ask has it recorded as it
+    -- came. Either way provider_check_due_at has the sweep ask the provider.
+    IF NOT v_confirmed AND (((v_refund.settled_elsewhere_at IS NOT NULL OR v_other) AND p_next_state='processed')
+         OR (NOT v_other AND v_refund.settled_elsewhere_at IS NULL
+           AND (v_refund.buyer_state,p_next_state) IN (('failed_terminal','processed'),('processed','failed_terminal')))) THEN
+      UPDATE public.source_refunds SET provider_check_due_at=now() WHERE id=p_refund_id;
+      IF COALESCE(current_setting('mingla.issue_5022_ask_first',true),'')='1' THEN
+        RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+      END IF;
+      v_confirmed:=true;
+    END IF;
     IF v_refund.settled_elsewhere_at IS NOT NULL OR v_other THEN
       IF p_next_state<>'processed' AND NOT (v_confirmed AND v_refund.settled_elsewhere_at IS NULL
            AND v_refund.buyer_state='failed_terminal' AND v_attempt<v_refund.active_buyer_attempt_no
            AND p_next_state IN ('provider_pending','needs_attention')) THEN
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
-      END IF;
-      IF NOT v_confirmed THEN
-        RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
       END IF;
       IF v_refund.settled_elsewhere_at IS NULL AND v_attempt<v_refund.active_buyer_attempt_no
          AND v_refund.buyer_state<>'processed' AND EXISTS (
@@ -96,10 +113,11 @@ BEGIN
     ELSIF v_refund.buyer_state='failed_terminal' AND NOT v_confirmed
           AND p_next_state NOT IN ('processed','failed_terminal') THEN
       RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
-    ELSIF NOT v_confirmed AND (
-      (v_refund.buyer_state='failed_terminal' AND p_next_state='processed')
-      OR (v_refund.buyer_state='processed' AND p_next_state='failed_terminal')) THEN
-      RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
+    ELSIF v_refund.buyer_state='processed' AND p_next_state='processed' THEN
+      -- Paid once, however many messages say so: it is not added to the order again.
+      UPDATE public.source_refund_attempts SET provider_operation_id=COALESCE(provider_operation_id,p_provider_operation_id)
+      WHERE refund_id=p_refund_id AND leg_type='buyer_refund' AND attempt_no=v_attempt;
+      RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
     END IF;
     -- Still waiting for the guest: their link stays as it is. link_due says
     -- that no link was sent for it yet.
@@ -148,6 +166,55 @@ BEGIN
   END IF;
   RETURN v_result;
 END $function$;
+
+-- The same, for a caller that can ask the provider: {"confirm_needed": true}
+-- changes nothing yet, and the caller asks, then says it again as confirmed.
+CREATE FUNCTION public.issue_5022_record_refund_news(p_refund_id uuid, p_leg_type text, p_attempt_no integer, p_event_key text,
+  p_provider_event_type text, p_provider_event_id text, p_next_state text, p_amount_observed_cents integer,
+  p_provider_operation_id text, p_safe_reason_code text) RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v jsonb;
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('mingla.issue_5022_ask_first', '1', true);
+  v := public.record_source_refund_provider_event(p_refund_id, p_leg_type, p_attempt_no, p_event_key, p_provider_event_type,
+    p_provider_event_id, p_next_state, p_amount_observed_cents, p_provider_operation_id, p_safe_reason_code);
+  PERFORM set_config('mingla.issue_5022_ask_first', '', true);
+  RETURN v;
+END;
+$function$;
+
+-- Refunds the provider has to be asked about. One that is not answered comes
+-- up again half an hour later (issue_5022_refund_checked ends it).
+CREATE FUNCTION public.issue_5022_refund_checks_claim(p_limit integer DEFAULT 25) RETURNS SETOF public.source_refunds
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY UPDATE public.source_refunds r SET provider_check_due_at = clock_timestamp() + interval '30 minutes'
+  WHERE r.id IN (SELECT s.id FROM public.source_refunds s WHERE s.provider_check_due_at <= now()
+                 ORDER BY s.provider_check_due_at LIMIT LEAST(GREATEST(p_limit, 1), 100) FOR UPDATE SKIP LOCKED)
+  RETURNING r.*;
+END;
+$function$;
+-- p_due_at as claimed: a question that came up since stays.
+CREATE FUNCTION public.issue_5022_refund_checked(p_refund_id uuid, p_due_at timestamptz) RETURNS void
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = p_refund_id AND provider_check_due_at = p_due_at;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_record_refund_news(uuid, text, integer, text, text, text, text, integer, text, text),
+  public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_5022_record_refund_news(uuid, text, integer, text, text, text, text, integer, text, text),
+  public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz) TO service_role;
 
 -- True once the guest can no longer do anything about it. The provider was
 -- asked just before; p_generation is the link it was asked about.
@@ -202,12 +269,16 @@ BEGIN
   IF v.source_type = 'venue_menu_order' AND v.buyer_state = 'failed_terminal' THEN
     -- Never more than the guest paid, whatever was refunded since.
     PERFORM 1 FROM public.venue_orders o WHERE o.id = v.source_id FOR UPDATE;
+    IF v.refund_kind <> 'venue_till_refund' THEN
+      v_left := public.issue_5022_order_refund_owed(v.source_id);
+    ELSE
     SELECT o.total_cents - COALESCE((
       SELECT sum(sr.buyer_refund_requested_cents) FROM public.source_refunds sr
       WHERE sr.source_type = v.source_type AND sr.source_id = v.source_id AND sr.id <> v.id
         AND (sr.buyer_state NOT IN ('failed_terminal', 'cancelled_no_refund_due') OR sr.settled_elsewhere_at IS NOT NULL)), 0)
       INTO v_left
     FROM public.venue_orders o WHERE o.id = v.source_id;
+    END IF;
     IF v.buyer_refund_requested_cents > v_left THEN
       RAISE EXCEPTION 'refund_over_paid' USING ERRCODE = 'PT409';
     END IF;
@@ -493,6 +564,20 @@ CREATE TRIGGER issue_5022_refund_review_done BEFORE UPDATE OF buyer_state, fee_s
     AND NEW.buyer_state IN ('processed', 'cancelled_no_refund_due') AND NEW.fee_state <> 'failed_terminal'
     AND (OLD.buyer_state <> NEW.buyer_state OR OLD.fee_state <> NEW.fee_state))
   EXECUTE FUNCTION public.issue_5022_refund_review_done();
+
+-- A new failure is not what Admin had sorted.
+CREATE FUNCTION public.issue_5022_refund_failed_anew() RETURNS trigger
+ LANGUAGE plpgsql SET search_path TO '' AS $function$
+BEGIN
+  NEW.ops_status := 'needs_review';
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER issue_5022_refund_failed_anew BEFORE UPDATE OF buyer_state ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.ops_status = 'resolved'
+    AND NEW.buyer_state = 'failed_terminal' AND OLD.buyer_state <> 'failed_terminal')
+  EXECUTE FUNCTION public.issue_5022_refund_failed_anew();
+REVOKE ALL ON FUNCTION public.issue_5022_refund_failed_anew() FROM PUBLIC, anon, authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.issue_5022_refund_attention_end(uuid, integer, timestamp with time zone), public.issue_5022_refund_review_done()
   FROM PUBLIC, anon, authenticated, service_role;

@@ -72,12 +72,14 @@ BEGIN
     v_try := CASE WHEN (p_leg = 'buyer_refund' AND r.buyer_state IN ('processed', 'failed_terminal', 'cancelled_no_refund_due')) THEN r.active_buyer_attempt_no
                   ELSE (public.ensure_source_refund_attempt(r.id, p_leg)->>'attempt_no')::integer END;
   END IF;
-  RETURN public.record_source_refund_provider_event(p_refund_id => r.id, p_leg_type => p_leg, p_attempt_no => v_try,
+  RETURN public.issue_5022_record_refund_news(p_refund_id => r.id, p_leg_type => p_leg, p_attempt_no => v_try,
     p_event_key => 't5022:' || v_event, p_provider_event_type => 'worker_reconciliation', p_provider_event_id => v_event, p_next_state => p_state,
     p_amount_observed_cents => CASE p_leg WHEN 'buyer_refund' THEN r.buyer_refund_requested_cents ELSE r.fee_reversal_required_cents END,
     p_provider_operation_id => COALESCE(p_op, 're_t5022_' || left(r.id::text, 8) || '_' || v_try || CASE p_leg WHEN 'buyer_refund' THEN '' ELSE '_fee' END),
     p_safe_reason_code => COALESCE(p_code, 'provider_' || p_state));
-EXCEPTION WHEN SQLSTATE 'PT409' THEN
-  IF SQLERRM <> 'refund_confirm_needed' THEN RAISE; END IF;
-  RETURN jsonb_build_object('confirm_needed', true, 'refused', true);
 END $f$;
+-- The same from a function that is older than all of this: it cannot ask first.
+CREATE FUNCTION public.t50_said_by_old(p_k text, p_state text, p_event text, p_attempt integer DEFAULT 1, p_op text DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT public.record_source_refund_provider_event(r.id, 'buyer_refund', p_attempt, 't5022:' || p_event, 'refund.updated', p_event, p_state,
+    r.buyer_refund_requested_cents, COALESCE(p_op, 're_t5022_' || left(r.id::text, 8) || '_' || p_attempt), 'stripe_verified_refund_lifecycle')
+  FROM public.source_refunds r WHERE r.id = public.t50_id(p_k || '_ref') $f$;

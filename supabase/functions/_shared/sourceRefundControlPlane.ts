@@ -111,7 +111,7 @@ async function record(
     p_provider_operation_id: providerOperationId,
     p_safe_reason_code: reasonCode,
     // What the runner records is the provider's own answer, just read.
-  }, () => Promise.resolve(nextState));
+  }, operation.source_type === "venue_menu_order" ? () => Promise.resolve(nextState) : null);
   if (
     // link_due: still waiting for the guest, who has not been sent a link yet.
     (recorded.ignored === true && recorded.link_due !== true) ||

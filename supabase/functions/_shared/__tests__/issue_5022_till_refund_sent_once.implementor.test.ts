@@ -4,7 +4,7 @@
 import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
 import { enqueueSourceRefundNotifications } from "../sourceRefundNotifications.ts";
-import { recordSourceRefundNews, type RefundNews } from "../sourceRefundProvider.ts";
+import { checkSourceRefund, recordSourceRefundNews, type RefundNews } from "../sourceRefundProvider.ts";
 import { routeStripeEvent } from "../stripeWebhookRouter.ts";
 import { handlePaystackRefundEvent } from "../paystackRefundRouter.ts";
 import { stoppedCardRefund } from "../venueTillRefund.ts";
@@ -103,21 +103,23 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
   }
 }
 
-// Refused, not answered: an older webhook then fails and the news comes again.
-const CONFIRM = { refused: "refund_confirm_needed" };
-type Db = { news: RefundNews[]; flagged: string[]; ended: number[]; client: Any };
+// The news disagrees with what is recorded: nothing is written until the provider was asked.
+const CONFIRM = { confirm_needed: true };
+type Db = { outside: Any[]; asksFirst: boolean[]; news: RefundNews[]; flagged: string[]; ended: number[]; client: Any };
 function database(options: {
   firstRun?: boolean;
   attempt?: number;
   operationId?: string | null;
   /** Whether the wait for the guest's bank details is over. */
   waitOver?: boolean;
+  /** Whether a dashboard refund's payment is a phone order's. */
+  phoneOrder?: boolean;
   /** How the database answers news, in order; then as recorded. */
   answers?: Any[];
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
 } = {}): Db {
-  const db: Db = { news: [], flagged: [], ended: [], client: null };
+  const db: Db = { outside: [], asksFirst: [], news: [], flagged: [], ended: [], client: null };
   const answers = [...(options.answers ?? [])];
   const table = (name: string) => {
     let retries = false;
@@ -148,7 +150,13 @@ function database(options: {
           first_run: options.firstRun ?? true,
         });
       }
-      if (name === "record_source_refund_provider_event") {
+      if (name === "issue_5022_order_outside_refund") {
+        db.outside.push([args.p_provider, args.p_payment_reference, args.p_provider_refund_id, args.p_amount_minor, args.p_failed]);
+        return done(options.phoneOrder === true);
+      }
+      if (name === "issue_3645_reconcile_paystack_dashboard_refund") return done({ status: "unmatched" });
+      if (name === "record_source_refund_provider_event" || name === "issue_5022_record_refund_news") {
+        db.asksFirst.push(name === "issue_5022_record_refund_news");
         db.news.push(args);
         const answer = answers.shift() ?? { buyer_state: args.p_next_state };
         return answer.refused ? Promise.resolve({ data: null, error: { code: "PT409", message: answer.refused } }) : done(answer);
@@ -399,9 +407,9 @@ Deno.test("#5022 news that disagrees counts only when the provider says the same
   assertEquals(mails.map((m) => [m.subject, m.idempotencyKey]), [["A guest may have been refunded twice", `refund_paid_twice:${ID}`]]);
 });
 
-const stripeNews = (db: Db, over: Any = {}) =>
+const stripeNews = (db: Db, over: Any = {}, type = "refund.failed") =>
   routeStripeEvent(db.client, {} as Any, {
-    id: "evt_1", type: "refund.failed", account: ACCOUNT,
+    id: "evt_1", type, account: ACCOUNT,
     data: { object: { id: "re_1", object: "refund", amount: 900, currency: "usd", status: "failed", payment_intent: "pi_1", charge: "ch_t5022fee", metadata: { source_refund_id: ID, attempt_no: "1" }, ...over } },
   } as Any);
 const stripeRow = (over: Any = {}) => ({ ...refund({ active_buyer_attempt_no: 2 }), ...over });
@@ -423,6 +431,8 @@ Deno.test("#5022 a Stripe webhook is about the try that made the refund, and ask
     const other = database({ rows: { source_refunds: [stripeRow({ source_type: "venue_reservation" })] } });
     await stripeNews(other);
     assertEquals(other.news[0].p_attempt_no, 2);
+    // Only a venue order's news waits for the provider's answer.
+    assertEquals([first.asksFirst, other.asksFirst], [[true], [false]]);
   });
 });
 
@@ -456,4 +466,40 @@ Deno.test("#5022 the money is given back only when the card refund cannot pay an
   for (const code of ["refund_unanswered", "paystack_refund_transaction_state_ambiguous", "paystack_refund_duplicate_ambiguous"]) {
     assertEquals(await stoppedCardRefund(db(code).client, "p", away), "unknown");
   }
+});
+
+Deno.test("#5022 the sweep asks the provider about news that disagreed, and records its answer", async () => {
+  const row = (id: string, attempt: string, status: string) => ({ id, amount: 900, status, metadata: { source_refund_id: ID, attempt_no: attempt } });
+  const check = async (rows: Any[], state: string) => {
+    const db = database();
+    const done = await withProvider({ refunds: rows }, () =>
+      checkSourceRefund(db.client, { ...refund({ active_buyer_attempt_no: 1 }), buyer_state: state, provider_check_due_at: "t" } as Any));
+    return [done, ...told(db)];
+  };
+  // What failed first, then what was paid: a paid try is what stands.
+  assertEquals(await check([row("re_2", "2", "succeeded"), row("re_1", "1", "failed")], "processed"),
+    [true, "guest 1 failed_terminal provider_status_confirmed", "guest 2 processed provider_status_confirmed"]);
+  // Somebody else's refund of the same payment is not one of its tries.
+  assertEquals(await check([{ id: "re_x", amount: 100, status: "succeeded", metadata: {} }], "processed"), [true]);
+  assertEquals(await check([row("re_1", "1", "pending")], "failed_terminal"), [true, "guest 1 provider_pending provider_status_confirmed"]);
+  // Not done yet, while it is recorded as paid: asked again later.
+  assertEquals(await check([row("re_1", "1", "pending")], "processed"), [false]);
+  await withProvider({ answer: "down" }, () => assertRejects(() => checkSourceRefund(database().client, { ...refund(), provider_check_due_at: "t" } as Any)));
+});
+
+Deno.test("#5022 a refund made in the dashboard counts for the phone order it belongs to", async () => {
+  await withProvider({}, async () => {
+    for (const [type, status, failed] of [["refund.created", "succeeded", false], ["refund.created", "pending", false], ["refund.failed", "failed", true]] as const) {
+      const db = database({ phoneOrder: true, rows: { orders: [] } });
+      await stripeNews(db, { id: "re_dash", amount: 1000, status, metadata: {} }, type);
+      assertEquals([db.outside, db.news.length], [[["stripe", "pi_1", "re_dash", 1000, failed]], 0], `${type} ${status}`);
+    }
+    for (const [event, failed] of [["refund.processed", false], ["refund.failed", true]] as const) {
+      for (const [phoneOrder, status] of [[true, "matched"], [false, "unmatched"]] as const) {
+        const db = database({ phoneOrder });
+        const result = await handlePaystackRefundEvent(db.client, event, { id: 77, transaction_reference: "ref_1", amount: 100000, currency: "NGN", merchant_note: "From the dashboard" } as Any);
+        assertEquals([db.outside, (result as Any).status], [[["paystack", "ref_1", "77", 100000, failed]], status]);
+      }
+    }
+  });
 });

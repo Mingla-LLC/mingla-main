@@ -77,8 +77,10 @@ export function stripeRefundTarget(reference: string): { charge: string } | { pa
   return isStripeChargeId(reference) ? { charge: reference } : { payment_intent: reference };
 }
 
-/** Every refund the provider made for this operation, any try, any state. Throws when it cannot be read. */
-export async function providerRefundsFor(payment: RefundPayment): Promise<ProviderRefund[]> {
+/** Every refund of this payment, any try, any state. `operationId`: the source refund that made it. Throws when it cannot be read. */
+async function listProviderRefunds(
+  payment: RefundPayment,
+): Promise<(ProviderRefund & { operationId: string | null })[]> {
   if (payment.provider === "stripe") {
     if (!payment.provider_account_reference) throw new Error("source_refund_account_missing");
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe lists do not accept idempotency keys
@@ -87,29 +89,35 @@ export async function providerRefundsFor(payment: RefundPayment): Promise<Provid
       { stripeAccount: payment.provider_account_reference },
     );
     if (page.has_more) throw new Error("source_refund_history_incomplete");
-    return (page.data as StripeRow[])
-      .filter((row) => row.metadata?.source_refund_id === payment.id)
-      .map((row) => ({
-        id: String(row.id),
-        amount: Number(row.amount ?? 0),
-        state: stripeRefundState(row.status),
-        attemptNo: tryNumber(row.metadata?.attempt_no),
-      }));
+    return (page.data as StripeRow[]).map((row) => ({
+      id: String(row.id),
+      amount: Number(row.amount ?? 0),
+      state: stripeRefundState(row.status),
+      attemptNo: tryNumber(row.metadata?.attempt_no),
+      operationId: row.metadata?.source_refund_id ?? null,
+    }));
   }
   const rows = await listPaystackTransactionRefunds({
     transaction: payment.provider_payment_reference,
     currency: payment.currency,
   });
   if (rows === null) throw new Error("source_refund_history_incomplete");
-  const note = `mingla_source_refund:${payment.id}:`;
-  return rows
-    .filter((row) => row.merchantNote.toLowerCase().startsWith(note.toLowerCase()))
-    .map((row) => ({
+  return rows.map((row) => {
+    const ours = row.merchantNote.match(/^mingla_source_refund:([^:]+):(.*)$/i);
+    return {
       id: row.id,
       amount: Number.isFinite(row.amount) ? row.amount : 0,
       state: paystackRefundCanonicalState(row.status),
-      attemptNo: tryNumber(row.merchantNote.slice(note.length)),
-    }));
+      attemptNo: tryNumber(ours?.[2]),
+      operationId: ours?.[1].toLowerCase() ?? null,
+    };
+  });
+}
+
+/** Every refund the provider made for this operation. Throws when it cannot be read. */
+export async function providerRefundsFor(payment: RefundPayment): Promise<ProviderRefund[]> {
+  return (await listProviderRefunds(payment)).filter((row) => row.operationId === payment.id)
+    .map(({ operationId: _, ...row }) => row);
 }
 
 function tryNumber(value: unknown): number | null {
@@ -150,33 +158,85 @@ export interface RefundNews {
 }
 
 /**
- * Records one piece of news. When it disagrees with what is recorded,
- * `askProvider` decides: the same answer is recorded as confirmed, another
- * answer means the news was old and changes nothing. An unreachable provider
- * throws, so a webhook is delivered again.
+ * Records one piece of news. When news of a venue order's refund disagrees with
+ * what is recorded, `askProvider` decides: the same answer is recorded as
+ * confirmed, another answer means the news was old and changes nothing. An
+ * unreachable provider throws, so a webhook is delivered again, and the sweep
+ * asks as well (`checkSourceRefund`). Other refunds pass no `askProvider`.
  */
 export async function recordSourceRefundNews(
   client: ServiceClient,
   news: RefundNews,
-  askProvider: () => Promise<SourceRefundState | null>,
+  askProvider: (() => Promise<SourceRefundState | null>) | null,
   sendAlert: (input: OpsAlertEmailInput) => Promise<unknown> = sendOpsAlertEmail,
 ): Promise<Record<string, unknown>> {
-  const call = async (args: RefundNews): Promise<Record<string, unknown> | null> => {
-    const { data, error } = await client.rpc("record_source_refund_provider_event", args);
-    if (error?.message === "refund_confirm_needed") return null;
+  const call = async (args: RefundNews): Promise<Record<string, unknown>> => {
+    const { data, error } = await client.rpc(
+      askProvider ? "issue_5022_record_refund_news" : "record_source_refund_provider_event",
+      args,
+    );
     if (error) throw new Error(`source_refund_state_commit_failed:${error.message}`);
     return (data ?? {}) as Record<string, unknown>;
   };
   let result = await call(news);
-  if (result === null) {
+  if (askProvider && result.confirm_needed === true) {
     if (await askProvider() !== news.p_next_state) return { ignored: true };
     result = await call({ ...news, p_safe_reason_code: "provider_status_confirmed" });
-    if (result === null) throw new Error("source_refund_state_commit_failed:refund_confirm_needed");
   }
   if (result.review === true) {
     await alertRefundReview(news.p_refund_id, "refund_paid_twice", sendAlert);
   }
   return result;
+}
+
+/** A refund whose news disagreed with what was recorded (`provider_check_due_at`). */
+export interface RefundToCheck extends RefundPayment {
+  buyer_state: string;
+  active_buyer_attempt_no: number;
+  provider_check_due_at: string;
+}
+
+/**
+ * The provider's own answer for every try of this refund is recorded, the ones
+ * that failed first. False while the provider is not done with one that is
+ * recorded as ended: it is asked again later.
+ */
+export async function checkSourceRefund(
+  client: ServiceClient,
+  refund: RefundToCheck,
+  sendAlert: (input: OpsAlertEmailInput) => Promise<unknown> = sendOpsAlertEmail,
+): Promise<boolean> {
+  const rows = await providerRefundsFor(refund);
+  let done = true;
+  for (const row of [...rows].sort((a, b) => Number(b.state === "failed_terminal") - Number(a.state === "failed_terminal"))) {
+    if (!["processed", "failed_terminal"].includes(row.state)) {
+      done = refund.buyer_state !== "processed" && done;
+      // Paystack waits for bank details that only a link of ours can send, and
+      // the link of a refund that did not go through is closed.
+      if (refund.buyer_state !== "failed_terminal" || (refund.provider === "paystack" && row.state === "needs_attention")) continue;
+    }
+    await recordSourceRefundNews(client, {
+      p_refund_id: refund.id,
+      p_leg_type: "buyer_refund",
+      p_attempt_no: row.attemptNo ?? Math.max(1, Number(refund.active_buyer_attempt_no)),
+      p_event_key: `check:${refund.id}:${row.id}:${row.state}:${refund.provider_check_due_at}`,
+      p_provider_event_type: "sweep_reconciliation",
+      p_provider_event_id: row.id,
+      p_next_state: row.state,
+      p_amount_observed_cents: row.amount,
+      p_provider_operation_id: row.id,
+      p_safe_reason_code: "provider_status_confirmed",
+    }, () => Promise.resolve(row.state), sendAlert);
+  }
+  return done;
+}
+
+/** Refunds of this payment that Mingla did not make: somebody made them in the provider's dashboard. */
+export async function outsideProviderRefunds(
+  payment: RefundPayment,
+): Promise<{ id: string; amount: number; failed: boolean }[]> {
+  return (await listProviderRefunds(payment)).filter((row) => row.operationId === null)
+    .map((row) => ({ id: row.id, amount: row.amount, failed: row.state === "failed_terminal" }));
 }
 
 const REVIEW_WORDS = {

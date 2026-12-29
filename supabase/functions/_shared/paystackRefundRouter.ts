@@ -142,7 +142,9 @@ export async function handlePaystackRefundEvent(
       p_safe_reason_code: eventName === "refund.failed"
         ? "paystack_verified_failed"
         : "paystack_verified_lifecycle",
-    }, () => providerRefundState(operation, providerRefundId || null, attemptNo));
+    }, operation.source_type === "venue_menu_order"
+      ? () => providerRefundState(operation, providerRefundId || null, attemptNo)
+      : null);
     return;
   }
 
@@ -240,6 +242,20 @@ export async function handlePaystackRefundEvent(
           error?.message ?? "empty_result"
         }`,
       );
+    }
+    // #5022: no ticket order's payment. A phone order's counts towards what its guest has had back.
+    if ((outcome as OrderRefundWebhookOutcome).status === "unmatched") {
+      const { data: ofOrder, error: outsideError } = await supabase.rpc("issue_5022_order_outside_refund", {
+        p_provider: "paystack",
+        p_payment_reference: transaction,
+        p_account: null,
+        p_provider_refund_id: providerRefundId,
+        p_amount_minor: Math.max(0, Math.trunc(amountCents)),
+        p_currency: text(data.currency ?? nestedTransaction.currency) || null,
+        p_failed: eventName === "refund.failed",
+      });
+      if (outsideError) throw new Error(`outside_refund_commit_failed: ${outsideError.message}`);
+      if (ofOrder === true) return { status: "matched" };
     }
     return outcome as OrderRefundWebhookOutcome;
   }

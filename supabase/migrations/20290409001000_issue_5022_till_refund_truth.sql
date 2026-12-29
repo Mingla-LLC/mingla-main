@@ -5,11 +5,10 @@
 --    paid (record_source_refund_provider_event). For venue orders:
 --      * repeated or late news changes nothing twice, and a late failure of an
 --        earlier try never undoes a later success;
---      * when the news contradicts what is already final, nothing is written
---        until the caller has asked the provider how the refund stands now
---        (it is refused as refund_confirm_needed, then sent with reason
---        provider_status_confirmed). A webhook that does not know this answer
---        fails, so the provider delivers the news again later;
+--      * when the news contradicts what is already final, the caller asks the
+--        provider how the refund stands now before anything is written. A
+--        caller from before this has its news recorded, and the sweep asks
+--        (both in 20290409007000);
 --      * a refund reported as paid and failed later is taken back out of the
 --        order, the money book and what the venue owes back
 --        (issue_5022_refund_came_back).
@@ -862,6 +861,8 @@ BEGIN
     UPDATE public.source_refunds SET ops_status='escalated',ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
   ELSE
+    INSERT INTO public.source_refund_events(refund_id,event_key,event_type,to_state,actor_type,safe_reason_code)
+    VALUES(v.id,'ops-resolved:'||v.id||':'||gen_random_uuid(),'ops_resolved',v.buyer_state,'operator','refund_sorted_by_ops');
     UPDATE public.source_refunds SET ops_status='resolved',ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
   END IF;
