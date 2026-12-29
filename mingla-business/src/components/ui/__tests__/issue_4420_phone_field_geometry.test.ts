@@ -63,6 +63,6 @@ describe("#4420 PhoneField geometry", () => {
   // #4508: without minWidth 0 a web <input> keeps its natural width, grows past
   // its card on a narrow phone, and focus slides the card sideways.
   test("the number box can shrink inside a narrow card", () => {
-    expect(pkg).toMatch(/textInput: \{[^}]*\bminWidth: 0,/);
+    expect(pkg).toMatch(/textInput: \{[\s\S]{0,420}Platform\.OS === "web" \? \{ minWidth: 0 \}/);
   });
 });
