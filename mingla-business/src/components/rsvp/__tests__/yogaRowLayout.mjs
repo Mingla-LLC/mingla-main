@@ -1,14 +1,14 @@
 /**
  * Lays out one screen subtree with Yoga, the layout engine iOS and Android use (react-test-renderer
- * has none). stdin: { width, node }, where a node is { id, style, children } or a { text, fontSize }
- * or a { width, height } leaf. stdout: { [id]: { left, top, width, height, brokenWord } }.
+ * has none). stdin: { width, height?, node }, where a node is { id, style, children } or a
+ * { text, fontSize, lineHeight? } or a { width, height } leaf. stdout: { [id]: { left, top, width, height, brokenWord } }.
  * Run as its own process because yoga-layout is an ES module and jest here is not.
  */
 import { readFileSync } from "node:fs";
 import { loadYoga } from "yoga-layout/load";
 
 const Yoga = await loadYoga();
-const { width, node } = JSON.parse(readFileSync(0, "utf8"));
+const { width, height, node } = JSON.parse(readFileSync(0, "utf8"));
 const CHAR = 0.56; // average glyph width of the system font, as a share of the font size
 const EDGE = { Left: 0, Top: 1, Right: 2, Bottom: 3, Horizontal: 6, Vertical: 7 };
 const ALIGN = { auto: 0, "flex-start": 1, center: 2, "flex-end": 3, stretch: 4 };
@@ -16,7 +16,7 @@ const JUSTIFY = { "flex-start": 0, center: 1, "flex-end": 2, "space-between": 3 
 const nodes = [];
 
 /** Words fill a line; a word wider than the whole line is cut into pieces, as iOS does. */
-const measureText = (text, fontSize, max) => {
+const measureText = (text, fontSize, max, lineHeight = fontSize * 1.2) => {
   const room = Math.max(1, Math.floor(max / (fontSize * CHAR)));
   let lines = 1;
   let used = 0;
@@ -29,7 +29,7 @@ const measureText = (text, fontSize, max) => {
     used += (used > 0 ? 1 : 0) + left;
     longest = Math.max(longest, used);
   }
-  return { width: Math.min(max, longest * fontSize * CHAR + 0.5), height: Math.ceil(lines * fontSize * 1.2), broken };
+  return { width: Math.min(max, longest * fontSize * CHAR + 0.5), height: Math.ceil(lines * lineHeight), broken };
 };
 
 const build = (spec) => {
@@ -41,7 +41,8 @@ const build = (spec) => {
   if (s.alignSelf) y.setAlignSelf(ALIGN[s.alignSelf]);
   if (s.justifyContent) y.setJustifyContent(JUSTIFY[s.justifyContent]);
   if (s.overflow === "hidden") y.setOverflow(1);
-  for (const key of ["flex", "flexGrow", "flexShrink", "flexBasis", "width", "height", "minWidth", "minHeight", "maxWidth"]) {
+  if (s.overflow === "scroll") y.setOverflow(2);
+  for (const key of ["flex", "flexGrow", "flexShrink", "flexBasis", "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight"]) {
     if (s[key] !== undefined) y[`set${key[0].toUpperCase()}${key.slice(1)}`](s[key]);
   }
   if (s.gap !== undefined) y.setGap(2, s.gap);
@@ -49,9 +50,12 @@ const build = (spec) => {
     if (s[`padding${name}`] !== undefined) y.setPadding(edge, s[`padding${name}`]);
     if (s[`margin${name}`] !== undefined) y.setMargin(edge, s[`margin${name}`]);
   }
+  if (s.padding !== undefined) y.setPadding(8, s.padding);
   if (s.borderWidth !== undefined) y.setBorder(8, s.borderWidth);
+  if (s.borderTopWidth !== undefined) y.setBorder(1, s.borderTopWidth);
+  if (s.borderBottomWidth !== undefined) y.setBorder(3, s.borderBottomWidth);
   if (spec.text !== undefined) {
-    y.setMeasureFunc((w, mode) => measureText(spec.text, spec.fontSize, mode === 0 ? Infinity : w));
+    y.setMeasureFunc((w, mode) => measureText(spec.text, spec.fontSize, mode === 0 ? Infinity : w, spec.lineHeight));
   } else if (spec.children === undefined) {
     y.setWidth(spec.width);
     y.setHeight(spec.height);
@@ -63,6 +67,7 @@ const build = (spec) => {
 
 const root = build(node);
 root.setWidth(width);
+if (height !== undefined) root.setHeight(height);
 root.calculateLayout(undefined, undefined);
 const out = {};
 for (const [spec, y] of nodes) {

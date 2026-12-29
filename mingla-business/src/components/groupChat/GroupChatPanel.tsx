@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useReadingChat } from "../../utils/activeChat";
 import { showAlert } from "../ui/showAlert";
+import { GuestChatTopArea } from "./GuestChatTopArea";
 // Library-recommended primitive for sticky-composer-above-keyboard pattern.
 // react-native-keyboard-controller is the canonical Mingla keyboard library
 // per I-PROPOSED-KEYBOARD-LIBRARY-ONLY (ORCH-0892-C) — already a project dep.
@@ -1065,7 +1066,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   if (thread) {
     return (
       <View style={styles.threadRoot} testID="brand-guests-side">
-        {guestsBand}
+        <GuestChatTopArea>{guestsBand}</GuestChatTopArea>
         {body}
         {moderationSheet}
         {messageOptionsSheet}
@@ -1097,6 +1098,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         </View>
         {/* #4931: members and settings live behind the mode bar's one ⋯ (also the only one in the embedded thread). */}
       </View>
+      <GuestChatTopArea>
       {teamUnavailable ? (
         <View style={styles.teamUnavailable} testID="brand-guests-team-unavailable">
           <View accessibilityRole="tab" accessibilityState={{ disabled: true, selected: false }} accessibilityLabel={t("messages.team_unavailable_a11y", { reason: t("messages.team_unavailable") })} style={styles.teamUnavailablePill}>
@@ -1107,6 +1109,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         </View>
       ) : null}
       {guestsBand}
+      </GuestChatTopArea>
       {body}
       {moderationSheet}
       {messageOptionsSheet}
