@@ -1,6 +1,8 @@
 /**
  * #4508 — the Where row in a ticket's Details for an approved RSVP: the street
- * address first, the host's own place name under it, and Open in Maps.
+ * address first, the host's own place name under it, and Open in Maps. When
+ * Maps can open, the address is a link too and the button is the same orange
+ * as on paid tickets, so both read as tappable.
  *
  * MINGLA-INVARIANT: I-4508-TICKET-MAPS-EXACT-PLACE | issue #4508 | Open in Maps on an RSVP ticket targets the host's exact pin and the street address, never the combined "place name · address" text, and shows only when the server sent the place (approved, in person) and the event is still on.
  */
@@ -11,6 +13,7 @@ import { useTranslation } from "react-i18next";
 // Deep path, not the barrel (the barrel pulls the video stack into tests).
 import type { MapsOpenTarget } from "@mingla/offering-rendering/mapsDeepLink";
 import type { ConsumerRsvpRow } from "../../services/calendarService";
+import { Icon } from "../ui/Icon";
 
 /** Where Open in Maps goes for this RSVP; null hides the button. */
 export function rsvpMapsTarget(
@@ -30,7 +33,7 @@ export function TicketWhereRow({
 }: {
   streetAddress: string;
   placeName: string | null;
-  /** Null hides the button. */
+  /** Null hides the button and leaves the address as plain text. */
   onOpenMaps: (() => void) | null;
   divider: boolean;
 }): React.ReactElement {
@@ -40,7 +43,20 @@ export function TicketWhereRow({
       <View style={styles.row}>
         <Text style={styles.label}>{t("ticket.details.where")}</Text>
         <View style={styles.values}>
-          <Text selectable style={styles.street}>{streetAddress}</Text>
+          {onOpenMaps !== null ? (
+            <Pressable
+              accessibilityHint={t("ticket.openInMaps")}
+              accessibilityRole="link"
+              hitSlop={{ top: 14, bottom: 4, left: 8, right: 8 }}
+              onPress={onOpenMaps}
+              style={({ pressed }) => pressed && styles.pressed}
+              testID="issue-4508-ticket-address-link"
+            >
+              <Text style={[styles.street, styles.streetLink]}>{streetAddress}</Text>
+            </Pressable>
+          ) : (
+            <Text selectable style={styles.street}>{streetAddress}</Text>
+          )}
           {placeName !== null ? (
             <Text selectable style={styles.place}>{placeName}</Text>
           ) : null}
@@ -54,6 +70,7 @@ export function TicketWhereRow({
           testID="issue-4508-ticket-open-maps"
         >
           <Text style={styles.mapsText}>{t("ticket.openInMaps")}</Text>
+          <Icon color="#ffffff" name="open-outline" size={17} />
         </Pressable>
       ) : null}
     </View>
@@ -67,17 +84,20 @@ const styles = StyleSheet.create({
   label: { flex: 1, color: "rgba(255,255,255,0.55)", fontSize: 13 },
   values: { flex: 1.45, alignItems: "flex-end" },
   street: { color: "#fff", fontSize: 13, fontWeight: "700", textAlign: "right" },
+  streetLink: { color: "#f8a35f", textDecorationLine: "underline" },
   place: { color: "rgba(255,255,255,0.55)", fontSize: 13, marginTop: 4, textAlign: "right" },
   maps: {
-    minHeight: 44,
-    borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    minHeight: 48,
+    borderRadius: 999,
+    backgroundColor: "#eb7825",
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 12,
+    gap: 8,
+    marginTop: 14,
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  mapsText: { color: "#fff", fontSize: 14, fontWeight: "700", textAlign: "center" },
+  mapsText: { flexShrink: 1, color: "#ffffff", fontSize: 15, fontWeight: "800", textAlign: "center" },
   pressed: { opacity: 0.7 },
 });

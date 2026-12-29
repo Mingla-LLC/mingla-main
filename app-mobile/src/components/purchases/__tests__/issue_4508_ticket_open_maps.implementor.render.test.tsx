@@ -3,7 +3,8 @@
  *
  * Runs under app-mobile/jest.issue2774.render.cjs (`--maxWorkers=2` locally).
  * FAILS ON REVERT: send the combined address text or no pin to Maps, show the
- * button while approval is pending or once the event is cancelled, or let a
+ * button while approval is pending or once the event is cancelled, make the
+ * address plain text again while Maps can open, or let a
  * failed place read take the ticket away -> red.
  */
 import React from "react";
@@ -24,6 +25,7 @@ jest.mock("react-i18next", () => ({
       ({ "ticket.details.where": "Where", "ticket.openInMaps": "Open in Maps" })[key] ?? key,
   }),
 }));
+jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 const mockRpc = jest.fn();
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...a: unknown[]) => mockRpc(...a) } }));
 jest.mock("../../../services/sharedPurchasesService", () => ({
@@ -69,6 +71,16 @@ describe("the Where row", () => {
       .map((n) => n.children.join(""));
     return { tree, texts };
   };
+  const tappable = (tree: import("react-test-renderer").ReactTestRenderer, id: string) =>
+    tree.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === "function");
+  it("opens Maps from the address as well as the button", () => {
+    const open = jest.fn();
+    const { tree } = render(open);
+    const link = tappable(tree, "issue-4508-ticket-address-link")[0];
+    expect(link.props.accessibilityRole).toBe("link");
+    act(() => link.props.onPress());
+    expect(open).toHaveBeenCalledTimes(1);
+  });
   it("shows the street, then the place name, then the button", () => {
     const open = jest.fn();
     const { tree, texts } = render(open);
@@ -78,7 +90,9 @@ describe("the Where row", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
   it("keeps the address and drops the button when Maps has nowhere to go", () => {
-    expect(render(null).texts).toEqual(["Where", "123 Example Ave, Raleigh", "Secret spot"]);
+    const { tree, texts } = render(null);
+    expect(texts).toEqual(["Where", "123 Example Ave, Raleigh", "Secret spot"]);
+    expect(tappable(tree, "issue-4508-ticket-address-link")).toHaveLength(0);
   });
 });
 
