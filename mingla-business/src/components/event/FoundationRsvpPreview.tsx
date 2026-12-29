@@ -131,10 +131,10 @@ export interface FoundationRsvpPreviewProps {
     /** issue #4508 — number-only guests. */
     guests: import("@mingla/offering-rendering").RsvpGuestPayload[];
   }) => Promise<RsvpSubmitResult>;
-  /** issue #4508 1.2a — the live guest-number lookup (buyer web; signed out sees yes/no only). */
+  /** issue #4508 1.2a — the live guest-number lookup (signed in only). */
   guestLookup?: import("@mingla/offering-rendering").RsvpGuestLookup;
-  /** issue #4508 T1 — "Get the app" on the signed-out "Bring someone" card. */
-  onGetApp?: () => void;
+  /** Shares the event's own public link (the page's Share). */
+  onShareEvent?: () => void;
   /** issue #4508 1.15 — copy / share for "Send it yourself too". */
   onCopyText?: (text: string) => void | Promise<void>;
   onShareText?: (text: string) => void | Promise<void>;
@@ -205,7 +205,7 @@ export const FoundationRsvpPreview: React.FC<FoundationRsvpPreviewProps> = (
     staticMapUrl = null,
     onSubmit,
     guestLookup,
-    onGetApp,
+    onShareEvent,
     onCopyText,
     onShareText,
     onChipIn,
@@ -317,7 +317,7 @@ export const FoundationRsvpPreview: React.FC<FoundationRsvpPreviewProps> = (
     recoveryNotice,
     onSubmit,
     guestLookup,
-    onGetApp,
+    onShareEvent,
     onCopyText,
     onShareText,
     onChipIn,

@@ -18,6 +18,7 @@ export interface RsvpPlusGuestInput {
   broughtByGuestId?: string | null;
   phoneLast4?: string | null;
   checkedInByHand?: boolean | null;
+  alreadyListed?: boolean | null;
 }
 
 export interface RsvpPlusGuest {
@@ -33,7 +34,13 @@ export interface RsvpPlusGuest {
   phoneLast4: string | null;
   /** #4508 P3 - checked in by hand ("Check in with {inviter}"), not by a scan. */
   checkedInByHand: boolean;
+  /** #4508 - added on the web by number, but that person already has a place on
+   * this event: this one is an extra seat the host can free. */
+  alreadyListed: boolean;
 }
+
+/** #4508 - the line under an extra seat held for someone already coming. */
+export const PLUS_GUEST_ALREADY_LISTED = "Already on your list";
 
 /** Trimmed text, or null when empty or a stringified-null artefact. */
 export const cleanText = (value: unknown): string | null => {
@@ -101,6 +108,7 @@ export const normalisePlusGuests = (raw: unknown): RsvpPlusGuest[] => {
       broughtByGuestId: cleanText(g.broughtByGuestId),
       phoneLast4: cleanPhoneLast4(g.phoneLast4),
       checkedInByHand: g.checkedInByHand === true,
+      alreadyListed: g.alreadyListed === true,
     });
   });
   return out;
@@ -148,10 +156,12 @@ export const scanAttendeeName = (result: {
     )
     : guestDisplayName(result.attendeeDisplayName, result.invitedByName);
 
-/** A plus-one the host may admit by hand: has not claimed and is not in yet. */
+/** A plus-one the host may admit by hand: has not claimed and is not in yet.
+ * Someone already on the list is admitted on their own place, not the extra. */
 export const canCheckInByHand = (
-  guest: Pick<RsvpPlusGuest, "claimed" | "checkedInAt">,
-): boolean => guest.claimed !== true && cleanText(guest.checkedInAt) === null;
+  guest: Pick<RsvpPlusGuest, "claimed" | "checkedInAt"> & { alreadyListed?: boolean },
+): boolean =>
+  guest.alreadyListed !== true && guest.claimed !== true && cleanText(guest.checkedInAt) === null;
 
 /** #4508 T4 — the row's own "Checked in" line once the plus-one is in. */
 export const plusGuestCheckedInLine = (

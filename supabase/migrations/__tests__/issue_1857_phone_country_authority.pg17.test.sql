@@ -93,8 +93,10 @@ BEGIN
     -- removed; no guest is claimed at submit, whatever the payload shape.
     -- Fix round 8 (2026-11-19): the answer's displayName for a guest is only a
     -- real name (matched account or typed), never "<Inviter>'s guest".
+    -- 20290410004508 last-writes it: a signed-out inviter may bring guests by
+    -- number, one answer for every number, with a limit per person.
     -- The #1857 phone authority lines are unchanged.
-    ('public.submit_event_rsvp(uuid,uuid,text,text,text,text,integer,jsonb,text,text)', 'f7de2bbbdabefb4347fb7af7406f6687'),
+    ('public.submit_event_rsvp(uuid,uuid,text,text,text,text,integer,jsonb,text,text)', 'ad82c8195335f0856ef888e1fe6b34fb'),
     -- #4063 last-writes this wrapper so approved RSVPs receive only a pass,
     -- while pending/other outcomes retain acknowledgement delivery.
     ('public.submit_event_rsvp_with_delivery(uuid,uuid,text,text,text,text,integer,jsonb,text,text)', 'c043d726559b59db1ea641ff4b5503de'),

@@ -209,22 +209,21 @@ export const RsvpPassSheet: React.FC<RsvpPassSheetProps> = ({
     ONE builder, which also adds the canOpenURL pre-flight and the https
     fallback this sheet never had.
 
-    NO COORDINATE IS AVAILABLE HERE, honestly: `ConsumerRsvpRow.venue` carries
-    only `{ locationText, isOnline, onlineUrl }` because the
-    `fetch_user_going_rsvps` RPC does not select `location_geo`. So this surface
-    keeps the text path rather than fabricating a pin (Constitution #9).
-    Threading the geo through that RPC is a backend change — filed as a
-    discovery on #2468, not smuggled in here.
+    #4508 — an approved RSVP carries the host's exact pin and street address
+    (`venue.place`); without them (a shared pass) the text is all there is,
+    and a pin is never made up (Constitution #9).
   */
   // #4969 — iPhone asks Apple Maps or Google Maps (the shared chooser, which
   // the system presents over this sheet).
   const openInMaps = useOpenInMaps();
   const handleOpenMaps = useCallback((): void => {
     openInMaps(
-      { label: row.venue.locationText, geo: null },
+      row.venue.place
+        ? { label: row.venue.place.streetAddress, geo: row.venue.place.geo }
+        : { label: row.venue.locationText, geo: null },
       { onUnavailable: () => toastManager.show("Couldn't open maps", "error") },
     );
-  }, [openInMaps, row.venue.locationText]);
+  }, [openInMaps, row.venue.locationText, row.venue.place]);
 
   // Change/cancel: the primary submits not_going (drops the whole party) via the
   // same public-submit-rsvp path, then we refresh the consumer Calendar.

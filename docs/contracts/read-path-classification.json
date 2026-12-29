@@ -512,6 +512,10 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
+    "fetch_my_rsvp_places": {
+      "kind": "rpc",
+      "class": "per_user"
+    },
     "fetch_user_going_rsvps": {
       "kind": "rpc",
       "class": "unreviewed",

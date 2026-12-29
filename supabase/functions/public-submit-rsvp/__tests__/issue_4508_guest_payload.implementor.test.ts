@@ -1,6 +1,7 @@
 // Issue #4508 1.9 / amendment 4 / 2.5 — public-submit-rsvp's guest contract.
 //
 // MINGLA-INVARIANT: I-4508-SUBMIT-ACCEPTS-BOTH-GUEST-SHAPES | issue #4508 | public-submit-rsvp accepts a plus-one as {phone, phoneCountryIso} and still accepts the old {name, email, phone} guest; it refuses the inviter's own number and duplicates before the write, maps the database's refusals (plus-one limit, already listed, released, daily cap) to plain error codes, and a signed-out guest_lookup or guest_bring is refused (rsvp_guest_sign_in_required) before anything is read.
+// MINGLA-INVARIANT: I-4508-WEB-GUEST-REGION | issue #4508 | a signed-out inviter's guest in a country the SMS adapter has no route for refuses the RSVP (rsvp_guest_region_unsupported) before anything is counted or written, decided from the number alone; signed-in inviters are told per guest instead.
 //
 // fails-on-revert: restoring the name+email requirement reds the number-only
 // case; dropping the T1 signed-out refusal reds the lookup case.
@@ -52,6 +53,7 @@ Deno.test("the old {name,email,phone} guest is still accepted", () => {
     rawPlusCount: 1,
     rsvpStatus: "maybe",
     primaryPhone: null,
+    signedIn: true,
   });
   const typed = r.ok ? r.guests[0] : undefined;
   assert(
@@ -505,8 +507,8 @@ Deno.test("R-2: a signed-out caller never learns an account or a reason", () => 
   const out = shapeSubmitGuest(row, { url: "https://usemingla.com/c/X", code: "X" }, false);
   assert(
     out.onMingla === false && out.displayName === null &&
-      out.notTextedReason === null && out.willText === false,
-    "signed out: willText only: " + JSON.stringify(out),
+      out.notTextedReason === null && out.willText === true,
+    "signed out: nothing sets the number apart: " + JSON.stringify(out),
   );
   const inside = shapeSubmitGuest(row, null, true);
   assert(
@@ -562,51 +564,55 @@ Deno.test("R-9: a plus-one's pass name follows the 1.11 rule", async () => {
 import {
   applySmsRoute,
   guestNoticeDispatch,
-  signedOutGuestRefusal,
+  signedOutRegionRefusal,
 } from "../guestPayload.ts";
 import { passAccess } from "../../rsvp-pass-fetch/passAccess.ts";
 import { smsProviderForDestination } from "../../_shared/adapters/smsAdapter.ts";
 import { countryFromE164 } from "../../_shared/e164Country.ts";
 
-// T1: the refusal is decided from the guest count only, before any number.
-Deno.test("T1: any guest from a caller without a session refuses the RSVP; none passes", () => {
-  const refused = signedOutGuestRefusal({
-    signedIn: false,
-    rawGuests: [{ phone: "+15550104508" }],
+Deno.test("web plus-ones: a country we cannot text is refused, everyone else passes", () => {
+  const routable = (phone: string) => smsProviderForDestination(phone) !== null;
+  const us = { phone: "+15550104508" };
+  const gh = { phone: "+233201234567" };
+  assert(
+    JSON.stringify(signedOutRegionRefusal({ signedIn: false, guests: [us, gh], routable })) ===
+      '{"status":400,"body":{"error":"rsvp_guest_region_unsupported"}}',
+    "one untextable guest refuses the party",
+  );
+  for (const [signedIn, guests] of [[false, [us]], [false, []], [true, [gh]]] as const) {
+    assert(signedOutRegionRefusal({ signedIn, guests: [...guests], routable }) === null, `passes: ${JSON.stringify(guests)}`);
+  }
+});
+
+Deno.test("web plus-ones: a signed-out guest is a number only; a typed name or email is dropped", () => {
+  const input = {
+    rawGuests: [{ name: "Rude Words", email: "stranger@example.test", phone: "+15550104508", phoneCountryIso: "US" }],
     rawPlusCount: 1,
     rsvpStatus: "going",
-  });
+    primaryPhone: "+15550104501",
+  };
+  const out = parseGuests({ ...input, signedIn: false });
   assert(
-    refused?.status === 403 && refused.body.error === "rsvp_guest_sign_in_required",
-    JSON.stringify(refused),
+    out.ok && JSON.stringify(out.guests) === '[{"phone":"+15550104508","phoneCountryIso":"US"}]',
+    JSON.stringify(out),
   );
-  for (const ok of [
-    { signedIn: false, rawGuests: [], rawPlusCount: 0, rsvpStatus: "going" },
-    { signedIn: false, rawGuests: [{ phone: "x" }], rawPlusCount: 0, rsvpStatus: "maybe" },
-    { signedIn: false, rawGuests: [{ phone: "+15550104508" }], rawPlusCount: 1, rsvpStatus: "not_going" },
-    { signedIn: true, rawGuests: [{ phone: "+15550104508" }], rawPlusCount: 1, rsvpStatus: "going" },
-  ]) {
-    assert(signedOutGuestRefusal(ok) === null, `passes: ${JSON.stringify(ok)}`);
-  }
+  const inside = parseGuests({ ...input, signedIn: true });
+  assert(inside.ok && "name" in inside.guests[0] && inside.guests[0].name === "Rude Words", JSON.stringify(inside));
+});
+
+Deno.test("web plus-ones wiring: country check, then the count, then the write; no sign-in wall", async () => {
+  const src = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
+  const region = src.indexOf("const regionRefusal = signedOutRegionRefusal(");
+  const count = src.indexOf('"rsvp_guest_signed_out_attempt"');
   assert(
-    signedOutGuestRefusal({ signedIn: false, rawGuests: [{ phone: "+1" }], rawPlusCount: undefined, rsvpStatus: "going" }) !== null,
-    "no plusCount: the array's length decides",
+    region > 0 && count > region && src.indexOf('admin.rpc("submit_event_rsvp_with_form"') > count &&
+      !src.includes("rsvp_guest_sign_in_required"),
+    "the order holds",
   );
   assert(
     mapGuestRpcError("42501", "rsvp_guest_sign_in_required")?.status === 403 &&
       mapGuestRpcError("22023", "rsvp_guest_has_pass")?.status === 409,
-    "the database's T1 / T3 refusals map to plain codes",
-  );
-});
-
-Deno.test("T1 wiring: the refusal runs before contact parsing, guest parsing and every RPC", async () => {
-  const src = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
-  const refusal = src.indexOf("const signedOutRefusal = signedOutGuestRefusal(");
-  assert(
-    refusal > 0 && refusal < src.indexOf("const parsedGuests = parseGuests(") &&
-      refusal < src.indexOf('admin.rpc("submit_event_rsvp_with_form"') &&
-      refusal < src.indexOf('"rsvp_guest_signed_out_attempt"'),
-    "the refusal comes first",
+    "the database's sign-in / T3 refusals still map to plain codes",
   );
 });
 
@@ -702,12 +708,11 @@ Deno.test("K: a plus-one's pass is fetchable only once claimed (the inviter keep
 });
 
 // Kept last: the handler module's clients leave timers behind.
-// T1: through the real handler, a signed-out submit with a listed, a released,
-// an account's and a new number gets byte-identical answers, and nothing
-// (not the database, not the network) is touched.
+// Through the real handler: an untextable country is refused with no request
+// leaving the function, and a textable number goes on to the daily count (the
+// first request), which fails closed here because there is no network.
 Deno.test({
-  name: "T1: the signed-out answer is byte-identical for every kind of number",
-  // The handler module builds clients that keep timers; none touch the network.
+  name: "web plus-ones: the real handler refuses the country before anything is read or counted",
   sanitizeOps: false,
   sanitizeResources: false,
 }, async () => {
@@ -716,17 +721,15 @@ Deno.test({
   const realFetch = globalThis.fetch;
   const fetched: string[] = [];
   globalThis.fetch = ((input: RequestInfo | URL) => {
-    fetched.push(String(input));
+    fetched.push(input instanceof Request ? input.url : String(input));
     return Promise.reject(new Error("no network in this test"));
   }) as typeof fetch;
   try {
     const { handler } = await import("../index.ts");
-    const answers: string[] = [];
-    // listed, released, an account's, new (the same four the tester probed).
-    for (const [i, phone] of ["+15550301002", "+15550301003", "+15550301004", "+15550309999"].entries()) {
+    const submit = async (phone: string, i: number) => {
       const res = await handler(new Request("http://localhost/public-submit-rsvp", {
         method: "POST",
-        headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${i + 1}` },
+        headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${i}` },
         body: JSON.stringify({
           eventId: EVENT,
           rsvpStatus: "going",
@@ -734,18 +737,18 @@ Deno.test({
           guestEmail: `stranger${i}@example.test`,
           guestPhone: "+15550309001",
           plusCount: 1,
-          guests: [{ phone, phoneCountryIso: "US" }],
+          guests: [{ phone }],
         }),
       }));
-      const headers = [...res.headers.entries()].sort().map(([k, v]) => `${k}:${v}`).join("|");
-      answers.push(`${res.status}\n${headers}\n${await res.text()}`);
-    }
-    assert(new Set(answers).size === 1, `one answer for every number:\n${answers.join("\n---\n")}`);
-    assert(
-      answers[0].startsWith("403\n") && answers[0].endsWith('{"error":"rsvp_guest_sign_in_required"}'),
-      answers[0],
-    );
+      return `${res.status} ${await res.text()}`;
+    };
+    const refused = await submit("+233201234567", 1);
+    assert(refused === '400 {"error":"rsvp_guest_region_unsupported"}', refused);
     assert(fetched.length === 0, `no request left the function: ${fetched.join(", ")}`);
+    const counted = await submit("+15550309999", 2);
+    assert(!counted.startsWith("200") && !counted.includes("sign_in_required"), counted);
+    assert(fetched.some((url) => url.includes("rsvp_guest_signed_out_attempt")), `counted first: ${fetched.join(", ")}`);
+    assert(!fetched.some((url) => url.includes("submit_event_rsvp")), "a failed count writes nothing");
   } finally {
     globalThis.fetch = realFetch;
   }
