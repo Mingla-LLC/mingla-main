@@ -1037,9 +1037,10 @@ export function phase3dContractDigest(manifest) {
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
 // #4764 cancelled RSVP: migration 20290406004764_issue_4764_cancelled_rsvp_reads_cancelled registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; its pg17 suite and sidecar added to both suite lists.
 // #4931 guest list count and inbox faults: migrations 20290407004931_issue_4931_roster_all_count and 20290407014931_issue_4931_inbox_two_faults registered in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they patch functions of 20290113003281, 20290317104931 and 20290325164931, which those replays skip); their pg17 suites and sidecars registered in both suite lists; re-sealed.
+// #4931 old RSVP alerts: migration 20290407024931_issue_4931_old_rsvp_alerts registered in the #1857, #1931 and #2117 inventories (it changes rows only and finds none in a replay, so no replay skips it); its pg17 suite and sidecar registered in the two suite lists; re-sealed.
 // #5022 Till checks: migration 20290408000000_issue_5022_till_close_empty registered after 20290406004764 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
-// #5022 Till refunds: migrations 20290409000000 through 20290409008000 registered after 20290408000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 9 pg17 suites and their shared fixture added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "ae4ecd776659ba965c9d83f22b77f12aa60f5c9f3cc39a75ef31f9978fc178d8";
+// #5022 Till refunds: migrations 20290409000000 through 20290409008000 registered after 20290408000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 10 pg17 suites and their shared fixture added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "ed019d30ece953ad706c9fc4ff5e9fe10f74d847e28b50636accf3e13f35698f";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

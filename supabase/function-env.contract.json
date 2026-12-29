@@ -208,10 +208,15 @@
     },
     "admin-source-refund-action": {
       "migration_fallback_top_level": [],
-      "optional_top_level": [],
+      "optional_top_level": [
+        "EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+        "STRIPE_PUBLISHABLE_KEY"
+      ],
       "required_bundle_fields": {},
       "required_top_level": [
-        "AD_CONVERSION_TOKENS"
+        "AD_CONVERSION_TOKENS",
+        "SENTRY_DSN",
+        "SENTRY_ENVIRONMENT"
       ]
     },
     "admin-source-refund-operations": {
