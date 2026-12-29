@@ -44,7 +44,7 @@ describe("Guest chat attach hand-off (#4969)", () => {
   it("a picked GIF sends (and Broadcast confirms) only after the sheet has gone", () => {
     expect(attachBlock).toMatch(/onPick=\{\(gif\) => attach\.closeThen\(\(\) => sendGif\(gif\)\)\}/);
     const sendGif = panel.slice(panel.indexOf("const sendGif ="), panel.indexOf("const pickFrom"));
-    expect(sendGif).toMatch(/guestMediaSendNeedsConfirm\(broadcastOnly, sendConfirmed\)/);
+    expect(sendGif).toMatch(/guestSendNeedsConfirm\("guests", sendConfirmed\)/);
     expect(sendGif).toMatch(/showAlert\(copy\.title/);
   });
 });

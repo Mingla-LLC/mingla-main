@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messagesScreenWebSize, webPrivacyMaxHeight } from "../../src/components/messages/webViewportPin";
-import { HostShellInsetContext } from "../../src/components/ui/hostShellContext";
+import { HostShellInsetContext, HostShellTopContext } from "../../src/components/ui/hostShellContext";
+import { useTouchFloor } from "../../src/hooks/useTouchFloor";
 import { useVisibleBandShift } from "../../src/components/messages/webVisualViewport";
 import {
   ActivityIndicator,
@@ -260,6 +261,7 @@ function BrandGroupMessagesShellBody({ conversationId }: { conversationId: strin
   const guestChats = useBrandGuestChats();
   const focusParam = first(useLocalSearchParams<{ focusMessageId?: string | string[] }>().focusMessageId);
   const shellActive = React.useContext(HostShellInsetContext);
+  const shellTop = React.useContext(HostShellTopContext);
   const { t } = useBusinessMediaTranslation();
   // #4420 redirect: /messages/<a Guest chat id> lands on its brand's thread
   // with Guests selected (or the Guest chat alone when there is no Team chat).
@@ -299,9 +301,9 @@ function BrandGroupMessagesShellBody({ conversationId }: { conversationId: strin
         styles.desktopShell,
         // #4420 A2: fills the desktop shell's slot under its top bar (a full
         // window pin made #root scroll the composer away).
-        messagesScreenWebSize(windowHeight, shellActive),
+        messagesScreenWebSize(windowHeight, shellActive, shellTop),
         // #4420: capped clear of the Privacy & ad choices strip.
-        webPrivacyMaxHeight(),
+        webPrivacyMaxHeight(shellTop),
       ]}
       testID="brand-group-desktop-shell"
     >
@@ -407,6 +409,8 @@ function BrandThreadSideSwitcher({
   fullWidth: boolean;
 }): React.ReactElement {
   const { t } = useBusinessMediaTranslation();
+  // #4931: a real 44 in a phone browser, where hitSlop does nothing.
+  const touchFloor = useTouchFloor();
   const tabs: { key: MessagesSide; label: string; a11y: string; unread: number }[] = [
     { key: "team", label: t("messages.team"), a11y: t("messages.team_a11y"), unread: teamUnread },
     { key: "guests", label: t("messages.guests"), a11y: t("messages.guests_a11y"), unread: guestUnread },
@@ -423,7 +427,7 @@ function BrandThreadSideSwitcher({
             accessibilityLabel={showBadge ? t("messages.unread_a11y", { label: tab.a11y, n: tab.unread }) : tab.a11y}
             accessibilityState={{ selected: on }}
             onPress={() => onChange(tab.key)}
-            style={[styles.switcherTab, fullWidth && styles.switcherTabFull, on && (tab.key === "guests" ? styles.switcherTabGuestsOn : styles.switcherTabTeamOn)]}
+            style={[styles.switcherTab, touchFloor > 0 && { minHeight: touchFloor }, fullWidth && styles.switcherTabFull, on && (tab.key === "guests" ? styles.switcherTabGuestsOn : styles.switcherTabTeamOn)]}
             testID={`brand-thread-side-${tab.key}`}
           >
             <Icon name={tab.key === "guests" ? "megaphone" : "shield"} size={15} color={on ? (tab.key === "guests" ? color.infoText : color.textStrong) : color.text2} />
@@ -523,6 +527,7 @@ function BrandGroupThreadScreen({
   const { HostChatThread, HostChatComposer, HostChatKeyboardFrame } = kit;
   const { isWideDesktop, width: layoutWidth } = useResponsiveLayout();
   const shellActive = React.useContext(HostShellInsetContext);
+  const shellTop = React.useContext(HostShellTopContext);
   const bandShift = useVisibleBandShift(!embedded && !shellActive);
   // #4420 SC-17: wide enough for the rail, and the viewer has not hidden it.
   const railAllowed = isWideDesktop && (layoutWidth ?? 0) >= DETAILS_RAIL_MIN_WIDTH;
@@ -532,6 +537,7 @@ function BrandGroupThreadScreen({
   const railShowRef = useRef<View>(null);
   // #4304 — on a phone, Plan and Media in the header are icon-only so the
   // group's name keeps its room (both carry an accessibility label).
+  const touchFloor = useTouchFloor();
   const compactHeaderButtons = !railAllowed && (layoutWidth ?? 0) < 520;
   const { isAuthReady, user } = useAuth();
   const staff = useSupportStaff();
@@ -1257,17 +1263,17 @@ function BrandGroupThreadScreen({
         // the thread fills its pane; on phones it is pinned to the visible
         // height, capped clear of the privacy strip, so the composer rides
         // the keyboard.
-        messagesScreenWebSize(windowHeight, embedded || shellActive),
+        messagesScreenWebSize(windowHeight, embedded || shellActive, shellTop),
         // #4420: capped clear of the Privacy & ad choices strip.
-        webPrivacyMaxHeight(),
+        webPrivacyMaxHeight(shellTop),
         // #4420 SC-10: on phone web, follow the visible band when the
         // keyboard scrolls it down (transform only, see webVisualViewport).
         bandShift > 0 ? { transform: [{ translateY: bandShift }] } : null,
       ]}
       testID="brand-group-thread"
     >
-      <View style={[styles.header, side === "guests" && styles.headerGuests]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to Messages" onPress={() => router.back()} style={styles.iconButton} hitSlop={6}>
+      <View style={[styles.header, !railAllowed && styles.headerPhone, side === "guests" && styles.headerGuests]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to Messages" onPress={() => router.back()} style={[styles.iconButton, touchFloor > 0 && styles.iconButtonTouch]} hitSlop={6}>
           <Icon name="arrowL" size={20} color={brandGroupChat.textPrimary} />
         </Pressable>
         <Pressable
@@ -1331,7 +1337,7 @@ function BrandGroupThreadScreen({
           accessibilityLabel="Brand group options"
           hitSlop={5}
           onPress={() => setOptionsOpen(true)}
-          style={styles.iconButton}
+          style={[styles.iconButton, touchFloor > 0 && styles.iconButtonTouch]}
           testID="brand-group-options"
         >
           <Icon name="moreH" size={20} color={brandGroupChat.textPrimary} />
@@ -1754,7 +1760,10 @@ const styles = StyleSheet.create({
   desktopList: { width: 360, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: brandGroupChat.hairline, paddingTop: space[2] },
   desktopThread: { flex: 1, minWidth: 0 },
   header: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[2], paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.screenBg },
+  // #4931 SC-9: on phones the header and the Team | Guests row keep only the room their 44 controls need.
+  headerPhone: { minHeight: 0, paddingVertical: 2 },
   iconButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  iconButtonTouch: { width: size.btn.md, height: size.btn.md, borderRadius: size.btn.md / 2 },
   headerCopy: { flex: 1, minWidth: 0 },
   peopleTrigger: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   title: { color: brandGroupChat.textPrimary, fontSize: 17, fontWeight: "700" },
@@ -1764,8 +1773,8 @@ const styles = StyleSheet.create({
   headerGuests: { borderBottomColor: color.lineStrong },
   subtitleGuests: { color: color.infoText },
   switcher: { flexDirection: "row", gap: 2, padding: 3, borderRadius: radius.full, borderWidth: 1, borderColor: color.line, backgroundColor: color.fill.input },
-  switcherFull: { alignSelf: "stretch" },
-  switcherRow: { paddingHorizontal: space[4], paddingTop: space[2], paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: brandGroupChat.hairline },
+  switcherFull: { alignSelf: "stretch", padding: 1 },
+  switcherRow: { paddingHorizontal: space[4], paddingTop: 2, paddingBottom: space[1], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: brandGroupChat.hairline },
   switcherTab: { minHeight: 36, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: color.transparent },
   switcherTabFull: { flex: 1 },
   switcherTabTeamOn: { backgroundColor: color.fill.tabOn, borderColor: color.line },

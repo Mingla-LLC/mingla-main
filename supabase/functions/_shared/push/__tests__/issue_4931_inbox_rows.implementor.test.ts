@@ -1,10 +1,11 @@
 // MINGLA-INVARIANT: I-4931-NO-PRIVATE-LINK-SAVED | issue #4931 | No saved notification holds a payment, receipt or sign-in link: whoever reads the row must not be able to pay, claim or sign in with it.
 // MINGLA-INVARIANT: I-4931-FLOOD-SAVED-NOT-PUSHED | issue #4931 | Past 10 of one kind in 5 minutes a notification is still saved but not pushed; past 60 neither happens.
+// MINGLA-INVARIANT: I-4931-NO-PUSH-FOR-AN-ANSWERED-ASK | issue #4931 | An RSVP alert whose guests were all answered while it was queued arrives read (rsvp_asks_arrive_v1), and nothing is pushed for it.
 // I-4931-PUSH-HAS-ITS-ROW (#4931): Every push has a saved notification that opens the same place; only the two payment kinds differ, because their link is private.
 //
 // Runs the real functions against a small in-memory database.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { ANNA, BEN, db, id, post, queued, reset, type Row, rpcs, SENDER, start, test } from "./issue_4931_inbox_harness.ts";
+import { ANNA, BEN, db, id, post, queued, reset, rewritten, type Row, rpcs, SENDER, start, test } from "./issue_4931_inbox_harness.ts";
 import { type InboxClient, type InboxRowInput, saveInboxRow } from "../inboxRow.ts";
 import { handleAdminReviewVenueClaim } from "../../../admin-review-venue-claim/index.ts";
 
@@ -250,4 +251,21 @@ test("what the sender handed in is never changed", async () => {
   const data = Object.freeze({ event_id: EVENT, category_key: "offering_invitation" });
   await save(data, { kind: "offering_invitation" });
   assertEquals(data, { event_id: EVENT, category_key: "offering_invitation" });
+});
+
+test("an RSVP alert whose guests were answered while it was queued is saved and not pushed, however often it is tried", async () => {
+  const send = () =>
+    post("notify-dispatch", {
+      category_key: "business.rsvp_approval_requested", user_id: ANNA, brand_id: BRAND, idempotency_key: "ask:1",
+      deep_link: `mingla-business://rsvp/${EVENT}/guests`,
+      payload: { event_id: EVENT, rsvp_id: RSVP, event_title: "Supper", event_kind: "rsvp", names: ["Ada"], count: 1 },
+    });
+  for (const answered of [false, true]) {
+    reset();
+    db.notification_categories = [{ key: "business.rsvp_approval_requested", ...CATEGORY, default_channels: ["inapp", "push"] }];
+    // As rsvp_asks_arrive_v1 does.
+    if (answered) rewritten.notifications = (row) => Object.assign(row, { read_at: "2028-12-28T10:00:00Z", is_read: true, short_line: null });
+    for (let i = 0; i < 2; i++) assertEquals((await send()).success, true);
+    assertEquals([rows().length, queued.length], [1, answered ? 0 : 1]);
+  }
 });

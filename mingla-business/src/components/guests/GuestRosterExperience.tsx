@@ -272,7 +272,7 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
       <Avatar row={row} />
       <View style={styles.rowMain}>
         <View style={styles.rowTitleLine}>
-          <Text style={styles.rowName} numberOfLines={1} ellipsizeMode="tail">{row.displayName}</Text>
+          <Text style={styles.rowName}>{row.displayName}</Text>
           <Text style={styles.rowTime} numberOfLines={1}>{relativeTime(row.latestActivityAt)}</Text>
         </View>
         <View style={styles.metaLine}>
@@ -313,8 +313,8 @@ export const InviteeActions: React.FC<{
     <View style={styles.actionButtons} testID={`invitee-actions-${row.rosterKey}`}>
       {action !== null && phone !== null ? (
         <>
-          <Button variant="primary" label="Resend by text" disabled={busy} onPress={() => onResend(action, ["sms"])} />
-          <Button variant="secondary" label="Send by email" disabled={busy} onPress={() => onResend(action, ["email"])} />
+          <Button variant="primary" label="Resend by text" wrapLabel disabled={busy} onPress={() => onResend(action, ["sms"])} />
+          <Button variant="secondary" label="Send by email" wrapLabel disabled={busy} onPress={() => onResend(action, ["email"])} />
         </>
       ) : action !== null ? (
         <Button variant="primary" label="Resend" disabled={busy} onPress={() => onResend(action)} />
@@ -326,7 +326,7 @@ export const InviteeActions: React.FC<{
       ) : null}
       <Button variant="ghost" label="Cancel" onPress={onCancel} />
       {/* #4931 D3: Remove is the last thing in the sheet, as danger text. */}
-      <Button variant="destructiveOutline" label="Remove from guest list" disabled={busy} onPress={onRemove} testID="guest-roster-remove" />
+      <Button variant="destructiveOutline" label="Remove from guest list" wrapLabel disabled={busy} onPress={onRemove} testID="guest-roster-remove" />
       {disabled ? <Text style={styles.detailMuted}>Refresh the guest list before taking action.</Text> : null}
     </View>
   );
@@ -402,7 +402,7 @@ const GuestDetailSheet: React.FC<{
           </Text>
         ) : null}
         {row.invitationStatus === "invited" ? (
-          <Text style={styles.truthNote}>Sent to provider. This does not claim delivery, display, opening, or reading.</Text>
+          <Text style={styles.truthNote}>Invite sent. We can&apos;t confirm it was delivered or opened.</Text>
         ) : null}
         <Text style={styles.sectionTitle}>Invitation history</Text>
         {row.attempts.length === 0 ? (
@@ -411,7 +411,7 @@ const GuestDetailSheet: React.FC<{
           <View key={`${attempt.channel}-${index}`} style={styles.attemptRow}>
             <Text style={styles.attemptChannel}>{attempt.channel.toUpperCase()}</Text>
             <Text style={styles.attemptStatus}>
-              {attempt.providerAccepted ? "Sent to provider" : attempt.status.replaceAll("_", " ")}
+              {attempt.providerAccepted ? "Sent" : attempt.status.replaceAll("_", " ")}
               {attempt.reason !== null ? ` · ${attempt.reason.replaceAll("_", " ")}` : ""}
             </Text>
           </View>
@@ -662,7 +662,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     executeRequest.current = request;
     try {
       await executeGuestRosterAction(request);
-      setActionMessage("Queued. The guest's status will update when provider evidence arrives.");
+      setActionMessage("Sending now. The guest list updates once it's sent.");
       executeRequest.current = null;
       setActionPreview(null);
       setSelectedKeys(new Set()); setBulkAction(null); setSelectionMode(false);

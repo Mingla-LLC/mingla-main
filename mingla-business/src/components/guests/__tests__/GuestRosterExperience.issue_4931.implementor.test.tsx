@@ -2,7 +2,7 @@
 // issue #4931 wave 1 — the guest list's compact rows, chip row and sheet-bottom Remove.
 // Structural render proofs (react-test-renderer has no layout engine, so widths are asserted as
 // the one-line / min-height / no-Pill rules that keep 360 and 375 from overflowing).
-// FAILS ON REVERT: put a Pill back in the row, drop numberOfLines, restore `?? 0`, or move Remove
+// FAILS ON REVERT: put a Pill back in the row, cut the name to one line, restore `?? 0`, or move Remove
 // out of the last slot of the sheet and the matching test fails.
 
 import React from "react";
@@ -160,7 +160,7 @@ describe.each([360, 375])("issue #4931 guest list at %i wide", (width) => {
     expect(style.minHeight).toBeGreaterThanOrEqual(64);
     expect(style.minHeight).toBeLessThanOrEqual(72);
     expect(r.root.findAll((n) => n.type === "PillProbe")).toHaveLength(0);
-    const names = r.root.findAll((n) => n.type === "Text" && n.props.numberOfLines === 1 && text(n) === "Ada Guest");
+    const names = r.root.findAll((n) => n.type === "Text" && n.props.numberOfLines === undefined && text(n) === "Ada Guest");
     expect(names.length).toBeGreaterThan(0);
     const metas = r.root.findAll((n) => n.type === "Text" && String(text(n)).startsWith("Going"));
     expect(metas[0].props.numberOfLines).toBe(1);
@@ -169,10 +169,11 @@ describe.each([360, 375])("issue #4931 guest list at %i wide", (width) => {
     expect(width).toBeGreaterThan(0);
   });
 
-  test("ADVERSARIAL: a very long name and a failed invite stay one line each", async () => {
+  test("ADVERSARIAL: a very long name wraps in full, and a failed invite stays one line", async () => {
     const r = await mount(<GuestRosterExperience {...baseProps} />);
     const name = r.root.findAll((n) => n.type === "Text" && text(n) === "Maximilian Okonkwo-Hartmann");
-    expect(name[0].props.numberOfLines).toBe(1);
+    expect(name[0].props.numberOfLines).toBeUndefined();
+    expect(name[0].props.ellipsizeMode).toBeUndefined();
     expect(flat(name[0]).flexShrink ?? 1).toBeGreaterThanOrEqual(0);
     const meta = r.root.findAll((n) => n.type === "Text" && text(n).startsWith("Couldn't send"));
     expect(meta[0].props.numberOfLines).toBe(1);
@@ -210,6 +211,16 @@ describe("issue #4931 guest list behaviour", () => {
     const [row] = r.root.findAll((n) => String(n.props.accessibilityLabel ?? "").startsWith("Maximilian") && typeof n.props.onPress === "function");
     await act(async () => { (row.props.onPress as () => void)(); });
     expect(r.root.findAll((n) => n.children.some((c) => typeof c === "string" && /active ticket/.test(c)))).toHaveLength(0);
+  });
+
+  // #4931 fault 7: at the largest text a one-line label ended in "..." ("Remove from guest list").
+  test("the sheet's long buttons wrap instead of being cut", async () => {
+    const r = await mount(<GuestRosterExperience {...baseProps} />);
+    const [row] = r.root.findAll((n) => String(n.props.accessibilityLabel ?? "").startsWith("Maximilian") && typeof n.props.onPress === "function");
+    await act(async () => { (row.props.onPress as () => void)(); });
+    const label = "Remove from guest list";
+    const [button] = r.root.findAll((n) => n.type === "ButtonProbe" && n.props.label === label);
+    expect(button.props.wrapLabel).toBe(true);
   });
 
   test("Remove is the last control in the sheet and asks before removing", async () => {
