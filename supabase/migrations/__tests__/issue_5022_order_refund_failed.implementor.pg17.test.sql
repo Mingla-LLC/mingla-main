@@ -426,7 +426,7 @@ DO $$ DECLARE r public.source_refunds; BEGIN
   SELECT * INTO r FROM public.source_refunds WHERE id = public.t50_id('till_ref');
   INSERT INTO t50_ids VALUES ('till_t', gen_random_uuid());
   r.id := public.t50_id('till_t'); r.refund_kind := 'venue_till_refund'; r.buyer_state := 'queued'; r.buyer_refund_requested_cents := 500; r.ops_status := 'none';
-  r.organizer_refund_liability_cents := 500; r.platform_fee_absorption_cents := 0; r.idempotency_key := r.id::text;
+  r.organizer_refund_liability_cents := 500; r.platform_fee_absorption_cents := 0; r.provider_refund_id := NULL; r.fee_reversal_required_cents := 0; r.fee_state := 'not_required'; r.idempotency_key := r.id::text;
   INSERT INTO public.source_refunds SELECT r.*;
 END $$;
 SELECT public.t50_eq(public.t50_owed('till'), 700::bigint, 'O40 on its way from the Till');
