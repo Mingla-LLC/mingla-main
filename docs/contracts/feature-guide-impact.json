@@ -7194,6 +7194,7 @@
         "app-mobile/src/components/deckCard/deckCardAnalytics.ts",
         "app-mobile/src/components/discover/DiscoverCard.tsx",
         "app-mobile/src/components/discover/DiscoverEmptyState.tsx",
+        "app-mobile/src/components/discover/discoverCardDate.ts",
         "app-mobile/src/components/discover/discoverCardRoute.ts",
         "app-mobile/src/components/discover/discoverFilterState.ts",
         "app-mobile/src/components/discover/discoverVenueCard.ts",
