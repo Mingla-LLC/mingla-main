@@ -621,6 +621,9 @@ const styles = StyleSheet.create({
   },
   textInput: {
     flex: 1,
+    // #4508: a web <input> never shrinks below its natural width without this,
+    // so on a narrow phone it grew past its card and focus slid the card left.
+    minWidth: 0,
     minHeight: 56,
     paddingHorizontal: spacing.md,
     ...typography.md,
