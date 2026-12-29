@@ -28,6 +28,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { FocusAnchor, FocusRow, useFocusRow } from "../ui/FocusRow";
@@ -58,6 +59,7 @@ import {
 } from "../../hooks/useRsvpApprovals";
 import type { RsvpGuest, RsvpSourceValue } from "../../services/rsvpApprovals";
 import type { RosterAnswerIndex } from "../../utils/guestRosterAnswers";
+import { normalizeFontScale } from "../../constants/dynamicType";
 import { deferAfterDismiss } from "../../utils/deferAfterDismiss";
 import {
   manualCheckInFailureCopy,
@@ -550,6 +552,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   // badge, opens the sheet) SIBLING to the trailing action/status cluster.
   const focus = useFocusRow(focusGuestId);
 
+  const bodyMin = rowBodyMin(useWindowDimensions().fontScale);
   const renderRow = useCallback(
     (g: RsvpGuest, trailing: React.ReactNode, testID?: string): React.ReactElement => (
       <FocusRow key={g.id} id={g.id} focus={focus}>
@@ -558,6 +561,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         <Pressable
           style={({ pressed }) => [
             styles.rowBody,
+            { minWidth: bodyMin },
             pressed ? { backgroundColor: ROW_BG_PRESSED, opacity: 0.92 } : null,
           ]}
           onPress={() => handleSelectGuest(g)}
@@ -606,7 +610,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
       </View>
       </FocusRow>
     ),
-    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
+    [focus, bodyMin, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -886,6 +890,11 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
 
 /** The least room the avatar and the name keep on the actions' line; with less, the actions take the next line. */
 const ROW_BODY_MIN = 148;
+/** That room at larger text: the avatar side (72) plus enough for a long name's words, up to twice the text size. */
+const rowBodyMin = (fontScale: number): number => {
+  const scale = normalizeFontScale(fontScale);
+  return scale <= 1 ? ROW_BODY_MIN : 72 + 100 * Math.min(scale, 2);
+};
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
@@ -975,7 +984,9 @@ const styles = StyleSheet.create({
     flexBasis: ROW_BODY_MIN,
     flexDirection: "row",
     alignItems: "center",
-    minWidth: 0,
+    // Not flexBasis alone: the native layout engine reads the basis of a row's only flexible
+    // child as 0, so nothing ever dropped to the next line. It does honour minWidth.
+    minWidth: ROW_BODY_MIN,
     gap: space[2],
     paddingVertical: 10,
     paddingLeft: space[3],
