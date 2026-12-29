@@ -8806,6 +8806,8 @@
     {
       "capability_key": "social-share",
       "paths": [
+        "mingla-business/src/components/ui/shareBodyInHand.ts",
+        "mingla-business/src/components/ui/shareBodyInHand.native.ts",
         "mingla-business/src/components/ui/ShareModal.tsx",
         "mingla-business/src/components/ui/shareSessionCache.ts",
         "mingla-business/src/components/ui/shareSheetLayout.ts",
