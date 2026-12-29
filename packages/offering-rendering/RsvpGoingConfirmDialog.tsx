@@ -41,12 +41,9 @@ export interface RsvpGoingConfirmDialogProps {
   guestRows?: Array<{ key: string; label: string; line: string }>;
   submitting: boolean;
   errorText: string | null;
-  /**
-   * issue #4508 — a refusal with its own words and way out: "guest_limit" (too
-   * many people added today: send just mine, or share the event) or "offline"
-   * (try again; nothing typed is lost). Null ⇒ `errorText` and Confirm.
-   */
-  recovery?: "guest_limit" | "offline" | null;
+  /** issue #4508 — why the last confirm failed (see rsvpConfirmRecovery). */
+  errorCode?: string | null;
+  signedOut?: boolean;
   onJustMine?: () => void;
   onShareEvent?: () => void;
   /**
@@ -65,6 +62,23 @@ export const RSVP_CONFIRM_RECOVERY_COPY = {
   offline: "We couldn't reach Mingla. Check your connection and try again.",
 } as const;
 
+/**
+ * issue #4508 — a failure with its own words and way out: "guest_limit" (too
+ * many people added today: send just mine, or share the event) or "offline"
+ * (try again; nothing typed is lost). Null ⇒ `errorText` and Confirm.
+ */
+export const rsvpConfirmRecovery = (
+  code: string | null,
+  signedOutWithGuests: boolean,
+): keyof typeof RSVP_CONFIRM_RECOVERY_COPY | null =>
+  code === null
+    ? null
+    : code.includes("Failed to send a request")
+      ? "offline"
+      : signedOutWithGuests && code.includes("rsvp_guest_daily_cap")
+        ? "guest_limit"
+        : null;
+
 export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
   visible,
   palette,
@@ -76,7 +90,8 @@ export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
   guestRows,
   submitting,
   errorText: plainError,
-  recovery = null,
+  errorCode = null,
+  signedOut = false,
   onJustMine,
   onShareEvent,
   contactSlot = null,
@@ -85,6 +100,7 @@ export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
 }) => {
   const boldFamily = boldFontFamily(theme);
   const boldFace = themeFontFace(boldFamily);
+  const recovery = rsvpConfirmRecovery(errorCode, signedOut && plusGuests.length > 0);
   const guestLimit = recovery === "guest_limit" && onJustMine !== undefined;
   const errorText =
     recovery !== null ? RSVP_CONFIRM_RECOVERY_COPY[recovery] : plainError;

@@ -819,10 +819,9 @@ export const useRsvpOfferingState = (
   // FLOW A — Going confirmation dialog + success popup state (body-owned).
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  // issue #4508 — a refusal the confirm step offers its own way out of.
-  const [confirmRecovery, setConfirmRecovery] = useState<
-    "guest_limit" | "offline" | null
-  >(null);
+  // issue #4508 — why the last confirm failed; the dialog (its own chunk)
+  // decides which failures get their own words and way out.
+  const [confirmCode, setConfirmCode] = useState<string | null>(null);
   const [successDetails, setSuccessDetails] =
     useReplyOwnedState<RsvpConfirmationDetails | null>(
       contextRef,
@@ -925,7 +924,7 @@ export const useRsvpOfferingState = (
     stateFromRestoreRef.current = restoredRsvp !== null;
     setConfirmOpen(false);
     setConfirmError(null);
-    setConfirmRecovery(null);
+    setConfirmCode(null);
     setSuccessDetails(null);
     setDetailsOpen(false);
     setPendingDecision(null);
@@ -1098,7 +1097,8 @@ export const useRsvpOfferingState = (
 
   // A guest number typed but not added comes along with the reply; one that
   // cannot be added yet stops it, on screen, instead of being dropped.
-  const settleTypedGuest = (): boolean => {
+  // Only refs and setters inside, so one function lasts the whole mount.
+  const settleTypedGuest = useCallback((): boolean => {
     const guest = settleTypedGuestRef.current?.() ?? null;
     if (guest === null) return true;
     if (guest === false) {
@@ -1108,9 +1108,7 @@ export const useRsvpOfferingState = (
     guestsRef.current = [...guestsRef.current, guest];
     setGuests(guestsRef.current);
     return true;
-  };
-  const settleTypedGuestLatest = useRef(settleTypedGuest);
-  settleTypedGuestLatest.current = settleTypedGuest;
+  }, []);
 
   // #3380 — the server refused a signed-in (account-filled) reply because the
   // account has no usable phone. Show the phone field from now on and return the
@@ -1290,7 +1288,7 @@ export const useRsvpOfferingState = (
         if (!contactReady) revealFirstIssue();
         return;
       }
-      if (rsvpStatus === "maybe" && !settleTypedGuestLatest.current()) return;
+      if (rsvpStatus === "maybe" && !settleTypedGuest()) return;
       setErrorMsg(null);
       setSubmitting(true);
       try {
@@ -1342,10 +1340,10 @@ export const useRsvpOfferingState = (
         return;
       }
     }
-    if (!settleTypedGuestLatest.current()) return;
+    if (!settleTypedGuest()) return;
     setErrorMsg(null);
     setConfirmError(null);
-    setConfirmRecovery(null);
+    setConfirmCode(null);
     setConfirmOpen(true);
   }, [
     submitting,
@@ -1477,13 +1475,13 @@ export const useRsvpOfferingState = (
       (pendingDecision !== "not_going" && !decisionReady) || !isCurrent()
     ) return;
     const decision = pendingDecision;
-    if (decision !== "not_going" && !settleTypedGuestLatest.current()) return;
+    if (decision !== "not_going" && !settleTypedGuest()) return;
     setDetailsOpen(false);
     setPendingDecision(null);
     if (decision === "going") {
       setErrorMsg(null);
       setConfirmError(null);
-      setConfirmRecovery(null);
+      setConfirmCode(null);
       setConfirmOpen(true);
     } else if (decision === "maybe") {
       void submitDirect("maybe");
@@ -1508,7 +1506,7 @@ export const useRsvpOfferingState = (
     const party = justMine ? [] : guestsRef.current;
     setSubmitting(true);
     setConfirmError(null);
-    setConfirmRecovery(null);
+    setConfirmCode(null);
     try {
       const result = await runSubmit("going", party);
       if (result === null || !isCurrent()) return;
@@ -1563,13 +1561,7 @@ export const useRsvpOfferingState = (
       if (code.includes("rsvp_full")) setServerSaidFull(true);
       const guestLine = await guestErrorLine(code);
       if (!isCurrent()) return;
-      setConfirmRecovery(
-        code.includes("Failed to send a request")
-          ? "offline"
-          : !isLoggedIn && party.length > 0 && code.includes("rsvp_guest_daily_cap")
-            ? "guest_limit"
-            : null,
-      );
+      setConfirmCode(code);
       setConfirmError(
         guestLine ?? askForAccountPhone(code) ?? mapErrorCode(code),
       );
@@ -2006,7 +1998,8 @@ export const useRsvpOfferingState = (
         }))}
         submitting={submitting}
         errorText={confirmError}
-        recovery={confirmRecovery}
+        errorCode={confirmCode}
+        signedOut={!isLoggedIn}
         onJustMine={() => void onConfirmGoing(true)}
         onShareEvent={props.onShareEvent}
         // #3380 — a signed-in guest with no account phone adds it right here.
