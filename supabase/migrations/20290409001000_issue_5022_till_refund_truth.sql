@@ -7,7 +7,9 @@
 --        earlier try never undoes a later success;
 --      * when the news contradicts what is already final, nothing is written
 --        until the caller has asked the provider how the refund stands now
---        ({"confirm_needed": true}, then reason provider_status_confirmed);
+--        (it is refused as refund_confirm_needed, then sent with reason
+--        provider_status_confirmed). A webhook that does not know this answer
+--        fails, so the provider delivers the news again later;
 --      * a refund reported as paid and failed later is taken back out of the
 --        order, the money book and what the venue owes back
 --        (issue_5022_refund_came_back).
@@ -598,7 +600,7 @@ BEGIN
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
       END IF;
       IF NOT v_confirmed THEN
-        RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+        RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
       END IF;
       IF v_refund.settled_elsewhere_at IS NULL AND v_attempt<v_refund.active_buyer_attempt_no
          AND v_refund.buyer_state<>'processed' AND EXISTS (
@@ -645,7 +647,7 @@ BEGIN
     ELSIF NOT v_confirmed AND (
       (v_refund.buyer_state='failed_terminal' AND p_next_state='processed')
       OR (v_refund.buyer_state='processed' AND p_next_state='failed_terminal')) THEN
-      RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+      RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
     END IF;
   END IF;
   v_result:=public.issue_1930_record_source_refund_provider_event_base(

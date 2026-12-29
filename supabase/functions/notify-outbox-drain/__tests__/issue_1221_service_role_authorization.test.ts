@@ -75,6 +75,11 @@ Deno.test("notify drain requires the exact service-role bearer before every priv
       processed: 0,
       failed: 0,
     });
+    // #5022: first, the guest's refund messages that waited for this version.
+    assertStringIncludes(
+      calls.shift() ?? "",
+      "/rest/v1/notification_outbox?category_key=eq.buyer_till_refund_failed&status=eq.retry_wait&next_attempt_at=eq.infinity",
+    );
     // #4931: the dispute tickets run after the queue's own claims.
     assertEquals(calls.length, 5);
     assertStringIncludes(calls[4], "/rest/v1/rpc/dispute_ticket_sweep_v1");

@@ -161,15 +161,17 @@ export async function recordSourceRefundNews(
   askProvider: () => Promise<SourceRefundState | null>,
   sendAlert: (input: OpsAlertEmailInput) => Promise<unknown> = sendOpsAlertEmail,
 ): Promise<Record<string, unknown>> {
-  const call = async (args: RefundNews): Promise<Record<string, unknown>> => {
+  const call = async (args: RefundNews): Promise<Record<string, unknown> | null> => {
     const { data, error } = await client.rpc("record_source_refund_provider_event", args);
+    if (error?.message === "refund_confirm_needed") return null;
     if (error) throw new Error(`source_refund_state_commit_failed:${error.message}`);
     return (data ?? {}) as Record<string, unknown>;
   };
   let result = await call(news);
-  if (result.confirm_needed === true) {
-    if (await askProvider() !== news.p_next_state) return { ...result, ignored: true };
+  if (result === null) {
+    if (await askProvider() !== news.p_next_state) return { ignored: true };
     result = await call({ ...news, p_safe_reason_code: "provider_status_confirmed" });
+    if (result === null) throw new Error("source_refund_state_commit_failed:refund_confirm_needed");
   }
   if (result.review === true) {
     await alertRefundReview(news.p_refund_id, "refund_paid_twice", sendAlert);

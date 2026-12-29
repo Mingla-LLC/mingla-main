@@ -103,6 +103,8 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
   }
 }
 
+// Refused, not answered: an older webhook then fails and the news comes again.
+const CONFIRM = { refused: "refund_confirm_needed" };
 type Db = { news: RefundNews[]; flagged: string[]; ended: number[]; client: Any };
 function database(options: {
   firstRun?: boolean;
@@ -148,7 +150,8 @@ function database(options: {
       }
       if (name === "record_source_refund_provider_event") {
         db.news.push(args);
-        return done(answers.shift() ?? { buyer_state: args.p_next_state });
+        const answer = answers.shift() ?? { buyer_state: args.p_next_state };
+        return answer.refused ? Promise.resolve({ data: null, error: { code: "PT409", message: answer.refused } }) : done(answer);
       }
       if (name === "issue_3645_flag_source_refund_stopped") {
         db.flagged.push(args.p_safe_reason_code);
@@ -381,14 +384,15 @@ Deno.test("#5022 a Till refund nobody answers for a day is shown as failed, not 
 
 Deno.test("#5022 news that disagrees counts only when the provider says the same", async () => {
   const news = { p_refund_id: ID, p_next_state: "failed_terminal", p_safe_reason_code: "x" } as RefundNews;
-  const old = database({ answers: [{ confirm_needed: true }] });
+  const old = database({ answers: [CONFIRM] });
   assertEquals((await recordSourceRefundNews(old.client, news, () => Promise.resolve("processed"))).ignored, true);
   assertEquals(old.news.length, 1);
-  const real = database({ answers: [{ confirm_needed: true }] });
+  const real = database({ answers: [CONFIRM] });
   await recordSourceRefundNews(real.client, news, () => Promise.resolve("failed_terminal"));
   assertEquals(real.news[1].p_safe_reason_code, "provider_status_confirmed");
+  await assertRejects(() => recordSourceRefundNews(database({ answers: [{ refused: "refund_not_found" }] }).client, news, () => Promise.resolve("failed_terminal")), Error, "refund_not_found");
   // Nobody to ask: the webhook fails, so it is delivered again.
-  await assertRejects(() => recordSourceRefundNews(database({ answers: [{ confirm_needed: true }] }).client, news, () => Promise.reject(new Error("away"))));
+  await assertRejects(() => recordSourceRefundNews(database({ answers: [CONFIRM] }).client, news, () => Promise.reject(new Error("away"))));
   const mails: Any[] = [];
   const twice = database({ answers: [{ review: true }] });
   await recordSourceRefundNews(twice.client, news, () => Promise.resolve(null), (mail) => (mails.push(mail), Promise.resolve()));
@@ -404,7 +408,7 @@ const stripeRow = (over: Any = {}) => ({ ...refund({ active_buyer_attempt_no: 2 
 
 Deno.test("#5022 a Stripe webhook is about the try that made the refund, and asks Stripe before it overturns a paid one", async () => {
   await withProvider({ refunds: [{ id: "re_1", amount: 900, status: "failed", metadata: { source_refund_id: ID, attempt_no: "1" } }] }, async () => {
-    const db = database({ rows: { source_refunds: [stripeRow()] }, answers: [{ confirm_needed: true }] });
+    const db = database({ rows: { source_refunds: [stripeRow()] }, answers: [CONFIRM] });
     await stripeNews(db);
     assertEquals(told(db), ["guest 1 failed_terminal stripe_verified_refund_lifecycle", "guest 1 failed_terminal provider_status_confirmed"]);
     // A payment held by its charge is matched by its charge.
@@ -427,7 +431,7 @@ Deno.test("#5022 a Paystack webhook of an earlier try is taken, and one Paystack
   const event = (db: Db) =>
     handlePaystackRefundEvent(db.client, "refund.failed", { id: 901, status: "failed", transaction_reference: "ref_1", amount: 500000, currency: "NGN", merchant_note: note } as Any);
   await withProvider({ refunds: [{ id: 901, status: "processed", amount: 500000, currency: "NGN", merchant_note: note, transaction: { id: 71, reference: "ref_1" } }] }, async () => {
-    const db = database({ rows: { source_refunds: [naira({ active_buyer_attempt_no: 2 })] }, answers: [{ confirm_needed: true }] });
+    const db = database({ rows: { source_refunds: [naira({ active_buyer_attempt_no: 2 })] }, answers: [CONFIRM] });
     await event(db);
     assertEquals(told(db), ["guest 1 failed_terminal paystack_verified_failed"]);
     await assertRejects(() => event(database({ rows: { source_refunds: [naira({ active_buyer_attempt_no: 2, source_type: "venue_reservation" })] } })), Error, "source_refund_provider_evidence_mismatch");

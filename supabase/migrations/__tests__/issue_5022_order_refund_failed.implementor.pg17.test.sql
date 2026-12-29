@@ -6,18 +6,19 @@ BEGIN;
 \ir issue_5022_money.fixture.sql
 \ir issue_5022_till_refund.fixture.sql
 UPDATE public.push_moments SET enabled = true, enabled_at = now() - interval '1 day' WHERE moment = 'refund_stuck';
-INSERT INTO t50_ids SELECT k, gen_random_uuid() FROM unnest(array['refunds', 'nextdoor', 'finance', 'device', 'helper', 'left']) k;
-INSERT INTO auth.users (id, email) SELECT v, k || '@t5022-order.test' FROM t50_ids WHERE k IN ('refunds', 'nextdoor', 'finance', 'device', 'helper', 'left');
+INSERT INTO t50_ids SELECT k, gen_random_uuid() FROM unnest(array['refunds', 'nextdoor', 'finance', 'device', 'helper', 'left', 'blind']) k;
+INSERT INTO auth.users (id, email) SELECT v, k || '@t5022-order.test' FROM t50_ids WHERE k IN ('refunds', 'nextdoor', 'finance', 'device', 'helper', 'left', 'blind');
 INSERT INTO public.admin_users (id, email, role, status) VALUES (public.t50_id('helper'), 'helper@t5022-order.test', 'admin', 'active');
 INSERT INTO public.brand_team_members (id, brand_id, user_id, role, accepted_at, removed_at, granted_via, granted_admin_user_id)
 SELECT gen_random_uuid(), public.t50_id('brand'), public.t50_id(k), r, now(), CASE WHEN k = 'left' THEN now() END, COALESCE(g, 'invite'), CASE WHEN g IS NOT NULL THEN public.t50_id('helper') END
-FROM (VALUES ('refunds', 'venue_staff', NULL), ('nextdoor', 'venue_staff', NULL), ('finance', 'finance_manager', NULL), ('device', 'venue_staff', NULL),
+FROM (VALUES ('refunds', 'venue_staff', NULL), ('nextdoor', 'venue_staff', NULL), ('finance', 'finance_manager', NULL), ('device', 'venue_staff', NULL), ('blind', 'venue_staff', NULL),
   ('helper', 'brand_admin', 'mingla_admin'), ('left', 'brand_admin', NULL)) x(k, r, g)
 ON CONFLICT DO NOTHING;
 INSERT INTO public.brand_team_member_venue_grants (member_id, venue_id, access_profile, capabilities)
 SELECT m.id, public.t50_id('venue'), 'custom',
-  CASE i.k WHEN 'device' THEN array['venue.till_device', 'venue.sell'] ELSE array['venue.sell', 'venue.manage_money'] END
-FROM public.brand_team_members m JOIN t50_ids i ON i.v = m.user_id WHERE i.k IN ('refunds', 'device');
+  CASE i.k WHEN 'device' THEN array['venue.till_device', 'venue.sell'] WHEN 'blind' THEN array['venue.sell', 'venue.manage_money']
+    ELSE array['restaurant.view_orders', 'venue.manage_money'] END
+FROM public.brand_team_members m JOIN t50_ids i ON i.v = m.user_id WHERE i.k IN ('refunds', 'device', 'blind');
 
 -- A paid phone order: bread 9.00 and soda 3.00 unless told otherwise.
 CREATE FUNCTION public.t50_phone(p_k text, p_lines jsonb DEFAULT '[{"item":"bread","qty":1},{"item":"soda","qty":1}]', p_opts jsonb DEFAULT '{}') RETURNS void LANGUAGE plpgsql AS $f$
@@ -39,7 +40,7 @@ BEGIN
 END $f$;
 CREATE FUNCTION public.t50_team(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT COALESCE(string_agg(i.k, ' ' ORDER BY i.k), '') FROM public.notification_outbox n JOIN t50_ids i ON i.v = n.user_id
-    AND i.k IN ('owner', 'seller', 'stranger', 'refunds', 'nextdoor', 'finance', 'device', 'helper', 'left', 'owner2')
+    AND i.k IN ('owner', 'seller', 'stranger', 'refunds', 'nextdoor', 'finance', 'device', 'helper', 'left', 'blind', 'owner2')
   WHERE n.category_key = 'business.refund_stuck' AND n.payload->>'orderId' = public.t50_id(p_k)::text $f$;
 CREATE FUNCTION public.t50_guest(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT COALESCE(string_agg((n.payload->>'channel_hint') || ':' || n.contact || ':' || (n.payload->>'amount') || ':' || (n.payload->>'venue_name'), ' ' ORDER BY n.id_no), '')
@@ -64,6 +65,9 @@ SELECT public.t50_eq((SELECT array[payload->>'title', payload->>'body', payload-
   array['A refund didn’t go through', 'Harmattan Kitchen: the guest still needs $12.00 back.',
     'mingla-business://venue/' || public.t50_id('venue') || '/orders/' || public.t50_id('one'), public.t50_id('venue')::text], 'O1 the approved words, and it opens the order');
 SELECT public.t50_eq(public.t50_guest('one'), 'email:ada@example.com:$12.00:Harmattan Kitchen sms:+15550001111:$12.00:Harmattan Kitchen', 'O1 the guest by email and text');
+SELECT public.t50_eq((SELECT array_agg(DISTINCT status || ' ' || next_attempt_at) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed'), array['retry_wait infinity'], 'O1 held for a sender that knows these words');
+SELECT public.claim_notification_outbox(25);
+SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND status = 'retry_wait'), 2::bigint, 'O1 one that does not is never handed them');
 SELECT public.t50_eq(public.t50_owed('one'), 1200::bigint, 'O1 the order says what the guest still needs');
 SELECT public.t50_said('one', 'failed_terminal', 'buyer_refund', 'one-1');
 SELECT public.t50_said('one', 'failed_terminal', 'buyer_refund', 'one-2');
@@ -162,8 +166,118 @@ SELECT public.t50_cancel('nine');
 UPDATE public.source_refunds SET requested_at = now() - interval '25 hours' WHERE id = public.t50_id('nine_ref');
 SELECT public.schedule_source_refund_retry(public.t50_id('nine_ref'), 'provider_unavailable');
 SELECT public.t50_eq((SELECT ops_status FROM public.source_refunds WHERE id = public.t50_id('nine_ref')), 'needs_review', 'O14 a day without an answer is looked at');
+-- 10. Refunds that failed before any of this existed are filled in once.
+-- MINGLA-INVARIANT: I-5022-OLD-REFUND-FAILURES-FILLED | issue #5022 | A card refund of a phone order that failed before failures were told is filled in once, tells the team once and never the guest, and is left alone when the money went back another way
+CREATE FUNCTION public.t50_was(p_k text, p_what text DEFAULT 'whole') RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_phone(p_k);
+  ALTER TABLE public.source_refunds DISABLE TRIGGER issue_5022_order_refund_moved;
+  ALTER TABLE public.source_refunds DISABLE TRIGGER issue_5022_order_refund_made;
+  IF p_what = 'whole' THEN PERFORM public.t50_cancel(p_k); PERFORM public.t50_said(p_k, 'failed_terminal');
+  ELSE PERFORM public.t50_sold_out(p_k, 2); PERFORM public.t50_said(p_k || '2', 'failed_terminal'); END IF;
+  ALTER TABLE public.source_refunds ENABLE TRIGGER issue_5022_order_refund_moved;
+  ALTER TABLE public.source_refunds ENABLE TRIGGER issue_5022_order_refund_made;
+END $f$;
+CREATE FUNCTION public.t50_days() RETURNS text LANGUAGE sql AS $f$
+  SELECT md5((SELECT string_agg(c::text, '' ORDER BY c.id) FROM public.venue_day_closes c) || (SELECT string_agg(s::text, '' ORDER BY s.id) FROM public.venue_till_sales s)) $f$;
+-- Money handed over on the same check since.
+CREATE FUNCTION public.t50_was_till(p_k text, p_method text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_card(p_k || '_check');
+  UPDATE public.venue_orders SET session_id = (SELECT session_id FROM public.venue_till_sales WHERE id = public.t50_id(p_k || '_check')) WHERE id = public.t50_id(p_k);
+  INSERT INTO public.venue_till_refunds (payment_id, amount_minor, method, reason, by_user_id, device_user_id, business_date, client_request_id)
+  SELECT id, 300, p_method, 'Mistake', public.t50_id('owner'), public.t50_id('owner'), business_date, gen_random_uuid() FROM public.venue_till_payments WHERE id = public.t50_id(p_k || '_check_pay');
+END $f$;
+SELECT public.t50_was('w' || g) FROM generate_series(1, 9) g;
+SELECT public.t50_was('witem', 'item');
+SELECT public.t50_eq(public.t50_owed('w1') || public.t50_team('w1'), '0', 'O16 as it stands before: nothing shown, nobody told');
+-- w1 is still owed. Everyone else but the last two got it another way.
+SELECT public.issue_4490_venue_order_mint_partial_refund(public.t50_id('w2'), 1200, public.t50_id('owner'), 'Sold out', 'w2');
+UPDATE public.source_refunds SET buyer_state = 'processed', buyer_refund_processed_cents = 1200 WHERE source_id = public.t50_id('w2') AND buyer_state = 'queued';
+SELECT public.issue_5022_refund_requeue(public.t50_id('w3_ref'), 'Tried again');
+SELECT public.t50_was_till('w4', 'cash');
+SELECT public.t50_was_till('w5', 'own_machine');
+UPDATE public.source_refunds SET ops_status = 'resolved' WHERE id = public.t50_id('w6_ref');
+INSERT INTO public.stripe_disputes (stripe_dispute_id, stripe_charge_id, stripe_account_id, brand_id, amount, currency, status, reason, raw_event, venue_order_id)
+SELECT 'dp_' || k, 'ch_' || k, 'acct_t5022', public.t50_id('brand'), 1200, 'usd', st, 'fraudulent', '{}', public.t50_id(k) FROM (VALUES ('w7', 'lost'), ('w8', 'won')) x(k, st);
+SELECT public.issue_4490_venue_order_mint_partial_refund(public.t50_id('w9'), 300, public.t50_id('owner'), 'Sold out', 'w9');
+UPDATE public.venue_orders SET refund_failed_minor = 0 WHERE id = public.t50_id('w9');
+SELECT public.issue_4490_day_close(public.t50_id('venue'), public.issue_4490_till_business_date(public.t50_id('venue'), now()), 0, public.t50_id('owner'), NULL, gen_random_uuid());
+CREATE TEMP TABLE t50_before ON COMMIT DROP AS SELECT public.t50_days() AS days, (SELECT count(*) FROM public.notification_outbox) AS said;
+SELECT public.t50_eq(public.issue_5022_order_refund_fill(), 4, 'O17 four are still owed');
+SELECT public.t50_eq((SELECT string_agg(k || '=' || public.t50_owed(k), ' ' ORDER BY k) FROM unnest(array['w1','w2','w3','w4','w5','w6','w7','w8','w9','witem']) k),
+  'w1=1200 w2=0 w3=0 w4=0 w5=0 w6=0 w7=0 w8=1200 w9=900 witem=300', 'O17 what each guest still needs; not one whose money went back by another refund, a retry, cash, a card machine, by hand or through the bank');
+SELECT public.t50_eq(public.t50_team('w1') || '|' || public.t50_team('witem') || '|' || public.t50_team('w4'), 'finance owner refunds|finance owner refunds|', 'O18 the team is told, once each');
+SELECT public.t50_eq((SELECT payload->>'body' FROM public.notification_outbox WHERE category_key = 'business.refund_stuck' AND user_id = public.t50_id('owner') AND payload->>'orderId' = public.t50_id('w9')::text),
+  'Harmattan Kitchen: the guest still needs $9.00 back.', 'O18 with what is still owed');
+SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox) - (SELECT said FROM t50_before), 12::bigint, 'O18 four orders, three people, and no guest');
+SELECT public.t50_eq(public.t50_days(), (SELECT days FROM t50_before), 'O19 checks and closed days are as they were');
+SELECT public.t50_eq(public.issue_5022_order_refund_fill(), 0, 'O20 running it again fills nothing');
+SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox) - (SELECT said FROM t50_before), 12::bigint, 'O20 and tells nobody');
+SELECT public.t50_again('w1');
+SELECT public.t50_said('w1', 'failed_terminal');
+SELECT public.t50_eq(public.t50_guest('w1') <> '', true, 'O21 a new try that fails is a new failure: this time the guest hears too');
+
+-- 11. A failed refund that others took the place of.
+SELECT public.t50_phone('rep', '[{"item":"bread","qty":1},{"item":"soda","qty":1}]');
+SELECT public.t50_cancel('rep');
+SELECT public.issue_3645_flag_source_refund_stopped(public.t50_id('rep_ref'), 'stripe_refund_refused');
+SELECT public.t50_said('rep', 'failed_terminal');
+CREATE FUNCTION public.t50_review(p_k text) RETURNS text LANGUAGE sql AS $f$ SELECT ops_status FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref') $f$;
+SELECT public.t50_sold_out('rep', 1);
+SELECT public.t50_said('rep1', 'processed');
+SELECT public.t50_eq(public.t50_review('rep'), 'needs_review', 'O22 part of it is not enough');
+SELECT public.t50_sold_out('rep', 2);
+SELECT public.t50_said('rep2', 'provider_pending');
+SELECT public.t50_eq(public.t50_owed('rep') || public.t50_review('rep'), '0needs_review', 'O22 nor is money on its way');
+SELECT public.t50_said('rep2', 'processed');
+SELECT public.t50_eq(public.t50_review('rep'), 'resolved', 'O22 the guest has all of it: nothing left to review');
+SELECT public.t50_phone('rep4', '[{"item":"bread","qty":1},{"item":"soda","qty":1}]');
+SELECT public.t50_cancel('rep4');
+SELECT public.issue_3645_flag_source_refund_stopped(public.t50_id('rep4_ref'), 'stripe_refund_refused');
+SELECT public.t50_said('rep4', 'failed_terminal');
+SELECT public.t50_sold_out('rep4', 1);
+SELECT public.t50_sold_out('rep4', 2);
+SELECT public.t50_said('rep42', 'provider_pending');
+SELECT public.t50_said('rep41', 'processed');
+SELECT public.t50_eq(public.t50_owed('rep4') || public.t50_review('rep4'), '0needs_review', 'O22 one of two paid and the other on its way: not yet');
+SELECT public.t50_phone('rep3', '[{"item":"bread","qty":1}]');
+SELECT public.t50_cancel('rep3');
+SELECT public.t50_said('rep3', 'failed_terminal');
+UPDATE public.source_refunds SET ops_status = 'needs_review', ops_note = 'Refund failed after a payout took it' WHERE id = public.t50_id('rep3_ref');
+SELECT public.t50_sold_out('rep3', 1);
+SELECT public.t50_said('rep31', 'processed');
+SELECT public.t50_eq(public.t50_review('rep3'), 'needs_review', 'O23 a payout that has to be put right still needs a person');
+
+-- 12. Everyone who is told can open that order, however old; nobody sees more
+-- than before; and the owner, always on the team, is always told.
+-- MINGLA-INVARIANT: I-5022-ORDER-REFUND-ALERT-OPENS | issue #5022 | The alert about an order's failed refund goes only to people who may refund at the venue and may open its orders. The brand's owner is always one
+SELECT public.t50_phone('open');
+SELECT public.t50_cancel('open');
+UPDATE public.venue_orders SET created_at = now() - interval '40 days' WHERE id = public.t50_id('open');
+SELECT public.t50_said('open', 'failed_terminal');
+SELECT public.t50_eq(public.t50_team('open'), 'finance owner refunds', 'O25 staff who may refund but not open orders are not told');
+CREATE FUNCTION public.t50_sees(p_who text, p_k text) RETURNS bigint LANGUAGE plpgsql AS $f$
+DECLARE n bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', public.t50_id(p_who), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', public.t50_id(p_who)::text, true);
+  -- What the Orders list and the opened order read.
+  SET LOCAL ROLE authenticated;
+  EXECUTE format('SELECT count(*) FROM public.venue_orders WHERE venue_id = %L AND id = %L AND refund_failed_minor > 0', public.t50_id('venue'), public.t50_id(p_k)) INTO n;
+  RESET ROLE;
+  PERFORM public.t50_service();
+  RETURN n;
+END $f$;
+GRANT SELECT ON t50_ids TO authenticated;
+SELECT public.t50_eq((SELECT string_agg(k || ':' || public.t50_sees(k, 'open'), ' ' ORDER BY k) FROM unnest(array['finance', 'owner', 'refunds', 'nextdoor', 'left']) k),
+  'finance:1 left:0 nextdoor:0 owner:1 refunds:1', 'O25 everyone told can read it; nobody else gained it');
+SELECT public.t50_raises(format('UPDATE public.brand_team_members SET removed_at = now() WHERE brand_id = %L AND user_id = %L', public.t50_id('brand'), public.t50_id('owner')),
+  'cannot_remove_brand_account', 'O25 the owner cannot leave the team, so somebody is always told');
+
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ' ORDER BY p.proname || ':' || r.rolname) FROM pg_proc p CROSS JOIN pg_roles r
-  WHERE p.proname IN ('issue_5022_order_refund_owed', 'issue_5022_venue_refund_people', 'issue_5022_order_refund_notice_due', 'issue_5022_order_refund_moved', 'issue_5022_order_refund_retry')
+  WHERE p.proname IN ('issue_5022_order_refund_owed', 'issue_5022_venue_refund_people', 'issue_5022_order_refund_notice_due', 'issue_5022_order_refund_moved', 'issue_5022_order_refund_retry',
+    'issue_5022_order_refund_fill', 'issue_5022_order_refund_tell_team', 'issue_5022_order_refund_review_done')
     AND r.rolname IN ('anon', 'authenticated', 'service_role') AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')),
-  'issue_5022_order_refund_notice_due:service_role issue_5022_order_refund_retry:service_role', 'O15 only the server may ask');
+  'issue_5022_order_refund_notice_due:service_role issue_5022_order_refund_retry:service_role', 'O26 only the server may ask');
 ROLLBACK;

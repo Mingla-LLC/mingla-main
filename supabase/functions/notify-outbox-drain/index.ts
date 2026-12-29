@@ -1343,6 +1343,20 @@ export async function runNewsLane(
   return { processed, failed };
 }
 
+/**
+ * #5022: the database holds the guest's "your refund didn't go through" until
+ * a version that knows these words asks for it, so an older one cannot send it
+ * without them. A failure here leaves them held for the next run.
+ */
+// deno-lint-ignore no-explicit-any
+export async function releaseHeldRefundMessages(admin: any): Promise<void> {
+  const { error } = await admin.from("notification_outbox")
+    .update({ status: "pending", next_attempt_at: null })
+    .eq("category_key", "buyer_till_refund_failed").eq("status", "retry_wait")
+    .eq("next_attempt_at", "infinity");
+  if (error) console.error("[notify-outbox-drain] refund_messages_still_held", { code: error.code ?? null });
+}
+
 export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1372,6 +1386,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
     return json({ ok: true, started: true }, 202);
   }
 
+  await releaseHeldRefundMessages(admin);
   const [{ data: firstGeneric, error: genericError }, {
     data: firstSource,
     error: sourceError,

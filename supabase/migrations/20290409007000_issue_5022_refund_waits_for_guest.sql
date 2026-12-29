@@ -52,7 +52,7 @@ BEGIN
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
       END IF;
       IF NOT v_confirmed THEN
-        RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+        RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
       END IF;
       IF v_refund.settled_elsewhere_at IS NULL AND v_attempt<v_refund.active_buyer_attempt_no
          AND v_refund.buyer_state<>'processed' AND EXISTS (
@@ -99,7 +99,7 @@ BEGIN
     ELSIF NOT v_confirmed AND (
       (v_refund.buyer_state='failed_terminal' AND p_next_state='processed')
       OR (v_refund.buyer_state='processed' AND p_next_state='failed_terminal')) THEN
-      RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('confirm_needed',true);
+      RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
     END IF;
     -- Still waiting for the guest: their link stays as it is. link_due says
     -- that no link was sent for it yet.
@@ -282,10 +282,10 @@ BEGIN
     END IF;
     v_payload := jsonb_build_object('till_payment_id', v.payment_id, 'till_refund_move_id', NEW.id, 'venue_id', v.venue_id,
       'venue_name', v.venue, 'amount', v.money);
-    INSERT INTO public.notification_outbox (category_key, user_id, contact, brand_id, payload, idempotency_key, country_code, status)
+    INSERT INTO public.notification_outbox (category_key, user_id, contact, brand_id, payload, idempotency_key, country_code, status, next_attempt_at)
     SELECT 'buyer_till_refund_failed', NULL, c.contact, v.brand_id, v_payload || jsonb_build_object('channel_hint', c.channel),
       'buyer_till_refund_failed:' || NEW.id || ':' || c.channel,
-      CASE WHEN c.channel = 'sms' THEN public.mingla_e164_country(c.contact) END, 'pending'
+      CASE WHEN c.channel = 'sms' THEN public.mingla_e164_country(c.contact) END, 'retry_wait', 'infinity'
     FROM (VALUES ('email', v.email), ('sms', v.phone)) c (channel, contact)
     WHERE c.contact IS NOT NULL
     ON CONFLICT (idempotency_key) DO NOTHING;

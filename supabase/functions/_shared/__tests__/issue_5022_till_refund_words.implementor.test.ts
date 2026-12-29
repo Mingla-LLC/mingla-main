@@ -7,7 +7,7 @@ import { providerSafePayload } from "../notifyV2.ts";
 import { renderCategoryMessage } from "../notifyTemplates.ts";
 import { renderTillReceiptEmailBody } from "../email/tillReceiptEmail.ts";
 import { buildDayClosePdf, buildTillReceiptPdf } from "../ticketPdf.ts";
-import { processGenericOutcome } from "../../notify-outbox-drain/index.ts";
+import { processGenericOutcome, releaseHeldRefundMessages } from "../../notify-outbox-drain/index.ts";
 import { createAdminSourceRefundActionHandler } from "../../admin-source-refund-action/index.ts";
 import { dayCloseInput, tillReceiptInput } from "../../venue-floor-pdf/index.ts";
 
@@ -165,4 +165,16 @@ Deno.test("#5022 the printed day says a refund didn't go through: open, closed, 
   const more = await print({ state: "closed", close, totals: { refunds }, late: { payments: [], refundCount: 1, refundMinor: 900, refundsReturned: back, minglaFeesReturnedMinor: 19 } });
   assertEquals([has(more, "Refunded since close (1)"), has(more, line), has(more, "Mingla fees given back")], [["-USD 9.00"], ["USD 9.00"], ["USD 0.19"]]);
   assertFalse((await print({ state: "closed", close, totals: { refunds }, late: { payments: [], refundCount: 0, refundMinor: 0 } })).includes("Late payments since close"));
+});
+
+Deno.test("#5022 the drain that knows these words lets the held messages go, and no others", async () => {
+  const asked: unknown[] = [];
+  const query = {
+    update: (v: unknown) => (asked.push(v), query),
+    eq: (c: string, v: unknown) => (asked.push([c, v]), query),
+    then: (ok: (v: unknown) => void) => ok({ error: null }),
+  };
+  await releaseHeldRefundMessages({ from: (t: string) => (asked.push(t), query) });
+  assertEquals(asked, ["notification_outbox", { status: "pending", next_attempt_at: null }, ["category_key", "buyer_till_refund_failed"],
+    ["status", "retry_wait"], ["next_attempt_at", "infinity"]]);
 });

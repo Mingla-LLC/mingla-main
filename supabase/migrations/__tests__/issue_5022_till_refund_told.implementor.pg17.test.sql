@@ -50,6 +50,8 @@ SELECT public.t50_eq((SELECT array[payload->>'title', payload->>'body', payload-
     'mingla-business://venue/' || public.t50_id('venue') || '/till/' || public.t50_id('t3'), public.t50_id('venue')::text], 'A1 the approved words, and it opens the check');
 SELECT public.t50_eq(public.t50_guest('t3'), 'email:guest@t5022.test:-:$9.00:' || v.name || ' sms:+2348012345678:NG:$9.00:' || v.name, 'A1 the guest by email and text')
 FROM public.venue_listings v WHERE v.id = public.t50_id('venue');
+SELECT public.t50_eq((SELECT array_agg(DISTINCT status || ' ' || next_attempt_at) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id('t3_pay')::text),
+  array['retry_wait infinity'], 'A1 held for a sender that knows these words');
 SELECT public.t50_said('t3', 'failed_terminal', 'buyer_refund', 't3-1');
 SELECT public.t50_said('t3', 'failed_terminal', 'buyer_refund', 't3-2');
 SELECT public.t50_eq(public.t50_team('t3') || '|' || (SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id('t3_pay')::text),

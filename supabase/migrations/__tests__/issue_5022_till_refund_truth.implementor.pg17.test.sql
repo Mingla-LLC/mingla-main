@@ -66,7 +66,7 @@ SELECT public.t50_card('back');
 SELECT public.t50_refund('back');
 SELECT public.t50_said('back', 'processed');
 SELECT public.t50_eq(public.t50_order_money('back') || '|' || public.t50_books('back'), '900 refunded|buyer_refund:posted organizer_refund_liability:posted platform_application_fee_reversal:prepared', 'T3 paid');
-SELECT public.t50_eq((public.t50_said('back', 'failed_terminal', 'buyer_refund', 'back-1')->>'confirm_needed')::boolean, true, 'T3 a failure after that is checked with the provider first');
+SELECT public.t50_eq((public.t50_said('back', 'failed_terminal', 'buyer_refund', 'back-1')->>'refused')::boolean, true, 'T3 a failure after that is checked with the provider first, and refused until then so it is sent again');
 SELECT public.t50_eq(public.t50_st('back'), 'refunded', 'T3 and changes nothing by itself');
 SELECT public.t50_said('back', 'failed_terminal', 'buyer_refund', 'back-1', 'provider_status_confirmed');
 SELECT public.t50_eq(public.t50_st('back') || '|' || public.t50_moves('back') || '|' || public.t50_order_money('back') || '|' || public.t50_books('back'),

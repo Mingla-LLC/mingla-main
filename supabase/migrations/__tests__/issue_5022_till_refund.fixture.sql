@@ -77,4 +77,7 @@ BEGIN
     p_amount_observed_cents => CASE p_leg WHEN 'buyer_refund' THEN r.buyer_refund_requested_cents ELSE r.fee_reversal_required_cents END,
     p_provider_operation_id => COALESCE(p_op, 're_t5022_' || left(r.id::text, 8) || '_' || v_try || CASE p_leg WHEN 'buyer_refund' THEN '' ELSE '_fee' END),
     p_safe_reason_code => COALESCE(p_code, 'provider_' || p_state));
+EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM <> 'refund_confirm_needed' THEN RAISE; END IF;
+  RETURN jsonb_build_object('confirm_needed', true, 'refused', true);
 END $f$;

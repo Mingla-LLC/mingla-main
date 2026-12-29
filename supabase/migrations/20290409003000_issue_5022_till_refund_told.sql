@@ -3,6 +3,9 @@
 -- One failure (one 'failed' row in venue_till_refund_moves) tells the venue's
 -- people once each, and the guest by email or text when Mingla has either.
 -- It happens where the failure is written down, so every path tells them.
+-- The guest's message is written as held (retry_wait, 'infinity'). A
+-- notify-outbox-drain that knows its words lets it go before it claims; an
+-- older one never sees it.
 
 INSERT INTO public.notification_categories (key, section, is_transactional, urgency, default_channels, reach_mode, active)
 VALUES ('buyer_till_refund_failed', 'Purchases', true, 'high', ARRAY['sms', 'email'], 'reach_once', true)
@@ -12,6 +15,8 @@ ON CONFLICT (key) DO UPDATE SET section = EXCLUDED.section, is_transactional = E
 -- The same words as supabase/functions/_shared/push/alerts/host.ts.
 UPDATE public.push_alerts SET originals = originals || '[{"body":"{check and venue}: the guest still needs {amount} back.","label":"At the Till","title":"A refund didn’t go through","details":[{"name":"check and venue","sample":"Table 3 at Harmattan Kitchen"},{"name":"amount","sample":"₦25,000"}],"outcome":"till_failed"}]'::jsonb
 WHERE id = 'business.refund_stuck' AND NOT originals @> '[{"outcome":"till_failed"}]';
+
+CREATE INDEX notification_outbox_5022_held_idx ON public.notification_outbox (category_key) WHERE next_attempt_at = 'infinity';
 
 -- An amount with its cents always shown, as the Till shows it.
 CREATE FUNCTION public.issue_5022_exact_money(p_minor bigint, p_currency text) RETURNS text
@@ -93,10 +98,10 @@ BEGIN
     END IF;
     v_payload := jsonb_build_object('till_payment_id', v.payment_id, 'till_refund_move_id', NEW.id, 'venue_id', v.venue_id,
       'venue_name', v.venue, 'amount', v.money);
-    INSERT INTO public.notification_outbox (category_key, user_id, contact, brand_id, payload, idempotency_key, country_code, status)
+    INSERT INTO public.notification_outbox (category_key, user_id, contact, brand_id, payload, idempotency_key, country_code, status, next_attempt_at)
     SELECT 'buyer_till_refund_failed', NULL, c.contact, v.brand_id, v_payload || jsonb_build_object('channel_hint', c.channel),
       'buyer_till_refund_failed:' || NEW.id || ':' || c.channel,
-      CASE WHEN c.channel = 'sms' THEN public.mingla_e164_country(c.contact) END, 'pending'
+      CASE WHEN c.channel = 'sms' THEN public.mingla_e164_country(c.contact) END, 'retry_wait', 'infinity'
     FROM (VALUES ('email', v.email), ('sms', v.phone)) c (channel, contact)
     WHERE c.contact IS NOT NULL
     ON CONFLICT (idempotency_key) DO NOTHING;
