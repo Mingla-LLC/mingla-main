@@ -803,7 +803,8 @@ function BrandGroupThreadScreen({
   useEffect(() => {
     if (!conversationId) return;
     const channel = supabase
-      .channel(`brand-group:${conversationId}`)
+      // Its own topic each time: a second open screen on this chat would be handed this one, already joined, and crash.
+      .channel(`brand-group:${conversationId}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },

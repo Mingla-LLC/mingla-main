@@ -6260,6 +6260,7 @@
         "mingla-business/src/components/groupChat/GroupChatMessageMedia.tsx",
         "mingla-business/src/components/groupChat/GroupChatModerationSheet.tsx",
         "mingla-business/src/components/groupChat/GroupChatPanel.tsx",
+        "mingla-business/src/components/groupChat/GuestChatTopArea.tsx",
         "mingla-business/src/components/groupChat/LazyGroupChatPanel.tsx",
         "mingla-business/src/components/groupChat/LazyBrandGuestPeoplePanel.tsx",
         "mingla-business/src/components/messages/BrandGuestChatSection.tsx",

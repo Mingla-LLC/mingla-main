@@ -9,10 +9,12 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { radius as radiusTokens, space, color } from "../../constants/designSystem";
+import { isLargeText } from "../../constants/dynamicType";
 import { AccountInviteSummaryCard } from "./AccountInviteSummaryCard";
 import { useGuestRoster } from "../../hooks/useGuestRosterList";
 import { useOfferingAccountInvites } from "../../hooks/useOfferingAccountInvites";
@@ -537,6 +539,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   const insets = useSafeAreaInsets();
   const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const { isWideDesktop } = useResponsiveLayout();
+  const largeText = isLargeText(useWindowDimensions().fontScale);
   const [filter, setFilter] = useState<GuestRosterFilter>("all");
   const [sort, setSort] = useState<GuestRosterSort>("action_priority");
   const [search, setSearch] = useState("");
@@ -778,6 +781,12 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     finally { setActionPending(false); }
   }, [eventId, query, selected]);
 
+  const formRequestRow = (
+    <React.Suspense fallback={null}>
+      <GuestFormRequestRow eventId={eventId} />
+    </React.Suspense>
+  );
+
   return (
     <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]} {...watch}>
       <ScreenHeader
@@ -791,9 +800,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         menu={menuItems}
       />
 
-      <React.Suspense fallback={null}>
-        <GuestFormRequestRow eventId={eventId} />
-      </React.Suspense>
+      {largeText ? null : formRequestRow}
 
       {data !== undefined && (query.isStaleTruth || query.isOffline || query.isRefetchError) ? (
         <View style={styles.freshnessBanner} accessibilityRole="alert">
@@ -822,6 +829,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={color.accent} />}
         keyboardShouldPersistTaps="handled"
       >
+        {/* #4931: a long form name in large text scrolls with the guests, so it cannot push them off the screen. */}
+        {largeText ? formRequestRow : null}
         {!searchOpen ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} testID="guest-roster-chips">
             {CHIP_FILTERS.map((chip) => (
