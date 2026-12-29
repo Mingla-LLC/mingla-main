@@ -372,9 +372,8 @@ CREATE TRIGGER issue_5022_order_owed_ops AFTER UPDATE OF ops_status ON public.so
   FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.refund_kind <> 'venue_till_refund'
     AND OLD.ops_status IS DISTINCT FROM NEW.ops_status AND NEW.buyer_state = 'failed_terminal' AND OLD.buyer_state = 'failed_terminal')
   EXECUTE FUNCTION public.issue_5022_order_owed_changed();
-CREATE TRIGGER issue_5022_order_owed_till AFTER UPDATE OF buyer_state ON public.source_refunds
-  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.refund_kind = 'venue_till_refund'
-    AND OLD.buyer_state IS DISTINCT FROM NEW.buyer_state)
+CREATE TRIGGER issue_5022_order_owed_till AFTER INSERT OR UPDATE OF buyer_state ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.refund_kind = 'venue_till_refund')
   EXECUTE FUNCTION public.issue_5022_order_owed_changed();
 CREATE TRIGGER issue_5022_order_owed_money AFTER UPDATE OF total_cents, refunded_amount_cents, payment_status, session_id, till_payment_id
   ON public.venue_orders

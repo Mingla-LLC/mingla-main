@@ -3,7 +3,7 @@
 // may, makes at most one new try for each clientRequestId, and never sends
 // more than the guest is still owed.
 import { refundDecisionStepUp } from "./refundDecisionGate.ts";
-import { outsideProviderRefunds } from "../_shared/sourceRefundProvider.ts";
+import { outsideProviderRefunds } from "../_shared/sourceRefundReads.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

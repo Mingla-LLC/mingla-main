@@ -420,6 +420,19 @@ SELECT public.t50_eq(public.t50_due('gap'), false, 'O38 answered');
 SELECT public.t50_eq((public.t50_said('gap', 'failed_terminal', 'buyer_refund', 'gap-3')->>'confirm_needed') || ' ' || public.t50_owed('gap') || ' ' || public.t50_due('gap'), 'true 0 true',
   'O39 a function of this release asks first; should it get no answer, the sweep will');
 
+-- 16. A card refund at the Till of the same payment counts from the moment it is asked for.
+SELECT public.t50_debt('till');
+DO $$ DECLARE r public.source_refunds; BEGIN
+  SELECT * INTO r FROM public.source_refunds WHERE id = public.t50_id('till_ref');
+  INSERT INTO t50_ids VALUES ('till_t', gen_random_uuid());
+  r.id := public.t50_id('till_t'); r.refund_kind := 'venue_till_refund'; r.buyer_state := 'queued'; r.buyer_refund_requested_cents := 500; r.ops_status := 'none';
+  r.organizer_refund_liability_cents := 500; r.platform_fee_absorption_cents := 0; r.idempotency_key := r.id::text;
+  INSERT INTO public.source_refunds SELECT r.*;
+END $$;
+SELECT public.t50_eq(public.t50_owed('till'), 700::bigint, 'O40 on its way from the Till');
+UPDATE public.source_refunds SET buyer_state = 'failed_terminal' WHERE id = public.t50_id('till_t');
+SELECT public.t50_eq(public.t50_owed('till'), 1200::bigint, 'O40 and not when that failed');
+
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ' ORDER BY p.proname || ':' || r.rolname) FROM pg_proc p CROSS JOIN pg_roles r
   WHERE p.proname IN ('issue_5022_order_refund_owed', 'issue_5022_order_refund_left', 'issue_5022_refund_sorted_by_ops', 'issue_5022_order_refund_store', 'issue_5022_order_owed_changed',
     'issue_5022_order_outside_refund', 'issue_5022_record_refund_news', 'issue_5022_refund_checks_claim', 'issue_5022_refund_checked', 'issue_5022_refund_failed_anew', 'issue_5022_venue_refund_people', 'issue_5022_order_refund_notice_due', 'issue_5022_order_refund_moved', 'issue_5022_order_refund_retry',
