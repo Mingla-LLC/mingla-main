@@ -19,8 +19,14 @@ type Provider = {
   refunds: Any[];
   answer: "succeeded" | "pending" | "refuse" | "down";
   feeAmount: number;
-  /** How much of the fee Stripe says it returned. */
-  feeBack: number;
+  /** The refunds of the fee at Stripe, and its total when that says something else. */
+  feeRows: Any[];
+  feeTotal?: number;
+  /** No answer to anything about the fee, only to a request, or one that was done all the same. */
+  feeMode?: "down" | "postdown" | "lost";
+  /** The refund whose share Stripe refuses, or does without an answer. */
+  feeRefuses?: string;
+  feeLoses?: string;
   asked: string[];
   mails: string[];
   /** What a waiting refund turned into just before it was called off. */
@@ -32,7 +38,7 @@ function reply(body: unknown, status = 200): Response {
 }
 
 async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Promise<T>): Promise<T> {
-  const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, feeBack: 0, asked: [], mails: [], ...over };
+  const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, feeRows: [], asked: [], mails: [], ...over };
   const env: Record<string, string> = {
     SOURCE_REFUNDS_POST_DISABLED: "false",
     MINGLA_STRIPE_MODE: "test",
@@ -67,14 +73,20 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
       p.refunds.push(row);
       return reply({ status: true, data: row });
     }
+    const away = () => new Response(JSON.stringify({ error: { type: "api_error", message: "away" } }), { status: 503, headers: { "content-type": "application/json", "stripe-should-retry": "false" } });
+    if (pathname.startsWith("/v1/application_fees/") && (p.feeMode === "down" || (p.feeMode === "postdown" && post))) return away();
     if (pathname.startsWith("/v1/payment_intents/")) return reply({ id: "pi_1", latest_charge: "ch_t5022fee" });
     if (pathname.startsWith("/v1/charges/")) return reply({ id: "ch_t5022fee", amount: 900, currency: "usd", application_fee: "fee_1" });
-    if (pathname === "/v1/application_fees/fee_1") return reply({ id: "fee_1", account: ACCOUNT, charge: "ch_t5022fee", amount: p.feeAmount, amount_refunded: p.feeBack, currency: "usd" });
+    if (pathname === "/v1/application_fees/fee_1") return reply({ id: "fee_1", account: ACCOUNT, charge: "ch_t5022fee", amount: p.feeAmount, amount_refunded: p.feeTotal ?? p.feeRows.reduce((sum, row) => sum + row.amount, 0), currency: "usd" });
     if (pathname === "/v1/application_fees/fee_1/refunds") {
-      if (!post) return reply({ data: [], has_more: false });
+      if (!post) return reply({ data: p.feeRows, has_more: false });
       const form = new URLSearchParams(await req.text());
       p.asked.push(`fee ${form.get("amount")}`);
-      return reply({ id: "fr_1", amount: Number(form.get("amount")) });
+      const of = form.get("metadata[source_refund_id]")!;
+      const id = `fr_${req.headers.get("idempotency-key")}`;
+      if (p.feeRefuses === of) return reply({ error: { type: "invalid_request_error", message: "no" } }, 400);
+      if (!p.feeRows.some((row) => row.id === id)) p.feeRows.push({ id, amount: Number(form.get("amount")), metadata: { source_refund_id: of } });
+      return p.feeMode === "lost" || p.feeLoses === of ? away() : reply(p.feeRows.find((row) => row.id === id));
     }
     const cancel = pathname.match(/^\/v1\/refunds\/(\w+)\/cancel$/);
     if (cancel) {
@@ -123,7 +135,7 @@ function database(options: {
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
   /** What Mingla has written down of the fee that went back with refunds that came back. */
-  feeBack?: { minor: number | null; fee: string };
+  feeBack?: { late: boolean; fee: string; shares: Record<string, { minor: number; done: boolean }> };
 } = {}): Db {
   const db: Db = { outside: [], asksFirst: [], news: [], due: [], flagged: [], ended: [], client: null };
   const answers = [...(options.answers ?? [])];
@@ -230,26 +242,116 @@ Deno.test("#5022 a fee the provider does not confirm stops the refund where peop
   });
 });
 
+const OLDER = "50220000-0000-4000-8000-00000000a000";
+const older = (amount: number, id = OLDER) => ({ id: `fr_${id}`, amount, metadata: { source_refund_id: id } });
 Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) after a refund that came back only the rest of the fee is asked for, and only if Stripe says what Mingla has written down", async () => {
   const rest = refund({ refund_kind: "venue_order_venue_approved", fee_reversal_required_cents: 13, application_fee_already_reversed_cents: 6 });
-  const none = refund({ fee_reversal_required_cents: 0, fee_state: "not_required", application_fee_already_reversed_cents: 19 });
-  const wrote = (minor: number | null) => ({ minor, fee: "fee_1" });
-  const runs: [string, SourceRefundOperation, number, number | null, string[], string[]][] = [
-    ["6 of 19 went back, and both say so", rest, 6, 6, ["refund null", "fee 13"], []],
-    ["Stripe took the 6 again when the refund came back", rest, 0, 6, ["refund null"], ["application_fee_returned_differs"]],
-    ["Stripe returned more than is written down", rest, 19, 6, ["refund null"], ["application_fee_returned_differs"]],
-    ["nothing is written down, and Stripe returned some", refund(), 6, 0, ["refund 1"], ["application_fee_returned_differs"]],
-    ["it was written down too late to be counted", rest, 6, null, ["refund null"], ["application_fee_returned_differs"]],
-    ["all of it went back before", none, 19, 19, ["refund 1"], []],
-    ["all of it, and Stripe took it again", none, 0, 19, ["refund 1"], ["application_fee_returned_differs"]],
+  const wrote = (minor: number, done = true, late = false) => ({ late, fee: "fee_1", shares: { [OLDER]: { minor, done } } });
+  const runs: [string, SourceRefundOperation, Any[], number | undefined, Any, boolean][] = [
+    ["6 of 19 went back, and both say so", rest, [older(6)], undefined, wrote(6), true],
+    ["another refund's share was asked for, and is not there yet", rest, [], undefined, wrote(6, false), true],
+    ["another refund's share is there, and not written down yet", rest, [older(6)], undefined, wrote(6, false), true],
+    ["this one's own share arrived while it looked", rest, [older(6), older(13, rest.id)], undefined, wrote(6), true],
+    ["its own share is there with another amount", rest, [older(6), older(12, rest.id)], undefined, wrote(6), false],
+    ["Stripe took the 6 again when the refund came back", rest, [older(6)], 0, wrote(6), false],
+    ["the 6 is not there at all", rest, [], undefined, wrote(6), false],
+    ["Stripe returned more than is written down", rest, [older(6)], 19, wrote(6), false],
+    ["another amount went back with it", rest, [older(7)], undefined, wrote(6), false],
+    ["it went back twice", rest, [older(6), older(6)], undefined, wrote(6), false],
+    ["nothing is written down, and Stripe returned some", refund({ refund_kind: "venue_order_venue_approved" }), [older(6)], undefined, { late: false, fee: "fee_1", shares: {} }, false],
+    ["it was written down too late to be counted", rest, [older(6)], undefined, wrote(6, true, true), false],
   ];
-  for (const [what, operation, stripe, mingla, asked, flagged] of runs) {
-    await withProvider({ feeBack: stripe }, async (p) => {
-      const db = database({ feeBack: wrote(mingla) });
+  for (const [what, operation, feeRows, feeTotal, feeBack, same] of runs) {
+    await withProvider({ feeRows, feeTotal }, async (p) => {
+      const db = database({ feeBack });
       await runSourceRefundOperation(db.client, operation);
-      assertEquals([p.asked, db.flagged, p.mails.length], [asked, flagged, flagged.length], what);
+      assertEquals([p.asked, db.flagged, p.mails.length], [["refund null", ...(same ? [`fee ${operation.fee_reversal_required_cents}`] : [])], same ? [] : ["application_fee_returned_differs"], same ? 0 : 1], what);
       assertEquals(told(db)[0], "guest 1 processed stripe_verified_refund", `${what}: the guest is refunded all the same`);
     });
+  }
+});
+
+Deno.test("#5022 (I-5022-FEE-NEVER-HOLDS-THE-GUEST) a refund that needs no fee is sent without a word about it; the sweep compares once the guest is paid", async () => {
+  const none = (over = {}) => refund({ fee_reversal_required_cents: 0, fee_state: "not_required", ...over });
+  await withProvider({ feeRows: [older(19)], feeMode: "down" }, async (p) => {
+    const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: false } } } });
+    await runSourceRefundOperation(db.client, none({ application_fee_already_reversed_cents: 19 }));
+    assertEquals([p.asked, told(db), db.flagged], [["refund 1"], ["guest 1 processed stripe_verified_refund"], []]);
+  });
+  const paid = { ...none({ buyer_state: "processed" }), provider_check_due_at: "2026-12-29T10:00:00Z" } as Any;
+  // [Stripe's total, whether it is as written down]. Mingla counted nothing for this one: an item after the whole order came back.
+  for (const [feeTotal, same] of [[undefined, true], [0, false], [18, false]] as [number | undefined, boolean][]) {
+    await withProvider({ feeRows: [older(19)], feeTotal }, async (p) => {
+      const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
+      assertEquals(await checkSourceRefund(db.client, paid), true);
+      assertEquals([p.asked, db.flagged, p.mails.length], [[], same ? [] : ["application_fee_returned_differs"], same ? 0 : 1]);
+    });
+  }
+  // Stripe does not answer: the question stays open.
+  await withProvider({ feeRows: [older(19)], feeMode: "down" }, async () => {
+    const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
+    await assertRejects(() => checkSourceRefund(db.client, paid));
+    assertEquals(db.flagged, []);
+  });
+});
+
+Deno.test("#5022 (I-5022-FEE-SHARES-NEVER-WAIT) once Stripe answers, sweeps alone finish every share of an order, each once", async () => {
+  type Share = SourceRefundOperation & { asked: boolean };
+  // One refund came back with 5 of the fee. Each other guest is paid; their shares are 4, 3, 2 and 1.
+  const world = (count: number) => {
+    const shares: Share[] = [4, 3, 2, 1].slice(0, count).map((minor, n) =>
+      ({ ...refund({ id: `50220000-0000-4000-8000-00000000b00${n}`, refund_kind: `venue_order_line_refund_${n + 2}`, buyer_state: "processed", fee_reversal_required_cents: minor }), asked: false }));
+    const state = { shares, crash: false, flagged: [] as string[] };
+    const client = (id: string) => ({
+      from: database().client.from,
+      rpc: (name: string, args: Any) => {
+        const me = shares.find((s) => s.id === id)!;
+        const done = (data: unknown) => Promise.resolve({ data, error: null });
+        if (name === "ensure_source_refund_attempt") {
+          const first = !me.asked;
+          me.asked = true;
+          return done({ attempt_no: 1, idempotency_key: `fee:${id}`, provider_operation_id: null, first_run: first });
+        }
+        if (name === "issue_5022_order_fee_returned") {
+          const others = shares.filter((s) => s.id !== id && s.fee_state !== "failed_terminal").map((s) => [s.id, { minor: s.fee_reversal_required_cents, done: s.fee_state === "processed" }]);
+          return done({ late: false, fee: "fee_1", shares: Object.fromEntries([[OLDER, { minor: 5, done: true }], ...others]) });
+        }
+        if (name === "issue_3645_flag_source_refund_stopped") state.flagged.push(args.p_safe_reason_code);
+        if (name === "record_source_refund_provider_event" || name === "issue_5022_record_refund_news") {
+          if (state.crash) return Promise.resolve({ data: null, error: { message: "gone" } });
+          me.fee_state = args.p_next_state;
+          return done({ buyer_state: me.buyer_state });
+        }
+        return done(true);
+      },
+    });
+    const one = (s: Share) => runSourceRefundOperation(client(s.id), { ...s }).then(() => "ok", () => "again");
+    const open = () => shares.filter((s) => ["queued", "failed_retryable"].includes(s.fee_state));
+    return { state, shares, open, sweep: async () => { for (const s of open()) await one(s); }, together: () => Promise.all(open().map(one)) };
+  };
+  for (const count of [2, 3, 4]) {
+    for (const trouble of ["down", "postdown", "lost", "crash", "first refused", "first lost"]) {
+      for (const how of ["sweep", "together"] as const) {
+        await withProvider({ feeRows: [older(5)] }, async (p) => {
+          const w = world(count);
+          const what = `${count} shares, ${trouble}, ${how}`;
+          if (trouble === "crash") w.state.crash = true;
+          else if (trouble === "first refused") p.feeRefuses = w.shares[0].id;
+          else if (trouble === "first lost") p.feeLoses = w.shares[0].id;
+          else p.feeMode = trouble as Provider["feeMode"];
+          await w[how]();
+          w.state.crash = false;
+          p.feeMode = undefined;
+          p.feeLoses = undefined;
+          // Together, one that sees the others arrive looks again on the next round.
+          for (let i = 0; i < count && w.open().length > 0; i += 1) await w[how]();
+          const gone = trouble === "first refused" ? 1 : 0;
+          assertEquals(w.shares.map((s) => s.fee_state), w.shares.map((_, n) => n < gone ? "failed_terminal" : "processed"), what);
+          assertEquals(p.feeRows.map((row) => row.amount).sort(), [5, ...w.shares.slice(gone).map((s) => s.fee_reversal_required_cents)].sort(), `${what}: each once`);
+          assertEquals(w.state.flagged, gone ? ["application_fee_refund_refused"] : [], what);
+        });
+      }
+    }
   }
 });
 

@@ -86,7 +86,8 @@ CREATE FUNCTION public.t50_some(p_k text, p_as text, p_amount integer) RETURNS v
 CREATE FUNCTION public.t50_all(p_k text, p_as text, p_kind text DEFAULT 'venue_order_venue_approved') RETURNS void LANGUAGE sql AS $f$
   INSERT INTO t50_ids SELECT p_as || '_ref', (public.pg_venue_order_mint_refund(public.t50_id(p_k), p_kind, 'brand_staff', public.t50_id('owner'), 'Closed early')->>'refundId')::uuid;
   UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id(p_as || '_ref') $f$;
-CREATE FUNCTION public.t50_check(p_k text) RETURNS text LANGUAGE sql AS $f$ SELECT public.issue_5022_order_fee_returned(public.t50_id(p_k || '_ref'))->>'minor' $f$;
+CREATE FUNCTION public.t50_check(p_k text) RETURNS text LANGUAGE sql AS $f$ SELECT CASE WHEN r->>'late' = 'true' THEN 'late' ELSE (SELECT COALESCE(sum((x.value->>'minor')::int), 0)::text FROM jsonb_each(r->'shares') x WHERE x.value->>'done' = 'true') END
+  FROM public.issue_5022_order_fee_returned(public.t50_id(p_k || '_ref')) r WHERE r IS NOT NULL $f$;
 
 SELECT public.t50_paid_order('bounce');
 SELECT public.t50_some('bounce', 'bounce1', 300); SELECT public.t50_arrives('bounce1'); SELECT public.t50_comes_back('bounce1');
@@ -139,7 +140,7 @@ SELECT public.t50_eq(public.t50_check('lost2'), '0', 'F18 Mingla has nothing wri
 SELECT public.set_source_refund_stripe_fee_identity(r.id, 'fee_lost', r.provider_account_reference, r.original_application_fee_cents) FROM public.source_refunds r WHERE r.id = public.t50_id('lost1_ref');
 SELECT public.t50_said('lost1', 'processed', 'application_fee_reversal', NULL, NULL, 1);
 UPDATE public.source_refund_attempts SET terminal_observed_at = clock_timestamp() WHERE refund_id = public.t50_id('lost1_ref') AND leg_type = 'application_fee_reversal';
-SELECT public.t50_ok(public.issue_5022_order_fee_returned(public.t50_id('lost2_ref')) @> '{"minor": null}', 'F18 it came after the next one was made: nobody guesses');
+SELECT public.t50_eq(public.t50_check('lost2'), 'late', 'F18 it came after the next one was made: nobody guesses');
 
 -- A payout that had left: the venue owes the money less the whole fee, no more.
 SELECT public.t50_paid_order('gone');
@@ -154,6 +155,30 @@ SELECT public.t50_some('gone', 'gone1', 300); SELECT public.t50_arrives('gone1')
 SELECT public.t50_all('gone', 'gone2'); SELECT public.t50_arrives('gone2');
 SELECT public.t50_eq((SELECT sum(d.principal_cents)::int FROM public.organiser_payout_debts d JOIN public.brand_payout_releases b ON b.id = d.origin_release_id WHERE b.occurrence_key = 't5022-gone'), 881, 'F19 what a venue that was paid out owes');
 
+-- Shares that were asked for and not answered: none waits for another
+-- (I-5022-FEE-SHARES-NEVER-WAIT). Each hears which others may be there.
+SELECT public.t50_paid_order('two');
+SELECT public.t50_some('two', 'two1', 300); SELECT public.t50_arrives('two1'); SELECT public.t50_comes_back('two1');
+SELECT public.t50_some('two', 'two2', 200); SELECT public.t50_said('two2', 'processed'); SELECT public.ensure_source_refund_attempt(public.t50_id('two2_ref'), 'application_fee_reversal');
+SELECT public.t50_some('two', 'two3', 100); SELECT public.t50_said('two3', 'processed'); SELECT public.ensure_source_refund_attempt(public.t50_id('two3_ref'), 'application_fee_reversal');
+SELECT public.t50_eq(public.t50_check('two2') || ' ' || public.t50_check('two3'), '6 6', 'F20 two unanswered shares of one order: both may go on');
+SELECT public.t50_eq(public.issue_5022_order_fee_returned(public.t50_id('two2_ref'))->'shares'->(public.t50_id('two3_ref')::text),
+  jsonb_build_object('minor', (public.t50_ref('two3')).fee_reversal_required_cents, 'done', false), 'F20 and what the other one asked for is known');
+SELECT public.t50_said('two3', 'processed', 'application_fee_reversal');
+SELECT public.t50_ok((public.issue_5022_order_fee_returned(public.t50_id('two2_ref'))->'shares'->(public.t50_id('two3_ref')::text)->>'done')::boolean, 'F20 once it is written down, it is done');
+
+-- A refund that needs no fee, because the whole of it went back with one that
+-- came back: once the guest is paid, and not before, it is compared with Stripe.
+SELECT public.t50_paid_order('nil');
+SELECT public.t50_all('nil', 'nil1'); SELECT public.t50_arrives('nil1'); SELECT public.t50_comes_back('nil1');
+SELECT public.t50_some('nil', 'nil2', 300);
+SELECT public.t50_eq((SELECT fee_reversal_required_cents || ' ' || application_fee_already_reversed_cents || ' ' || (provider_check_due_at IS NULL)::text FROM public.source_refunds WHERE id = public.t50_id('nil2_ref')), '0 0 true', 'F21 one item later: no fee, and nothing to look at yet');
+SELECT public.t50_said('nil2', 'processed');
+SELECT public.t50_ok((SELECT provider_check_due_at <= clock_timestamp() FROM public.source_refunds WHERE id = public.t50_id('nil2_ref')), 'F21 paid: the sweep looks');
+SELECT public.t50_eq(public.t50_check('nil2'), '19', 'F21 for the whole fee');
+SELECT public.t50_paid_order('nil3'); SELECT public.t50_some('nil3', 'nil31', 300); SELECT public.t50_arrives('nil31');
+SELECT public.t50_ok((SELECT provider_check_due_at IS NULL FROM public.source_refunds WHERE id = public.t50_id('nil31_ref')), 'F21 an ordinary refund is not looked at');
+
 SELECT public.t50_eq((SELECT array[has_function_privilege('anon', f, 'EXECUTE'), has_function_privilege('authenticated', f, 'EXECUTE'), has_function_privilege('service_role', f, 'EXECUTE')]
-  FROM (SELECT 'public.issue_5022_order_fee_returned(uuid)'::text f) x), array[false, false, true], 'F20 only the server asks');
+  FROM (SELECT 'public.issue_5022_order_fee_returned(uuid)'::text f) x), array[false, false, true], 'F22 only the server asks');
 ROLLBACK;

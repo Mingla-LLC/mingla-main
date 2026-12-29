@@ -6,7 +6,8 @@
  * what counts. Read only: nothing here sends money.
  */
 import { apiHealthAlertRecipients } from "./secretBundle.ts";
-import { providerRefundsFor, type RefundPayment, type SourceRefundState } from "./sourceRefundReads.ts";
+import { stripeTicketRefund } from "./stripe.ts";
+import { providerRefundsFor, type RefundPayment, type SourceRefundState, type StripeRow } from "./sourceRefundReads.ts";
 import { type OpsAlertEmailInput, sendOpsAlertEmail } from "./stripeOpsAlertEmail.ts";
 
 export * from "./sourceRefundReads.ts";
@@ -64,6 +65,64 @@ export interface RefundToCheck extends RefundPayment {
   buyer_state: string;
   active_buyer_attempt_no: number;
   provider_check_due_at: string;
+  fee_reversal_required_cents?: number;
+  stripe_application_fee_id?: string | null;
+}
+
+export function isStripeFeeIdentityPermissionDenied(error: unknown): boolean {
+  const row = error && typeof error === "object"
+    ? error as Record<string, unknown>
+    : {};
+  return row.type === "StripePermissionError" ||
+    row.statusCode === 401 ||
+    row.statusCode === 403;
+}
+
+/**
+ * MINGLA-INVARIANT: I-5022-FEE-SHARES-NEVER-WAIT | issue #5022 | A share of Mingla's fee never waits for another refund's share: each is told apart at Stripe by the refund it was asked for, so once Stripe answers, the sweep alone finishes every one
+ * I-5022-FEE-GOES-BACK-ONCE: when another refund of the order came back, what
+ * Stripe says it returned of Mingla's fee is what Mingla has written down.
+ * A share that another refund has asked for may be there or not: Stripe names
+ * its refund. So may this one's own, when two ask at once. False when anything else differs: then a person looks.
+ */
+export async function feeWentBackAsRecorded(
+  client: ServiceClient,
+  refund: { id: string; stripe_application_fee_id?: string | null; fee_reversal_required_cents?: number },
+): Promise<boolean> {
+  const written = async () => {
+    const { data, error } = await client.rpc("issue_5022_order_fee_returned", { p_refund_id: refund.id });
+    if (error) throw new Error(`source_refund_fee_returned_unavailable:${error.message}`);
+    return (data ?? null) as { late: boolean; fee: string | null; shares: Record<string, { minor: number; done: boolean }> } | null;
+  };
+  let mingla = await written();
+  if (mingla === null) return true;
+  const feeId = refund.stripe_application_fee_id ?? mingla.fee;
+  if (typeof feeId !== "string") return false;
+  const stripe = stripeTicketRefund();
+  // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
+  const total = async () => Number((await stripe.applicationFees.retrieve(feeId) as StripeRow).amount_refunded ?? -1);
+  try {
+    for (let look = 0, before = await total(); look < 4; look += 1) {
+      // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe lists do not accept idempotency keys
+      const rows = (await stripe.applicationFees.listRefunds(feeId, { limit: 100 })).data as StripeRow[];
+      mingla = await written();
+      const after = await total();
+      if (mingla === null) return true;
+      if (after === before) {
+        const { late, shares } = mingla;
+        const there = new Map(rows.map((row) => [String(row.metadata?.source_refund_id), Number(row.amount)]));
+        return !late && there.size === rows.length && rows.reduce((sum, row) => sum + Number(row.amount), 0) === after &&
+          [...there].every(([id, minor]) => minor === (id === refund.id ? refund.fee_reversal_required_cents : shares[id]?.minor)) &&
+          Object.entries(shares).every(([id, share]) => !share.done || share.minor === 0 || there.has(id));
+      }
+      // Another share arrived while this one looked: look again.
+      before = after;
+    }
+  } catch (error) {
+    if (!isStripeFeeIdentityPermissionDenied(error)) throw error;
+    return false;
+  }
+  throw new Error("application_fee_shares_moving");
 }
 
 /**
@@ -97,6 +156,19 @@ export async function checkSourceRefund(
       p_provider_operation_id: row.id,
       p_safe_reason_code: "provider_status_confirmed",
     }, () => Promise.resolve(row.state), sendAlert);
+  }
+  // Nothing of the fee is asked for with this one, as the venue has it from a
+  // refund that came back. The guest is paid; is it so at Stripe?
+  if (
+    done && refund.provider === "stripe" && refund.fee_reversal_required_cents === 0 &&
+    ["processed", "cancelled_no_refund_due"].includes(refund.buyer_state) && !await feeWentBackAsRecorded(client, refund)
+  ) {
+    const { error } = await client.rpc("issue_3645_flag_source_refund_stopped", {
+      p_refund_id: refund.id,
+      p_safe_reason_code: "application_fee_returned_differs",
+    });
+    if (error) throw new Error("source_refund_stop_unavailable");
+    await alertRefundReview(refund.id, "fee_returned_differs", sendAlert);
   }
   return done;
 }

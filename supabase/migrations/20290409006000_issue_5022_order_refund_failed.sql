@@ -220,9 +220,10 @@ BEGIN
 END;
 $function$;
 
--- What Stripe should say went back of the order's fee before this refund's
--- share. Null when none of its refunds came back: then there is nothing to ask.
--- No amount when a share was written down too late for this one to know of it.
+-- What Stripe should say went back of the order's fee with its other refunds:
+-- done, or only asked for so far. Null when none of them came back: then there
+-- is nothing to ask. late: a share was written down after this one was asked
+-- for, which does not know of it. Never waits for another share.
 CREATE FUNCTION public.issue_5022_order_fee_returned(p_refund_id uuid) RETURNS jsonb
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
@@ -231,9 +232,11 @@ BEGIN
   IF NOT public.issue_1389_service_role() THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
-  SELECT sum(s.fee_reversal_processed_cents) FILTER (WHERE s.fee_state = 'processed') AS minor, max(s.stripe_application_fee_id) AS fee,
+  SELECT max(s.stripe_application_fee_id) AS fee,
+    jsonb_object_agg(s.id, jsonb_build_object('done', s.fee_state = 'processed',
+      'minor', CASE WHEN s.fee_state = 'processed' THEN s.fee_reversal_processed_cents ELSE s.fee_reversal_required_cents END))
+      FILTER (WHERE s.fee_state = 'processed' OR (s.fee_reversal_required_cents > 0 AND s.buyer_state <> 'failed_terminal' AND s.fee_state <> 'failed_terminal')) AS shares,
     bool_or(s.buyer_state = 'failed_terminal' AND a.asked) AS back,
-    bool_or(a.asked AND s.buyer_state <> 'failed_terminal' AND s.fee_state NOT IN ('processed', 'failed_terminal', 'not_required')) AS busy,
     bool_or(s.buyer_state = 'failed_terminal' AND s.fee_state = 'processed' AND a.known_at > r.requested_at AND EXISTS (
       SELECT 1 FROM public.source_refund_events e WHERE e.refund_id = s.id AND e.leg_type = 'buyer_refund' AND e.to_state = 'failed_terminal'
         AND e.created_at <= r.requested_at)) AS late
@@ -245,11 +248,7 @@ BEGIN
   IF NOT COALESCE(v.back, false) THEN
     RETURN NULL;
   END IF;
-  -- Another refund's share is on its way: its answer is written down first.
-  IF v.busy THEN
-    RAISE EXCEPTION 'fee_share_on_its_way' USING ERRCODE = '55P03';
-  END IF;
-  RETURN jsonb_build_object('minor', CASE WHEN NOT v.late THEN COALESCE(v.minor, 0) END, 'fee', v.fee);
+  RETURN jsonb_build_object('late', COALESCE(v.late, false), 'fee', v.fee, 'shares', COALESCE(v.shares, '{}'));
 END;
 $function$;
 
@@ -523,6 +522,28 @@ CREATE TRIGGER issue_5022_order_owed_paystack_dispute AFTER INSERT OR UPDATE OF 
 CREATE TRIGGER issue_5022_order_owed_outside AFTER INSERT OR UPDATE OF failed, amount_minor, created_at ON public.venue_order_outside_refunds
   FOR EACH ROW EXECUTE FUNCTION public.issue_5022_order_owed_changed();
 
+-- A guest whose "didn't go through" was held back, because a dashboard refund
+-- had covered it, is told after all when that one fails. The held message
+-- itself goes out, so nobody hears twice; not when a later one went out since.
+CREATE FUNCTION public.issue_5022_order_guest_hears(p_order_id uuid, p_payment_id uuid, p_minor bigint) RETURNS void
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF COALESCE(p_minor, 0) <= 0 THEN
+    RETURN;
+  END IF;
+  UPDATE public.notification_outbox n SET status = 'retry_wait', next_attempt_at = 'infinity', processed_at = NULL, last_error = NULL,
+    payload = n.payload || jsonb_build_object('amount', (SELECT public.issue_5022_exact_money(p_minor, o.currency) FROM public.venue_orders o WHERE o.id = p_order_id))
+  WHERE n.status = 'done' AND n.last_error = 'refund_sorted' AND n.id IN (
+    SELECT DISTINCT ON (m.payload->>'channel_hint') m.id FROM public.notification_outbox m
+    WHERE m.category_key = 'buyer_till_refund_failed'
+      AND CASE WHEN p_payment_id IS NULL THEN m.payload->>'venue_order_id' = p_order_id::text ELSE m.payload->>'till_payment_id' = p_payment_id::text END
+    ORDER BY m.payload->>'channel_hint', m.created_at DESC, COALESCE((m.payload->>'refund_event_id')::bigint, 0) DESC, m.id);
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'issue_5022 guest not told about order %: %', p_order_id, SQLERRM;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_order_guest_hears(uuid, uuid, bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- A refund of an order that somebody made in the provider's dashboard. News of
 -- it may come twice or in any order; one that failed stays failed. The provider
 -- says when it was made, in whole seconds; without that it is when we first
@@ -545,7 +566,7 @@ BEGIN
   IF p_failed AND EXISTS (SELECT 1 FROM public.venue_order_outside_refunds d
       WHERE d.provider = p_provider AND d.provider_refund_id = p_provider_refund_id AND NOT d.failed) THEN
     PERFORM set_config('mingla.issue_5022_outside_failed', p_provider || ':' || p_provider_refund_id, true);
-    SELECT r.id, r.source_refund_id INTO v_till FROM public.venue_till_payments p JOIN public.venue_till_refunds r ON r.payment_id = p.id
+    SELECT r.id, r.source_refund_id, r.payment_id INTO v_till FROM public.venue_till_payments p JOIN public.venue_till_refunds r ON r.payment_id = p.id
     WHERE p.carrier_order_id = p_order_id AND r.source_refund_id IS NOT NULL LIMIT 1;
     v_was := (public.issue_5022_till_refund_still(v_till.source_refund_id)).p_minor;
   END IF;
@@ -555,12 +576,16 @@ BEGIN
   ON CONFLICT (provider, provider_refund_id) DO UPDATE SET failed = venue_order_outside_refunds.failed OR EXCLUDED.failed,
     created_at = LEAST(venue_order_outside_refunds.created_at, EXCLUDED.created_at)
   WHERE EXCLUDED.failed AND NOT venue_order_outside_refunds.failed OR EXCLUDED.created_at < venue_order_outside_refunds.created_at;
+  IF COALESCE(current_setting('mingla.issue_5022_outside_failed', true), '') <> '' THEN
+    PERFORM public.issue_5022_order_guest_hears(p_order_id, NULL, (SELECT o.refund_failed_minor FROM public.venue_orders o WHERE o.id = p_order_id));
+  END IF;
   IF v_was IS NULL THEN
     PERFORM set_config('mingla.issue_5022_outside_failed', '', true);
     RETURN;
   END IF;
   v_owed := (public.issue_5022_till_refund_still(v_till.source_refund_id)).p_minor;
   IF v_owed > v_was THEN
+    PERFORM public.issue_5022_order_guest_hears(p_order_id, v_till.payment_id, v_owed);
     BEGIN
       PERFORM public.issue_5022_till_refund_tell_team(v_till.id, p_provider || ':' || p_provider_refund_id, v_owed, now());
     EXCEPTION WHEN OTHERS THEN

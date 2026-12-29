@@ -126,6 +126,23 @@ SELECT public.t50_eq(public.t50_heard('dash'), '$9.00 $3.00', 'A9 the same news 
 SELECT public.t50_dash('dash', 're_d2', 300, false); SELECT public.t50_dash('dash', 're_d2', 300, true);
 SELECT public.t50_eq(public.t50_heard('dash'), '$9.00 $3.00 $3.00', 'A9 another one is another failure');
 
+-- A guest whose own message was held back, as a dashboard refund covered it,
+-- hears after all when that one fails: the same message, once, with what is owed.
+CREATE FUNCTION public.t50_held(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT string_agg(payload->>'channel_hint' || ' ' || (payload->>'amount') || ' ' || CASE WHEN status = 'retry_wait' AND next_attempt_at = 'infinity' THEN 'waits' ELSE COALESCE(last_error, status) END, ', ' ORDER BY created_at, payload->>'channel_hint')
+  FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id(p_k || '_pay')::text $f$;
+-- As the sender ends one: held back, or sent.
+CREATE FUNCTION public.t50_sender(p_k text, p_why text) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.notification_outbox SET status = 'done', processed_at = now(), next_attempt_at = NULL, last_error = p_why
+  WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id(p_k || '_pay')::text AND status <> 'done' $f$;
+SELECT public.t50_card('hears', 'Table 9'); UPDATE public.venue_till_payments SET receipt_email = 'guest@t5022.test', receipt_phone_e164 = '+2348012345678' WHERE id = public.t50_id('hears_pay');
+SELECT public.t50_refund('hears'); SELECT public.t50_said('hears', 'failed_terminal');
+SELECT public.t50_dash('hears', 're_g1', 900, false); SELECT public.t50_sender('hears', 'refund_sorted');
+SELECT public.t50_dash('hears', 're_g1', 900, true);
+SELECT public.t50_eq(regexp_replace(public.t50_held('hears'), '(email|sms) ', '', 'g'), '$9.00 waits, $9.00 waits', 'A10 the guest hears after all');
+SELECT public.t50_sender('hears', NULL); SELECT public.t50_dash('hears', 're_g1', 900, true); SELECT public.t50_dash('hears', 're_g2', 900, false); SELECT public.t50_dash('hears', 're_g2', 900, true);
+SELECT public.t50_eq(regexp_replace(public.t50_held('hears'), '(email|sms) ', '', 'g'), '$9.00 done, $9.00 done', 'A10 once');
+
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ' ORDER BY p.proname || ':' || r.rolname) FROM pg_proc p CROSS JOIN pg_roles r
   WHERE p.proname IN ('issue_5022_exact_money', 'issue_5022_till_refund_people', 'issue_5022_till_refund_notice_due', 'issue_5022_till_refund_tell', 'issue_5022_till_refund_tell_team')
     AND r.rolname IN ('anon', 'authenticated', 'service_role') AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')), 'issue_5022_till_refund_notice_due:service_role', 'A8 only the message queue may ask');

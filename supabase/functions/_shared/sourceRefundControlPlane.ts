@@ -17,6 +17,8 @@ import { isStripeChargeId } from "./stripeChargeId.ts";
 import {
   alertRefundReview,
   askBeforeRetry,
+  feeWentBackAsRecorded,
+  isStripeFeeIdentityPermissionDenied,
   liveProviderRefund,
   recordSourceRefundNews,
   type SourceRefundState,
@@ -540,15 +542,6 @@ async function refundUnansweredTooLong(
   });
 }
 
-function isStripeFeeIdentityPermissionDenied(error: unknown): boolean {
-  const row = error && typeof error === "object"
-    ? error as Record<string, unknown>
-    : {};
-  return row.type === "StripePermissionError" ||
-    row.statusCode === 401 ||
-    row.statusCode === 403;
-}
-
 async function proveStripeApplicationFee(
   client: ServiceClient,
   operation: SourceRefundOperation,
@@ -889,7 +882,8 @@ export async function runSourceRefundOperation(
 
 /**
  * #5022: a venue order's refund (I-5022-REFUND-SENT-ONCE). The guest first,
- * then Mingla's fee once the guest is sorted. Before any second try the
+ * then Mingla's fee once the guest is sorted: what other refunds did with the fee
+ * is only asked after that (I-5022-FEE-NEVER-HOLDS-THE-GUEST). Before any second try the
  * provider is asked what it already did, so no order of events pays twice.
  */
 async function runVenueOrderRefund(
@@ -898,19 +892,6 @@ async function runVenueOrderRefund(
 ): Promise<void> {
   // Given back another way: only Mingla's fee is still to go back.
   const settled = operation.buyer_state === "cancelled_no_refund_due";
-  // Its whole share is with the venue already, so nothing is asked for later.
-  if (
-    operation.provider === "stripe" && operation.fee_reversal_required_cents <= 0 &&
-    (operation.application_fee_already_reversed_cents ?? 0) > 0 &&
-    !await feeWentBackAsRecorded(client, operation)
-  ) {
-    const { error } = await client.rpc("issue_3645_flag_source_refund_stopped", {
-      p_refund_id: operation.id,
-      p_safe_reason_code: "application_fee_returned_differs",
-    });
-    if (error) throw new Error("source_refund_stop_unavailable");
-    await alertRefundReview(operation.id, "fee_returned_differs");
-  }
   let guestSorted = settled || operation.buyer_state === "processed";
   if (!guestSorted) {
     try {
@@ -1204,29 +1185,6 @@ async function cancelStripeRefund(
     const now: StripeRow = await stripe.refunds.retrieve(row.id, {}, account);
     if (now.status === "requires_action") throw error;
     return now;
-  }
-}
-
-/**
- * I-5022-FEE-GOES-BACK-ONCE: when another refund of the order came back, what
- * Stripe says it returned of Mingla's fee is what Mingla has written down.
- */
-async function feeWentBackAsRecorded(
-  client: ServiceClient,
-  operation: SourceRefundOperation,
-): Promise<boolean> {
-  const { data, error } = await client.rpc("issue_5022_order_fee_returned", { p_refund_id: operation.id });
-  if (error) throw new Error(`source_refund_fee_returned_unavailable:${error.message}`);
-  if (data === null || data === undefined) return true;
-  const feeId = operation.stripe_application_fee_id ?? data.fee;
-  if (typeof data.minor !== "number" || typeof feeId !== "string") return false;
-  try {
-    // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
-    const fee: StripeRow = await stripeTicketRefund().applicationFees.retrieve(feeId);
-    return Number(fee.amount_refunded ?? -1) === data.minor;
-  } catch (error) {
-    if (!isStripeFeeIdentityPermissionDenied(error)) throw error;
-    return false;
   }
 }
 

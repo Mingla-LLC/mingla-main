@@ -570,4 +570,26 @@ SELECT public.t50_outside('again', 're_ag', 1200, true); SELECT public.t50_outsi
 SELECT public.t50_eq(public.t50_heard('again'), '$12.00 $12.00', 'O48 told again, or one that never counted: nobody hears twice');
 SELECT public.t50_outside('again', 're_ag2', 400); SELECT public.t50_outside('again', 're_ag2', 400, true);
 SELECT public.t50_eq(public.t50_heard('again'), '$12.00 $12.00 $12.00', 'O48 part of it, and it failed too');
+
+-- A guest whose own message was held back, as a dashboard refund covered it,
+-- hears after all when that one fails: the same message, once, with what is owed.
+CREATE FUNCTION public.t50_held(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT string_agg(payload->>'channel_hint' || ' ' || (payload->>'amount') || ' ' || CASE WHEN status = 'retry_wait' AND next_attempt_at = 'infinity' THEN 'waits' ELSE COALESCE(last_error, status) END, ', ' ORDER BY created_at, payload->>'channel_hint')
+  FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id(p_k)::text $f$;
+-- As the sender ends one: held back, or sent.
+CREATE FUNCTION public.t50_sender(p_k text, p_why text) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.notification_outbox SET status = 'done', processed_at = now(), next_attempt_at = NULL, last_error = p_why
+  WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id(p_k)::text AND status <> 'done' $f$;
+SELECT public.t50_debt('hears');
+SELECT public.t50_outside('hears', 're_h', 1200); SELECT public.t50_sender('hears', 'refund_sorted');
+SELECT public.t50_eq(public.t50_held('hears'), 'email $12.00 refund_sorted, sms $12.00 refund_sorted', 'O49 covered before it left: held back');
+SELECT public.t50_outside('hears', 're_h', 1200, true);
+SELECT public.t50_eq(public.t50_held('hears'), 'email $12.00 waits, sms $12.00 waits', 'O49 that failed: the guest hears after all');
+SELECT public.t50_sender('hears', NULL);
+SELECT public.t50_outside('hears', 're_h', 1200, true); SELECT public.t50_outside('hears', 're_h2', 1200); SELECT public.t50_outside('hears', 're_h2', 1200, true);
+SELECT public.t50_eq(public.t50_held('hears'), 'email $12.00 done, sms $12.00 done', 'O49 once: not for the same news, and not for another one');
+SELECT public.t50_debt('hears2');
+SELECT public.t50_outside('hears2', 're_h3', 800); SELECT public.t50_outside('hears2', 're_h4', 400); SELECT public.t50_sender('hears2', 'refund_sorted');
+SELECT public.t50_outside('hears2', 're_h4', 400, true);
+SELECT public.t50_eq(public.t50_held('hears2'), 'email $4.00 waits, sms $4.00 waits', 'O49 with what is owed now');
 ROLLBACK;
