@@ -76,14 +76,14 @@ $function$;
 CREATE FUNCTION public.issue_5022_order_refund_tell_team(p_order_id uuid, p_event_id bigint, p_minor bigint) RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 BEGIN
-  PERFORM public.host_moment_say_v1('refund_stuck', o.brand_id, u, 'order:' || COALESCE(p_event_id::text, o.id::text), 'till_failed',
-    jsonb_build_object('check and venue', concat_ws(' at ', NULLIF(btrim(COALESCE(o.current_label, o.spot_label_at_order, '')), ''),
-      COALESCE(NULLIF(btrim(l.name), ''), 'the venue')), 'amount', public.issue_5022_exact_money(p_minor, o.currency)),
-    'mingla-business://venue/' || o.venue_id || '/orders/' || o.id,
-    jsonb_build_object('venueId', o.venue_id, 'orderId', o.id), now())
-  FROM public.venue_orders o JOIN public.venue_listings l ON l.id = o.venue_id
-  CROSS JOIN LATERAL public.issue_5022_venue_refund_people(o.venue_id) u
-  WHERE o.id = p_order_id;
+  PERFORM public.host_moment_say_v1('refund_stuck', v.brand_id, u, 'order:' || COALESCE(p_event_id::text, v.id::text), 'till_failed',
+    jsonb_build_object('check and venue', concat_ws(' at ', NULLIF(btrim(COALESCE(v.current_label, v.spot_label_at_order, '')), ''),
+      COALESCE(NULLIF(btrim(l.name), ''), 'the venue')), 'amount', public.issue_5022_exact_money(p_minor, v.currency)),
+    'mingla-business://venue/' || v.venue_id || '/orders/' || v.id,
+    jsonb_build_object('venueId', v.venue_id, 'orderId', v.id), now())
+  FROM public.venue_orders v JOIN public.venue_listings l ON l.id = v.venue_id
+  CROSS JOIN LATERAL public.issue_5022_venue_refund_people(v.venue_id) u
+  WHERE v.id = p_order_id;
 END;
 $function$;
 
