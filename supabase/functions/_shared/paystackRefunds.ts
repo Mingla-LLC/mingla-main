@@ -51,6 +51,8 @@ interface RefundRecord {
   currency?: string;
   integration?: unknown;
   transaction?: unknown;
+  createdAt?: string;
+  created_at?: string;
 }
 
 interface VerifiedTransactionIdentity {
@@ -313,7 +315,7 @@ export async function listPaystackTransactionRefunds(params: {
   transaction: string;
   currency?: string;
 }): Promise<
-  Array<{ id: string; amount: number; status: string; merchantNote: string }> | null
+  Array<{ id: string; amount: number; status: string; merchantNote: string; createdAt: string }> | null
 > {
   const identity = await resolveTransactionIdentity({ reference: params.transaction, currency: params.currency });
   const { rows } = await findExistingRefund({ transactionId: identity.id, merchantNote: "", amountSubunits: -1 });
@@ -323,6 +325,7 @@ export async function listPaystackTransactionRefunds(params: {
     amount: Number(row.amount ?? NaN),
     status: typeof row.status === "string" ? row.status : "",
     merchantNote: typeof row.merchant_note === "string" ? row.merchant_note : "",
+    createdAt: String(row.createdAt ?? row.created_at ?? ""),
   }));
 }
 

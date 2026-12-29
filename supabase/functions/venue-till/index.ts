@@ -134,7 +134,8 @@ import {
   STAFF_PIN_RE,
   staffTokenHash,
 } from "../_shared/venueTillStaffSession.ts";
-import { stoppedCardRefund } from "../_shared/venueTillRefund.ts";
+import { askTillRefundProvider, stoppedCardRefund } from "../_shared/venueTillRefund.ts";
+import { callAgain, RefundRetryUnavailable } from "../_shared/sourceRefundReads.ts";
 import { DAY_CLOSE_ACTIONS, handleDayClose } from "./dayClose.ts";
 import {
   issueTillReceiptTokenHash,
@@ -275,6 +276,8 @@ export type VenueTillDeps = {
   generateCode?: () => string;
   /** #5022: whether a stopped card refund could still pay the guest (tests inject). */
   stoppedRefund?: typeof stoppedCardRefund;
+  /** #5022: what the provider holds for a payment, before its refund is sent again. */
+  askProvider?: typeof askTillRefundProvider;
 };
 
 /** Anonymous pay-code reads: per IP per minute, and per code per minute. */
@@ -640,6 +643,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
   const paystackVerify = deps.paystackVerify ??
     ((reference: string) => paystackVerifyTransaction(reference));
   const stoppedRefund = deps.stoppedRefund ?? stoppedCardRefund;
+  const askProvider = deps.askProvider ?? askTillRefundProvider;
   const newCode = deps.generateCode ?? (() => generateTillCode());
   // Pay URL, return and callback origins: env (local loopback on the local
   // stack), never the hard-coded production origin.
@@ -1664,28 +1668,34 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         ) {
           return json(404, { code: "till_payment_not_found" });
         }
+        const may = await rpc("issue_4490_can_manage_money", { p_venue_id: venueId, p_user_id: refundActor });
+        if (may.error) return tillFailure(may.error);
+        if (may.data !== true) return json(403, { code: "not_authorized" });
+        let provider: Awaited<ReturnType<typeof askProvider>> | null = null;
         if (givingBack) {
-          const may = await rpc("issue_4490_can_manage_money", { p_venue_id: venueId, p_user_id: refundActor });
-          if (may.error) return tillFailure(may.error);
-          if (may.data !== true) return json(403, { code: "not_authorized" });
           const card = await stoppedRefund(client, paymentId);
           if (card === "alive") return json(409, { code: "till_refund_already_sorted" });
           if (card === "unknown") return json(503, { code: "till_failed" });
         }
-        const r = givingBack
-          ? await rpc("issue_5022_till_refund_give_back", {
-            p_payment_id: paymentId,
-            p_method: method,
-            p_actor: refundActor,
-            p_device_user: deviceUser,
-            p_client_request_id: requestId,
-          })
-          : await rpc("issue_5022_till_refund_retry", {
-            p_payment_id: paymentId,
-            p_actor: refundActor,
-            p_device_user: deviceUser,
-            p_client_request_id: requestId,
-          });
+        const args = {
+          p_payment_id: paymentId,
+          p_actor: refundActor,
+          p_device_user: deviceUser,
+          p_client_request_id: requestId,
+        };
+        let r: Awaited<ReturnType<typeof rpc>>;
+        try {
+          if (!givingBack) provider = await askProvider(client, paymentId);
+          r = await callAgain(() =>
+            givingBack
+              ? rpc("issue_5022_till_refund_give_back", { ...args, p_method: method })
+              : rpc("issue_5022_till_refund_retry", { ...args, p_provider: provider })
+          );
+        } catch (caught) {
+          // The provider did not answer, or the check stayed busy: nothing was sent.
+          if (caught instanceof RefundRetryUnavailable) return json(503, { code: "till_failed" });
+          throw caught;
+        }
         return r.error ? tillFailure(r.error) : answer({ sale: (r.data as Record<string, unknown>).sale });
       }
 

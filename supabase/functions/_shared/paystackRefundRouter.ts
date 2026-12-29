@@ -213,6 +213,7 @@ export async function handlePaystackRefundEvent(
   } else {
     const providerTime = text(data.updatedAt ?? data.updated_at);
     const time = Date.parse(providerTime);
+    const madeAt = Date.parse(text(data.createdAt ?? data.created_at));
     const nestedTransaction = data.transaction &&
         typeof data.transaction === "object"
       ? data.transaction as Record<string, unknown>
@@ -253,6 +254,7 @@ export async function handlePaystackRefundEvent(
         p_amount_minor: Math.max(0, Math.trunc(amountCents)),
         p_currency: text(data.currency ?? nestedTransaction.currency) || null,
         p_failed: eventName === "refund.failed",
+        p_made_at: Number.isFinite(madeAt) ? new Date(madeAt).toISOString() : null,
       });
       if (outsideError) throw new Error(`outside_refund_commit_failed: ${outsideError.message}`);
       if (ofOrder === true) return { status: "matched" };

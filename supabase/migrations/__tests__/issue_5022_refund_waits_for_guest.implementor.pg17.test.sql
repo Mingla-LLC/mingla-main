@@ -59,7 +59,7 @@ SELECT public.t50_eq(public.t50_end('w1', now() + interval '80 hours'), false, '
 SELECT public.t50_eq(public.t50_fresh('w1')->>'ignored', 'true', 'W3 the provider still waiting does not open it again');
 
 -- 3. Trying the card again: the same provider refund, a new link.
-SELECT public.issue_5022_till_refund_retry(public.t50_id('w1_pay'), public.t50_id('owner2'), NULL, gen_random_uuid());
+SELECT public.issue_5022_till_refund_retry(public.t50_id('w1_pay'), public.t50_id('owner2'), NULL, gen_random_uuid(), '[]');
 SELECT public.t50_eq((SELECT buyer_state || active_buyer_attempt_no || provider_refund_id FROM public.t50_ref('w1')), 'queued1pr_w1', 'W4 no second refund is asked for');
 SELECT public.t50_fresh('w1');
 SELECT public.t50_link('w1');
@@ -112,7 +112,7 @@ SELECT public.t50_refund('r1');
 SELECT public.issue_3645_flag_source_refund_stopped(public.t50_id('r1_ref'), 'stripe_refund_refused');
 SELECT public.t50_said('r1', 'failed_terminal');
 SELECT public.t50_eq((SELECT ops_status FROM public.t50_ref('r1')), 'needs_review', 'W13 failed: on the list');
-SELECT public.issue_5022_till_refund_retry(public.t50_id('r1_pay'), public.t50_id('owner'), NULL, gen_random_uuid());
+SELECT public.issue_5022_till_refund_retry(public.t50_id('r1_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
 SELECT public.t50_said('r1', 'processed');
 SELECT public.t50_eq((SELECT ops_status FROM public.t50_ref('r1')), 'resolved', 'W13 paid by the next try: off it');
 SELECT public.t50_card('r2');
@@ -121,14 +121,14 @@ SELECT public.t50_said('r2', 'processed');
 SELECT public.issue_3645_flag_source_refund_stopped(public.t50_id('r2_ref'), 'application_fee_refund_refused');
 SELECT public.t50_said('r2', 'failed_terminal', 'application_fee_reversal');
 SELECT public.t50_eq((SELECT ops_status FROM public.t50_ref('r2')), 'needs_review', 'W14 Mingla''s fee is stuck: it stays');
-SELECT public.issue_5022_refund_requeue(public.t50_id('r2_ref'), 'Admin tried it again');
+SELECT public.t50_requeue(public.t50_id('r2_ref'), 'Admin tried it again');
 SELECT public.t50_said('r2', 'processed', 'application_fee_reversal');
 SELECT public.t50_eq((SELECT ops_status FROM public.t50_ref('r2')), 'resolved', 'W14 until it is given back');
 SELECT public.t50_card('r3');
 SELECT public.t50_refund('r3');
 SELECT public.t50_said('r3', 'failed_terminal');
 UPDATE public.source_refunds SET ops_status = 'needs_review', ops_note = 'Refund failed after 900 was already taken from the venue''s payouts.' WHERE id = public.t50_id('r3_ref');
-SELECT public.issue_5022_till_refund_retry(public.t50_id('r3_pay'), public.t50_id('owner'), NULL, gen_random_uuid());
+SELECT public.issue_5022_till_refund_retry(public.t50_id('r3_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
 SELECT public.t50_said('r3', 'processed');
 SELECT public.t50_eq((SELECT ops_status || (ops_note LIKE 'Refund failed after 900%') FROM public.t50_ref('r3')), 'needs_reviewtrue', 'W15 money already taken from a payout still needs a person');
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ') FROM pg_proc p CROSS JOIN pg_roles r

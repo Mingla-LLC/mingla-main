@@ -105,7 +105,7 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
 
 // The news disagrees with what is recorded: nothing is written until the provider was asked.
 const CONFIRM = { confirm_needed: true };
-type Db = { outside: Any[]; asksFirst: boolean[]; news: RefundNews[]; flagged: string[]; ended: number[]; client: Any };
+type Db = { outside: Any[]; asksFirst: boolean[]; news: RefundNews[]; due: Any[]; flagged: string[]; ended: number[]; client: Any };
 function database(options: {
   firstRun?: boolean;
   attempt?: number;
@@ -116,10 +116,12 @@ function database(options: {
   phoneOrder?: boolean;
   /** How the database answers news, in order; then as recorded. */
   answers?: Any[];
+  /** A new try: whether it is still owed. */
+  stillDue?: boolean;
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
 } = {}): Db {
-  const db: Db = { outside: [], asksFirst: [], news: [], flagged: [], ended: [], client: null };
+  const db: Db = { outside: [], asksFirst: [], news: [], due: [], flagged: [], ended: [], client: null };
   const answers = [...(options.answers ?? [])];
   const table = (name: string) => {
     let retries = false;
@@ -148,7 +150,12 @@ function database(options: {
           merchant_note: `mingla_source_refund:${ID}:${n}`,
           provider_operation_id: args.p_leg_type === "buyer_refund" ? options.operationId ?? null : null,
           first_run: options.firstRun ?? true,
+          ask_first: args.p_leg_type === "buyer_refund" && options.stillDue !== undefined,
         });
+      }
+      if (name === "issue_5022_refund_still_due") {
+        db.due.push(args.p_rows.map((row: Any) => `${row.id} ${row.amount} ${row.state}`));
+        return done(options.stillDue);
       }
       if (name === "issue_5022_order_outside_refund") {
         db.outside.push([args.p_provider, args.p_payment_reference, args.p_provider_refund_id, args.p_amount_minor, args.p_failed]);
@@ -368,6 +375,26 @@ Deno.test("#5022 before a second request the provider is asked what it already d
   await withProvider({ answer: "down" }, async (p) => {
     await assertRejects(() => runSourceRefundOperation(database({ attempt: 2 }).client, refund({ active_buyer_attempt_no: 2 })));
     assertEquals(p.asked, []);
+  });
+});
+
+Deno.test("#5022 a new try is sent only if it is still owed once the provider has said what it gave back", async () => {
+  const goodwill = { id: "re_dash", amount: 700, status: "succeeded", metadata: {} };
+  const rows = { source_refunds: [refund({ buyer_state: "queued" })] };
+  await withProvider({ refunds: [goodwill] }, async (p) => {
+    const db = database({ attempt: 2, stillDue: false, rows });
+    await runSourceRefundOperation(db.client, refund());
+    assertEquals([db.due, p.asked, told(db)], [[["re_dash 700 processed"]], [], ["guest 2 failed_terminal refund_no_longer_due"]], "nothing was sent");
+  });
+  await withProvider({ refunds: [goodwill] }, async (p) => {
+    const db = database({ attempt: 2, stillDue: true, rows });
+    await runSourceRefundOperation(db.client, refund());
+    assertEquals([db.due.length, p.asked[0]], [1, "refund 2"]);
+  });
+  await withProvider({ answer: "down" }, async (p) => {
+    const db = database({ attempt: 2, stillDue: true, rows });
+    await runSourceRefundOperation(db.client, refund()).catch(() => {});
+    assertEquals([db.due, p.asked, db.news], [[], [], []], "nothing is sent until the provider answers");
   });
 });
 

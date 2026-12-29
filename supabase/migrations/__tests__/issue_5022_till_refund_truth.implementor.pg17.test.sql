@@ -15,7 +15,7 @@ CREATE FUNCTION public.t50_order_money(p_k text) RETURNS text LANGUAGE sql AS $f
 CREATE FUNCTION public.t50_books(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT string_agg(a.allocation_type || ':' || a.state, ' ' ORDER BY a.allocation_type) FROM public.source_refund_ledger_allocations a WHERE a.refund_id = public.t50_id(p_k || '_ref') $f$;
 CREATE FUNCTION public.t50_retry(p_k text, p_req uuid DEFAULT gen_random_uuid(), p_by text DEFAULT 'owner') RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id(p_by), NULL, p_req) $f$;
+  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id(p_by), NULL, p_req, '[]') $f$;
 CREATE FUNCTION public.t50_give(p_k text, p_method text DEFAULT 'cash', p_req uuid DEFAULT gen_random_uuid(), p_by text DEFAULT 'owner') RETURNS jsonb LANGUAGE sql AS $f$
   SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), p_method, public.t50_id(p_by), NULL, p_req) $f$;
 CREATE FUNCTION public.t50_no(p_sql text, p_code text, p_label text) RETURNS void LANGUAGE plpgsql AS $f$
@@ -181,7 +181,7 @@ SELECT public.t50_no($$DELETE FROM public.venue_till_refund_moves$$, 'append_onl
 SELECT public.t50_no($$UPDATE public.venue_till_refund_moves SET amount_minor = 1$$, 'append_only', 'T8 or changed');
 SELECT public.t50_eq((SELECT array_agg(has_table_privilege(r, 'public.venue_till_refund_moves', p)) FROM unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p), array_fill(false, array[12]), 'T8 no role reaches it');
 SELECT public.t50_eq((SELECT array_agg(has_function_privilege(r, f, 'EXECUTE') ORDER BY f, r) FROM unnest(array['anon', 'authenticated', 'service_role']) r,
-  unnest(array['public.issue_5022_till_refund_give_back(uuid,text,uuid,uuid,uuid)', 'public.issue_5022_till_refund_retry(uuid,uuid,uuid,uuid)', 'public.issue_5022_till_refund_sort(text,uuid,text,uuid,uuid,uuid)', 'public.issue_5022_refund_requeue(uuid,text)']) f),
+  unnest(array['public.issue_5022_till_refund_give_back(uuid,text,uuid,uuid,uuid)', 'public.issue_5022_till_refund_retry(uuid,uuid,uuid,uuid,jsonb)', 'public.issue_5022_till_refund_sort(text,uuid,text,uuid,uuid,uuid,jsonb)', 'public.issue_5022_refund_requeue(uuid,text)']) f),
   array[false,false,false, false,false,true, false,false,true, false,false,false], 'T8 and only the server sorts one');
 SELECT public.t50_card('stuck');
 SELECT public.t50_refund('stuck');
@@ -200,7 +200,7 @@ SELECT public.t50_no($$SELECT public.issue_5022_till_refund_give_back(public.t50
 SELECT public.t50_said('held', 'failed_terminal', 'buyer_refund', 'held-again');
 SELECT public.t50_eq(public.issue_5022_till_refund_status(public.t50_id('held_ref')), 'failed', 'T9 it stops after all: shown again');
 -- The same, held by the first try while the second has stopped too.
-SELECT public.issue_5022_till_refund_retry(public.t50_id('held_pay'), public.t50_id('owner'), NULL, gen_random_uuid());
+SELECT public.issue_5022_till_refund_retry(public.t50_id('held_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
 SELECT public.t50_said('held', 'failed_terminal');
 SELECT public.t50_said('held', 'needs_attention', 'buyer_refund', NULL, 'provider_status_confirmed', 1, 're_t5022_' || left(public.t50_id('held_ref')::text, 8) || '_1');
 SELECT public.t50_eq((public.t50_ref('held')).active_buyer_attempt_no || ' ' || public.issue_5022_till_refund_status(public.t50_id('held_ref')), '1 sent', 'T9 the first try is the refund again');
@@ -218,7 +218,7 @@ END $f$;
 SELECT public.t50_card('live');
 SELECT public.t50_refund('live');
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'failed_terminal')$$), 'T10 it fails: the open Till hears');
-SELECT public.t50_ok(public.t50_touched($$SELECT public.issue_5022_till_refund_retry(public.t50_id('live_pay'), public.t50_id('owner'), NULL, gen_random_uuid())$$), 'T10 tried again: heard');
+SELECT public.t50_ok(public.t50_touched($$SELECT public.issue_5022_till_refund_retry(public.t50_id('live_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]')$$), 'T10 tried again: heard');
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'processed')$$), 'T10 it goes through: heard');
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'failed_terminal', 'buyer_refund', 'live-late', 'provider_status_confirmed')$$), 'T10 it fails after it was paid: heard');
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_give('live')$$), 'T10 given back another way: heard');

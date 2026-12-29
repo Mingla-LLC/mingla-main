@@ -41,6 +41,8 @@ BEGIN
         ||jsonb_build_object('source_refund_event_id',e.id,'replayed',true) INTO v_result
       FROM public.source_refund_events e WHERE e.event_key=p_event_key;
     IF FOUND THEN RETURN v_result; END IF;
+    -- The order next, before anything is written: what comes first is first.
+    PERFORM 1 FROM public.venue_orders o WHERE o.id=v_refund.source_id FOR NO KEY UPDATE;
     -- The provider's own id says which try this is about.
     SELECT a.attempt_no INTO v_attempt FROM public.source_refund_attempts a
       WHERE a.refund_id=p_refund_id AND a.leg_type='buyer_refund'
@@ -69,6 +71,15 @@ BEGIN
       IF p_next_state<>'processed' AND NOT (v_confirmed AND v_refund.settled_elsewhere_at IS NULL
            AND v_refund.buyer_state='failed_terminal' AND v_attempt<v_refund.active_buyer_attempt_no
            AND p_next_state IN ('provider_pending','needs_attention')) THEN
+        -- A second payment that is counted, and then failed, is not counted.
+        IF p_next_state='failed_terminal' AND EXISTS (SELECT 1 FROM public.source_refund_events e
+             WHERE e.refund_id=p_refund_id AND e.safe_payload->>'refund'=p_provider_operation_id
+               AND e.safe_reason_code IN ('refund_paid_by_two_tries','refund_paid_after_given_back')) THEN
+          INSERT INTO public.source_refund_events(refund_id,event_key,event_type,safe_reason_code,safe_payload,actor_type)
+          VALUES(p_refund_id,'second-try-failed:'||p_refund_id||':'||p_provider_operation_id,'failed','refund_second_try_failed',
+            jsonb_build_object('refund',p_provider_operation_id),'provider') ON CONFLICT(event_key) DO NOTHING;
+          PERFORM public.issue_5022_order_refund_store(v_refund.source_id);
+        END IF;
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
       END IF;
       IF v_refund.settled_elsewhere_at IS NULL AND v_attempt<v_refund.active_buyer_attempt_no
@@ -86,12 +97,14 @@ BEGIN
         -- The guest may have been paid twice. A person looks at it.
         INSERT INTO public.source_refund_events(
           refund_id,leg_type,event_key,event_type,from_state,to_state,amount_observed_cents,
-          provider_event_type,provider_event_id,safe_reason_code,actor_type
+          provider_event_type,provider_event_id,safe_reason_code,actor_type,safe_payload,created_at
         ) VALUES(
           p_refund_id,p_leg_type,p_event_key,'ops_escalated',v_refund.buyer_state,'processed',
           p_amount_observed_cents,p_provider_event_type,p_provider_event_id,
           CASE WHEN v_refund.settled_elsewhere_at IS NULL THEN 'refund_paid_by_two_tries'
-            ELSE 'refund_paid_after_given_back' END,'provider'
+            ELSE 'refund_paid_after_given_back' END,'provider',
+          CASE WHEN p_provider_operation_id IS NULL THEN '{}' ELSE jsonb_build_object('refund',p_provider_operation_id) END::jsonb,
+          clock_timestamp()
         );
         UPDATE public.source_refunds SET ops_status='needs_review',
           ops_note=CASE WHEN settled_elsewhere_at IS NULL
@@ -108,6 +121,7 @@ BEGIN
           FROM public.venue_till_refunds r WHERE r.source_refund_id=p_refund_id
           ON CONFLICT DO NOTHING;
         END IF;
+        PERFORM public.issue_5022_order_refund_store(v_refund.source_id);
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('review',true);
       END IF;
     ELSIF v_refund.buyer_state='failed_terminal' AND NOT v_confirmed
@@ -256,6 +270,7 @@ CREATE OR REPLACE FUNCTION public.issue_5022_refund_requeue(p_refund_id uuid, p_
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
   v public.source_refunds%ROWTYPE;
+  l record;
   v_left bigint;
   v_same boolean;
 BEGIN
@@ -267,20 +282,20 @@ BEGIN
     RAISE EXCEPTION 'retry_not_allowed';
   END IF;
   IF v.source_type = 'venue_menu_order' AND v.buyer_state = 'failed_terminal' THEN
-    -- Never more than the guest paid, whatever was refunded since.
     PERFORM 1 FROM public.venue_orders o WHERE o.id = v.source_id FOR UPDATE;
-    IF v.refund_kind <> 'venue_till_refund' THEN
-      v_left := public.issue_5022_order_refund_owed(v.source_id);
-    ELSE
-    SELECT o.total_cents - COALESCE((
-      SELECT sum(sr.buyer_refund_requested_cents) FROM public.source_refunds sr
-      WHERE sr.source_type = v.source_type AND sr.source_id = v.source_id AND sr.id <> v.id
-        AND (sr.buyer_state NOT IN ('failed_terminal', 'cancelled_no_refund_due') OR sr.settled_elsewhere_at IS NOT NULL)), 0)
-      INTO v_left
-    FROM public.venue_orders o WHERE o.id = v.source_id;
+    -- I-5022-ASK-BEFORE-TRYING-AGAIN: functions from before this release never
+    -- asked, so they are refused.
+    IF COALESCE(current_setting('mingla.issue_5022_asked', true), '') <> v.source_id::text THEN
+      RAISE EXCEPTION 'retry_not_allowed';
     END IF;
-    IF v.buyer_refund_requested_cents > v_left THEN
-      RAISE EXCEPTION 'refund_over_paid' USING ERRCODE = 'PT409';
+    SELECT * INTO l FROM public.issue_5022_order_refund_ledger(v.source_id, NULL);
+    v_left := l.p_lefts[array_position(l.p_ids, v.id)];
+    IF v_left = 0 AND v.refund_kind = 'venue_till_refund' THEN
+      RAISE EXCEPTION 'till_refund_already_sorted' USING ERRCODE = 'PT409';
+    END IF;
+    -- This sends all of it or nothing, and never more than the payment has left.
+    IF v.buyer_refund_requested_cents > LEAST(v_left, l.p_room) THEN
+      RAISE EXCEPTION '%', CASE WHEN v.refund_kind = 'venue_till_refund' THEN 'till_refund_over_paid' ELSE 'refund_over_paid' END USING ERRCODE = 'PT409';
     END IF;
   END IF;
   -- Paystack still holds a refund that Mingla stopped waiting for, not one that
@@ -304,6 +319,27 @@ BEGIN
   RETURN v;
 END;
 $function$;
+
+-- Admin's Retry of a venue order's refund, once the provider was asked.
+CREATE FUNCTION public.issue_5022_admin_refund_retry(p_refund_id uuid, p_reason text, p_actor_user_id uuid, p_actor_email text, p_provider jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id FOR UPDATE;
+  IF NOT FOUND OR v.source_type <> 'venue_menu_order' THEN
+    RAISE EXCEPTION 'refund_not_found';
+  END IF;
+  PERFORM public.issue_5022_order_provider_said(v.source_id, p_provider);
+  RETURN public.admin_request_source_refund_action(p_refund_id, 'retry_terminal', p_reason, p_actor_user_id, p_actor_email);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_admin_refund_retry(uuid, text, uuid, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_5022_admin_refund_retry(uuid, text, uuid, text, jsonb) TO service_role;
 
 -- As before, and a link the guest was sent since counts as money on its way.
 CREATE OR REPLACE FUNCTION public.issue_5022_till_refund_tell() RETURNS trigger

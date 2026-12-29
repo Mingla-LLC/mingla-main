@@ -13,7 +13,7 @@ CREATE FUNCTION public.t50_open(p_k text) RETURNS text LANGUAGE sql AS $f$
   FROM (SELECT public.admin_get_source_refund_operation(public.t50_id(p_k || '_ref'))->'summary' s) x $f$;
 CREATE FUNCTION public.t50_admin_retry(p_k text) RETURNS text LANGUAGE plpgsql AS $f$
 BEGIN
-  RETURN public.admin_request_source_refund_action(public.t50_id(p_k || '_ref'), 'retry_terminal', 'Try it again', public.t50_id('owner'), 'owner@t5022.test')->>'buyer_state';
+  RETURN public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Try it again', public.t50_id('owner'), 'owner@t5022.test', '[]')->>'buyer_state';
 EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $f$;
 
 SELECT public.t50_card('a');

@@ -5,6 +5,7 @@ import {
   readSourceRefundRecipientKeys,
   sourceRefundRecipientFingerprint,
 } from "../_shared/sourceRefundNotificationRecipient.ts";
+import { askBeforeRetry, callAgain } from "../_shared/sourceRefundReads.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -44,6 +45,9 @@ interface AdminActionContext {
     name: string,
     args: Record<string, unknown>,
   ) => Promise<RpcResult>;
+  /** #5022: to ask a venue order's provider before its refund is sent again. */
+  // deno-lint-ignore no-explicit-any
+  service?: any;
 }
 
 type ResolveAdminActionContext = (
@@ -321,6 +325,7 @@ export async function resolveAdminActionContext(
     // truthful answer and no longer depends on an orphaned admin_users row.
     userEmail: authData.user.email ?? null,
     isActiveAdmin: isAdmin === true,
+    service,
     rpc: async (name, args) => {
       if (name === "admin_request_source_refund_attention_recovery") {
         const recipientHeaders = await recoveryRecipientHmacHeaders(
@@ -365,6 +370,19 @@ async function recoveryRecipientHmacHeaders(
       String.fromCharCode(...keys.current.key),
     ),
   };
+}
+
+/** #5022: the venue order whose card refund did not go through, when this is one. */
+async function failedOrderRefund(
+  // deno-lint-ignore no-explicit-any
+  service: any,
+  refundId: string,
+): Promise<string | null> {
+  const { data } = await service.from("source_refunds").select("source_type,source_id,buyer_state")
+    .eq("id", refundId).maybeSingle();
+  return data?.source_type === "venue_menu_order" && data.buyer_state === "failed_terminal"
+    ? String(data.source_id)
+    : null;
 }
 
 export function createAdminSourceRefundActionHandler(
@@ -442,16 +460,31 @@ export function createAdminSourceRefundActionHandler(
     if (reason.length < 3 || reason.length > 500) {
       return reply({ error: "reason_required" }, 422);
     }
-    const { data, error } = await context.rpc(
-      "admin_request_source_refund_action",
-      {
-        p_refund_id: refundId,
-        p_action: body.action,
-        p_reason: reason,
-        p_actor_user_id: context.userId,
-        p_actor_email: context.userEmail,
-      },
-    );
+    const who = {
+      p_refund_id: refundId,
+      p_reason: reason,
+      p_actor_user_id: context.userId,
+      p_actor_email: context.userEmail,
+    };
+    const orderId = body.action === "retry_terminal" && context.service
+      ? await failedOrderRefund(context.service, refundId)
+      : null;
+    const rpc = context.rpc;
+    let data: unknown;
+    let error: unknown;
+    try {
+      // #5022: the provider first says what it has already given back.
+      const provider = orderId && await askBeforeRetry(context.service, orderId);
+      ({ data, error } = await callAgain(() =>
+        (provider
+          ? rpc("issue_5022_admin_refund_retry", { ...who, p_provider: provider })
+          : rpc("admin_request_source_refund_action", { ...who, p_action: body.action })) as Promise<
+            { data: unknown; error: { code?: string; message?: string } | null }
+          >
+      ));
+    } catch (caught) {
+      error = caught;
+    }
     if (error) {
       // #5022: this one is final, so the page can say so.
       const sorted = (error as { message?: string }).message ===

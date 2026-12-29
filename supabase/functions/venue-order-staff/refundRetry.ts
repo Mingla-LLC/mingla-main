@@ -1,9 +1,11 @@
 // #5022: a card refund of an order did not go through (refund_failed_minor on
 // the order says how much), and staff send it again. The database checks who
 // may, makes at most one new try for each clientRequestId, and never sends
-// more than the guest is still owed.
+// more than the guest is still owed. The provider is asked first; while it does
+// not answer, nothing is sent.
 import { refundDecisionStepUp } from "./refundDecisionGate.ts";
-import { outsideProviderRefunds } from "../_shared/sourceRefundReads.ts";
+import { askBeforeRetry, callAgain, RefundRetryUnavailable } from "../_shared/sourceRefundReads.ts";
+import { venueOrderErrorCopy } from "../_shared/venueOrderPricing.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,51 +33,26 @@ export async function refundRetry(
     respond,
   );
   if (refused !== null) return refused;
-  await countOutsideRefunds(client, orderId);
-  const { data, error } = await client.rpc("issue_5022_order_refund_retry", {
-    p_order_id: orderId,
-    p_actor: input.userId,
-    p_client_request_id: clientRequestId,
-  });
-  if (error) return mapError(String(error.message ?? ""));
-  return respond({
-    kind: "refund_retried",
-    ...(data as Record<string, unknown>),
-  });
-}
-
-/**
- * Money somebody gave back in the provider's dashboard, in case we were not
- * told of it. When the provider cannot be read, what we know decides: it never
- * pays back more than the guest paid.
- */
-async function countOutsideRefunds(
-  // deno-lint-ignore no-explicit-any
-  client: any,
-  orderId: string,
-): Promise<void> {
   try {
-    const { data } = await client.from("source_refunds")
-      .select("id,provider,currency,provider_payment_reference,provider_account_reference")
-      .eq("source_type", "venue_menu_order").eq("source_id", orderId).eq("buyer_state", "failed_terminal").limit(1);
-    const payment = data?.[0];
-    if (!payment) return;
-    for (const refund of await outsideProviderRefunds(payment)) {
-      const { error } = await client.rpc("issue_5022_order_outside_refund", {
-        p_provider: payment.provider,
-        p_payment_reference: payment.provider_payment_reference,
-        p_account: payment.provider_account_reference,
-        p_provider_refund_id: refund.id,
-        p_amount_minor: refund.amount,
-        p_currency: payment.currency,
-        p_failed: refund.failed,
-      });
-      if (error) throw new Error(String(error.message));
-    }
-  } catch (caught) {
-    console.warn("order_outside_refunds_unread", {
-      order_id: orderId,
-      error: caught instanceof Error ? caught.message : String(caught),
+    const provider = await askBeforeRetry(client, orderId);
+    const { data, error } = await callAgain<{ data: unknown; error: { code?: string; message?: string } | null }>(() =>
+      client.rpc("issue_5022_order_refund_retry", {
+        p_order_id: orderId,
+        p_actor: input.userId,
+        p_client_request_id: clientRequestId,
+        p_provider: provider,
+      })
+    );
+    if (error) return mapError(String(error.message ?? ""));
+    return respond({
+      kind: "refund_retried",
+      ...(data as Record<string, unknown>),
     });
+  } catch (caught) {
+    if (!(caught instanceof RefundRetryUnavailable)) throw caught;
+    return respond({
+      error: "internal_error",
+      message: venueOrderErrorCopy("internal_error", "staff"),
+    }, 503);
   }
 }

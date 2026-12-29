@@ -8,14 +8,16 @@ const WHO = "50220000-0000-4000-8000-0000000000e1";
 const REQUEST = "50220000-0000-4000-8000-0000000000f1";
 const respond = (body: Record<string, unknown>, status = 200) => new Response(JSON.stringify(body), { status });
 
-async function ask(body: Record<string, unknown>, over: { device?: boolean; message?: string; payment?: Record<string, unknown> } = {}) {
+async function ask(body: Record<string, unknown>, over: { device?: boolean; message?: string; busy?: number; payment?: Record<string, unknown> } = {}) {
   const sent: unknown[] = [];
-  const row = { select: () => row, eq: () => row, limit: () => Promise.resolve({ data: over.payment ? [over.payment] : [], error: null }), maybeSingle: () => Promise.resolve({ data: { id: ORDER, venue_id: VENUE }, error: null }) } as Record<string, unknown>;
+  const row = { select: () => row, eq: () => row, order: () => Promise.resolve({ data: over.payment ? [over.payment] : [], error: null }), maybeSingle: () => Promise.resolve({ data: { id: ORDER, venue_id: VENUE }, error: null }) } as Record<string, unknown>;
+  let busy = over.busy ?? 0;
   const client = {
     from: () => row,
     rpc: (name: string, args: unknown) => {
       if (name === "issue_4490_pin_gate") return Promise.resolve({ data: over.device === true, error: null });
       sent.push([name, args]);
+      if (busy-- > 0) return Promise.resolve({ data: null, error: { code: "40P01", message: "deadlock detected" } });
       return Promise.resolve(over.message ? { data: null, error: { message: over.message } } : { data: { orderId: ORDER, refundFailedMinor: 0, replayed: false }, error: null });
     },
   };
@@ -26,7 +28,7 @@ async function ask(body: Record<string, unknown>, over: { device?: boolean; mess
 Deno.test("#5022 trying again asks the database once, as the person who pressed", async () => {
   const done = await ask({ orderId: ORDER, clientRequestId: REQUEST });
   assertEquals([done.status, done.body], [200, { kind: "refund_retried", orderId: ORDER, refundFailedMinor: 0, replayed: false }]);
-  assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST }]]);
+  assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST, p_provider: [] }]]);
   const sorted = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { message: "order_refund_not_failed" });
   assertEquals([sorted.status, sorted.body.error], [409, "order_refund_not_failed"]);
 });
@@ -40,25 +42,46 @@ Deno.test("#5022 with no request name, or no PIN on a Till device, nothing is se
   assertEquals([device.status, device.body.error, device.sent.length], [401, "pin_session_required", 0]);
 });
 
-Deno.test("#5022 before the money is sent, what was given back in the dashboard is counted", async () => {
-  const payment = { id: "ours", provider: "stripe", currency: "USD", provider_payment_reference: "pi_1", provider_account_reference: "acct_1" };
+Deno.test("#5022 a tap that lost a race for the same rows is tried again, and never answers a crash", async () => {
+  const won = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { busy: 1 });
+  assertEquals([won.status, won.sent.length], [200, 2]);
+  const lost = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { busy: 99 });
+  assertEquals([lost.status, lost.body.error, lost.sent.length], [503, "internal_error", 4]);
+});
+
+Deno.test("#5022 the provider is asked first: the database gets every refund it holds, and without an answer nothing is sent", async () => {
+  const payment = { id: "ours", provider: "stripe", currency: "USD", provider_payment_reference: "pi_1", provider_account_reference: "acct_1", buyer_state: "failed_terminal", active_buyer_attempt_no: 1 };
   const real = globalThis.fetch;
   const env = { MINGLA_STRIPE_MODE: "test", STRIPE_RAK_TICKET_REFUND_TEST: "rk_test_stand_in" };
   for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
-  let answer = () => new Response(JSON.stringify({ has_more: false, data: [
-    { id: "re_dash", amount: 1000, status: "succeeded", metadata: {} },
-    { id: "re_ours", amount: 6011, status: "failed", metadata: { source_refund_id: "ours" } },
-  ] }), { headers: { "content-type": "application/json" } });
-  globalThis.fetch = (() => Promise.resolve(answer())) as typeof fetch;
+  let ours = "failed";
+  let more = false;
+  let status = 200;
+  globalThis.fetch = (() =>
+    Promise.resolve(
+      new Response(JSON.stringify(status === 200 ? { has_more: more, data: [
+        { id: "re_dash", amount: 1000, status: "succeeded", created: 1790000000, metadata: {} },
+        { id: "re_ours", amount: 6011, status: ours, created: 1790000001, metadata: { source_refund_id: "ours", attempt_no: "1" } },
+      ] } : {}), { status, headers: { "content-type": "application/json" } }),
+    )) as typeof fetch;
+  const names = (sent: unknown[]) => sent.map((x) => (x as unknown[])[0]);
   try {
     const done = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment });
-    assertEquals(done.sent[0], ["issue_5022_order_outside_refund", { p_provider: "stripe", p_payment_reference: "pi_1", p_account: "acct_1", p_provider_refund_id: "re_dash", p_amount_minor: 1000, p_currency: "USD", p_failed: false }]);
-    assertEquals((done.sent[1] as unknown[])[0], "issue_5022_order_refund_retry");
-    assertEquals(done.sent.length, 2);
-    // Stripe cannot be read: what we know decides.
-    answer = () => new Response("{}", { status: 400, headers: { "content-type": "application/json" } });
+    assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST, p_provider: [
+      { id: "re_dash", amount: 1000, state: "processed", attemptNo: null, operationId: null, madeAt: "2026-09-21T14:13:20.000Z" },
+      { id: "re_ours", amount: 6011, state: "failed_terminal", attemptNo: 1, operationId: "ours", madeAt: "2026-09-21T14:13:21.000Z" },
+    ] }]]);
+    // It failed here and still pays there: that is recorded before the database decides.
+    ours = "succeeded";
+    assertEquals(names((await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment })).sent), ["record_source_refund_provider_event", "issue_5022_order_refund_retry"]);
+    ours = "failed";
+    // Not all of them, or no answer: nothing is written and nothing is sent.
+    more = true;
+    const part = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment });
+    more = false;
+    status = 400;
     const blind = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment });
-    assertEquals([blind.status, blind.sent.length], [200, 1]);
+    assertEquals([part.status, part.body.error, part.sent, blind.status, blind.body.error, blind.sent], [503, "internal_error", [], 503, "internal_error", []]);
   } finally {
     globalThis.fetch = real;
     for (const k of Object.keys(env)) Deno.env.delete(k);

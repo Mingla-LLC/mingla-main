@@ -1,6 +1,6 @@
 /**
  * #5022: the refunds a provider holds for one payment, as the provider tells
- * it. Read only, and it writes to nobody.
+ * it. Nothing here sends money or writes to anybody.
  */
 import { listPaystackTransactionRefunds, paystackRefundCanonicalState } from "./paystackRefunds.ts";
 import { stripeTicketRefund } from "./stripe.ts";
@@ -69,10 +69,15 @@ export function stripeRefundTarget(reference: string): { charge: string } | { pa
   return isStripeChargeId(reference) ? { charge: reference } : { payment_intent: reference };
 }
 
-/** Every refund of this payment, any try, any state. `operationId`: the source refund that made it. Throws when it cannot be read. */
-async function listProviderRefunds(
-  payment: RefundPayment,
-): Promise<(ProviderRefund & { operationId: string | null })[]> {
+export interface PaymentRefund extends ProviderRefund {
+  /** The source refund that made it; null when Mingla did not. */
+  operationId: string | null;
+  /** When the provider made it. */
+  madeAt: string | null;
+}
+
+/** Every refund of this payment, any try, any state. Throws when it cannot be read. */
+async function listProviderRefunds(payment: RefundPayment): Promise<PaymentRefund[]> {
   if (payment.provider === "stripe") {
     if (!payment.provider_account_reference) throw new Error("source_refund_account_missing");
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe lists do not accept idempotency keys
@@ -87,6 +92,7 @@ async function listProviderRefunds(
       state: stripeRefundState(row.status),
       attemptNo: tryNumber(row.metadata?.attempt_no),
       operationId: row.metadata?.source_refund_id ?? null,
+      madeAt: timeOf(Number(row.created) * 1000),
     }));
   }
   const rows = await listPaystackTransactionRefunds({
@@ -102,6 +108,7 @@ async function listProviderRefunds(
       state: paystackRefundCanonicalState(row.status),
       attemptNo: tryNumber(ours?.[2]),
       operationId: ours?.[1].toLowerCase() ?? null,
+      madeAt: timeOf(Date.parse(row.createdAt)),
     };
   });
 }
@@ -109,7 +116,11 @@ async function listProviderRefunds(
 /** Every refund the provider made for this operation. Throws when it cannot be read. */
 export async function providerRefundsFor(payment: RefundPayment): Promise<ProviderRefund[]> {
   return (await listProviderRefunds(payment)).filter((row) => row.operationId === payment.id)
-    .map(({ operationId: _, ...row }) => row);
+    .map(({ operationId: _, madeAt: __, ...row }) => row);
+}
+
+function timeOf(milliseconds: number): string | null {
+  return Number.isFinite(milliseconds) && milliseconds > 0 ? new Date(milliseconds).toISOString() : null;
 }
 
 function tryNumber(value: unknown): number | null {
@@ -136,10 +147,83 @@ export async function liveProviderRefund(payment: RefundPayment): Promise<Provid
     live.find((row) => row.state !== "needs_attention") ?? live[0] ?? null;
 }
 
-/** Refunds of this payment that Mingla did not make: somebody made them in the provider's dashboard. */
-export async function outsideProviderRefunds(
-  payment: RefundPayment,
-): Promise<{ id: string; amount: number; failed: boolean }[]> {
-  return (await listProviderRefunds(payment)).filter((row) => row.operationId === null)
-    .map((row) => ({ id: row.id, amount: row.amount, failed: row.state === "failed_terminal" }));
+/** A retry was not sent: the provider did not say what it holds, or rows were busy. Trying again is safe. */
+export class RefundRetryUnavailable extends Error {}
+
+// deno-lint-ignore no-explicit-any
+type ServiceClient = any;
+
+/** Every refund the provider holds for an order's payment, as the database reads it (issue_5022_order_provider_said). */
+export type ProviderAnswer = PaymentRefund[];
+
+/**
+ * I-5022-ASK-BEFORE-TRYING-AGAIN: before a venue order's card refund is sent
+ * again, its provider says what it has already given back on that payment. Where
+ * that disagrees with one of ours (it failed here and still pays the guest
+ * there, or a second try was paid as well) it is recorded first. Refunds that
+ * Mingla did not make are counted by the database, from the rows returned here.
+ * Throws `RefundRetryUnavailable` without a clear answer: then nothing is sent.
+ */
+export async function askBeforeRetry(
+  client: ServiceClient,
+  orderId: string,
+  onPaidTwice: (refundId: string) => Promise<unknown> = () => Promise.resolve(),
+): Promise<ProviderAnswer> {
+  try {
+    const { data, error } = await client.from("source_refunds")
+      .select("id,provider,currency,provider_payment_reference,provider_account_reference,buyer_state,active_buyer_attempt_no")
+      .eq("source_type", "venue_menu_order").eq("source_id", orderId).order("requested_at");
+    if (error) throw new Error(String(error.message));
+    const ours = (data ?? []) as (RefundPayment & { buyer_state: string; active_buyer_attempt_no: number })[];
+    if (ours.length === 0) return [];
+    const rows = await listProviderRefunds(ours[0]);
+    for (const refund of ours) {
+      const failed = refund.buyer_state === "failed_terminal";
+      const active = Math.max(1, Number(refund.active_buyer_attempt_no));
+      const news = rows.filter((row) =>
+        row.operationId === refund.id && (failed
+          // Paystack waits for bank details that only a link of ours can send,
+          // and the link of a refund that did not go through is closed.
+          ? row.state !== "failed_terminal" && !(refund.provider === "paystack" && row.state === "needs_attention")
+          : row.state === "processed" && (refund.buyer_state === "cancelled_no_refund_due" || (row.attemptNo ?? 1) !== active))
+      ).sort((a, b) => Number(b.state === "processed") - Number(a.state === "processed"));
+      for (const row of news) {
+        const { data: recorded, error: refused } = await callAgain<{ data: { review?: boolean } | null; error: { code?: string; message?: string } | null }>(() =>
+          client.rpc("record_source_refund_provider_event", {
+            p_refund_id: refund.id,
+            p_leg_type: "buyer_refund",
+            p_attempt_no: row.attemptNo ?? 1,
+            p_event_key: `ask:${refund.id}:${row.id}:${row.state}${failed ? `:${crypto.randomUUID()}` : ""}`,
+            p_provider_event_type: "retry_reconciliation",
+            p_provider_event_id: row.id,
+            p_next_state: row.state,
+            p_amount_observed_cents: row.amount,
+            p_provider_operation_id: row.id,
+            p_safe_reason_code: "provider_status_confirmed",
+          })
+        );
+        if (refused) throw new Error(String(refused.message));
+        if (recorded?.review === true) await onPaidTwice(refund.id);
+      }
+    }
+    return rows;
+  } catch (caught) {
+    const why = caught instanceof Error ? caught.message : String(caught);
+    console.warn("refund_retry_provider_unread", { order_id: orderId, error: why });
+    throw new RefundRetryUnavailable(why);
+  }
+}
+
+const BUSY = ["40P01", "40001", "55P03", "57014"];
+
+/** Two taps, or a tap and a message, can want the same rows at once: the one that lost asks again. Throws `RefundRetryUnavailable` when it stays busy. */
+export async function callAgain<T extends { error: { code?: string; message?: string } | null }>(
+  call: () => PromiseLike<T>,
+): Promise<T> {
+  for (let tries = 1;; tries += 1) {
+    const result = await call();
+    if (!result.error || !BUSY.includes(String(result.error.code))) return result;
+    if (tries === 4) throw new RefundRetryUnavailable(String(result.error.message));
+    await new Promise((done) => setTimeout(done, tries * 50 + Math.random() * 100));
+  }
 }

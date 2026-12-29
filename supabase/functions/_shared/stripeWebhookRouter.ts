@@ -1067,6 +1067,7 @@ async function recordOutsideOrderRefund(
     p_amount_minor: Number(refund.amount ?? 0),
     p_currency: char3(refund.currency),
     p_failed: ["failed", "canceled"].includes(String(refund.status)),
+    p_made_at: Number(refund.created) > 0 ? new Date(Number(refund.created) * 1000).toISOString() : null,
   });
   if (error) throw new Error(`outside_refund_commit_failed: ${error.message}`);
   return data === true;

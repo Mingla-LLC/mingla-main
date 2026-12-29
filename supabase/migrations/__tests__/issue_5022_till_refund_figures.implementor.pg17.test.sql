@@ -39,7 +39,7 @@ CREATE FUNCTION public.t50_rows(p_ago integer DEFAULT 0) RETURNS text LANGUAGE s
 CREATE FUNCTION public.t50_give(p_k text, p_method text DEFAULT 'cash') RETURNS jsonb LANGUAGE sql AS $f$
   SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), p_method, public.t50_id('owner'), NULL, gen_random_uuid()) $f$;
 CREATE FUNCTION public.t50_retry(p_k text) RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid()) $f$;
+  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]') $f$;
 CREATE FUNCTION public.t50_shown(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT COALESCE(p->>'refundStatus', 'none') || ' ' || COALESCE(p->>'refundStatusMinor', '-') || ' ' || (p->>'refundCanSort') || ' ' || (p->>'refundedMinor')
   FROM jsonb_array_elements(public.issue_4490_till_sale_projection(public.t50_id(p_k))->'payments') p WHERE p->>'id' = public.t50_id(p_k || '_pay')::text $f$;

@@ -2,6 +2,7 @@
 // checks who asks and whether the card refund could still pay; the server
 // decides (proved in issue_5022_till_refund_truth.implementor.pg17.test.sql).
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { RefundRetryUnavailable } from "../_shared/sourceRefundReads.ts";
 import { createVenueTillHandler, type TillClient } from "./index.ts";
 
 const VENUE = "00000000-4490-4000-8000-0000000009d1";
@@ -16,7 +17,7 @@ const TOKEN = Array.from(crypto.getRandomValues(new Uint8Array(32))).map((b) => 
 const PIN = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 800000));
 
 type Row = Record<string, unknown>;
-type World = { device?: boolean; rights?: boolean; venue?: string; card?: "stopped" | "alive" | "unknown"; refused?: string };
+type World = { device?: boolean; rights?: boolean; venue?: string; card?: "stopped" | "alive" | "unknown"; refused?: string; down?: boolean };
 
 function till(w: World = {}) {
   const calls: Array<{ name: string; params: Row }> = [];
@@ -52,6 +53,7 @@ function till(w: World = {}) {
   const handler = createVenueTillHandler({
     client: () => client,
     env: (n) => env[n],
+    askProvider: (_client, id) => (asked.push(`every ${id}`), w.down ? Promise.reject(new RefundRetryUnavailable("away")) : Promise.resolve([])),
     stoppedRefund: (_client, id) => (asked.push(id), Promise.resolve(w.card ?? "stopped")),
   });
   const ask = async (body: Row) => {
@@ -76,10 +78,10 @@ Deno.test("#5022 try again and give back reach the server with the payment, the 
   assertEquals([retry.status, Object.keys(retry.body.data), give.status, Object.keys(give.body.data)], [200, ["sale"], 200, ["sale"]]);
   const who = { p_payment_id: PAYMENT, p_actor: STAFF, p_device_user: STAFF, p_client_request_id: REQ };
   assertEquals(w.writes(), [
-    { name: "issue_5022_till_refund_retry", params: who },
+    { name: "issue_5022_till_refund_retry", params: { ...who, p_provider: [] } },
     { name: "issue_5022_till_refund_give_back", params: { ...who, p_method: "own_machine" } },
   ]);
-  assertEquals(w.asked, [PAYMENT], "the provider is asked before money is given back");
+  assertEquals(w.asked, [`every ${PAYMENT}`, PAYMENT], "the provider is asked before money is sent again or given back");
 });
 
 Deno.test("#5022 a bad request, another venue's payment or no money rights gives nothing back", async () => {
@@ -90,6 +92,7 @@ Deno.test("#5022 a bad request, another venue's payment or no money rights gives
     [{ venue: SALE }, GIVE, 404, "till_payment_not_found"],
     [{ venue: SALE }, RETRY, 404, "till_payment_not_found"],
     [{ rights: false }, GIVE, 403, "not_authorized"],
+    [{ rights: false }, RETRY, 403, "not_authorized"],
   ] as Array<[World, Row, number, string]>) {
     const t = till(w);
     const res = await t.ask(body);
@@ -102,6 +105,11 @@ Deno.test("#5022 the money is not given back while the card refund may still pay
   assertEquals([await alive.ask(GIVE), alive.writes()], [{ status: 409, body: { code: "till_refund_already_sorted" } }, []]);
   const unknown = till({ card: "unknown" });
   assertEquals([await unknown.ask(GIVE), unknown.writes()], [{ status: 503, body: { code: "till_failed" } }, []]);
+});
+
+Deno.test("#5022 while the provider does not say what it holds, nothing is sent again", async () => {
+  const w = till({ down: true });
+  assertEquals([await w.ask(RETRY), w.writes()], [{ status: 503, body: { code: "till_failed" } }, []]);
 });
 
 Deno.test("#5022 the server's refusals reach the Till as their own codes", async () => {

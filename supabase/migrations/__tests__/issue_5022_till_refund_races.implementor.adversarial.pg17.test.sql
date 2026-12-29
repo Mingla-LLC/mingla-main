@@ -45,8 +45,8 @@ BEGIN
   PERFORM public.t50_service();
   CASE p_step
     WHEN 'give' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid());
-    WHEN 'retry' THEN PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid());
-    WHEN 'admin' THEN PERFORM public.admin_request_source_refund_action(public.t50_id(p_k || '_ref'), 'retry_terminal', 'Again', public.t50_id('stranger'), 'ops@example.com');
+    WHEN 'retry' THEN PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
+    WHEN 'admin' THEN PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Again', public.t50_id('stranger'), 'ops@example.com', '[]');
     WHEN 'sweep' THEN
       SELECT * INTO r FROM public.issue_3391_claim_source_refund_operation(public.t50_id(p_k || '_ref'), 'sweep-test');
       IF r.id IS NULL THEN RETURN 'nothing to send'; END IF;
@@ -63,7 +63,7 @@ BEGIN
     WHEN 'end' THEN
       RETURN CASE WHEN public.issue_5022_refund_attention_end(public.t50_id(p_k || '_ref'), 1, (SELECT COALESCE(attention_expires_at, now()) + interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref'))) THEN 'over' ELSE 'not over' END;
     WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid());
-    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid());
+    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]');
   END CASE;
   RETURN 'done';
 EXCEPTION WHEN deadlock_detected THEN RETURN 'deadlock'; WHEN OTHERS THEN RETURN SQLERRM;

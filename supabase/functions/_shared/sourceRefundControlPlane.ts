@@ -16,6 +16,7 @@ import { resolvePaymentOperationFlagValue } from "./secretBundle.ts";
 import { isStripeChargeId } from "./stripeChargeId.ts";
 import {
   alertRefundReview,
+  askBeforeRetry,
   liveProviderRefund,
   recordSourceRefundNews,
   type SourceRefundState,
@@ -246,6 +247,8 @@ async function ensureAttempt(
   reconcileOnly: boolean;
   /** #5022: false when an earlier run may already have sent it. */
   firstRun: boolean;
+  /** #5022: a new try, or the rest of others: it is sent only if it is still owed. */
+  askFirst: boolean;
 }> {
   const { data, error } = await client.rpc("ensure_source_refund_attempt", {
     p_refund_id: operation.id,
@@ -267,6 +270,7 @@ async function ensureAttempt(
       : String(data.provider_operation_id),
     reconcileOnly: data.reconcile_only === true,
     firstRun: data.first_run !== false,
+    askFirst: data.ask_first === true,
   };
 }
 
@@ -985,6 +989,17 @@ async function sendVenueOrderRefund(
     await alertRefundReview(operation.id, "refund_stopped_before_sending");
     return "failed_terminal";
   }
+  if (attempt.askFirst && !sent && !await stillDue(client, operation, attempt.attemptNo)) {
+    // What was given back since asking counts towards it: the order says what is left.
+    await stopVenueOrderRefund(
+      client,
+      operation,
+      "buyer_refund",
+      attempt.attemptNo,
+      "refund_no_longer_due",
+    );
+    return "failed_terminal";
+  }
   if (operation.provider === "paystack") {
     let refund;
     try {
@@ -1108,6 +1123,27 @@ async function sendVenueOrderRefund(
     refund.id,
     "stripe_verified_refund",
   );
+}
+
+/**
+ * I-5022-ASK-BEFORE-TRYING-AGAIN: somebody may have given the money back in the
+ * provider's dashboard between the tap and now. A try the provider already
+ * holds is not sent again, so there is nothing to ask. Throws, and nothing is
+ * sent, when the provider does not answer.
+ */
+async function stillDue(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+  attemptNo: number,
+): Promise<boolean> {
+  const rows = await askBeforeRetry(client, operation.source_id);
+  if (rows.some((row) => row.operationId === operation.id && row.attemptNo === attemptNo)) return true;
+  const { data, error } = await client.rpc("issue_5022_refund_still_due", {
+    p_refund_id: operation.id,
+    p_rows: rows,
+  });
+  if (error) throw new Error(`source_refund_due_check_failed:${error.message}`);
+  return data === true;
 }
 
 const DAY_MS = 86_400_000;
