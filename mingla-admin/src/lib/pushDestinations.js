@@ -33,6 +33,8 @@ export const PUSH_AUDIENCES = Object.freeze([
   Object.freeze({ value: "hosts", label: "Hosts", app: "Host app" }),
   Object.freeze({ value: "explorers", label: "Explorers", app: "Explorer app" }),
   Object.freeze({ value: "both", label: "Hosts and explorers", app: "Explorer app and Host app" }),
+  // #5073: explorers who are creators or active Mingla Locals. The server decides who that is.
+  Object.freeze({ value: "creators", label: "Creators and Locals", app: "Explorer app" }),
 ]);
 
 export const PUSH_TITLE_MAX = 65;
@@ -53,7 +55,7 @@ export function sendsToHosts(audience) {
 }
 
 export function sendsToExplorers(audience) {
-  return audience === "explorers" || audience === "both";
+  return audience === "explorers" || audience === "both" || audience === "creators";
 }
 
 export function explorerDestinationLabel(value) {
@@ -76,15 +78,15 @@ export function opensLabel(push) {
  * Who a push reaches, from the live counts, and how long it takes at the
  * server's pace (admin_push_schedule_v1 pace_per_minute). Both send one to
  * each app, so a host with both apps counts twice in `rows`, never in
- * `people`. A count that isn't here yet is null, never 0.
+ * `people`. A count that isn't here yet is null, never 0, and never another
+ * audience's: a server from before #5073 has no creators count.
  */
 export function pushReach(audience, counts, pace = null) {
   const known = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
   const hosts = known(counts?.hosts);
   const explorers = known(counts?.explorers);
-  const people = audience === "hosts" ? hosts : audience === "explorers" ? explorers : known(counts?.both);
-  const parts = [sendsToHosts(audience) ? hosts : 0, sendsToExplorers(audience) ? explorers : 0];
-  const rows = parts.includes(null) ? null : parts[0] + parts[1];
+  const people = known(counts?.[audience]);
+  const rows = audience !== "both" ? people : hosts === null || explorers === null ? null : hosts + explorers;
   const perMinute = known(pace);
   return { people, rows, minutes: rows === null || !perMinute ? null : Math.max(1, Math.ceil(rows / perMinute)) };
 }

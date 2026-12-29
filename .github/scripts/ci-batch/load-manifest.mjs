@@ -787,7 +787,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4931 guest list count and inbox faults: migrations 20290407004931_issue_4931_roster_all_count and 20290407014931_issue_4931_inbox_two_faults registered in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they patch functions of 20290113003281, 20290317104931 and 20290325164931, which those replays skip); their pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #4931 old RSVP alerts: migration 20290407024931_issue_4931_old_rsvp_alerts registered in the #1857, #1931 and #2117 inventories (it changes rows only and finds none in a replay, so no replay skips it); its pg17 suite and sidecar registered in the two suite lists; re-sealed.
 // #4508 web plus-ones: migration 20290410004508_issue_4508_web_plus_ones registered after 20290407024931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it alters a table of 20281119014508, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
-export const BOOTSTRAP_SHA256 = "882277ad52697308a85231e32017a11259252b092b52789a968b5d96ca05b0b6";
+// #5073 creators push audience: migration 20290411005073_issue_5073_push_creators_audience registered after 20290410004508 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it patches functions of 20290325044931 and 20290325074931, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
+export const BOOTSTRAP_SHA256 = "8926eef25caed13f24d518982c39fad6951344cd56a9b6754d3ceb2021c59cf9";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

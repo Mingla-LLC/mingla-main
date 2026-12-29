@@ -8,7 +8,7 @@ import { Drawer } from "../ui/Drawer";
 import { TimeZoneCombobox } from "../ui/TimeZoneCombobox";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
 import { EXPLORER_DESTINATIONS, HOST_DESTINATIONS, PUSH_BODY_MAX, PUSH_BUTTON_MAX, PUSH_TITLE_MAX, PUSH_TODO_MAX, opensLabel, sendsToExplorers, sendsToHosts } from "../../lib/pushDestinations";
-import { LAGOS, LOCK_SCREEN_MAX, audienceWords, count, formFromPush, previewApps, pushProblem, pushTestPayload, pushTime, reachWords, sameForm, sentWhen, speedWords } from "../../lib/pushPage";
+import { LAGOS, LOCK_SCREEN_MAX, audienceWords, count, creatorsHint, formFromPush, previewApps, pushProblem, pushTestPayload, pushTime, reachWords, sameForm, sentWhen, speedWords } from "../../lib/pushPage";
 import { sendPushTestToMe, testPushWords } from "../../services/communicationsService";
 import { AskDialog } from "./AskDialog";
 import { PushPreview } from "./PushPreview";
@@ -17,7 +17,7 @@ import { Choice, Dropdown, FIELD, FieldLabel, FOCUS, HINT, LABEL, Switch } from 
 import { useClearOnClose } from "./usePushMessages";
 import { fieldEdge } from "./fieldEdge";
 
-const WHO = [{ id: "hosts", label: "Hosts" }, { id: "explorers", label: "Explorers" }, { id: "both", label: "Both" }];
+const WHO = [{ id: "hosts", label: "Hosts" }, { id: "explorers", label: "Explorers" }, { id: "both", label: "Both" }, { id: "creators", label: "Creators and Locals" }];
 const IMPORTANCE = [{ id: "news", label: "News" }, { id: "important", label: "Important" }];
 const WHEN = [{ id: "now", label: "Now" }, { id: "schedule", label: "Schedule" }];
 
@@ -53,6 +53,7 @@ export function PushDrawer({ start, messages, status = null, counts, pace, canTe
   const dirty = !sameForm(form, saved);
   const set = (patch) => { setBad(null); messages.clear(); setForm((f) => ({ ...f, ...patch })); };
   const speed = speedWords(form.audience, counts, pace);
+  const hint = creatorsHint(form);
   const later = form.later.date && form.later.time ? `${form.later.date}T${form.later.time}` : "";
   const apps = useMemo(() => previewApps(form.audience), [form.audience]);
 
@@ -152,8 +153,9 @@ export function PushDrawer({ start, messages, status = null, counts, pace, canTe
         <div className="grid gap-4">
           <div>
             <p className={`mb-1.5 ${LABEL}`}>Who gets it</p>
-            <Choice label="Who gets it" options={WHO} value={form.audience} onChange={(audience) => set({ audience })} />
+            <Choice label="Who gets it" options={WHO} flow value={form.audience} onChange={(audience) => set({ audience })} />
             <p className={`mt-1.5 ${HINT}`}>{reachWords(form.audience, counts)}</p>
+            <div role="status">{hint ? <p className={`mt-1 ${HINT}`}>{hint}</p> : null}</div>
           </div>
           <div>
             <p className={`mb-1.5 ${LABEL}`}>How it shows</p>
