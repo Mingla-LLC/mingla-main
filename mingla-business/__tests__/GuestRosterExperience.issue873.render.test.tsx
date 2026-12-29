@@ -190,7 +190,7 @@ describe("#873 GuestRosterExperience rendered status truth", () => {
     const row = tree.root.findByProps({ accessibilityLabel: "Casey Guest, Not responded, Invited" });
     act(() => row.props.onPress?.());
     const texts = visibleTexts(tree);
-    expect(texts).toContain("Sent to provider. This does not claim delivery, display, opening, or reading.");
+    expect(texts).toContain("Invite sent. We can't confirm it was delivered or opened.");
     expect(texts).not.toContain("Delivered");
     expect(texts).not.toContain("Read");
   });

@@ -76,6 +76,12 @@ function onRow(kind: string, row: unknown, said: { title: string; body: string }
   return AS_ON_ROW.has(kind) && typeof title === "string" && typeof body === "string" ? { title, body } : said;
 }
 
+// I-4931-NO-PUSH-FOR-AN-ANSWERED-ASK (#4931): An RSVP alert whose guests were all answered while it was queued arrives read (rsvp_asks_arrive_v1), and nothing is pushed for it.
+const READ_IF_ANSWERED = "business.rsvp_approval_requested";
+function answered(kind: string, row: unknown): { push?: false } {
+  return kind === READ_IF_ANSWERED && (row as { read_at?: unknown } | null)?.read_at ? { push: false } : {};
+}
+
 export type InboxRow =
   | {
     ok: true;
@@ -275,7 +281,7 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
         return { ok: false, reason: "unavailable" };
       }
     }
-    return { ok: true, id, created: false, ...onRow(kind, row, { title: text.title, body: text.body }), ...text.sounds };
+    return { ok: true, id, created: false, ...onRow(kind, row, { title: text.title, body: text.body }), ...text.sounds, ...answered(kind, row) };
   };
 
   if (input.mayInsert) {
@@ -305,7 +311,7 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
     idempotency_key: key,
     expires_at: input.expiresAt ?? null,
     ...(input.suppressed ? { in_app_suppressed_at: new Date().toISOString() } : {}),
-  }).select?.(AS_ON_ROW.has(kind) ? "id, title, body" : "id").single();
+  }).select?.(AS_ON_ROW.has(kind) ? "id, title, body" : kind === READ_IF_ANSWERED ? "id, read_at" : "id").single();
   if (saved?.error && (saved.error as { code?: unknown }).code === "23505") {
     const other = await find();
     if (other === "failed") return { ok: false, reason: "unread" };
@@ -316,5 +322,5 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
     console.error("[inbox] not saved", { kind, code: String((saved?.error as { code?: unknown } | null)?.code ?? "no_id") });
     return { ok: false, reason: "unavailable" };
   }
-  return { ok: true, id, created: true, ...onRow(kind, saved.data, { title: text.title, body: text.body }), ...text.sounds };
+  return { ok: true, id, created: true, ...onRow(kind, saved.data, { title: text.title, body: text.body }), ...text.sounds, ...answered(kind, saved.data) };
 }

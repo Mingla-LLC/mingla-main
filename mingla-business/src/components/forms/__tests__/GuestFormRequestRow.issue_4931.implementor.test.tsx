@@ -40,8 +40,9 @@ describe("GuestFormRequestRow (#4931)", () => {
     const r = render();
     const [count] = r.root.findAll((n) => n.props.testID === "guest-form-request-count");
     expect(text(count)).toBe("4 of 10 answered");
-    const names = r.root.findAll((n) => n.type === "Text" && n.props.numberOfLines === 1 && text(n).startsWith("Dietary"));
-    expect(names.length).toBe(1);
+    const names = r.root.findAll((n) => n.type === "Text" && text(n).startsWith("Dietary"));
+    // Neither line is cut at the largest text.
+    expect([names.length, names[0].props.numberOfLines, count.props.numberOfLines]).toEqual([1, undefined, undefined]);
     const [ask] = r.root.findAll((n) => n.type === "ButtonProbe");
     expect(ask.props.label).toBe("Ask");
   });

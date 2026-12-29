@@ -1979,7 +1979,9 @@
         "supabase/migrations/20290111013281_issue_3281_roster_booked_start.sql",
         "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
-        "mingla-business/src/utils/guestRosterExportWait.ts"
+        "mingla-business/src/utils/guestRosterExportWait.ts",
+        "mingla-business/src/hooks/rosterAnswersKey.ts",
+        "supabase/migrations/20290407004931_issue_4931_roster_all_count.sql"
       ]
     },
     {
@@ -5669,7 +5671,8 @@
         "supabase/migrations/20290317134931_issue_4931_host_moments.sql",
         "supabase/migrations/20290317154931_issue_4931_chat_moments.sql",
         "supabase/migrations/20290318004931_issue_4931_no_quiet_hours.sql",
-        "supabase/migrations/20281124004549_issue_4549_host_push_device_health.sql"
+        "supabase/migrations/20281124004549_issue_4549_host_push_device_health.sql",
+        "supabase/migrations/20290407014931_issue_4931_inbox_two_faults.sql"
       ]
     },
     {

@@ -21,6 +21,7 @@ export interface InboxRow {
   in_app_suppressed_at?: string | null;
   /** Empty: the row stands alone and counts. Otherwise the one row it sits in. */
   stack?: string | null;
+  data?: unknown;
 }
 
 export type InboxPlace = "list" | "news" | "team" | "hidden";
