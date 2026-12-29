@@ -10,10 +10,10 @@ export const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-[var(
 export const HINT = "text-[13px] leading-[18px] text-[var(--a-muted)] text-pretty";
 export const LABEL = "text-[13.5px] font-semibold text-[var(--a-text)]";
 
-/** One choice of a few. `options`: [{ id, label }]. In the dark, panel on track is black on black, so the choice is filled like the audience pills. */
-export function Choice({ label, options, value, onChange, disabled = false, describedBy }) {
+/** One choice of a few. `options`: [{ id, label }]. In the dark, panel on track is black on black, so the choice is filled like the audience pills. `flow`: names keep to one line, and one that doesn't fit goes to the next row. */
+export function Choice({ label, options, value, onChange, disabled = false, describedBy, flow = false }) {
   return (
-    <div role="radiogroup" aria-label={label} aria-describedby={describedBy} className="flex rounded-md bg-[var(--a-soft)] p-[3px]">
+    <div role="radiogroup" aria-label={label} aria-describedby={describedBy} className={`flex rounded-md bg-[var(--a-soft)] p-[3px] ${flow ? "flex-wrap" : ""}`}>
       {options.map((o, i) => {
         const on = o.id === value;
         const move = (step) => {
@@ -32,7 +32,7 @@ export function Choice({ label, options, value, onChange, disabled = false, desc
               const buttons = e.currentTarget.parentElement.querySelectorAll("[role=radio]");
               buttons[(i + step + options.length) % options.length].focus();
             }}
-            className={`min-h-11 min-w-0 flex-1 cursor-pointer rounded-[9px] px-1.5 text-center text-[13.5px] font-semibold leading-[17px] transition-colors duration-150 disabled:cursor-default ${FOCUS} ${on ? "bg-[var(--a-panel)] text-[var(--a-text)] shadow-[var(--shadow-sm)] [[data-theme=dark]_&]:bg-[var(--a-text)] [[data-theme=dark]_&]:text-[var(--a-panel)]" : "text-[var(--a-muted)] hover:text-[var(--a-text)]"}`}
+            className={`min-h-11 min-w-0 ${flow ? "flex-auto whitespace-nowrap" : "flex-1"} cursor-pointer rounded-[9px] px-1.5 text-center text-[13.5px] font-semibold leading-[17px] transition-colors duration-150 disabled:cursor-default ${FOCUS} ${on ? "bg-[var(--a-panel)] text-[var(--a-text)] shadow-[var(--shadow-sm)] [[data-theme=dark]_&]:bg-[var(--a-text)] [[data-theme=dark]_&]:text-[var(--a-panel)]" : "text-[var(--a-muted)] hover:text-[var(--a-text)]"}`}
           >
             {o.label}
           </button>

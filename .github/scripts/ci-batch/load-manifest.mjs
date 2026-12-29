@@ -788,7 +788,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4931 old RSVP alerts: migration 20290407024931_issue_4931_old_rsvp_alerts registered in the #1857, #1931 and #2117 inventories (it changes rows only and finds none in a replay, so no replay skips it); its pg17 suite and sidecar registered in the two suite lists; re-sealed.
 // #4508 web plus-ones: migration 20290410004508_issue_4508_web_plus_ones registered after 20290407024931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it alters a table of 20281119014508, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #4508 plus-ones wait: migration 20290410014508_issue_4508_plus_ones_wait_until_in registered after 20290410004508 in the #1857, #1931 and #2117 inventories (it only replaces a function of 20270204001447, which every replay builds, so no replay skips it); its pg17 suite and sidecar added to both suite lists; re-sealed.
-export const BOOTSTRAP_SHA256 = "c6f22ad2c59f0d7eda9f20d18a53562504429ff1d888414ec735513b2edfbc2d";
+// #5073 creators push audience: migration 20290411005073_issue_5073_push_creators_audience registered after 20290410014508 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it patches functions of 20290325044931 and 20290325074931, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
+export const BOOTSTRAP_SHA256 = "b85f8720435cae7c384d9517c24d08ddac85cb0cf25ad6ceb099ca213e0c3a09";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
