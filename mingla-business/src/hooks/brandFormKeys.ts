@@ -3,6 +3,8 @@
  * Registered in docs/QUERY_KEY_REGISTRY.md. Kept in its own leaf file so the
  * manage-page tile can use the keys without importing the service.
  */
+import { rosterAnswersKey } from "./rosterAnswersKey";
+
 export const brandFormKeys = {
   all: ["brand-forms"] as const,
   list: (brandId: string) => ["brand-forms", "list", brandId] as const,
@@ -12,7 +14,7 @@ export const brandFormKeys = {
     ["brand-forms", "responses", formId, eventId ?? "all", filter] as const,
   tile: (eventId: string) => ["brand-forms", "tile", eventId] as const,
   counts: (brandId: string) => ["brand-forms", "counts", brandId] as const,
-  rosterAnswers: (eventId: string) => ["brand-forms", "roster-answers", eventId] as const,
+  rosterAnswers: rosterAnswersKey,
   /** Wave 4: reach and cost of one "Ask guests to answer" / "Remind" before sending. */
   requestPreview: (formId: string, eventId: string, kind: string, audience: string, channels: string, subjects: string) =>
     ["brand-forms", "request-preview", formId, eventId, kind, audience, channels, subjects] as const,

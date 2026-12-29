@@ -13,16 +13,24 @@
  * composer sits on the strip. Keyboard open: the visible height is already
  * below the cap (the strip is behind the keyboard), so the field stays flush
  * above the keyboard.
+ *
+ * #4931: on a phone the root shell can draw the brand strip ABOVE the route
+ * (HostDesktopShell, #4453). Its measured height (HostShellTopContext) comes
+ * off both numbers, so the screen fills the slot under the strip and never
+ * runs past the bottom of the app root by the strip's height.
  */
 import { Platform } from "react-native";
 import type { ViewStyle } from "react-native";
 
-/** `maxHeight` that keeps a pinned screen clear of the privacy strip (web only). */
-export function webPrivacyMaxHeight(): ViewStyle | null {
+/**
+ * `maxHeight` that keeps a pinned screen clear of the privacy strip (web only).
+ * `topInset`: what the shell draws above the screen, inside the app root.
+ */
+export function webPrivacyMaxHeight(topInset = 0): ViewStyle | null {
   if (Platform.OS !== "web" || typeof document === "undefined") return null;
   const rootHeight = document.getElementById("root")?.clientHeight ?? 0;
   if (!(rootHeight > 0)) return null;
-  return { maxHeight: rootHeight };
+  return { maxHeight: Math.max(0, rootHeight - topInset) };
 }
 
 /**
@@ -37,18 +45,18 @@ export function webPrivacyMaxHeight(): ViewStyle | null {
  * Outside the shell (phones, narrow web) the pin stays: the visible height,
  * capped clear of the privacy strip, so the composer rides the keyboard.
  */
-export function messagesScreenWebSize(windowHeight: number, shellActive: boolean): ViewStyle[] | null {
+export function messagesScreenWebSize(windowHeight: number, shellActive: boolean, topInset = 0): ViewStyle[] | null {
   if (Platform.OS !== "web") return null;
   if (shellActive) return [{ flex: 1, minHeight: 0 }];
-  return webViewportPin(windowHeight);
+  return webViewportPin(windowHeight, topInset);
 }
 
-/** The full pin: the visible height, capped clear of the privacy strip. */
-export function webViewportPin(windowHeight: number): ViewStyle[] | null {
+/** The full pin: the visible height under the shell's strip, capped clear of the privacy strip. */
+export function webViewportPin(windowHeight: number, topInset = 0): ViewStyle[] | null {
   if (Platform.OS !== "web" || windowHeight <= 0) return null;
-  const cap = webPrivacyMaxHeight();
+  const cap = webPrivacyMaxHeight(topInset);
   return [
-    { height: windowHeight, flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
+    { height: Math.max(0, windowHeight - topInset), flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
     ...(cap ? [cap] : []),
   ];
 }

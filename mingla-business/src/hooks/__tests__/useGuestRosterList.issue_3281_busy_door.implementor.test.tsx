@@ -59,6 +59,7 @@ jest.mock("../../services/guestRosterService", () => ({
   fetchGuestRosterAccess: () => Promise.resolve({ enabled: true, phase: "ga" }),
 }));
 
+import { brandFormKeys } from "../brandFormKeys";
 import { useGuestRoster } from "../useGuestRosterList";
 
 type Hook = ReturnType<typeof useGuestRoster>;
@@ -84,8 +85,9 @@ const settle = async (ms: number): Promise<void> => {
 };
 
 let mounted: { unmount: () => void } | null = null;
+let client: QueryClient;
 const mount = async (): Promise<void> => {
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   await act(async () => {
     mounted = TestRenderer.create(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
   });
@@ -176,5 +178,17 @@ describe("issue #3281 — live roster at a busy door", () => {
     // cancellation; the refresh then reloads both pages once.
     expect(latest?.data?.rows.map((r) => r.rosterKey)).toEqual(["a", "b", "c", "d"]);
     expect(latest?.isFetchNextPageError).toBe(false);
+  });
+
+  // #4931 fault 6: Approve, Deny and Remove end in this refresh, and "a of n answered" kept its old numbers.
+  test("a refresh a person asked for also reads the answers count again", async () => {
+    mockImpl = () => Promise.resolve(page(["a"], null));
+    await mount();
+    await settle(50);
+    client.setQueryData(brandFormKeys.rosterAnswers("event-1"), { answered: 1 });
+    client.setQueryData(brandFormKeys.rosterAnswers("event-2"), { answered: 1 });
+    await act(async () => { latest?.refreshFromFirstPage(); });
+    expect(client.getQueryState(brandFormKeys.rosterAnswers("event-1"))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(brandFormKeys.rosterAnswers("event-2"))?.isInvalidated).toBe(false);
   });
 });

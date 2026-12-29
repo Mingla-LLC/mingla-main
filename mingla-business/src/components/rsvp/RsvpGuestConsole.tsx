@@ -50,6 +50,7 @@ import { readRpcFailureMessage, rsvpRpcFailureCopy } from "../../services/rsvpRp
 import {
   useBulkApproveRsvps,
   useCheckInRsvpGuest,
+  useRsvpApprovalMode,
   useRsvpGuestList,
   useSetRsvpStatus,
 } from "../../hooks/useRsvpApprovals";
@@ -234,6 +235,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
+  const { data: approvalMode } = useRsvpApprovalMode(eventId);
   const setStatus = useSetRsvpStatus(eventId);
   const bulkApprove = useBulkApproveRsvps(eventId);
   const contributionRefunds = useEventRsvpContributionRefunds(eventId);
@@ -528,7 +530,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         >
           <GuestAvatar guest={g} size={40} />
           <View style={styles.guestInfo}>
-            <Text style={styles.guestName} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={styles.guestName}>
               {g.displayName}
               {g.plusCount > 0 ? <Text style={styles.plusChip}>  +{g.plusCount}</Text> : null}
             </Text>
@@ -536,7 +538,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               {rosterAnswers !== null ? (
                 <View style={[styles.answerDot, { backgroundColor: rosterAnswers.byRsvp.has(g.id) ? color.success : color.warning }]} testID={`rsvp-answer-dot-${g.id}`} />
               ) : null}
-              <Text style={styles.guestContact} numberOfLines={1} ellipsizeMode="tail">
+              <Text style={styles.guestContact}>
                 {[
                   rosterAnswers !== null ? (rosterAnswers.byRsvp.has(g.id) ? "Answered" : "Not answered") : null,
                   g.source === "app" ? "On Mingla" : "Web RSVP",
@@ -727,8 +729,9 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           </View>
         ) : null}
 
-        {/* Auto-mode + no pending hint */}
-        {pending.length === 0 && going.length > 0 ? (
+        {/* #4931: only on a listing known to let people straight in, and never while someone waits
+            (a search that hides them does not count). */}
+        {approvalMode === "auto" && going.length > 0 && !guests.some((g) => g.approvalStatus === "pending") ? (
           <Text style={styles.footerHint}>
             Everyone who taps Going is in automatically.
           </Text>
@@ -798,6 +801,9 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   );
 };
 
+/** The least room the avatar and the name keep on the actions' line; with less, the actions take the next line. */
+const ROW_BODY_MIN = 148;
+
 const styles = StyleSheet.create({
   host: { flex: 1 },
   chromeRow: {
@@ -816,7 +822,7 @@ const styles = StyleSheet.create({
   searchRow: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingBottom: space[1] },
   searchField: { flex: 1, minWidth: 0 },
   answerDot: { width: 8, height: 8, borderRadius: 4 },
-  countPill: { height: 24, minWidth: 40, paddingHorizontal: 10, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.status },
+  countPill: { minHeight: 24, minWidth: 40, paddingHorizontal: 10, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.status },
   countPillText: { fontSize: 13, fontWeight: "600", color: color.text2, fontVariant: ["tabular-nums"] },
   countPillTextDone: { color: color.successText },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[4] },
@@ -833,6 +839,8 @@ const styles = StyleSheet.create({
   section: { gap: space[2] },
   sectionHeaderRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space[2],
     alignItems: "center",
     justifyContent: "space-between",
   },
@@ -852,6 +860,8 @@ const styles = StyleSheet.create({
   bulkBtnText: { fontSize: type.small.fontSize, fontWeight: "700", color: color.accent },
   guestRow: {
     flexDirection: "row",
+    // #4931: at large text the actions drop under the name instead of squeezing it to nothing.
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space[2],
@@ -866,6 +876,9 @@ const styles = StyleSheet.create({
   refundTrailing: {
     alignItems: "flex-end",
     gap: space[1],
+    marginLeft: "auto",
+    maxWidth: "100%",
+    paddingLeft: space[1],
     paddingRight: space[3],
     paddingVertical: space[2],
     flexShrink: 0,
@@ -873,7 +886,9 @@ const styles = StyleSheet.create({
   // ORCH-1334 — the tappable body is its OWN press target (Constitution #1: the
   // trailing action cluster is a sibling, never swallowed by the body press).
   rowBody: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: ROW_BODY_MIN,
     flexDirection: "row",
     alignItems: "center",
     minWidth: 0,
@@ -924,7 +939,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: type.label.letterSpacing,
   },
-  actionCol: { flexDirection: "row", alignItems: "center", gap: space[1], flexShrink: 0 },
+  actionCol: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: space[1], flexShrink: 0, maxWidth: "100%" },
   statusIconWrap: { paddingRight: space[4], paddingLeft: space[1] },
   smallBtn: {
     paddingHorizontal: space[2],

@@ -268,7 +268,7 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
       <Avatar row={row} />
       <View style={styles.rowMain}>
         <View style={styles.rowTitleLine}>
-          <Text style={styles.rowName} numberOfLines={1} ellipsizeMode="tail">{row.displayName}</Text>
+          <Text style={styles.rowName}>{row.displayName}</Text>
           <Text style={styles.rowTime} numberOfLines={1}>{relativeTime(row.latestActivityAt)}</Text>
         </View>
         <View style={styles.metaLine}>
@@ -394,7 +394,7 @@ const GuestDetailSheet: React.FC<{
           </Text>
         ) : null}
         {row.invitationStatus === "invited" ? (
-          <Text style={styles.truthNote}>Sent to provider. This does not claim delivery, display, opening, or reading.</Text>
+          <Text style={styles.truthNote}>Invite sent. We can&apos;t confirm it was delivered or opened.</Text>
         ) : null}
         <Text style={styles.sectionTitle}>Invitation history</Text>
         {row.attempts.length === 0 ? (
@@ -403,7 +403,7 @@ const GuestDetailSheet: React.FC<{
           <View key={`${attempt.channel}-${index}`} style={styles.attemptRow}>
             <Text style={styles.attemptChannel}>{attempt.channel.toUpperCase()}</Text>
             <Text style={styles.attemptStatus}>
-              {attempt.providerAccepted ? "Sent to provider" : attempt.status.replaceAll("_", " ")}
+              {attempt.providerAccepted ? "Sent" : attempt.status.replaceAll("_", " ")}
               {attempt.reason !== null ? ` · ${attempt.reason.replaceAll("_", " ")}` : ""}
             </Text>
           </View>
@@ -653,7 +653,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     executeRequest.current = request;
     try {
       await executeGuestRosterAction(request);
-      setActionMessage("Queued. The guest's status will update when provider evidence arrives.");
+      setActionMessage("Sending now. The guest list updates once it's sent.");
       executeRequest.current = null;
       setActionPreview(null);
       setSelectedKeys(new Set()); setBulkAction(null); setSelectionMode(false);
