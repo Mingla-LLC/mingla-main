@@ -34,6 +34,7 @@ import {
   waitingMinutes,
   type VenueOrder,
 } from "./venueOrderViews";
+import { agoWords } from "./features/requests/requestsModel";
 import { STOCK_COPY } from "./stock/stockCopy";
 import { REFUND_COPY } from "./till/refundCopy";
 
@@ -65,6 +66,9 @@ export function VenueOrderCard({
   const notice = escalationNotice(order);
   const refundOpen = hasOpenRefundRequest(order);
   const minutes = waitingMinutes(order.placedAt);
+  // #5022: an order still owed a refund can be days old: past a day it reads
+  // as the venue's Requests do ("6 days ago").
+  const placed = (minutes >= 24 * 60 ? agoWords(order.placedAt, Date.now()) : null) ?? waitingLabel(minutes);
   const summary = order.lines
     .map((l) => (l.quantity > 1 ? `${l.quantity}× ${l.itemName}` : l.itemName))
     .join(", ");
@@ -73,7 +77,7 @@ export function VenueOrderCard({
     <Pressable
       onPress={() => onPress(order)}
       accessibilityRole="button"
-      accessibilityLabel={`Order for ${destination}, ${presentation.label}, ${waitingLabel(minutes)}`}
+      accessibilityLabel={`Order for ${destination}, ${presentation.label}, ${placed}`}
       testID={testID ?? `venue-order-card-${order.id}`}
     >
       <GlassCard variant="elevated" style={styles.card}>
@@ -102,7 +106,7 @@ export function VenueOrderCard({
         ) : null}
 
         <View style={styles.metaRow}>
-          <Text style={styles.meta}>{waitingLabel(minutes)}</Text>
+          <Text style={styles.meta}>{placed}</Text>
           <Text style={styles.meta}>·</Text>
           <Text style={styles.meta}>
             {formatCurrency(order.totalCents, order.currency, true)}

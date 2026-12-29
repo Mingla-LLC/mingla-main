@@ -199,6 +199,21 @@ describe("#5022 what Orders says", () => {
     t.unmount();
   });
 
+  test.each([
+    ["seven minutes", 7, "7 min ago"],
+    ["just under a day", 24 * 60 - 1, "1439 min ago"],
+    ["a day", 24 * 60, "yesterday"],
+    ["six days", 6 * 24 * 60, "6 days ago"],
+  ])("an order placed %s ago says so, on its card and aloud", async (_age, minutes, says) => {
+    mockDb.rows = [row({ created_at: new Date(Date.now() - minutes * 60_000 - 5_000).toISOString() })];
+    const t = await mount({ initialOrderId: null });
+    await TestRenderer.act(async () => { (byId(t, "venue-orders-view-refunds")?.props.onPress as () => void)(); });
+    const card = byId(t, `venue-order-card-${ORDER}`) as Node;
+    expect(textOf(card)).toContain(` ${says} `);
+    expect(card.props.accessibilityLabel).toBe(`Order for Table 7, Canceled, ${says}`);
+    t.unmount();
+  });
+
   test("an old order still marked new shows under Refunds alone and is never counted as new", async () => {
     mockDb.rows = [row({ created_at: "2026-01-05T20:00:00.000Z", fulfillment_status: "placed", sold_out: true })];
     const t = await mount({ initialOrderId: null });
