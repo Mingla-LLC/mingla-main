@@ -114,11 +114,11 @@ BEGIN
         WHERE id=p_refund_id RETURNING * INTO v_refund;
         IF v_refund.settled_elsewhere_at IS NOT NULL THEN
           INSERT INTO public.venue_till_refund_moves(
-            refund_id,kind,method,amount_minor,tip_minor,attempt_no,business_date
+            refund_id,kind,method,amount_minor,tip_minor,attempt_no,business_date,source_refund_id
           )
           SELECT r.id,'paid_after',r.method,LEAST(r.amount_minor,v_refund.buyer_refund_requested_cents),
             GREATEST(v_refund.buyer_refund_requested_cents-r.amount_minor,0),GREATEST(v_attempt,1),
-            public.issue_4490_till_business_date(v_refund.venue_id,now())
+            public.issue_4490_till_business_date(v_refund.venue_id,now()),p_refund_id
           FROM public.venue_till_refunds r WHERE r.id=public.issue_5022_till_refund_of(p_refund_id)
           ON CONFLICT DO NOTHING;
         END IF;

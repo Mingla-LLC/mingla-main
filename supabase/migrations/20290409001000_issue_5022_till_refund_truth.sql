@@ -39,6 +39,8 @@ CREATE TABLE public.venue_till_refund_moves (
   method text NOT NULL CHECK (method IN ('tap', 'scan', 'cash', 'own_machine')),
   amount_minor bigint NOT NULL CHECK (amount_minor >= 0),
   tip_minor bigint NOT NULL CHECK (tip_minor >= 0),
+  -- The card refund that a give-back ended: a check's refund can have several.
+  source_refund_id uuid REFERENCES public.source_refunds (id) ON DELETE RESTRICT,
   -- Mingla's fee that this step takes from the venue again (failed) or gives back.
   fee_minor bigint NOT NULL DEFAULT 0 CHECK (fee_minor >= 0),
   attempt_no integer NOT NULL,
@@ -49,14 +51,15 @@ CREATE TABLE public.venue_till_refund_moves (
   guest_told_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT venue_till_refund_moves_method_fits CHECK ((kind = 'given_back') = (method IN ('cash', 'own_machine'))),
-  CONSTRAINT venue_till_refund_moves_by_staff CHECK (kind <> 'given_back' OR (by_user_id IS NOT NULL AND client_request_id IS NOT NULL))
+  CONSTRAINT venue_till_refund_moves_by_staff CHECK (kind <> 'given_back' OR (by_user_id IS NOT NULL AND client_request_id IS NOT NULL)),
+  CONSTRAINT venue_till_refund_moves_ended CHECK (kind NOT IN ('given_back', 'paid_after') OR source_refund_id IS NOT NULL)
 );
 COMMENT ON TABLE public.venue_till_refund_moves IS
   '#5022: what happened to a Till card refund after it was made. Rows are only added.';
 CREATE INDEX venue_till_refund_moves_refund_idx ON public.venue_till_refund_moves (refund_id, seq);
 CREATE INDEX venue_till_refund_moves_day_idx ON public.venue_till_refund_moves (business_date);
-CREATE UNIQUE INDEX venue_till_refund_moves_given_back_once ON public.venue_till_refund_moves (refund_id) WHERE kind = 'given_back';
-CREATE UNIQUE INDEX venue_till_refund_moves_paid_after_once ON public.venue_till_refund_moves (refund_id) WHERE kind = 'paid_after';
+CREATE UNIQUE INDEX venue_till_refund_moves_given_back_once ON public.venue_till_refund_moves (source_refund_id) WHERE kind = 'given_back';
+CREATE UNIQUE INDEX venue_till_refund_moves_paid_after_once ON public.venue_till_refund_moves (source_refund_id) WHERE kind = 'paid_after';
 CREATE UNIQUE INDEX venue_till_refund_moves_request_once ON public.venue_till_refund_moves (refund_id, client_request_id) WHERE client_request_id IS NOT NULL;
 ALTER TABLE public.venue_till_refund_moves ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.venue_till_refund_moves FORCE ROW LEVEL SECURITY;
@@ -691,10 +694,10 @@ BEGIN
         WHERE id=p_refund_id RETURNING * INTO v_refund;
         IF v_refund.settled_elsewhere_at IS NOT NULL THEN
           INSERT INTO public.venue_till_refund_moves(
-            refund_id,kind,method,amount_minor,tip_minor,attempt_no,business_date
+            refund_id,kind,method,amount_minor,tip_minor,attempt_no,business_date,source_refund_id
           )
           SELECT r.id,'paid_after',r.method,r.amount_minor,r.tip_minor,GREATEST(v_attempt,1),
-            public.issue_4490_till_business_date(v_refund.venue_id,now())
+            public.issue_4490_till_business_date(v_refund.venue_id,now()),p_refund_id
           FROM public.venue_till_refunds r WHERE r.id=public.issue_5022_till_refund_of(p_refund_id)
           ON CONFLICT DO NOTHING;
         END IF;
@@ -1103,7 +1106,8 @@ BEGIN
   ELSE
     v_fee := COALESCE((SELECT m.fee_minor FROM public.venue_till_refund_moves m
       WHERE m.refund_id = v_till.id AND m.kind = 'failed' ORDER BY m.seq DESC LIMIT 1), 0);
-    IF NOT v_left.p_same THEN
+    -- Only what was handed over is over: were the rest owed again, it would show.
+    IF NOT v_left.p_same OR v_left.p_minor <> v.buyer_refund_requested_cents THEN
       v := public.issue_5022_till_refund_rest(v, v_till, v_left.p_minor, p_actor);
       v_fee := v.fee_reversal_required_cents;
     END IF;
@@ -1115,11 +1119,11 @@ BEGIN
       next_retry_at = now(), lease_owner = NULL, leased_at = NULL, updated_at = now()
     WHERE id = v.id;
     INSERT INTO public.venue_till_refund_moves (refund_id, kind, method, amount_minor, tip_minor, fee_minor, attempt_no, business_date,
-      by_user_id, device_user_id, client_request_id)
+      by_user_id, device_user_id, client_request_id, source_refund_id)
     VALUES (v_till.id, 'given_back', p_method, LEAST(v_till.amount_minor, v_left.p_minor), GREATEST(v_left.p_minor - v_till.amount_minor, 0),
       v_fee,
       GREATEST(v.active_buyer_attempt_no, 1), public.issue_4490_till_business_date(v_sale.venue_id, now()),
-      p_actor, COALESCE(p_device_user, p_actor), p_client_request_id);
+      p_actor, COALESCE(p_device_user, p_actor), p_client_request_id, v.id);
   END IF;
   INSERT INTO public.source_refund_events (refund_id, event_key, event_type, from_state, to_state, actor_type, safe_reason_code)
   VALUES (v.id, 'till-' || p_kind || ':' || p_client_request_id, CASE p_kind WHEN 'retried' THEN 'requested' ELSE 'ops_resolved' END,

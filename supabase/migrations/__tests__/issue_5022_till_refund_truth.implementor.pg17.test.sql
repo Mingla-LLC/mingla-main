@@ -245,7 +245,7 @@ SELECT public.t50_eq(public.t50_shows('partly'), 'failed 900 true', 'T11 all of 
 SELECT public.t50_eq(public.t50_dash('partly', 300), 'noted', 'T11 300 went back from the dashboard');
 SELECT public.t50_eq(public.t50_shows('partly'), 'failed 600 true', 'T11 600 is left');
 SELECT public.t50_give('partly');
-SELECT public.t50_eq((SELECT amount_minor + tip_minor FROM public.venue_till_refund_moves WHERE refund_id = (SELECT id FROM public.venue_till_refunds WHERE source_refund_id = public.t50_id('partly_ref')) AND kind = 'given_back'), 600::bigint, 'T11 and only that is given back');
+SELECT public.t50_eq((SELECT amount_minor + tip_minor FROM public.venue_till_refund_moves WHERE refund_id = (SELECT id FROM public.venue_till_refunds WHERE payment_id = public.t50_id('partly_pay')) AND kind = 'given_back'), 600::bigint, 'T11 and only that is given back');
 SELECT public.t50_card('wholly');
 SELECT public.t50_refund('wholly', 900);
 SELECT public.t50_said('wholly', 'failed_terminal');
@@ -322,6 +322,15 @@ SELECT public.t50_eq(public.t50_shows('bothfail'), 'failed 400 true', 'T12 the r
 SELECT public.t50_give('bothfail');
 SELECT public.t50_eq(public.t50_shows('bothfail') || ' ' || public.t50_to_sort('bothfail'), 'returned 400 false 0', 'T12 and given back in one go');
 SELECT public.t50_eq((SELECT sum(fee_reversal_required_cents) FROM public.source_refunds WHERE source_id = public.t50_id('bothfail_car') AND buyer_state <> 'failed_terminal')::bigint, 8::bigint, 'T12 with the fee once');
+
+SELECT public.t50_card('twice'); SELECT public.t50_refund('twice', 400); SELECT public.t50_said('twice', 'failed_terminal');
+SELECT public.t50_dash('twice', 300); SELECT public.t50_give('twice');
+SELECT public.t50_eq(public.t50_shows('twice') NOT LIKE 'failed%', true, 'T12 the last $1 given back by hand');
+SELECT public.t50_dash_failed('twice', 300);
+SELECT public.t50_eq(public.t50_shows('twice'), 'failed 300 true', 'T12 the dashboard refund came back: that $3 is owed');
+SELECT public.t50_give('twice');
+SELECT public.t50_eq((SELECT string_agg(kind || ':' || (amount_minor + tip_minor) || ':' || fee_minor, ' ' ORDER BY seq) FROM public.venue_till_refund_moves m WHERE m.refund_id = (SELECT id FROM public.venue_till_refunds WHERE payment_id = public.t50_id('twice_pay'))) || ' ' || public.t50_to_sort('twice'),
+  'failed:400:8 given_back:100:8 given_back:300:0 0', 'T12 and given back too, each once');
 
 -- 13. Paystack takes nothing below its minimum: not sent, no money moves, still owed.
 SELECT public.t50_card('small', NULL, 50, 0, true);
