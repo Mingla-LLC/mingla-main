@@ -183,12 +183,20 @@ BEGIN
 END $function$;
 
 -- MINGLA-INVARIANT: I-5022-FEE-NEVER-HOLDS-THE-GUEST | issue #5022 | What became of Mingla's fee on an order's other refunds is only asked about once this guest's refund is paid; it never delays, blocks or fails it
--- A refund that asks for no fee, as the venue has it from one that came back:
--- once the guest is paid, the sweep compares that with Stripe.
+-- When the sweep asks Stripe about the fee of a refund that is over:
+-- * one that asked for none of it, as the venue has it from one that came back,
+--   once the guest is paid: is it so?
+-- * one that came back before Stripe's answer about its share was written down:
+--   did the venue get it? Two minutes on, so that no request is still under way.
 CREATE FUNCTION public.issue_5022_refund_fee_look() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.source_refunds s JOIN public.source_refund_attempts a ON a.refund_id = s.id AND a.leg_type = 'application_fee_reversal'
+  IF NEW.buyer_state = 'failed_terminal' THEN
+    IF NEW.fee_state NOT IN ('processed', 'not_required')
+      AND EXISTS (SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id = NEW.id AND a.leg_type = 'application_fee_reversal') THEN
+      NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '2 minutes');
+    END IF;
+  ELSIF NEW.fee_reversal_required_cents = 0 AND EXISTS (SELECT 1 FROM public.source_refunds s JOIN public.source_refund_attempts a ON a.refund_id = s.id AND a.leg_type = 'application_fee_reversal'
       WHERE s.source_type = NEW.source_type AND s.source_id = NEW.source_id AND s.id <> NEW.id AND s.buyer_state = 'failed_terminal') THEN
     NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp());
   END IF;
@@ -197,8 +205,8 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.issue_5022_refund_fee_look() FROM PUBLIC, anon, authenticated, service_role;
 CREATE TRIGGER issue_5022_refund_fee_look BEFORE UPDATE OF buyer_state ON public.source_refunds
-  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.provider = 'stripe' AND NEW.fee_reversal_required_cents = 0
-    AND NEW.buyer_state IN ('processed', 'cancelled_no_refund_due') AND OLD.buyer_state <> NEW.buyer_state)
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.provider = 'stripe'
+    AND NEW.buyer_state IN ('processed', 'cancelled_no_refund_due', 'failed_terminal') AND OLD.buyer_state <> NEW.buyer_state)
   EXECUTE FUNCTION public.issue_5022_refund_fee_look();
 
 -- The same, for a caller that can ask the provider: {"confirm_needed": true}

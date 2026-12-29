@@ -2,7 +2,7 @@
 // The real runner and webhook routers, with a stand-in for the provider's own
 // HTTP answers and for the database functions (proved in the SQL suites).
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { checkPaidRefundFee, runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
+import { checkRefundFee, runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
 import { enqueueSourceRefundNotifications } from "../sourceRefundNotifications.ts";
 import { checkSourceRefund, recordSourceRefundNews, type RefundNews } from "../sourceRefundProvider.ts";
 import { routeStripeEvent } from "../stripeWebhookRouter.ts";
@@ -283,17 +283,37 @@ Deno.test("#5022 (I-5022-FEE-NEVER-HOLDS-THE-GUEST) a refund that needs no fee i
   for (const [feeTotal, same] of [[undefined, true], [0, false], [18, false]] as [number | undefined, boolean][]) {
     await withProvider({ feeRows: [older(19)], feeTotal }, async (p) => {
       const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
-      await checkPaidRefundFee(db.client, paid);
+      await checkRefundFee(db.client, paid);
       assertEquals([p.asked, db.flagged, p.mails.length], [[], same ? [] : ["application_fee_returned_differs"], same ? 0 : 1]);
     });
   }
   const sweep = await Deno.readTextFile(new URL("../../source-refund-sweep/index.ts", import.meta.url));
-  assert(/if \(await checkSourceRefund\(client, refund\)\) \{\s+await checkPaidRefundFee\(client, refund\);\s+await client\.rpc\("issue_5022_refund_checked"/.test(sweep), "the sweep compares before it calls a refund checked");
+  assert(/if \(await checkSourceRefund\(client, refund\)\) \{\s+await checkRefundFee\(client, refund\);\s+await client\.rpc\("issue_5022_refund_checked"/.test(sweep), "the sweep compares before it calls a refund checked");
   // Stripe does not answer: the question stays open.
   await withProvider({ feeRows: [older(19)], feeMode: "down" }, async () => {
     const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
-    await assertRejects(() => checkPaidRefundFee(db.client, paid));
+    await assertRejects(() => checkRefundFee(db.client, paid));
     assertEquals(db.flagged, []);
+  });
+});
+
+Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) a share whose answer never came is written down after the refund came back, if Stripe returned it", async () => {
+  const back = (fee_state: string) => ({ ...refund({ buyer_state: "failed_terminal", fee_state } as Any), active_fee_attempt_no: 1, stripe_application_fee_id: "fee_1", provider_check_due_at: "2026-12-29T10:00:00Z" }) as Any;
+  const row = back("queued");
+  const runs: [string, Any, Any[], string[]][] = [
+    ["Stripe returned it", row, [older(6), older(row.fee_reversal_required_cents, row.id)], [`fee 1 processed stripe_verified_application_fee_refund`]],
+    ["Stripe did not", row, [older(6)], []],
+    ["it was written down already", back("processed"), [older(19, row.id)], []],
+  ];
+  for (const [what, came, feeRows, want] of runs) {
+    await withProvider({ feeRows }, async (p) => {
+      const db = database();
+      await checkRefundFee(db.client, came);
+      assertEquals([told(db), p.asked, db.flagged], [want, [], []], what);
+    });
+  }
+  await withProvider({ feeRows: [], feeMode: "down" }, async () => {
+    await assertRejects(() => checkRefundFee(database().client, row));
   });
 });
 

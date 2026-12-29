@@ -134,6 +134,7 @@ SELECT public.t50_paid_order('lost');
 SELECT public.t50_some('lost', 'lost1', 300); SELECT public.t50_said('lost1', 'processed');
 SELECT public.ensure_source_refund_attempt(public.t50_id('lost1_ref'), 'application_fee_reversal');
 SELECT public.t50_comes_back('lost1');
+SELECT public.t50_ok((SELECT provider_check_due_at BETWEEN clock_timestamp() + interval '1 minute' AND clock_timestamp() + interval '2 minutes' FROM public.source_refunds WHERE id = public.t50_id('lost1_ref')), 'F18 the sweep asks Stripe what became of it, once no request can be under way');
 UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id('lost1_ref');
 SELECT public.t50_all('lost', 'lost2');
 SELECT public.t50_eq(public.t50_check('lost2'), '0', 'F18 Mingla has nothing written down, and Stripe is asked whether that is so');
@@ -176,6 +177,12 @@ SELECT public.t50_eq((SELECT fee_reversal_required_cents || ' ' || application_f
 SELECT public.t50_said('nil2', 'processed');
 SELECT public.t50_ok((SELECT provider_check_due_at <= clock_timestamp() FROM public.source_refunds WHERE id = public.t50_id('nil2_ref')), 'F21 paid: the sweep looks');
 SELECT public.t50_eq(public.t50_check('nil2'), '19', 'F21 for the whole fee');
+-- Written down before the next refund is made, it counts, and nobody has to look.
+SELECT public.t50_paid_order('found'); SELECT public.t50_some('found', 'found1', 300); SELECT public.t50_said('found1', 'processed');
+SELECT public.ensure_source_refund_attempt(public.t50_id('found1_ref'), 'application_fee_reversal'); SELECT public.t50_comes_back('found1');
+SELECT public.t50_said('found1', 'processed', 'application_fee_reversal'); SELECT public.t50_all('found', 'found2');
+SELECT public.t50_eq(public.t50_back(public.t50_id('found')) || ' ' || public.t50_check('found2'), '6 13(+6) = 19 6', 'F21 a share found after the refund came back is used by the next one');
+
 SELECT public.t50_paid_order('nil3'); SELECT public.t50_some('nil3', 'nil31', 300); SELECT public.t50_arrives('nil31');
 SELECT public.t50_ok((SELECT provider_check_due_at IS NULL FROM public.source_refunds WHERE id = public.t50_id('nil31_ref')), 'F21 an ordinary refund is not looked at');
 

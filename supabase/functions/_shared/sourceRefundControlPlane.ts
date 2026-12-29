@@ -1244,10 +1244,22 @@ async function feeWentBackAsRecorded(
 }
 
 /**
- * A paid refund that asks for none of the fee, as the venue has it from one
- * that came back: is it so at Stripe? If not, a person looks.
+ * What became of the fee of a refund that is over. One that came back before
+ * Stripe's answer about its share was written down: if Stripe returned it, that
+ * is written down now. A paid one that asks for none of the fee, as the venue
+ * has it from one that came back: is it so at Stripe? If not, a person looks.
  */
-export async function checkPaidRefundFee(client: ServiceClient, refund: RefundToCheck): Promise<void> {
+export async function checkRefundFee(client: ServiceClient, refund: SourceRefundOperation & RefundToCheck): Promise<void> {
+  if (
+    refund.provider === "stripe" && refund.buyer_state === "failed_terminal" && refund.stripe_application_fee_id &&
+    !["processed", "not_required"].includes(refund.fee_state)
+  ) {
+    // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe lists do not accept idempotency keys
+    const page = await stripeTicketRefund().applicationFees.listRefunds(refund.stripe_application_fee_id, { limit: 100 });
+    const share = (page.data as StripeRow[]).find((row) => row.metadata?.source_refund_id === refund.id);
+    if (share) await recordFeeShare(client, refund, Math.max(1, Number(refund.active_fee_attempt_no)), share);
+    return;
+  }
   if (
     refund.provider !== "stripe" || refund.fee_reversal_required_cents !== 0 ||
     !["processed", "cancelled_no_refund_due"].includes(refund.buyer_state) || await feeWentBackAsRecorded(client, refund)
@@ -1324,16 +1336,20 @@ async function giveBackVenueOrderFee(
     }
   }
   if (!feeRefund) throw new Error("application_fee_refund_missing");
+  await recordFeeShare(client, operation, attempt.attemptNo, feeRefund);
+}
+
+async function recordFeeShare(client: ServiceClient, operation: SourceRefundOperation, attemptNo: number, share: StripeRow): Promise<void> {
   await record(
     client,
     operation,
     "application_fee_reversal",
-    attempt.attemptNo,
-    feeRefund.amount === operation.fee_reversal_required_cents
+    attemptNo,
+    share.amount === operation.fee_reversal_required_cents
       ? "processed"
       : "needs_attention",
-    Number(feeRefund.amount ?? 0),
-    String(feeRefund.id),
+    Number(share.amount ?? 0),
+    String(share.id),
     "stripe_verified_application_fee_refund",
   );
 }
