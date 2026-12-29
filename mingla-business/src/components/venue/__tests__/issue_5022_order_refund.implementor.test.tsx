@@ -24,17 +24,35 @@ const mockDb = {
 };
 const mockRead = () => {
   const has: ((r: Row) => boolean)[] = [];
+  const orderBy: [string, { ascending: boolean; nullsFirst?: boolean }][] = [];
   let columns = "";
+  let most = Infinity;
   const q: Record<string, unknown> = {
     select: (c: string) => { columns = c; return q; },
     eq: (k: string, v: unknown) => { has.push((r) => r[k] === v); return q; },
     gte: (k: string, v: string) => { has.push((r) => String(r[k]) >= v); return q; },
-    not: () => q, or: () => q, order: () => q, limit: () => q,
+    or: (f: string) => {
+      const m = /^created_at\.gte\.([^,]+),refund_failed_minor\.gt\.0$/.exec(f);
+      if (m !== null) has.push((r) => r.created_at >= m[1] || r.refund_failed_minor > 0);
+      return q;
+    },
+    order: (k: string, o: { ascending: boolean; nullsFirst?: boolean }) => { orderBy.push([k, o]); return q; },
+    limit: (n: number) => { most = n; return q; },
+    not: () => q,
     returns: () => {
       const asks = columns.includes("refund_failed_minor");
       if (mockDb.older && asks) return Promise.resolve({ data: null, error: { code: "42703", message: "column does not exist" } });
       return Promise.resolve({
-        data: mockDb.rows.filter((r) => has.every((f) => f(r))).map(({ refund_failed_minor, ...r }) => asks ? { ...r, refund_failed_minor } : r),
+        data: mockDb.rows.filter((r) => has.every((f) => f(r))).sort((a, b) => {
+          for (const [k, o] of orderBy) {
+            const [x, y] = [a[k], b[k]] as (string | number | null)[];
+            if (x === y) continue;
+            // As Postgres: nulls come first when descending, unless told otherwise.
+            if (x === null || y === null) return (x === null) === (o.nullsFirst ?? !o.ascending) ? -1 : 1;
+            return (x < y) === o.ascending ? -1 : 1;
+          }
+          return 0;
+        }).slice(0, most).map(({ refund_failed_minor, ...r }) => asks ? { ...r, refund_failed_minor } : r),
         error: null,
       });
     },
@@ -97,6 +115,8 @@ jest.mock("../stock/OrderSoldOutSection", () => ({ OrderSoldOutSection: () => nu
 jest.mock("../../money/LazyOrderMoney", () => ({ LazyHostOrderMoney: mockHost("Money") }));
 
 import { VenueOrdersModule, type VenueOrdersModuleProps } from "../VenueOrdersModule";
+import { fetchVenueOrders } from "../../../hooks/useVenueOrders";
+import { flaggedOrders } from "../till/tillSoldOutModel";
 
 interface Node { type: unknown; props: Record<string, unknown>; children: (Node | string)[]; findAll: (p: (n: Node) => boolean) => Node[] }
 interface Tree { root: Node; unmount: () => void }
@@ -166,6 +186,50 @@ describe("#5022 what Orders says", () => {
     await TestRenderer.act(async () => { (byId(t, "venue-orders-view-refunds")?.props.onPress as () => void)(); });
     expect(textOf(byId(t, `venue-order-refund-failed-flag-${ORDER}`) as Node)).toBe(FAILED);
     t.unmount();
+  });
+
+  test("it stays under Refunds however old it is, until the guest is paid", async () => {
+    mockDb.rows = [row({ created_at: "2026-01-05T20:00:00.000Z" })];
+    const t = await mount({ initialOrderId: null });
+    await TestRenderer.act(async () => { (byId(t, "venue-orders-view-refunds")?.props.onPress as () => void)(); });
+    expect(textOf(byId(t, `venue-order-refund-failed-flag-${ORDER}`) as Node)).toBe(FAILED);
+    (mockDb.rows[0] as Row).refund_failed_minor = 0;
+    await refresh();
+    expect(byId(t, `venue-order-refund-failed-flag-${ORDER}`)).toBeUndefined();
+    t.unmount();
+  });
+
+  test("an old order still marked new shows under Refunds alone and is never counted as new", async () => {
+    mockDb.rows = [row({ created_at: "2026-01-05T20:00:00.000Z", fulfillment_status: "placed", sold_out: true })];
+    const t = await mount({ initialOrderId: null });
+    const says = (view: string) => byId(t, `venue-orders-view-${view}`)?.props.accessibilityLabel;
+    expect([says("new"), says("refunds")]).toEqual(["New orders, 0", "Refunds orders, 1"]);
+    expect(textOf(t.root)).toContain("Every order at this venue, live.");
+    expect(flaggedOrders(await fetchVenueOrders("brand-1", "venue-1"))).toEqual([]);
+    t.unmount();
+    // The same order from today is new, as ever.
+    mockDb.rows = [row({ fulfillment_status: "placed", sold_out: true })];
+    const today = await mount({ initialOrderId: null });
+    expect(byId(today, "venue-orders-view-new")?.props.accessibilityLabel).toBe("New orders, 1");
+    expect(flaggedOrders(await fetchVenueOrders("brand-1", "venue-1"))).toHaveLength(1);
+    today.unmount();
+  });
+
+  test("a full list keeps the owed order, stays newest first and stays with its own venue", async () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    mockDb.rows = [
+      row({ created_at: "2026-01-05T20:00:00.000Z" }),
+      row({ id: "other-venue", venue_id: "venue-2", created_at: "2026-01-05T20:00:00.000Z" }),
+      row({ id: "other-brand", brand_id: "brand-2", created_at: "2026-01-05T20:00:00.000Z" }),
+      row({ id: "old-settled", created_at: "2026-01-05T20:00:00.000Z", refund_failed_minor: 0 }),
+      row({ id: "no-figure", created_at: at(400), refund_failed_minor: null as never }),
+      ...Array.from({ length: 320 }, (_, i) => row({ id: `today-${i}`, created_at: at(i + 1), refund_failed_minor: 0 })),
+    ];
+    const ids = (await fetchVenueOrders("brand-1", "venue-1")).map((o) => o.id);
+    expect(ids).toEqual([...Array.from({ length: 299 }, (_, i) => `today-${i}`), ORDER]);
+    mockDb.older = true;
+    const before = (await fetchVenueOrders("brand-1", "venue-1")).map((o) => o.id);
+    expect(before).toEqual(Array.from({ length: 300 }, (_, i) => `today-${i}`));
   });
 
   test.each([

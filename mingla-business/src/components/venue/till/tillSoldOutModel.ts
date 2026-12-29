@@ -22,7 +22,7 @@ export interface TillSoldOutWaiting {
 
 /** The newest flagged orders (the order list is already newest first). */
 export function flaggedOrders(orders: readonly VenueOrder[]): VenueOrder[] {
-  return orders.filter((o) => o.soldOutAfterPayment === true).slice(0, TILL_SOLD_OUT_MAX_ORDERS);
+  return orders.filter((o) => o.soldOutAfterPayment === true && o.refundOnly !== true).slice(0, TILL_SOLD_OUT_MAX_ORDERS);
 }
 
 /** Orders with at least one line still waiting, from the server's read of each. */

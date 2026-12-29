@@ -45,7 +45,7 @@ import type {
   VenueOrderPaymentStatus,
   VenueOrderSource,
 } from "../components/venue/venueOrderViews";
-import { VENUE_ORDER_ACTION_TARGET } from "../components/venue/venueOrderViews";
+import { sortForQueue, VENUE_ORDER_ACTION_TARGET } from "../components/venue/venueOrderViews";
 
 /**
  * THE POLL FLOOR. Exported, and the hook spreads the options factory below
@@ -214,7 +214,6 @@ export const fetchVenueOrders = async (
       .from("venue_orders")
       .select(columns)
       .eq("brand_id", brandId)
-      .gte("created_at", since)
       // #4490 spec 08 §11 T2: the queue lists only orders a kitchen should make:
       // never a held Till round or a Till payment carrier, never a tab settlement,
       // and a guest checkout only once it is paid (or refunded) — an unpaid or
@@ -223,12 +222,21 @@ export const fetchVenueOrders = async (
       .or("metadata->>tab_settlement.is.null,metadata->>tab_settlement.neq.true")
       .or("money_path.eq.venue_collected,payment_status.in.(paid,partial_refund,refunded)");
     if (venueId !== null) query = query.eq("venue_id", venueId);
+    // #5022: an order whose guest is still owed a card refund stays, however
+    // old, and is read first so the row limit never drops it.
+    query = columns.includes("refund_failed_minor")
+      ? query.or(`created_at.gte.${since},refund_failed_minor.gt.0`).order("refund_failed_minor", { ascending: false, nullsFirst: false })
+      : query.gte("created_at", since);
     return query
       .order("created_at", { ascending: false })
       .limit(VENUE_ORDERS_MAX_ROWS)
       .returns<OrderRow[]>();
   });
-  return (data ?? []).map(mapRow);
+  // Readers of this list expect it newest first, whatever order it was read in.
+  return sortForQueue((data ?? []).map((row) => {
+    const order = mapRow(row);
+    return Date.parse(order.placedAt) < Date.parse(since) ? { ...order, refundOnly: true } : order;
+  }));
 };
 
 /** #5022: one order of this venue, however old; null when there is none to see. */

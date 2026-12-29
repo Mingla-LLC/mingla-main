@@ -100,6 +100,8 @@ export interface VenueOrder {
   soldOutAfterPayment?: boolean;
   /** #5022: what the guest still needs back because a card refund didn't go through; absent from an older server. */
   refundFailedMinor?: number;
+  /** #5022: older than the queue's window, listed only because the guest is still owed a refund. */
+  refundOnly?: boolean;
 }
 
 /** The 5 segmented views in display order — a control INSIDE the module. */
@@ -242,11 +244,15 @@ export function hasFailedRefund(order: VenueOrder): boolean {
  * from them: a guest asking for their money back does not stop the kitchen
  * holding the food, and hiding the ticket from the pass while a manager decides
  * is how an order gets lost.
+ *
+ * #5022: an old order kept only for its refund is in `refunds` alone, so it
+ * never reads as one that has just arrived.
  */
 export function filterVenueOrdersForView(
-  orders: readonly VenueOrder[],
+  listed: readonly VenueOrder[],
   view: VenueOrderView,
 ): VenueOrder[] {
+  const orders = view === "refunds" ? listed : listed.filter((o) => o.refundOnly !== true);
   switch (view) {
     case "new":
       return orders.filter((o) => o.fulfillmentStatus === "placed");
@@ -321,10 +327,11 @@ export function availableZones(orders: readonly VenueOrder[]): string[] {
 export function liveOrderCount(orders: readonly VenueOrder[]): number {
   return orders.filter(
     (o) =>
-      o.fulfillmentStatus === "placed" ||
-      o.fulfillmentStatus === "acknowledged" ||
-      o.fulfillmentStatus === "in_progress" ||
-      o.fulfillmentStatus === "ready",
+      o.refundOnly !== true && (
+        o.fulfillmentStatus === "placed" ||
+        o.fulfillmentStatus === "acknowledged" ||
+        o.fulfillmentStatus === "in_progress" ||
+        o.fulfillmentStatus === "ready"),
   ).length;
 }
 
