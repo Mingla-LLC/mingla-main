@@ -32,6 +32,14 @@ BEGIN
   PERFORM public.pg_venue_order_mint_refund(public.t50_id('oo'), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
   INSERT INTO t50_ids SELECT 'oo_ref', id FROM public.source_refunds WHERE source_id = public.t50_id('oo');
   PERFORM public.t50_said('oo', 'failed_terminal');
+  -- Two more, still on their way.
+  FOREACH k IN ARRAY ARRAY['fd', 'df'] LOOP
+    PERFORM public.t50_order(k, '[{"item":"bread","qty":1}]'::jsonb, '{}'::jsonb);
+    PERFORM public.t50_pay(public.t50_id(k));
+    PERFORM public.pg_venue_order_mint_refund(public.t50_id(k), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
+    INSERT INTO t50_ids SELECT k || '_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(k);
+    PERFORM public.t50_said(k, 'provider_pending');
+  END LOOP;
 END $open$;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 CREATE OR REPLACE FUNCTION public.t50_id(p_k text) RETURNS uuid LANGUAGE sql AS $f$ SELECT v FROM public.t50_race_ids WHERE k = p_k $f$;
@@ -64,6 +72,12 @@ BEGIN
       RETURN CASE WHEN public.issue_5022_refund_attention_end(public.t50_id(p_k || '_ref'), 1, (SELECT COALESCE(attention_expires_at, now()) + interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref'))) THEN 'over' ELSE 'not over' END;
     WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid());
     WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]');
+    WHEN 'fails' THEN PERFORM public.t50_said(p_k, 'failed_terminal');
+    WHEN 'dispute' THEN
+      INSERT INTO public.stripe_disputes (stripe_dispute_id, stripe_charge_id, stripe_payment_intent_id, stripe_account_id, venue_order_id, amount, currency, status, reason, raw_event)
+      SELECT 'dp_' || o.id, 'ch_none_' || o.id, o.stripe_payment_intent_id, COALESCE(o.stripe_account_id, 'acct_t5022'), o.id, o.total_cents, 'usd', 'needs_response', 'fraudulent', '{}'
+      FROM public.venue_orders o WHERE o.id = public.t50_id(p_k);
+    WHEN 'won' THEN UPDATE public.stripe_disputes SET status = 'won' WHERE stripe_dispute_id = 'dp_' || public.t50_id(p_k);
   END CASE;
   RETURN 'done';
 EXCEPTION WHEN deadlock_detected THEN RETURN 'deadlock'; WHEN OTHERS THEN RETURN SQLERRM;
@@ -181,6 +195,21 @@ BEGIN
     END IF;
   END LOOP;
   PERFORM public.t50_eq((SELECT count(*) || ' ' || max(active_buyer_attempt_no) FROM public.source_refunds WHERE source_id = public.t50_id('oo')), '1 2', 'R5 one refund, one new try');
+  -- 6. A phone order's refund stops while the bank opens a dispute on the same
+  -- payment. Neither sees the other: the second waits, and what is stored
+  -- counts both.
+  FOR x IN SELECT * FROM (VALUES ('fd', 'fails', 'dispute'), ('df', 'dispute', 'fails')) t(k, one, two) LOOP
+    PERFORM dblink_exec('t50_a', 'BEGIN');
+    SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_step(%L, %L)', x.one, x.k)) t(r text);
+    PERFORM dblink_send_query('t50_b', format('SELECT public.t50_step(%L, %L)', x.two, x.k));
+    PERFORM pg_sleep(0.3);
+    PERFORM dblink_exec('t50_a', 'COMMIT');
+    SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
+    PERFORM * FROM dblink_get_result('t50_b') t(r text);
+    PERFORM public.t50_eq(v_a || ' / ' || v_b || ' / ' || (SELECT refund_failed_minor FROM public.venue_orders WHERE id = public.t50_id(x.k)), 'done / done / 0', 'R6 ' || x.one || ' and ' || x.two || ' at once: nothing to try while the bank decides');
+    PERFORM * FROM dblink('t50_b', format('SELECT public.t50_step(''won'', %L)', x.k)) t(r text);
+    PERFORM public.t50_eq((SELECT refund_failed_minor FROM public.venue_orders WHERE id = public.t50_id(x.k)), 900::bigint, 'R6 and the guest is owed again once the venue has won');
+  END LOOP;
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;

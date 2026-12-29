@@ -502,8 +502,23 @@ SELECT public.t50_sold_out('during', 1);
 SELECT public.t50_said('during1', 'failed_terminal');
 SELECT public.t50_again('during');
 SELECT public.t50_cancel('during');
+UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id('during_ref'); -- one transaction has one now()
 SELECT public.t50_eq((SELECT buyer_refund_requested_cents::bigint FROM public.source_refunds WHERE id = public.t50_id('during_ref')), (SELECT total_cents - 900::bigint FROM public.venue_orders WHERE id = public.t50_id('during')), 'O46 the rest, without the item on its way');
 SELECT public.t50_said('during1', 'failed_terminal', 'buyer_refund', 'during-2');
 SELECT public.t50_said('during', 'failed_terminal');
 SELECT public.t50_eq(public.t50_owed('during'), (SELECT total_cents::bigint FROM public.venue_orders WHERE id = public.t50_id('during')), 'O46 both stopped: the whole order is owed');
+
+-- Sorted by hand, then two dollars went back, then marked as sorted once more:
+-- it was sorted the first time, all of it. A later refund that stops still owes
+-- what the order has left.
+SELECT public.t50_phone('marked');
+SELECT public.t50_sold_out('marked', 1);
+SELECT public.t50_said('marked1', 'failed_terminal');
+SELECT public.admin_request_source_refund_action(public.t50_id('marked1_ref'), 'resolve_ops', 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-order.test');
+SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, 'acct_t5022', 'dash_marked', 200, NULL, false, clock_timestamp()) FROM public.venue_orders o WHERE o.id = public.t50_id('marked');
+SELECT public.admin_request_source_refund_action(public.t50_id('marked1_ref'), 'resolve_ops', 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-order.test');
+SELECT public.t50_sold_out('marked', 2);
+UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id('marked2_ref');
+SELECT public.t50_said('marked2', 'failed_terminal');
+SELECT public.t50_eq(public.t50_owed('marked'), 100::bigint, 'O47 what the order has left: 12.00 less 9.00 by hand and 2.00 since');
 ROLLBACK;

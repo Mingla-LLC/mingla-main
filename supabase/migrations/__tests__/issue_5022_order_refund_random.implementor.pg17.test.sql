@@ -19,6 +19,7 @@ CREATE TEMP TABLE rr_money (n integer, kind text, ref text, minor bigint, t nume
 CREATE TEMP TABLE rr_dispute (n integer PRIMARY KEY, state text, t numeric) ON COMMIT DROP;
 CREATE TEMP TABLE rr_count (what text PRIMARY KEY, times integer) ON COMMIT DROP;
 CREATE TEMP TABLE rr_seed (x bigint) ON COMMIT DROP;
+CREATE TEMP TABLE rr_debt (seq bigint GENERATED ALWAYS AS IDENTITY, id uuid, rest bigint) ON COMMIT DROP;
 CREATE FUNCTION pg_temp.rr_note(p text) RETURNS void LANGUAGE sql AS $f$ INSERT INTO rr_count VALUES (p, 1) ON CONFLICT (what) DO UPDATE SET times = rr_count.times + 1 $f$;
 CREATE FUNCTION pg_temp.rr_int(p integer) RETURNS integer LANGUAGE sql AS $f$
   UPDATE rr_seed SET x = (x * 1103515245 + 12345) % 2147483648 RETURNING (x / 65536 % p)::integer $f$;
@@ -29,7 +30,7 @@ DECLARE
   h record; d record; v_beside uuid[]; v_give bigint; v_part bigint; v_room bigint;
 BEGIN
   IF EXISTS (SELECT 1 FROM rr_dispute x WHERE x.n = p_n AND x.state = 'open') THEN RETURN 0; END IF;
-  CREATE TEMP TABLE rr_debt (seq serial, id uuid, rest bigint);
+  DELETE FROM rr_debt;
   SELECT o.total - COALESCE((SELECT sum(r.minor) FROM rr_ref r WHERE r.n = p_n AND r.state <> 'failed'), 0) INTO v_room FROM rr_order o WHERE o.n = p_n;
   FOR h IN
     SELECT r.failed AS t, 1 AS k, r.id, r.minor FROM rr_ref r WHERE r.n = p_n AND r.state = 'failed'
@@ -54,7 +55,6 @@ BEGIN
     END IF;
   END LOOP;
   SELECT GREATEST(0, LEAST(v_room, COALESCE(sum(rest), 0))) INTO v_give FROM rr_debt;
-  DROP TABLE rr_debt;
   RETURN v_give;
 END $f$;
 
@@ -115,7 +115,7 @@ BEGIN
         EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' OR invalid_parameter_value OR object_not_in_prerequisite_state THEN CONTINUE;
         END;
       ELSIF v = 'whole' THEN
-        CONTINUE WHEN pg_temp.rr_int(3) > 0 OR EXISTS (SELECT 1 FROM rr_ref x WHERE x.n = o.n AND x.kind = 'whole'); -- An order is cancelled once.
+        CONTINUE WHEN EXISTS (SELECT 1 FROM rr_ref x WHERE x.n = o.n AND x.kind = 'whole'); -- An order is cancelled once.
         BEGIN PERFORM public.pg_venue_order_mint_refund(o.id, 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
         EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' OR invalid_parameter_value OR object_not_in_prerequisite_state THEN CONTINUE;
         END;
