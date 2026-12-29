@@ -598,9 +598,6 @@ BEGIN
            AND p_next_state IN ('provider_pending','needs_attention')) THEN
         RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
       END IF;
-      IF NOT v_confirmed THEN
-        RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
-      END IF;
       IF v_refund.settled_elsewhere_at IS NULL AND v_attempt<v_refund.active_buyer_attempt_no
          AND v_refund.buyer_state<>'processed' AND EXISTS (
            SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id=p_refund_id
@@ -643,10 +640,6 @@ BEGIN
     ELSIF v_refund.buyer_state='failed_terminal' AND NOT v_confirmed
           AND p_next_state NOT IN ('processed','failed_terminal') THEN
       RETURN public.issue_1221_source_refund_summary(v_refund)||jsonb_build_object('ignored',true);
-    ELSIF NOT v_confirmed AND (
-      (v_refund.buyer_state='failed_terminal' AND p_next_state='processed')
-      OR (v_refund.buyer_state='processed' AND p_next_state='failed_terminal')) THEN
-      RAISE EXCEPTION 'refund_confirm_needed' USING ERRCODE='PT409';
     END IF;
   END IF;
   v_result:=public.issue_1930_record_source_refund_provider_event_base(
