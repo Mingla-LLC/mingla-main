@@ -123,11 +123,38 @@ export function buildFriendGoingCopy(input: {
   return say("friend_going_to_event", "all", { name, event });
 }
 
+/** The defer code defer_rsvp_notification_delivery keeps waiting past its
+ * usual 36 hours. */
+export const WEB_GUEST_TEXT_LIMIT = "web_guest_text_limit";
+
 export interface GuestMessageDeps {
   /** rsvp_guest_message_context; "unavailable" when the read failed. */
   context(guestId: string): Promise<GuestMessageContext | "unavailable">;
   /** The guest's short claim link, or null when it could not be minted. */
   claimLink(guestId: string): Promise<{ url: string; display: string } | null>;
+  /** rsvp_guest_web_text_slot: may this guest's text go now? A web plus-one's
+   * text past the daily limit waits (retryAt); retryAt null means it never
+   * goes. "unavailable" when the read failed. */
+  textSlot(
+    guestId: string,
+    kind: "invite" | "reminder",
+  ): Promise<GuestTextSlot | "unavailable">;
+}
+
+export interface GuestTextSlot {
+  allowed: boolean;
+  retryAt: string | null;
+}
+
+export function parseGuestTextSlot(data: unknown): GuestTextSlot | null {
+  const value = Array.isArray(data) ? data[0] : data;
+  if (value === null || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  if (typeof v.allowed !== "boolean") return null;
+  return {
+    allowed: v.allowed,
+    retryAt: typeof v.retryAt === "string" ? v.retryAt : null,
+  };
 }
 
 export type GuestMessageDecision =
@@ -137,6 +164,7 @@ export type GuestMessageDecision =
     status: "failed_terminal" | "failed_retryable";
     code: string;
   }
+  | { kind: "defer"; code: string; retryAt: string }
   | { kind: "message"; copy: GuestCopy; link: string | null };
 
 const textOf = (value: unknown): string | null =>
@@ -214,6 +242,34 @@ export async function resolveGuestMessage(
       status: "failed_retryable",
       code: "rsvp_guest_link_unavailable",
     };
+  }
+  // Asked last, once the text is ready to go, so a row finished above never
+  // spends one of the day's texts.
+  if (input.channel === "sms") {
+    const slot = await deps.textSlot(
+      guestId,
+      isReminder ? "reminder" : "invite",
+    );
+    if (slot === "unavailable") {
+      return {
+        kind: "finish",
+        status: "failed_retryable",
+        code: "rsvp_guest_text_slot_unavailable",
+      };
+    }
+    if (!slot.allowed) {
+      return slot.retryAt === null
+        ? {
+          kind: "finish",
+          status: "failed_terminal",
+          code: "rsvp_guest_text_too_late",
+        }
+        : {
+          kind: "defer",
+          code: WEB_GUEST_TEXT_LIMIT,
+          retryAt: slot.retryAt,
+        };
+    }
   }
   const display = link?.display ?? "usemingla.com/download";
   const date = ctx.eventStartAt && ctx.eventTimezone

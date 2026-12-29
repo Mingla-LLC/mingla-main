@@ -34,6 +34,7 @@ import {
   buildFriendGoingCopy,
   type GuestCopy,
   parseGuestMessageContext,
+  parseGuestTextSlot,
   resolveGuestMessage,
 } from "./guestInvite.ts";
 import { renderTransactionalEmail } from "../_shared/email/index.ts";
@@ -338,12 +339,24 @@ async function prepareGuestMessage(
         return parseGuestMessageContext(data) ?? "unavailable";
       },
       claimLink: (guestId) => mintClaimLink(admin, "rsvp_guest", guestId),
+      textSlot: async (guestId, kind) => {
+        const { data, error } = await admin.rpc("rsvp_guest_web_text_slot", {
+          p_guest_id: guestId,
+          p_kind: kind,
+        });
+        if (error) return "unavailable";
+        return parseGuestTextSlot(data) ?? "unavailable";
+      },
     },
     { template: claim.template_key, channel: claim.channel, payload: p },
   );
   if (decision.kind === "not_guest_row") return null;
   if (decision.kind === "finish") {
     await complete(admin, claim, decision.status, null, decision.code);
+    return "done";
+  }
+  if (decision.kind === "defer") {
+    await deferDelivery(admin, claim, decision.code, decision.retryAt);
     return "done";
   }
   return { copy: decision.copy, link: decision.link };
@@ -1032,8 +1045,8 @@ serve(async (req: Request): Promise<Response> => {
     // Issue #4508 R5-2 — "Your guest's spot is free" queued by the claim
     // sweep or an anonymous-RSVP attach (paths with no edge of their own).
     await sendGuestNotices(admin);
-    // Issue #4508 N-8 — one ops alert the first time a day the signed-out
-    // guest text ceiling holds a guest.
+    // Issue #4508 N-8 — one early ops alert a day once texts to web
+    // plus-ones pass 300 of their 1,000.
     await alertSignedOutCeilingHits(admin);
     // Issue #4931 — one ops alert for a cancellation whose guests could not
     // be told. Nothing to ask before the migration is applied.

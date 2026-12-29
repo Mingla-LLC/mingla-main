@@ -57,7 +57,7 @@ import {
   rsvpClientKey,
   shapeSubmitGuest,
   signedOutGuestGate,
-  signedOutGuestRefusal,
+  signedOutRegionRefusal,
 } from "./guestPayload.ts";
 // #4508 P3: the one E.164 -> country authority the SMS adapter routes by
 // (smsProviderForDestination is null exactly when this is). Imported directly
@@ -323,20 +323,6 @@ export const handler = async (req: Request): Promise<Response> => {
     }
   }
 
-  // #4508 T1: adding a plus-one needs a signed-in account. Any guest from a
-  // caller without a verified session refuses the whole RSVP here, before a
-  // number (or the list) is read, with one constant answer. A signed-out RSVP
-  // without guests carries on exactly as before.
-  const signedOutRefusal = signedOutGuestRefusal({
-    signedIn: userId !== null,
-    rawGuests: body.guests,
-    rawPlusCount: body.plusCount,
-    rsvpStatus,
-  });
-  if (signedOutRefusal !== null) {
-    return json(signedOutRefusal.status, signedOutRefusal.body);
-  }
-
   let guestName = typeof body.guestName === "string"
     ? body.guestName.trim()
     : "";
@@ -412,6 +398,13 @@ export const handler = async (req: Request): Promise<Response> => {
   if (!parsedGuests.ok) return json(400, { error: parsedGuests.error });
   const plusCount = parsedGuests.plusCount;
   const normalizedGuests = parsedGuests.guests;
+  // #4508: a web guest we could never text is refused before any write.
+  const regionRefusal = signedOutRegionRefusal({
+    signedIn: userId !== null,
+    guests: normalizedGuests,
+    routable: smsRoutable,
+  });
+  if (regionRefusal !== null) return json(regionRefusal.status, regionRefusal.body);
 
   // ORCH-1163 — source the QR pepper via the shared helper. A misconfigured env
   // must NOT break the RSVP write: on throw, log + proceed with a null pepper
@@ -467,9 +460,7 @@ export const handler = async (req: Request): Promise<Response> => {
   // the database reads it from this request header.
   const inviterClient = await rsvpClientKey(ip);
   // Issue #4508 R-1: count a signed-out caller's guest numbers first, in a
-  // transaction of their own, so a refused submit still counts. T1: a
-  // signed-out caller with guests is refused above, so this passes straight
-  // through; it stays as defence in depth (no caller reaches it with guests).
+  // transaction of their own, so a refused submit still counts.
   const gate = await signedOutGuestGate({
     signedIn: userId !== null,
     guests: normalizedGuests,
@@ -774,6 +765,12 @@ const rsvpArgs = {
 
 if (import.meta.main) serve(handler);
 
+/** The SMS adapter's own routing rule (#1529), without importing the adapter. */
+function smsRoutable(phone: string): boolean {
+  return /^\+[1-9][0-9]{7,14}$/.test(phone.trim()) &&
+    countryFromE164(phone.trim()) !== null;
+}
+
 // Issue #4508 P3 — willText false (unsupported_region) for a guest whose
 // stored number the SMS adapter cannot route. One read of the party's numbers
 // (service role); on a read failure the answer stays as the database gave it.
@@ -798,7 +795,7 @@ async function routeSubmittedGuests<
   return applySmsRoute(
     guests,
     (id) => phones.get(id),
-    (phone) => /^\+[1-9][0-9]{7,14}$/.test(phone.trim()) && countryFromE164(phone.trim()) !== null,
+    smsRoutable,
   );
 }
 
