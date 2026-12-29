@@ -785,7 +785,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5022 loyalty: the last-days suite (issue_5022_loyalty_last_days) added to both suite lists.
 // #4764 cancelled RSVP: migration 20290406004764_issue_4764_cancelled_rsvp_reads_cancelled registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; its pg17 suite and sidecar added to both suite lists.
 // #4931 guest list count and inbox faults: migrations 20290407004931_issue_4931_roster_all_count and 20290407014931_issue_4931_inbox_two_faults registered in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they patch functions of 20290113003281, 20290317104931 and 20290325164931, which those replays skip); their pg17 suites and sidecars registered in both suite lists; re-sealed.
-export const BOOTSTRAP_SHA256 = "a4c9fde496acabf9bcfa71e2dc997d2856d6d5103e9a62821c7a88338b841641";
+// #4931 old RSVP alerts: migration 20290407024931_issue_4931_old_rsvp_alerts registered in the #1857, #1931 and #2117 inventories (it changes rows only and finds none in a replay, so no replay skips it); its pg17 suite and sidecar registered in the two suite lists; re-sealed.
+export const BOOTSTRAP_SHA256 = "2363591961c75aa758fe87992a286942a3a563660056484a1c97d862480e2160";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -18388,6 +18388,7 @@
         "supabase/migrations/20290406004764_issue_4764_cancelled_rsvp_reads_cancelled.sql",
         "supabase/migrations/20290407004931_issue_4931_roster_all_count.sql",
         "supabase/migrations/20290407014931_issue_4931_inbox_two_faults.sql",
+        "supabase/migrations/20290407024931_issue_4931_old_rsvp_alerts.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20718,6 +20719,7 @@
         "supabase/migrations/20290406004764_issue_4764_cancelled_rsvp_reads_cancelled.sql",
         "supabase/migrations/20290407004931_issue_4931_roster_all_count.sql",
         "supabase/migrations/20290407014931_issue_4931_inbox_two_faults.sql",
+        "supabase/migrations/20290407024931_issue_4931_old_rsvp_alerts.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -23214,6 +23216,8 @@
         "supabase/migrations/__tests__/issue_4931_no_quiet_hours.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_notification_inbox.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4931_notification_inbox.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4931_old_rsvp_alerts.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4931_old_rsvp_alerts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_payment_alert_words.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4931_payment_alert_words.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_paystack_dispute_deadline.implementor.pg17.test.sql",
@@ -27711,6 +27715,7 @@
         "supabase/migrations/20290406004764_issue_4764_cancelled_rsvp_reads_cancelled.sql",
         "supabase/migrations/20290407004931_issue_4931_roster_all_count.sql",
         "supabase/migrations/20290407014931_issue_4931_inbox_two_faults.sql",
+        "supabase/migrations/20290407024931_issue_4931_old_rsvp_alerts.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -30207,6 +30212,8 @@
         "supabase/migrations/__tests__/issue_4931_no_quiet_hours.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_notification_inbox.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4931_notification_inbox.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4931_old_rsvp_alerts.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4931_old_rsvp_alerts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_payment_alert_words.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4931_payment_alert_words.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_paystack_dispute_deadline.implementor.pg17.test.sql",
@@ -57719,5 +57726,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "80a4927f34ff5b850092014b0c37b6520063e0651bb895eca20027ead9e5bf92"
+  "phase3eContractSha256": "7532c64be135c350937cde42867c9cc9a4bcf157ff462610e8a29d3727e32538"
 }
