@@ -404,9 +404,9 @@ describe("the momentum card", () => {
 // [#4508] plus-ones no longer have name / email / phone forms to mark: the
 // block is "Who's coming with you?" with one number field. Its copy is pinned
 // here instead.
-// [#4508 fix round 4/5, behaviour changed on purpose] adding a plus-one needs
-// a signed-in account: the number block is pinned for a signed-in viewer, and
-// a signed-out viewer gets the "Bring someone" card instead.
+// [#4508 web plus-ones, behaviour changed on purpose] a signed-out viewer gets
+// the same number field, with nothing looked up and the same words for every
+// number.
 describe("#4508 Who's coming with you?", () => {
   it("shows the number-first block with the host's limit and no plus-one forms", async () => {
     const tree = await mount({ isLoggedIn: true });
@@ -415,11 +415,158 @@ describe("#4508 Who's coming with you?", () => {
     expect(texts).not.toContain("Add their name");
     expect(texts).not.toContain("Required");
   });
+});
 
-  it("shows a signed-out viewer the Bring someone card, not the number block", async () => {
-    const tree = await mount({});
+describe("#4508 a signed-out guest brings people by number", () => {
+  const party = { ...config, plusOnesMax: 2 };
+  const NUMBER = "issue-4508-rsvp-guest-phone-plain";
+  const accepted = {
+    status: "going" as const,
+    approvalStatus: "pending" as const,
+    rsvpId: "rsvp-9",
+    confirmationToken: null,
+    claim: { shortUrl: "https://usemingla.com/c/ABCDEFGHJK", code: "ABCDEFGHJK" },
+    guests: [{ guestId: null, displayName: null, phoneLast4: "4568", onMingla: false, willText: true, notTextedReason: null, inviteUrl: null }],
+  };
+  const fillOwn = async (tree: Renderer): Promise<void> => {
+    await type(tree, "orch-1150-rsvp-name", "Ada Lovelace");
+    await type(tree, "orch-1150-rsvp-email", "ada@example.com");
+    await type(tree, "orch-1150-rsvp-phone", "+1 555 123 4567");
+  };
+  // The dialogs hang off the state, not the harness tree: mount them alongside.
+  const Dialogs: React.FC<Partial<RsvpOfferingBodyProps>> = (props) => (
+    <View>
+      <Harness config={party} passPresentation="claim" {...props} />
+      <Mounted />
+    </View>
+  );
+  const Mounted: React.FC = () => {
+    const [, tick] = React.useState(0);
+    React.useEffect(() => {
+      bump = () => tick((n) => n + 1);
+    }, []);
+    return (
+      <React.Suspense fallback={null}>
+        {captured.state?.confirmDialog}
+        {captured.state?.successPopup}
+      </React.Suspense>
+    );
+  };
+  let bump: () => void = () => undefined;
+  const settle = async (): Promise<void> => {
+    await act(async () => { bump(); });
+    await act(async () => { bump(); });
+  };
+  const mountAll = async (props: Partial<RsvpOfferingBodyProps>): Promise<Renderer> => {
+    let tree!: Renderer;
+    await act(async () => {
+      tree = TestRenderer.create(<Dialogs {...props} />, { createNodeMock });
+    });
+    await settle();
+    return tree;
+  };
+  // The stand-in Modal renders its children even while hidden.
+  const asking = (): boolean =>
+    (captured.state?.confirmDialog as React.ReactElement<{ children: React.ReactElement<{ visible: boolean }> }>)
+      .props.children.props.visible;
+  const going = (tree: Renderer) => press(byTestID(tree, "orch-1150-rsvp-going")[0]);
+  const confirm = async (tree: Renderer): Promise<void> => {
+    await settle();
+    await press(byTestID(tree, "orch-1163-rsvp-going-confirm-cta")[0]);
+    await settle();
+  };
+
+  it("shows the number field, no friends, and never looks a number up", async () => {
+    const guestLookup = jest.fn();
+    const tree = await mount({ config: party, guestLookup });
+    expect(hostTexts(tree)).toEqual(expect.arrayContaining(["Who's coming with you?", "By phone number"]));
+    expect(hostTexts(tree)).not.toContain("Bring someone");
+    await type(tree, NUMBER, "+1 555 123 4568");
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+    expect(guestLookup).not.toHaveBeenCalled();
+    expect(byTestID(tree, "issue-4508-rsvp-party-preview")).toHaveLength(0);
+    await press(byTestID(tree, "issue-4508-rsvp-party-number-add")[0]);
+    expect(hostTexts(tree)).toEqual(expect.arrayContaining(["We'll text them once you're in", "Hold our spots"]));
+  });
+
+  it("adds a typed number that was never added when Going is tapped, and sends only the number", async () => {
+    const onSubmit = jest.fn(async (_input: { plusCount: number; guests: unknown[] }) => accepted);
+    const onShareEvent = jest.fn();
+    const tree = await mountAll({ onSubmit: onSubmit as never, onShareEvent });
+    await fillOwn(tree);
+    await type(tree, NUMBER, "+1 555 123 4568");
+    await going(tree);
+    await settle();
+    expect(hostTexts(tree)).toEqual(expect.arrayContaining(["Gets a text and a pass once you're in"]));
+    await confirm(tree);
+    const sent = onSubmit.mock.calls[0][0];
+    expect(sent.plusCount).toBe(1);
+    expect(sent.guests).toEqual([expect.objectContaining({ phone: "+15551234568" })]);
     const texts = hostTexts(tree);
-    expect(texts).toEqual(expect.arrayContaining(["Bring someone"]));
-    expect(texts).not.toContain("Who's coming with you?");
+    expect(texts).toEqual(expect.arrayContaining([
+      "We'll text and email you when the host says yes.",
+      "Coming with you",
+      "Once you're in, we text each person a link to their own pass, unless they already have one.",
+      "Number ending 4568",
+    ]));
+    expect(texts).not.toContain("Invites sent");
+    await press(byTestID(tree, "issue-4508-rsvp-share-event")[0]);
+    expect(onShareEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops on an unfinished number, says so under the field, and keeps it", async () => {
+    const onSubmit = jest.fn();
+    const tree = await mountAll({ onSubmit });
+    await fillOwn(tree);
+    await type(tree, NUMBER, "+1 555 12");
+    await going(tree);
+    await settle();
+    expect(asking()).toBe(false);
+    expect(hostTexts(tree).some((t) => t === "Finish this number or clear it" || t === "Enter a valid phone number")).toBe(true);
+    expect(byTestID(tree, NUMBER)[0].props.value).toBe("+1 555 12");
+    await type(tree, NUMBER, "");
+    await going(tree);
+    await settle();
+    expect(asking()).toBe(true);
+  });
+
+  it("offers just mine at the daily limit, and sends no guests", async () => {
+    const onSubmit = jest.fn()
+      .mockRejectedValueOnce(new Error("rsvp_guest_daily_cap"))
+      .mockResolvedValueOnce({ ...accepted, guests: [] });
+    const tree = await mountAll({ onSubmit, onShareEvent: jest.fn() });
+    await fillOwn(tree);
+    await type(tree, NUMBER, "+1 555 123 4568");
+    await going(tree);
+    await confirm(tree);
+    expect(hostTexts(tree)).toEqual(expect.arrayContaining(["Send just mine", "Share the event"]));
+    await confirm(tree);
+    expect(onSubmit.mock.calls[1][0]).toMatchObject({ plusCount: 0, guests: [] });
+  });
+
+  it("keeps everything and offers Try again when Mingla can't be reached", async () => {
+    const onSubmit = jest.fn()
+      .mockRejectedValueOnce(new Error("Failed to send a request to the Edge Function"))
+      .mockResolvedValueOnce(accepted);
+    const tree = await mountAll({ onSubmit });
+    await fillOwn(tree);
+    await type(tree, NUMBER, "+1 555 123 4568");
+    await going(tree);
+    await confirm(tree);
+    expect(hostTexts(tree)).toEqual(expect.arrayContaining([
+      "We couldn't reach Mingla. Check your connection and try again.", "Try again",
+    ]));
+    await confirm(tree);
+    expect(onSubmit.mock.calls[1][0]).toMatchObject({ plusCount: 1 });
+  });
+
+  it("can't-go carries nobody", async () => {
+    const onSubmit = jest.fn(async (_input: unknown) => ({ ...accepted, status: "not_going" as const, guests: [] }));
+    const tree = await mountAll({ onSubmit: onSubmit as never });
+    await fillOwn(tree);
+    await type(tree, NUMBER, "+1 555 123 4568");
+    await press(byTestID(tree, "issue-4508-rsvp-party-number-add")[0]);
+    await press(byTestID(tree, "orch-1150-rsvp-not-going")[0]);
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ plusCount: 0, guests: [] });
   });
 });

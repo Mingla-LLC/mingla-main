@@ -42,6 +42,14 @@ export interface RsvpGoingConfirmDialogProps {
   submitting: boolean;
   errorText: string | null;
   /**
+   * issue #4508 — a refusal with its own words and way out: "guest_limit" (too
+   * many people added today: send just mine, or share the event) or "offline"
+   * (try again; nothing typed is lost). Null ⇒ `errorText` and Confirm.
+   */
+  recovery?: "guest_limit" | "offline" | null;
+  onJustMine?: () => void;
+  onShareEvent?: () => void;
+  /**
    * #3380 — optional fields the guest must fill before confirming (a signed-in
    * guest whose account has no phone). Rendered between the summary and the
    * error line. Absent ⇒ the dialog is unchanged.
@@ -50,6 +58,12 @@ export interface RsvpGoingConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
 }
+
+export const RSVP_CONFIRM_RECOVERY_COPY = {
+  guest_limit:
+    "We can't add more people from here today. Send yours now, then share the event with your friends.",
+  offline: "We couldn't reach Mingla. Check your connection and try again.",
+} as const;
 
 export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
   visible,
@@ -61,13 +75,24 @@ export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
   plusGuests,
   guestRows,
   submitting,
-  errorText,
+  errorText: plainError,
+  recovery = null,
+  onJustMine,
+  onShareEvent,
   contactSlot = null,
   onConfirm,
   onCancel,
 }) => {
   const boldFamily = boldFontFamily(theme);
   const boldFace = themeFontFace(boldFamily);
+  const guestLimit = recovery === "guest_limit" && onJustMine !== undefined;
+  const errorText =
+    recovery !== null ? RSVP_CONFIRM_RECOVERY_COPY[recovery] : plainError;
+  const confirmLabel = guestLimit
+    ? "Send just mine"
+    : recovery === "offline"
+      ? "Try again"
+      : "Confirm I'm going";
   const bringingLine =
     guestRows === undefined && plusGuests.length > 0
       ? `Bringing ${plusGuests.length}: ${plusGuests
@@ -133,17 +158,21 @@ export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
           {contactSlot}
 
           {errorText !== null && errorText.length > 0 ? (
-            <Text style={styles.errorText} testID="orch-1163-rsvp-going-confirm-error">
+            <Text
+              style={styles.errorText}
+              accessibilityLiveRegion="assertive"
+              testID="orch-1163-rsvp-going-confirm-error"
+            >
               {errorText}
             </Text>
           ) : null}
 
           <Pressable
-            onPress={submitting ? undefined : onConfirm}
+            onPress={submitting ? undefined : guestLimit ? onJustMine : onConfirm}
             disabled={submitting}
             accessibilityRole="button"
             accessibilityState={{ disabled: submitting }}
-            accessibilityLabel={submitting ? "Confirming" : "Confirm I'm going"}
+            accessibilityLabel={submitting ? "Confirming" : confirmLabel}
             style={[styles.primaryBtn, { ...accentFill(palette), opacity: submitting ? 0.7 : 1 }]}
             testID="orch-1163-rsvp-going-confirm-cta"
           >
@@ -156,9 +185,24 @@ export const RsvpGoingConfirmDialog: React.FC<RsvpGoingConfirmDialogProps> = ({
               <ActivityIndicator color={palette.accentText} />
             ) : null}
             <Text style={[styles.primaryBtnText, { color: palette.accentText, ...boldFace }]}>
-              {submitting ? "Confirming…" : "Confirm I'm going"}
+              {submitting ? "Confirming…" : confirmLabel}
             </Text>
           </Pressable>
+
+          {guestLimit && onShareEvent !== undefined ? (
+            <Pressable
+              onPress={submitting ? undefined : onShareEvent}
+              disabled={submitting}
+              accessibilityRole="button"
+              accessibilityLabel="Share the event"
+              style={[styles.shareBtn, { borderColor: palette.panelBorder }]}
+              testID="issue-4508-rsvp-confirm-share-event"
+            >
+              <Text style={[styles.shareBtnText, { color: palette.primaryText, ...boldFace }]}>
+                Share the event
+              </Text>
+            </Pressable>
+          ) : null}
 
           <Pressable
             onPress={submitting ? undefined : onCancel}
@@ -209,6 +253,15 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   primaryBtnText: { fontSize: 16, fontWeight: "900" },
+  shareBtn: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+  },
+  shareBtnText: { fontSize: 15, fontWeight: "800" },
   secondaryBtn: { alignItems: "center", justifyContent: "center", paddingVertical: 12, marginTop: 4 },
   secondaryBtnText: { fontSize: 14, fontWeight: "700" },
 });

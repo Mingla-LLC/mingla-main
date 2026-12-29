@@ -51,7 +51,10 @@
  */
 
 import type RsvpGuestPartyBlockType from "./RsvpGuestPartyBlock";
-import type { RsvpGuestTextInputComponent } from "./RsvpGuestPartyBlock";
+import type {
+  RsvpGuestTextInputComponent,
+  RsvpSettleTypedGuest,
+} from "./RsvpGuestPartyBlock";
 import React, {
   Suspense,
   useCallback,
@@ -418,11 +421,11 @@ export interface RsvpOfferingBodyProps {
    */
   guestInputComponent?: RsvpGuestTextInputComponent;
   /**
-   * issue #4508 T1 — "Get the app" on the signed-out "Bring someone" card:
-   * the surface's app download / deep link for this event. Absent ⇒ the card
-   * shows no button.
+   * issue #4508 — shares the event's own public link: the way to bring someone
+   * a signed-out guest cannot add (a country we cannot text, a daily limit).
+   * Absent ⇒ no "Share the event" button.
    */
-  onGetApp?: () => void;
+  onShareEvent?: () => void;
   /**
    * issue #4508 1.4 — the signed-in inviter's friends (get_user_circle).
    * Absent ⇒ no "Or from your friends" section (signed out, or a surface that
@@ -728,6 +731,11 @@ export const useRsvpOfferingState = (
   // guest number draft (country + raw digits + composed E.164), its live
   // lookup, and the friends search text. One owner for both form mounts.
   const [guests, setGuests] = useState<RsvpPartyGuest[]>([]);
+  // What the next submit sends: a typed number added by the Going tap itself
+  // is here before React renders it.
+  const guestsRef = useRef(guests);
+  guestsRef.current = guests;
+  const settleTypedGuestRef = useRef<RsvpSettleTypedGuest | null>(null);
   const [guestNumberCountry, setGuestNumberCountry] = useState<string | null>(
     defaultPhoneCountry ?? null,
   );
@@ -811,6 +819,10 @@ export const useRsvpOfferingState = (
   // FLOW A — Going confirmation dialog + success popup state (body-owned).
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  // issue #4508 — a refusal the confirm step offers its own way out of.
+  const [confirmRecovery, setConfirmRecovery] = useState<
+    "guest_limit" | "offline" | null
+  >(null);
   const [successDetails, setSuccessDetails] =
     useReplyOwnedState<RsvpConfirmationDetails | null>(
       contextRef,
@@ -913,6 +925,7 @@ export const useRsvpOfferingState = (
     stateFromRestoreRef.current = restoredRsvp !== null;
     setConfirmOpen(false);
     setConfirmError(null);
+    setConfirmRecovery(null);
     setSuccessDetails(null);
     setDetailsOpen(false);
     setPendingDecision(null);
@@ -1044,18 +1057,20 @@ export const useRsvpOfferingState = (
   const runSubmit = useCallback(
     async (
       rsvpStatus: "going" | "not_going" | "maybe",
+      party: ReadonlyArray<RsvpPartyGuest> = guestsRef.current,
     ): Promise<RsvpSubmitResult | null> => {
       if (!isCurrent() || replyLocked) return null;
-      const submittedGuests = rsvpStatus === "not_going" ? [] : guests;
+      const submittedGuests =
+        rsvpStatus === "not_going" || !config.allowPlusOnes ? [] : party;
       const result = await onSubmit({
         rsvpStatus,
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim(),
         guestPhone: guestPhone.trim(),
         guestPhoneCountryIso: guestPhone.trim() ? phoneCountry : null,
-        plusCount: rsvpStatus === "not_going" ? 0 : plusCount,
+        plusCount: submittedGuests.length,
         // #4508 round 8: each guest carries its payload (set when added).
-        guests: config.allowPlusOnes ? submittedGuests.map((g) => g.payload) : [],
+        guests: submittedGuests.map((g) => g.payload),
       });
       if (!isCurrent()) return null;
       stateFromRestoreRef.current = false;
@@ -1070,18 +1085,32 @@ export const useRsvpOfferingState = (
       return result;
     },
     [
-      guests,
       config.allowPlusOnes,
       onSubmit,
       guestName,
       guestEmail,
       guestPhone,
       phoneCountry,
-      plusCount,
       isCurrent,
       replyLocked,
     ],
   );
+
+  // A guest number typed but not added comes along with the reply; one that
+  // cannot be added yet stops it, on screen, instead of being dropped.
+  const settleTypedGuest = (): boolean => {
+    const guest = settleTypedGuestRef.current?.() ?? null;
+    if (guest === null) return true;
+    if (guest === false) {
+      setErrorMsg(null);
+      return false;
+    }
+    guestsRef.current = [...guestsRef.current, guest];
+    setGuests(guestsRef.current);
+    return true;
+  };
+  const settleTypedGuestLatest = useRef(settleTypedGuest);
+  settleTypedGuestLatest.current = settleTypedGuest;
 
   // #3380 — the server refused a signed-in (account-filled) reply because the
   // account has no usable phone. Show the phone field from now on and return the
@@ -1186,18 +1215,7 @@ export const useRsvpOfferingState = (
 
   // Bring the first unfinished field on screen and put the cursor in it. The
   // hint stays next to the tapped control, so the guest sees both.
-  const revealFirstIssue = useCallback((): void => {
-    const first = contactIssues[0];
-    if (first === undefined) return;
-    const target =
-      first.guestIndex === null
-        ? first.field === "name"
-          ? primaryNameRef.current
-          : first.field === "email"
-            ? primaryEmailRef.current
-            : primaryPhoneRef.current
-        : null;
-    if (target === null || target === undefined) return;
+  const revealTarget = (target: TextInput | View): void => {
     // RN TextInput / View refs (and, on web, the DOM element behind them).
     const handle = target as unknown as RsvpFieldHandle;
     try {
@@ -1235,6 +1253,20 @@ export const useRsvpOfferingState = (
         behavior: reduceMotion ? "auto" : "smooth",
       });
     }
+  };
+  const revealFirstIssue = useCallback((): void => {
+    const first = contactIssues[0];
+    if (first === undefined) return;
+    const target =
+      first.guestIndex === null
+        ? first.field === "name"
+          ? primaryNameRef.current
+          : first.field === "email"
+            ? primaryEmailRef.current
+            : primaryPhoneRef.current
+        : null;
+    if (target === null || target === undefined) return;
+    revealTarget(target);
     if (Platform.OS !== "web") {
       const hint = buildRsvpValidationHint(contactIssues);
       if (hint !== null) AccessibilityInfo?.announceForAccessibility?.(hint);
@@ -1258,6 +1290,7 @@ export const useRsvpOfferingState = (
         if (!contactReady) revealFirstIssue();
         return;
       }
+      if (rsvpStatus === "maybe" && !settleTypedGuestLatest.current()) return;
       setErrorMsg(null);
       setSubmitting(true);
       try {
@@ -1309,8 +1342,10 @@ export const useRsvpOfferingState = (
         return;
       }
     }
+    if (!settleTypedGuestLatest.current()) return;
     setErrorMsg(null);
     setConfirmError(null);
+    setConfirmRecovery(null);
     setConfirmOpen(true);
   }, [
     submitting,
@@ -1442,11 +1477,13 @@ export const useRsvpOfferingState = (
       (pendingDecision !== "not_going" && !decisionReady) || !isCurrent()
     ) return;
     const decision = pendingDecision;
+    if (decision !== "not_going" && !settleTypedGuestLatest.current()) return;
     setDetailsOpen(false);
     setPendingDecision(null);
     if (decision === "going") {
       setErrorMsg(null);
       setConfirmError(null);
+      setConfirmRecovery(null);
       setConfirmOpen(true);
     } else if (decision === "maybe") {
       void submitDirect("maybe");
@@ -1455,7 +1492,8 @@ export const useRsvpOfferingState = (
     }
   }, [decisionReady, pendingDecision, submitDirect, isCurrent]);
 
-  const onConfirmGoing = useCallback(async (): Promise<void> => {
+  // `justMine`: the guests stay in the form until the reply without them lands.
+  const onConfirmGoing = useCallback(async (justMine = false): Promise<void> => {
     if (submitting || !isCurrent()) return;
     if (signedInPhoneNeeded && !signedInPhoneReady) {
       // #3380 — nothing is sent until the phone the dialog asks for is usable.
@@ -1467,11 +1505,14 @@ export const useRsvpOfferingState = (
       );
       return;
     }
+    const party = justMine ? [] : guestsRef.current;
     setSubmitting(true);
     setConfirmError(null);
+    setConfirmRecovery(null);
     try {
-      const result = await runSubmit("going");
+      const result = await runSubmit("going", party);
       if (result === null || !isCurrent()) return;
+      if (justMine) setGuests([]);
       setConfirmOpen(false);
       const details: RsvpConfirmationDetails = {
         eventName: event.name,
@@ -1486,7 +1527,7 @@ export const useRsvpOfferingState = (
             : result.approvalStatus === "pending"
               ? "pending"
               : "going",
-        plusGuests: guests.map((g) => ({ name: g.label })),
+        plusGuests: party.map((g) => ({ name: g.label })),
         addOns: result.rsvpAddOns,
         confirmationToken: result.confirmationToken,
         credentials: result.credentials ?? [],
@@ -1522,6 +1563,13 @@ export const useRsvpOfferingState = (
       if (code.includes("rsvp_full")) setServerSaidFull(true);
       const guestLine = await guestErrorLine(code);
       if (!isCurrent()) return;
+      setConfirmRecovery(
+        code.includes("Failed to send a request")
+          ? "offline"
+          : !isLoggedIn && party.length > 0 && code.includes("rsvp_guest_daily_cap")
+            ? "guest_limit"
+            : null,
+      );
       setConfirmError(
         guestLine ?? askForAccountPhone(code) ?? mapErrorCode(code),
       );
@@ -1542,7 +1590,6 @@ export const useRsvpOfferingState = (
     isLoggedIn,
     guestName,
     guestEmail,
-    guests,
     event.format,
     event.address,
     event.venueName,
@@ -1738,6 +1785,8 @@ export const useRsvpOfferingState = (
             : "issue-3380-rsvp-confirm-phone",
           onChangeCountry: (isoCode, composedE164) => {
             setPhoneCountry(isoCode);
+            // Friends usually share the guest's country: one less thing to pick.
+            if (guestNumberRaw.trim().length === 0) setGuestNumberCountry(isoCode);
             setGuestPhone(composedE164 ?? "");
           },
           onChangeRawValue: (raw, composedE164) => {
@@ -1861,7 +1910,8 @@ export const useRsvpOfferingState = (
 
   // 1.2d — the lookup runs only on a complete valid number, debounced, and its
   // answer only ever applies to the number it was asked about.
-  const guestLookup = props.guestLookup;
+  // Signed out nothing is looked up: the page must not say who is coming.
+  const guestLookup = isLoggedIn ? props.guestLookup : undefined;
   const lookupSeq = useRef(0);
   useEffect(() => {
     const phone = guestNumberE164.trim();
@@ -1896,10 +1946,11 @@ export const useRsvpOfferingState = (
     // N-7: the slot holds the section's height while the block loads.
     <Suspense fallback={<View style={[styles.guestSlot, surface.card]} />}>
       <RsvpGuestPartyBlock
-        // issue #4508 T1 — signed out: the "Bring someone" card, never the
-        // guest form (a plus-one needs a signed-in account).
+        // Signed out: numbers only, the same words for every number.
         signedOut={!isLoggedIn}
-        onGetApp={props.onGetApp}
+        onShareEvent={props.onShareEvent}
+        settleRef={settleTypedGuestRef}
+        onRevealNumber={revealTarget}
         palette={palette}
         boldFamily={boldFamily}
         max={config.plusOnesMax}
@@ -1955,6 +2006,9 @@ export const useRsvpOfferingState = (
         }))}
         submitting={submitting}
         errorText={confirmError}
+        recovery={confirmRecovery}
+        onJustMine={() => void onConfirmGoing(true)}
+        onShareEvent={props.onShareEvent}
         // #3380 — a signed-in guest with no account phone adds it right here.
         contactSlot={
           signedInPhoneNeeded ? (
@@ -2053,6 +2107,8 @@ export const useRsvpOfferingState = (
             : undefined
         }
         renderClaimBody={props.renderClaimBody}
+        signedOut={!isLoggedIn}
+        onShareEvent={props.onShareEvent}
         onCopyText={props.onCopyText}
         onShareText={props.onShareText}
         onDownloadPass={

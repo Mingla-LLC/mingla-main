@@ -12,6 +12,7 @@ import {
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
 import {
+  RSVP_GUEST_COUNTRY_NOT_TEXTED,
   RSVP_GUEST_LIMIT_REACHED,
   RSVP_GUEST_OWN_NUMBER,
   RSVP_PARTY_COPY,
@@ -19,6 +20,7 @@ import {
   addableFromPreview,
   friendChips,
   friendGuest,
+  guestToSettle,
   numberPreview,
   rsvpAlreadyListed,
   rsvpNoFriendMatch,
@@ -350,33 +352,40 @@ Deno.test("refusal copy: the server's and the form's limit and own-number lines 
 });
 
 // ---- Fix round 4 -----------------------------------------------------------
-// FAILS-ON-REVERT: mount the guest block for a signed-out viewer again -> T1-C
-// fails; drop the unsupported_region branch -> P3-R fails; drop the new codes
+// FAILS-ON-REVERT: drop the unsupported_region branch -> P3-R fails; drop the new codes
 // from rsvpGuestErrorMessage -> T1-E / P3-O fail.
 
-Deno.test("T1-C signed out: the body shows the Bring someone card (lazy), never the guest block", async () => {
-  // The card is React Native (not Deno-importable); its copy is pinned from
-  // source. It lives in the guest section's own on-demand module.
-  const cardSrc = await Deno.readTextFile(new URL("../RsvpGuestPartyBlock.tsx", import.meta.url));
-  assert(cardSrc.includes('RSVP_BRING_SOMEONE_TITLE = "Bring someone"'), "title");
-  assert(
-    cardSrc.includes(`"Add a friend with just their number in the Mingla app. They'll get their own pass."`),
-    "body",
-  );
-  assert(cardSrc.includes('RSVP_BRING_SOMEONE_CTA = "Get the app"') && cardSrc.includes('accessibilityRole="button"'),
-    "a real button");
+// MINGLA-INVARIANT: I-4508-WEB-GUEST-NO-LOOKUP | issue #4508 | a signed-out viewer's guest number is never looked up and every number that can be texted reads the same on the page: same row line, same confirm line, no account, name or "already" word.
+Deno.test("T1-C signed out: no lookup, and every number reads the same", async () => {
   const src = await Deno.readTextFile(new URL("../RsvpOfferingBody.tsx", import.meta.url));
-  assert(
-    /<RsvpGuestPartyBlock\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+signedOut=\{!isLoggedIn\}\s+onGetApp=\{props\.onGetApp\}/.test(src),
-    "signed out: the guest section (loaded on demand) renders the card, with the surface's Get the app",
-  );
-  assert(
-    /p\.signedOut === true \? \(\s*<RsvpBringSomeoneCard/.test(cardSrc) &&
-      /export default RsvpGuestSection;/.test(cardSrc),
-    "the section picks the card when signed out, the party panel otherwise",
-  );
-  assert(!/^import .*RsvpBringSomeoneCard/m.test(src), "no eager import of the card");
-  assert(!/[\u{1F300}-\u{1FAFF}]/u.test(cardSrc), "no emoji");
+  assert(src.includes("const guestLookup = isLoggedIn ? props.guestLookup : undefined;"), "never looked up");
+  const base = { phoneCountryIso: "US", party: [], ownPhones: ["+15551234567"], signedOut: true as const };
+  const lines = [NOT_ON, { ...NOT_ON, onMingla: true, alreadyOnList: true }, { ...NOT_ON, released: true }].map((result) => {
+    const p = numberPreview({ ...base, phone: "+15551234568", lookup: { state: "done", result } } as never);
+    assert(p.kind === "ready");
+    assertEquals(addableFromPreview(p), p.guest);
+    return [p.line, p.title, p.guest.confirmLine, JSON.stringify(p.guest.payload)];
+  });
+  assertEquals(lines[0], lines[1]);
+  assertEquals(lines[0], lines[2]);
+  assertEquals(lines[0][0], "We'll text them once you're in");
+  assertEquals(lines[0][2], "Gets a text and a pass once you're in");
+});
+
+Deno.test("signed out: a country we can't text is not added and points to Share", () => {
+  const p = numberPreview({
+    phone: "+61412345678", phoneCountryIso: "AU", party: [], ownPhones: [], lookup: { state: "none" }, signedOut: true,
+  });
+  assertEquals(p, { kind: "refused", message: RSVP_GUEST_COUNTRY_NOT_TEXTED, share: true });
+  assertEquals(addableFromPreview(p), null);
+  assertEquals(rsvpGuestErrorMessage("rsvp_guest_region_unsupported"), RSVP_GUEST_COUNTRY_NOT_TEXTED);
+});
+
+Deno.test("a typed number is added on Going even while its lookup still runs; a refused one is not", () => {
+  const input = { phone: "+15551234568", phoneCountryIso: "US", party: [], ownPhones: [], lookup: { state: "checking" as const } };
+  assertEquals(guestToSettle(input)?.payload, { phone: "+15551234568", phoneCountryIso: "US" });
+  assertEquals(guestToSettle({ ...input, ownPhones: ["15551234568"] }), null);
+  assertEquals(guestToSettle({ ...input, phone: null }), null);
 });
 
 Deno.test("T1-E / P3-O refusals: sign in, has a pass, and an older server in plain words", () => {

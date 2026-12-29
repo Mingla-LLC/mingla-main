@@ -3,14 +3,15 @@
  *
  * Presentational only: the state (party, number draft, live lookup, friends
  * search) is owned by useRsvpOfferingState so the inline box and the floating
- * details modal show one party. Layout (amendments 2-4): the phone number
+ * details modal show one party. Signed out (buyer web) it is the number field
+ * and the people added, with no lookup and no friends. Layout (amendments 2-4): the phone number
  * field FIRST with its live preview row, then "Or from your friends" (search
  * box + chips) for a signed-in inviter, then the people added.
  *
  * Package-isolated (I-MOR-0827): ThemePalette only, no app imports.
  */
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -19,7 +20,9 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
+  type LayoutChangeEvent,
   type TextInputProps,
 } from "react-native";
 
@@ -32,6 +35,7 @@ import {
   friendChips,
   formatPartyPhone,
   friendGuest,
+  guestToSettle,
   numberPreview,
   removePartyGuest,
   rsvpFriendLine,
@@ -41,6 +45,7 @@ import {
   rsvpPartyHelper,
   searchFriends,
   type RsvpFriendOption,
+  type NumberPreviewInput,
   type RsvpGuestLookupResult,
   type RsvpNumberPreview,
   type RsvpPartyGuest,
@@ -48,6 +53,8 @@ import {
 import type { RsvpPhoneFieldRenderer, RsvpPlainFieldProps } from "./rsvpPhoneFieldTypes";
 
 const DANGER = "#e5484d";
+/** Narrower than this, a signed-out card puts Add on its own row. */
+const STACK_BELOW = 350;
 
 /**
  * issue #4508 R2 — a surface's own text input for the guest section's fields.
@@ -85,6 +92,12 @@ export interface RsvpGuestPartyBlockProps {
     /** R2 — the surface's text input for the search field (default TextInput). */
     inputComponent?: RsvpGuestTextInputComponent;
   } | null;
+  signedOut?: boolean;
+  /** Going was tapped with a number typed that could not be added. */
+  problem?: string | null;
+  /** Shares the event itself; absent ⇒ no Share button. */
+  onShareEvent?: () => void;
+  numberRowRef?: React.Ref<View>;
   testID?: string;
 }
 
@@ -101,8 +114,16 @@ export const RsvpGuestPartyBlock: React.FC<RsvpGuestPartyBlockProps> = ({
   onRetryLookup,
   onRemove,
   friends,
+  signedOut = false,
+  problem = null,
+  onShareEvent,
+  numberRowRef,
   testID = "issue-4508-rsvp-party",
 }) => {
+  // The page's side padding is 16 each side until the card has measured itself.
+  const windowWidth = useWindowDimensions().width;
+  const [cardWidth, setCardWidth] = useState<number | null>(null);
+  const stacked = signedOut && (cardWidth ?? windowWidth - 32) < STACK_BELOW;
   const SearchInput = friends?.inputComponent ?? TextInput;
   const surface = offeringSurfaceStyles(palette);
   const boldFace = themeFontFace(boldFamily);
@@ -139,7 +160,11 @@ export const RsvpGuestPartyBlock: React.FC<RsvpGuestPartyBlockProps> = ({
   );
 
   return (
-    <View style={[styles.block, surface.card]} testID={testID}>
+    <View
+      style={[styles.block, surface.card]}
+      onLayout={(e: LayoutChangeEvent) => setCardWidth(e.nativeEvent.layout.width)}
+      testID={testID}
+    >
       <Text style={[styles.title, surface.primaryText, boldFace]}>
         {RSVP_PARTY_COPY.title}
       </Text>
@@ -158,8 +183,13 @@ export const RsvpGuestPartyBlock: React.FC<RsvpGuestPartyBlockProps> = ({
       ) : (
         <>
           {/* By phone number (first: adding a new person is fastest). */}
-          <View style={styles.numberRow} testID="issue-4508-rsvp-party-number">
-            <View style={styles.numberField}>{numberField}</View>
+          <View
+            ref={numberRowRef}
+            collapsable={false}
+            style={[styles.numberRow, stacked && styles.numberRowStacked]}
+            testID="issue-4508-rsvp-party-number"
+          >
+            <View style={stacked ? undefined : styles.numberField}>{numberField}</View>
             <View style={styles.numberAdd}>
               {addButton(
                 RSVP_PARTY_COPY.add,
@@ -179,14 +209,37 @@ export const RsvpGuestPartyBlock: React.FC<RsvpGuestPartyBlockProps> = ({
               </Text>
             </View>
           ) : preview.kind === "refused" ? (
+            <>
+              <Text
+                style={styles.refused}
+                accessibilityLiveRegion="polite"
+                testID="issue-4508-rsvp-party-preview-refused"
+              >
+                {preview.message}
+              </Text>
+              {preview.share === true && onShareEvent !== undefined ? (
+                <Pressable
+                  onPress={onShareEvent}
+                  accessibilityRole="button"
+                  accessibilityLabel="Share the event"
+                  style={[styles.shareBtn, { borderColor: palette.panelBorder }]}
+                  testID="issue-4508-rsvp-party-share-event"
+                >
+                  <Text style={[styles.addBtnText, surface.primaryText, boldFace]}>
+                    Share the event
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : problem !== null ? (
             <Text
               style={styles.refused}
-              accessibilityLiveRegion="polite"
-              testID="issue-4508-rsvp-party-preview-refused"
+              accessibilityLiveRegion="assertive"
+              testID="issue-4508-rsvp-party-problem"
             >
-              {preview.message}
+              {problem}
             </Text>
-          ) : preview.kind === "ready" || preview.kind === "unchecked" ? (
+          ) : signedOut ? null : preview.kind === "ready" || preview.kind === "unchecked" ? (
             <View
               style={[styles.personRow, { borderColor: palette.panelBorder }]}
               testID="issue-4508-rsvp-party-preview"
@@ -347,7 +400,9 @@ export const RsvpGuestPartyBlock: React.FC<RsvpGuestPartyBlockProps> = ({
       {/* The people added. */}
       {party.map((guest) => {
         const title = guest.label;
-        const line = guest.onMingla
+        const line = signedOut
+          ? RSVP_PARTY_COPY.webGuestLine
+          : guest.onMingla
           ? guest.source === "friend"
             ? rsvpFriendLine(guest.username)
             : rsvpOnMinglaLine(guest.username)
@@ -392,6 +447,7 @@ const styles = StyleSheet.create({
   helper: { fontSize: 13, fontWeight: "500", marginTop: 3, marginBottom: 10 },
   limit: { fontSize: 13, fontWeight: "600", marginBottom: 6 },
   numberRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  numberRowStacked: { flexDirection: "column", alignItems: "stretch", gap: 0 },
   numberField: { flex: 1, minWidth: 0 },
   // Lines the Add button up with the field, above the field's error slot.
   numberAdd: { paddingBottom: 14 },
@@ -425,6 +481,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   addBtnText: { fontSize: 14, fontWeight: "800" },
+  shareBtn: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
   linkBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
   linkText: { fontSize: 13, fontWeight: "700" },
   removeBtn: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "flex-end" },
@@ -488,8 +552,21 @@ export interface RsvpGuestPartyPanelProps {
   PlainField: React.ComponentType<RsvpPlainFieldProps>;
   /** R2 — the surface's text input for the search field (see the block). */
   inputComponent?: RsvpGuestTextInputComponent;
+  /** No account: no lookup, no friends, the same words for every number. */
+  signedOut?: boolean;
+  onShareEvent?: () => void;
+  /**
+   * Filled while the number field is on screen: the body calls it when Going
+   * or Maybe is tapped. It returns the guest a typed number stands for, null
+   * when nothing is typed, and false when the number needs the guest first
+   * (the field is brought on screen and says why).
+   */
+  settleRef?: React.MutableRefObject<RsvpSettleTypedGuest | null>;
+  onRevealNumber?: (target: View) => void;
   testID?: string;
 }
+
+export type RsvpSettleTypedGuest = () => RsvpPartyGuest | null | false;
 
 /**
  * The RSVP body's "Who's coming with you?" logic, kept next to its block so
@@ -499,7 +576,8 @@ export interface RsvpGuestPartyPanelProps {
  */
 export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
   const { numberE164, numberCountry, lookupState, party, lookupEnabled } = p;
-  const guestNumberPreview = useMemo(() => {
+  const signedOut = p.signedOut === true;
+  const previewInput = useMemo((): NumberPreviewInput => {
     const phone = numberE164.trim();
     const lookup = !lookupEnabled
       ? {
@@ -524,15 +602,17 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
           : lookupState.state === "failed"
             ? { state: "failed" as const, code: lookupState.code }
             : { state: lookupState.state };
-    return numberPreview({
+    return {
       phone,
       phoneCountryIso: numberCountry,
       party,
       // The body passes its phone fields as they are; empty ones are not numbers.
       ownPhones: p.ownPhones.filter((own) => own.trim().length > 0),
       lookup,
-    });
-  }, [numberE164, numberCountry, lookupEnabled, lookupState, party, p.ownPhones]);
+      signedOut,
+    };
+  }, [numberE164, numberCountry, lookupEnabled, lookupState, party, p.ownPhones, signedOut]);
+  const guestNumberPreview = useMemo(() => numberPreview(previewInput), [previewInput]);
   const addableGuest = addableFromPreview(guestNumberPreview);
 
   const clearGuestNumber = (): void => {
@@ -548,6 +628,33 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
       AccessibilityInfo.announceForAccessibility?.(`${addableGuest.label} added.`);
     }
   };
+  // The number a blocked Going tap pointed at; typing again clears the message.
+  const [problemRaw, setProblemRaw] = useState<string | null>(null);
+  const numberRow = useRef<View | null>(null);
+  const settle: RsvpSettleTypedGuest = () => {
+    if (p.numberRaw.trim().length === 0) return null;
+    const guest = guestToSettle(previewInput);
+    if (guest !== null) {
+      clearGuestNumber();
+      return guest;
+    }
+    setProblemRaw(p.numberRaw);
+    if (numberRow.current !== null) p.onRevealNumber?.(numberRow.current);
+    if (Platform.OS !== "web") {
+      AccessibilityInfo.announceForAccessibility?.(RSVP_PARTY_COPY.unfinished);
+    }
+    return false;
+  };
+  const settleRef = p.settleRef;
+  // Registered on every render so it always reads the latest number; the last
+  // mounted form (the details modal over the inline box) owns it.
+  useEffect(() => {
+    if (settleRef === undefined || party.length >= p.max) return undefined;
+    settleRef.current = settle;
+    return () => {
+      if (settleRef.current === settle) settleRef.current = null;
+    };
+  });
   const addGuestFriend = (friend: RsvpFriendOption): void => {
     if (p.disabled) return;
     p.setParty((current: RsvpPartyGuest[]) => addPartyGuest(current, friendGuest(friend), p.max));
@@ -652,6 +759,14 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
       disabled={p.disabled}
       numberField={numberField}
       preview={guestNumberPreview}
+      signedOut={signedOut}
+      problem={
+        problemRaw !== null && problemRaw === p.numberRaw && guestNumberError === null
+          ? RSVP_PARTY_COPY.unfinished
+          : null
+      }
+      onShareEvent={p.onShareEvent}
+      numberRowRef={numberRow}
       canAddNumber={addableGuest !== null && !p.disabled}
       onAddNumber={addGuestFromNumber}
       onRetryLookup={lookupEnabled ? p.onRetryLookup : null}
@@ -662,79 +777,4 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
   );
 };
 
-// ── issue #4508 T1: the signed-out "Bring someone" card ───────────────────
-// Adding a plus-one by number needs a signed-in Mingla account, so a
-// signed-out viewer (buyer web) gets this card where the guest section would
-// be: the RSVP itself stays one tap, and "Get the app" opens the surface's own
-// app download / deep link for this event. It lives in this on-demand module
-// (the guest section's own chunk), so it never rides the boot payload.
-export const RSVP_BRING_SOMEONE_TITLE = "Bring someone";
-export const RSVP_BRING_SOMEONE_BODY =
-  "Add a friend with just their number in the Mingla app. They'll get their own pass.";
-export const RSVP_BRING_SOMEONE_CTA = "Get the app";
-
-export interface RsvpBringSomeoneCardProps {
-  palette: ThemePalette;
-  boldFamily: string;
-  /** Opens the app download / deep link for this event. Absent ⇒ no button. */
-  onGetApp?: () => void;
-}
-
-export function RsvpBringSomeoneCard(props: RsvpBringSomeoneCardProps): React.ReactElement {
-  const surface = offeringSurfaceStyles(props.palette);
-  const boldFace = themeFontFace(props.boldFamily);
-  const onGetApp = props.onGetApp;
-  return (
-    <View style={[cardStyles.card, surface.card]} testID="issue-4508-rsvp-bring-someone">
-      <Text style={[cardStyles.title, surface.primaryText, boldFace]} accessibilityRole="header">
-        {RSVP_BRING_SOMEONE_TITLE}
-      </Text>
-      <Text style={[cardStyles.body, surface.secondaryText]}>{RSVP_BRING_SOMEONE_BODY}</Text>
-      {onGetApp !== undefined ? (
-        <Pressable
-          onPress={onGetApp}
-          accessibilityRole="button"
-          accessibilityLabel={`${RSVP_BRING_SOMEONE_CTA} to bring someone`}
-          style={[cardStyles.cta, { backgroundColor: props.palette.primaryText }]}
-          testID="issue-4508-rsvp-bring-someone-get-app"
-        >
-          <Text style={[cardStyles.ctaText, { color: props.palette.page }, boldFace]}>
-            {RSVP_BRING_SOMEONE_CTA}
-          </Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-const cardStyles = StyleSheet.create({
-  card: { borderRadius: 18, padding: 18, marginBottom: 14, gap: 8 },
-  title: { fontSize: 17, lineHeight: 22 },
-  body: { fontSize: 14, lineHeight: 20 },
-  cta: {
-    alignSelf: "flex-start",
-    minHeight: 44,
-    paddingHorizontal: 18,
-    borderRadius: 22,
-    justifyContent: "center",
-    marginTop: 4,
-  },
-  ctaText: { fontSize: 15 },
-});
-
-/** issue #4508 T1 — the guest section: signed out, the "Bring someone" card;
- * signed in, the party panel. One on-demand module, one eager mount point. */
-export interface RsvpGuestSectionProps extends RsvpGuestPartyPanelProps {
-  signedOut?: boolean;
-  onGetApp?: () => void;
-}
-
-export function RsvpGuestSection(p: RsvpGuestSectionProps): React.ReactElement {
-  return p.signedOut === true ? (
-    <RsvpBringSomeoneCard palette={p.palette} boldFamily={p.boldFamily} onGetApp={p.onGetApp} />
-  ) : (
-    <RsvpGuestPartyPanel {...p} />
-  );
-}
-
-export default RsvpGuestSection;
+export default RsvpGuestPartyPanel;
