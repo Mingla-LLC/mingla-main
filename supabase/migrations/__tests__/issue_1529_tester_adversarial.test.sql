@@ -535,7 +535,9 @@ DECLARE
     'host_moment_account_deleted_v1',
     'host_moment_told_v1',
     -- #4931: the key of the last-day reminder. It reads whether the person was already reminded and writes nothing.
-    'dispute_remind_key_v1'
+    'dispute_remind_key_v1',
+    -- #5022: a message that was held back goes out after all, by UPDATE only.
+    'issue_5022_order_guest_hears'
   ];
   v_unclassified text;
   v_missing_cc text;
