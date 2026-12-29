@@ -49,16 +49,27 @@ CREATE FUNCTION public.issue_5022_till_refund_notice_due(p_move_id uuid) RETURNS
     WHERE m.id = p_move_id AND m.kind = 'failed' AND public.issue_5022_till_refund_status(r.source_refund_id) = 'failed')
 $function$;
 
+-- One failure, one alert for each of them: p_key names the failure.
+CREATE FUNCTION public.issue_5022_till_refund_tell_team(p_refund_id uuid, p_key text, p_minor bigint, p_at timestamptz) RETURNS void
+ LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $function$
+  SELECT public.host_moment_say_v1('refund_stuck', s.brand_id, u, 'till:' || p_key, 'till_failed',
+    jsonb_build_object('check and venue', concat_ws(' at ', NULLIF(btrim(COALESCE(s.check_label, (SELECT q.label FROM public.qr_spots q WHERE q.id = s.qr_spot_id), '')), ''),
+      COALESCE(NULLIF(btrim(l.name), ''), 'the venue')), 'amount', public.issue_5022_exact_money(p_minor, s.currency)),
+    'mingla-business://venue/' || s.venue_id || '/till/' || s.id, jsonb_build_object('venueId', s.venue_id, 'saleId', s.id), p_at)
+  FROM public.venue_till_refunds r JOIN public.venue_till_payments p ON p.id = r.payment_id
+  JOIN public.venue_till_sales s ON s.id = p.sale_id JOIN public.venue_listings l ON l.id = s.venue_id
+  CROSS JOIN LATERAL public.issue_5022_till_refund_people(r.id) u
+  WHERE r.id = p_refund_id
+$function$;
+
 CREATE FUNCTION public.issue_5022_till_refund_tell() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
   v record;
-  v_words jsonb;
   v_payload jsonb;
 BEGIN
-  SELECT s.id AS sale_id, s.brand_id, s.venue_id, r.source_refund_id, p.id AS payment_id,
+  SELECT s.brand_id, s.venue_id, r.source_refund_id, p.id AS payment_id,
     COALESCE(NULLIF(btrim(l.name), ''), 'the venue') AS venue,
-    NULLIF(btrim(COALESCE(s.check_label, (SELECT q.label FROM public.qr_spots q WHERE q.id = s.qr_spot_id), '')), '') AS check_label,
     public.issue_5022_exact_money(NEW.amount_minor + NEW.tip_minor, s.currency) AS money,
     COALESCE(p.receipt_email, NULLIF(btrim(o.buyer_email), '')) AS email,
     COALESCE(p.receipt_phone_e164, NULLIF(btrim(o.buyer_phone_e164), '')) AS phone
@@ -73,12 +84,7 @@ BEGIN
   -- A message that cannot be written never undoes the record of the failure:
   -- the check, the Till's list and Admin still show it.
   BEGIN
-    v_words := jsonb_build_object('check and venue', CASE WHEN v.check_label IS NULL THEN v.venue
-      ELSE v.check_label || ' at ' || v.venue END, 'amount', v.money);
-    PERFORM public.host_moment_say_v1('refund_stuck', v.brand_id, u, 'till:' || NEW.id, 'till_failed', v_words,
-      'mingla-business://venue/' || v.venue_id || '/till/' || v.sale_id,
-      jsonb_build_object('venueId', v.venue_id, 'saleId', v.sale_id), NEW.created_at)
-    FROM public.issue_5022_till_refund_people(NEW.refund_id) u;
+    PERFORM public.issue_5022_till_refund_tell_team(NEW.refund_id, NEW.id::text, NEW.amount_minor + NEW.tip_minor, NEW.created_at);
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'issue_5022 team not told about refund %: %', NEW.refund_id, SQLERRM;
   END;
@@ -116,6 +122,6 @@ CREATE TRIGGER issue_5022_till_refund_tell AFTER INSERT ON public.venue_till_ref
   FOR EACH ROW WHEN (NEW.kind = 'failed') EXECUTE FUNCTION public.issue_5022_till_refund_tell();
 
 REVOKE ALL ON FUNCTION public.issue_5022_exact_money(bigint, text), public.issue_5022_till_refund_people(uuid),
-  public.issue_5022_till_refund_notice_due(uuid), public.issue_5022_till_refund_tell()
+  public.issue_5022_till_refund_notice_due(uuid), public.issue_5022_till_refund_tell(), public.issue_5022_till_refund_tell_team(uuid, text, bigint, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_5022_till_refund_notice_due(uuid) TO service_role;

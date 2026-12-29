@@ -29,6 +29,8 @@ export interface RefundPayment {
 export interface StripeRow {
   id: string;
   amount: number;
+  /** On an application fee: how much of it went back. */
+  amount_refunded?: number;
   status?: string | null;
   created?: number | null;
   metadata?: Record<string, string> | null;

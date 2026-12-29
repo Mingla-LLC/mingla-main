@@ -17,7 +17,7 @@ BEGIN;
 DO $open$
 DECLARE k text;
 BEGIN
-  FOREACH k IN ARRAY ARRAY['gg', 'gr', 'rg', 'ga', 'ag', 'gw', 'wg', 'rw', 'wr', 'gs', 'sg', 'kl'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 30) n) LOOP
+  FOREACH k IN ARRAY ARRAY['gg', 'gr', 'rg', 'ga', 'ag', 'gw', 'wg', 'rw', 'wr', 'gs', 'sg', 'kl', 'tn', 'ta'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 30) n) LOOP
     PERFORM public.t50_card(k); PERFORM public.t50_refund(k); PERFORM public.t50_said(k, 'failed_terminal');
   END LOOP;
   -- Two that wait for the guest's bank details, with a link.
@@ -26,12 +26,14 @@ BEGIN
     PERFORM public.t50_said(k, 'needs_attention', 'buyer_refund', NULL, NULL, NULL, 'pr_' || k);
     PERFORM public.prepare_source_refund_attention_delivery(public.t50_id(k || '_ref'), 1, 'v1:k1:' || encode(sha256(convert_to(k, 'UTF8')), 'hex'), now());
   END LOOP;
-  -- And a phone order's.
-  PERFORM public.t50_order('oo', '[{"item":"bread","qty":1}]'::jsonb, '{}'::jsonb);
-  PERFORM public.t50_pay(public.t50_id('oo'));
-  PERFORM public.pg_venue_order_mint_refund(public.t50_id('oo'), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
-  INSERT INTO t50_ids SELECT 'oo_ref', id FROM public.source_refunds WHERE source_id = public.t50_id('oo');
-  PERFORM public.t50_said('oo', 'failed_terminal');
+  -- And two phone orders'.
+  FOREACH k IN ARRAY ARRAY['oo', 'to'] LOOP
+    PERFORM public.t50_order(k, '[{"item":"bread","qty":1}]'::jsonb, '{}'::jsonb);
+    PERFORM public.t50_pay(public.t50_id(k));
+    PERFORM public.pg_venue_order_mint_refund(public.t50_id(k), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
+    INSERT INTO t50_ids SELECT k || '_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(k);
+    PERFORM public.t50_said(k, 'failed_terminal');
+  END LOOP;
   -- Two more, still on their way.
   FOREACH k IN ARRAY ARRAY['fd', 'df'] LOOP
     PERFORM public.t50_order(k, '[{"item":"bread","qty":1}]'::jsonb, '{}'::jsonb);
@@ -72,6 +74,11 @@ BEGIN
       RETURN CASE WHEN public.issue_5022_refund_attention_end(public.t50_id(p_k || '_ref'), 1, (SELECT COALESCE(attention_expires_at, now()) + interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref'))) THEN 'over' ELSE 'not over' END;
     WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay')));
     WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]', public.t50_seen_order(public.t50_id(p_k)), 5000);
+    WHEN 'back' THEN
+      PERFORM public.t50_said(p_k, 'failed_terminal', 'buyer_refund', NULL, 'provider_status_confirmed', 1, 're_t5022_' || left(public.t50_id(p_k || '_ref')::text, 8) || '_1');
+    WHEN 'number' THEN
+      v := public.ensure_source_refund_attempt(public.t50_id(p_k || '_ref'), 'buyer_refund');
+      RETURN (v->>'attempt_no') || CASE WHEN (v->>'first_run')::boolean THEN ' new' ELSE ' known' END;
     WHEN 'fails' THEN PERFORM public.t50_said(p_k, 'failed_terminal');
     WHEN 'dispute' THEN
       INSERT INTO public.stripe_disputes (stripe_dispute_id, stripe_charge_id, stripe_payment_intent_id, stripe_account_id, venue_order_id, amount, currency, status, reason, raw_event)
@@ -137,6 +144,40 @@ BEGIN
   SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
   PERFORM * FROM dblink_get_result('t50_b') t(r text);
   PERFORM public.t50_eq(v_a || ' / ' || v_b, 'sending / till_refund_already_sorted', 'R2 no cash while the sweep sends the card refund');
+
+  -- MINGLA-INVARIANT: I-5022-TRY-NUMBER-USED-ONCE | issue #5022 | Each try at a card refund has a number that no earlier try had, also when two people try at once and when an earlier try paid and came back in between: the provider answers a number it knows with that try's old result
+  -- Two sessions try at once, eight times over: one new number each time, never
+  -- one that was sent before. In every other round the first try is paid late
+  -- and comes back, which takes the refund back to try 1.
+  FOR x IN SELECT * FROM (VALUES ('tn', 'retry', 'retry'), ('ta', 'retry', 'admin'), ('to', 'again', 'again')) t(k, one, two) LOOP
+    v_first := '1';
+    FOR n IN 1..8 LOOP
+      IF n % 2 = 0 THEN
+        PERFORM * FROM dblink('t50_a', format('SELECT public.t50_step(%L, %L)', 'paid', x.k)) t(r text);
+        PERFORM * FROM dblink('t50_a', format('SELECT public.t50_step(%L, %L)', 'back', x.k)) t(r text);
+      END IF;
+      PERFORM dblink_send_query('t50_a', format('SELECT public.t50_step(%L, %L)', x.one, x.k));
+      PERFORM dblink_send_query('t50_b', format('SELECT public.t50_step(%L, %L)', x.two, x.k));
+      SELECT r INTO v_a FROM dblink_get_result('t50_a') t(r text);
+      PERFORM * FROM dblink_get_result('t50_a') t(r text);
+      SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
+      PERFORM * FROM dblink_get_result('t50_b') t(r text);
+      IF (v_a = 'done') = (v_b = 'done') THEN RAISE EXCEPTION 'T5022 FAIL: R4 % round %: % / %', x.k, n, v_a, v_b; END IF;
+      -- Both workers take it at once: one sends it, and it is a try of its own.
+      PERFORM dblink_send_query('t50_a', format('SELECT public.t50_step(%L, %L)', 'number', x.k));
+      PERFORM dblink_send_query('t50_b', format('SELECT public.t50_step(%L, %L)', 'number', x.k));
+      SELECT r INTO v_a FROM dblink_get_result('t50_a') t(r text);
+      PERFORM * FROM dblink_get_result('t50_a') t(r text);
+      SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text);
+      PERFORM * FROM dblink_get_result('t50_b') t(r text);
+      IF split_part(v_a, ' ', 1) <> split_part(v_b, ' ', 1) OR (v_a LIKE '% new') = (v_b LIKE '% new') THEN RAISE EXCEPTION 'T5022 FAIL: R4 % round %: tries % and %', x.k, n, v_a, v_b; END IF;
+      v_first := v_first || ' ' || split_part(v_a, ' ', 1);
+      PERFORM * FROM dblink('t50_a', format('SELECT public.t50_step(%L, %L)', 'fails', x.k)) t(r text);
+    END LOOP;
+    PERFORM public.t50_eq(v_first, '1 2 3 4 5 6 7 8 9', 'R4 ' || x.one || ' and ' || x.two || ' at once: every try has a number of its own');
+    PERFORM public.t50_eq((SELECT count(DISTINCT a.provider_idempotency_key) || ' of ' || count(*) FROM public.source_refund_attempts a WHERE a.refund_id = public.t50_id(x.k || '_ref') AND a.leg_type = 'buyer_refund'),
+      '9 of 9', 'R4 and the provider never sees one twice');
+  END LOOP;
 
   -- 3. Every pair of steps at once, with nothing held to order them, and then
   -- one more of each: one way out, whoever comes when.

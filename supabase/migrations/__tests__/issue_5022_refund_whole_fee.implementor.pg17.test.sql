@@ -65,5 +65,95 @@ SELECT public.t50_paid_order('late');
 SELECT public.t50_fee((public.pg_venue_order_mint_refund(public.t50_id('late'), 'late_payment_no_value', 'system', NULL, NULL)->>'refundId')::uuid,
   900, 19, 'pi_t5022_' || public.t50_id('late'), 'F11 a late payment');
 SELECT public.t50_eq(array[has_function_privilege('anon', f, 'EXECUTE'), has_function_privilege('authenticated', f, 'EXECUTE'), has_function_privilege('service_role', f, 'EXECUTE')],
-  array[false, false, false], 'F12 nobody calls the share on its own') FROM (SELECT 'public.issue_5022_order_refund_fee(uuid, bigint)'::text f) x;
+  array[false, false, false], 'F12 nobody calls the share on its own') FROM (SELECT 'public.issue_5022_order_refund_fee(uuid, bigint, bigint)'::text f) x;
+
+-- 5. A refund arrives, Mingla's share goes back, and then the bank sends the
+-- guest's money back. The venue still has that share: the refund that takes its
+-- place asks only for the rest (I-5022-FEE-GOES-BACK-ONCE).
+-- Every share that the provider was asked for, and the fee on the charge.
+CREATE FUNCTION public.t50_back(p_order uuid) RETURNS text LANGUAGE sql AS $f$
+  SELECT string_agg(fee_reversal_required_cents || CASE WHEN application_fee_already_reversed_cents > 0 THEN '(+' || application_fee_already_reversed_cents || ')' ELSE '' END, ' ' ORDER BY requested_at, refund_kind) || ' = '
+    || sum(fee_reversal_required_cents) FILTER (WHERE buyer_state <> 'failed_terminal' OR fee_state = 'processed') FROM public.source_refunds WHERE source_id = p_order $f$;
+CREATE FUNCTION public.t50_arrives(p_k text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_said(p_k, 'processed');
+  IF (public.t50_ref(p_k)).fee_state = 'queued' THEN PERFORM public.t50_said(p_k, 'processed', 'application_fee_reversal'); END IF;
+END $f$;
+CREATE FUNCTION public.t50_comes_back(p_k text) RETURNS void LANGUAGE sql AS $f$
+  SELECT public.t50_said(p_k, 'failed_terminal', 'buyer_refund', NULL, 'provider_status_confirmed') $f$;
+CREATE FUNCTION public.t50_some(p_k text, p_as text, p_amount integer) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO t50_ids SELECT p_as || '_ref', public.t50_part(p_k, p_amount) $f$;
+CREATE FUNCTION public.t50_all(p_k text, p_as text, p_kind text DEFAULT 'venue_order_venue_approved') RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO t50_ids SELECT p_as || '_ref', (public.pg_venue_order_mint_refund(public.t50_id(p_k), p_kind, 'brand_staff', public.t50_id('owner'), 'Closed early')->>'refundId')::uuid;
+  UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id(p_as || '_ref') $f$;
+CREATE FUNCTION public.t50_check(p_k text) RETURNS text LANGUAGE sql AS $f$ SELECT public.issue_5022_order_fee_returned(public.t50_id(p_k || '_ref'))->>'minor' $f$;
+
+SELECT public.t50_paid_order('bounce');
+SELECT public.t50_some('bounce', 'bounce1', 300); SELECT public.t50_arrives('bounce1'); SELECT public.t50_comes_back('bounce1');
+SELECT public.t50_all('bounce', 'bounce2');
+SELECT public.t50_eq(public.t50_back(public.t50_id('bounce')), '6 13(+6) = 19', 'F13 an item came back, then the whole order: 6 is there, 13 is asked, 19 in all');
+SELECT public.t50_eq(public.t50_check('bounce2'), '6', 'F13 and only if Stripe says that 6 went back');
+SELECT public.t50_eq((SELECT array[organizer_refund_liability_cents, platform_fee_absorption_cents] FROM public.source_refunds WHERE id = public.t50_id('bounce2_ref')), array[887, 13], 'F13 the money book says the same');
+SELECT public.t50_arrives('bounce2'); SELECT public.t50_comes_back('bounce2');
+SELECT public.t50_all('bounce', 'bounce3', 'venue_order_guest_cancel');
+SELECT public.t50_eq(public.t50_back(public.t50_id('bounce')), '6 13(+6) 0(+19) = 19', 'F13 that came back too: the whole fee is there, nothing is asked');
+SELECT public.t50_eq((SELECT fee_state FROM public.source_refunds WHERE id = public.t50_id('bounce3_ref')) || public.t50_check('bounce3'), 'not_required19', 'F13 and Stripe has to say so');
+
+SELECT public.t50_paid_order('plain');
+SELECT public.t50_some('plain', 'plain1', 300); SELECT public.t50_said('plain1', 'failed_terminal');
+SELECT public.t50_all('plain', 'plain2');
+SELECT public.t50_eq(public.t50_back(public.t50_id('plain')) || COALESCE(public.t50_check('plain2'), ' nothing to ask'), '6 19 = 19 nothing to ask', 'F14 a refund that never arrived gave no fee back: the whole fee');
+
+-- Only what cannot be sent again is counted: another item's refund leaves the
+-- one that came back as it was, and that one asks for no fee when it goes again.
+SELECT public.t50_paid_order('beside');
+SELECT public.t50_some('beside', 'beside1', 300); SELECT public.t50_arrives('beside1'); SELECT public.t50_comes_back('beside1');
+SELECT public.t50_some('beside', 'beside2', 450); SELECT public.t50_arrives('beside2');
+SELECT public.t50_eq(public.t50_back(public.t50_id('beside')), '6 10 = 16', 'F15 another item: its own share');
+SELECT public.issue_5022_order_refund_retry(public.t50_id('beside'), public.t50_id('owner'), gen_random_uuid(), '[]', 300, 5000);
+SELECT public.t50_said('beside1', 'processed');
+SELECT public.t50_eq(public.t50_back(public.t50_id('beside')) || (public.t50_ref('beside1')).fee_state, '6 10 = 16processed', 'F15 the first is sent again, and asks for nothing');
+
+-- Part of it went back from the dashboard: the rest is a refund of its own.
+SELECT public.t50_paid_order('rest');
+SELECT public.t50_some('rest', 'rest1', 600); SELECT public.t50_arrives('rest1'); SELECT public.t50_comes_back('rest1');
+SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, 're_rest', 200, 'USD', false, clock_timestamp(), true) FROM public.venue_orders o WHERE o.id = public.t50_id('rest');
+SELECT public.issue_5022_order_refund_retry(public.t50_id('rest'), public.t50_id('owner'), gen_random_uuid(), '[]', 400, 5000);
+SELECT public.t50_eq((SELECT sum(fee_reversal_required_cents)::int FROM public.source_refunds WHERE source_id = public.t50_id('rest')), 13, 'F16 $4 of $6 is sent again: no second fee');
+
+-- At the Till too, and what the venue has is used once.
+SELECT public.t50_card('tb'); SELECT public.t50_refund('tb', 400); SELECT public.t50_arrives('tb'); SELECT public.t50_comes_back('tb');
+SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, 're_tb', 100, 'USD', false, clock_timestamp(), true) FROM public.venue_orders o WHERE o.id = public.t50_id('tb_car');
+SELECT public.issue_5022_till_refund_retry(public.t50_id('tb_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', 300, 5000);
+SELECT public.t50_eq(public.t50_back(public.t50_id('tb_car')), '8 0(+8) = 8', 'F17 the Till''s rest');
+SELECT public.t50_eq(public.issue_5022_order_fee_spare(public.t50_id('tb_car'), 0), 0::bigint, 'F17 used once');
+
+-- A share that was asked for, and whose answer never came: nobody knows, so a person looks.
+SELECT public.t50_paid_order('lost');
+SELECT public.t50_some('lost', 'lost1', 300); SELECT public.t50_said('lost1', 'processed');
+SELECT public.ensure_source_refund_attempt(public.t50_id('lost1_ref'), 'application_fee_reversal');
+SELECT public.t50_comes_back('lost1');
+UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id('lost1_ref');
+SELECT public.t50_all('lost', 'lost2');
+SELECT public.t50_eq(public.t50_check('lost2'), '0', 'F18 Mingla has nothing written down, and Stripe is asked whether that is so');
+SELECT public.set_source_refund_stripe_fee_identity(r.id, 'fee_lost', r.provider_account_reference, r.original_application_fee_cents) FROM public.source_refunds r WHERE r.id = public.t50_id('lost1_ref');
+SELECT public.t50_said('lost1', 'processed', 'application_fee_reversal', NULL, NULL, 1);
+UPDATE public.source_refund_attempts SET terminal_observed_at = clock_timestamp() WHERE refund_id = public.t50_id('lost1_ref') AND leg_type = 'application_fee_reversal';
+SELECT public.t50_ok(public.issue_5022_order_fee_returned(public.t50_id('lost2_ref')) @> '{"minor": null}', 'F18 it came after the next one was made: nobody guesses');
+
+-- A payout that had left: the venue owes the money less the whole fee, no more.
+SELECT public.t50_paid_order('gone');
+WITH rel AS (
+  INSERT INTO public.brand_payout_releases (brand_id, occurrence_key, surface, provider, currency, anchor_end_at, releasable_at, gross_cents,
+    mingla_fee_cents, net_release_cents, organiser_cash_delivered_cents, status, released_at)
+  SELECT brand_id, 't5022-gone', 'venue_menu_order', 'stripe', 'usd', now() - interval '2 days', now() - interval '1 day', 900, 19, 881, 881, 'released', now()
+  FROM public.venue_orders WHERE id = public.t50_id('gone') RETURNING id)
+INSERT INTO public.payout_release_items (release_id, source_type, source_id, gross_cents, mingla_fee_cents, net_cents, source_finalized_at)
+  SELECT id, 'venue_menu_order', public.t50_id('gone'), 900, 19, 881, now() - interval '3 days' FROM rel;
+SELECT public.t50_some('gone', 'gone1', 300); SELECT public.t50_arrives('gone1'); SELECT public.t50_comes_back('gone1');
+SELECT public.t50_all('gone', 'gone2'); SELECT public.t50_arrives('gone2');
+SELECT public.t50_eq((SELECT sum(d.principal_cents)::int FROM public.organiser_payout_debts d JOIN public.brand_payout_releases b ON b.id = d.origin_release_id WHERE b.occurrence_key = 't5022-gone'), 881, 'F19 what a venue that was paid out owes');
+
+SELECT public.t50_eq((SELECT array[has_function_privilege('anon', f, 'EXECUTE'), has_function_privilege('authenticated', f, 'EXECUTE'), has_function_privilege('service_role', f, 'EXECUTE')]
+  FROM (SELECT 'public.issue_5022_order_fee_returned(uuid)'::text f) x), array[false, false, true], 'F20 only the server asks');
 ROLLBACK;

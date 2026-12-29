@@ -34,6 +34,7 @@ import { HintInput } from "../ui/HintInput";
 import { Words } from "../ui/Words";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import { RefundStatus } from "./till/RefundStatus";
+import { REFUND_COPY } from "./till/refundCopy";
 import { refundView } from "./till/tillRefundModel";
 import {
   VENUE_ORDER_ACTION_LABEL,
@@ -133,10 +134,11 @@ export function VenueOrderDetailSheet({
       refundStatusMinor: refundMinor,
       refundedMinor: 0,
       refundCanSort: onRefundRetry !== undefined,
-      refundCanRetry: true,
+      refundCanRetry: order.refundTooSmallForCard !== true,
     },
     (minor) => formatCurrency(minor, order.currency, true),
   );
+  if (refund?.canSort === true && !refund.canRetry) refund.body = `${refund.body} ${REFUND_COPY.tooSmall}`;
   const allActions = canWorkQueue ? legalActionsFor(order.fulfillmentStatus) : [];
   // Cancelling a paid order is the front half of a refund — event_manager+.
   const actions = canDecideMoney

@@ -302,6 +302,49 @@ describe("#5022 what Orders says", () => {
   });
 });
 
+describe("#5022 too little for the card", () => {
+  const LINE = "This is too small to go back on the card. Give it to the guest another way, then contact Mingla support to close it.";
+  const naira = (over: Partial<Row> = {}): Row => row({ currency: "NGN", provider: "paystack", refund_failed_minor: 4_999, ...over });
+
+  test("under Paystack's least amount there is no button, and the way forward is there at once", async () => {
+    mockDb.rows = [naira()];
+    const t = await mount();
+    expect(byId(t, RETRY)).toBeUndefined();
+    expect(sheet(t)).toContain(LINE);
+    expect(byId(t, WORDS)?.props.accessibilityLabel).toBe(`${FAILED}. The guest still needs their \u20a649.99 back. ${LINE}`);
+    t.unmount();
+  });
+
+  test.each([
+    ["exactly Paystack's least amount", naira({ refund_failed_minor: 5_000 })],
+    ["a small Stripe refund", row({ provider: "stripe", refund_failed_minor: 100 })],
+    ["an order with no provider on it", row({ provider: null, refund_failed_minor: 100 })],
+  ])("%s: the card can be tried again, as before", async (_what, one) => {
+    mockDb.rows = [one];
+    const t = await mount();
+    expect(byId(t, RETRY)?.props.label).toBe("Try the card again");
+    expect(sheet(t)).not.toContain("too small");
+    t.unmount();
+  });
+
+  test("someone who may not refund there isn't told to give money", async () => {
+    mockRank = 20;
+    mockDb.rows = [naira()];
+    const t = await mount();
+    expect(sheet(t)).toContain(FAILED);
+    expect(sheet(t)).not.toContain("too small");
+    t.unmount();
+  });
+
+  test("it is word for word what the server answers to a try, and the server has the same least amount", () => {
+    const { readFileSync } = require("fs") as typeof import("fs");
+    const { join } = require("path") as typeof import("path");
+    const server = (file: string) => readFileSync(join(__dirname, "../../../../../supabase/functions", file), "utf8");
+    expect(server("venue-order-staff/index.ts")).toContain(`"${LINE}"`);
+    expect(server("_shared/paystackRefunds.ts")).toContain("offering-rendering/paystackRefundMinimum.ts");
+  });
+});
+
 describe("#5022 Try the card again", () => {
   test("two taps at once send it once, and then it says it was sent", async () => {
     const t = await mount();

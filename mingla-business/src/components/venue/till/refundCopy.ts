@@ -14,6 +14,8 @@ export const REFUND_COPY = {
   failedBody: (amount: string): string => `The guest still needs their ${amount} back.`,
   giveBack: "Give it back another way",
   tryAgain: "Try the card again",
+  // Orders, under failedBody: word for word what the server answers to a try.
+  tooSmall: "This is too small to go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
   giveBackTitle: (amount: string): string => `Give ${amount} back`,
   giveBackBody: "This stops the card refund for good, so the guest can’t be paid twice.",
   chosen: "Chosen",

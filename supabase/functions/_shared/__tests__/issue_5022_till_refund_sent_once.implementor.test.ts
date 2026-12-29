@@ -19,6 +19,8 @@ type Provider = {
   refunds: Any[];
   answer: "succeeded" | "pending" | "refuse" | "down";
   feeAmount: number;
+  /** How much of the fee Stripe says it returned. */
+  feeBack: number;
   asked: string[];
   mails: string[];
   /** What a waiting refund turned into just before it was called off. */
@@ -30,7 +32,7 @@ function reply(body: unknown, status = 200): Response {
 }
 
 async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Promise<T>): Promise<T> {
-  const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, asked: [], mails: [], ...over };
+  const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, feeBack: 0, asked: [], mails: [], ...over };
   const env: Record<string, string> = {
     SOURCE_REFUNDS_POST_DISABLED: "false",
     MINGLA_STRIPE_MODE: "test",
@@ -67,7 +69,7 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
     }
     if (pathname.startsWith("/v1/payment_intents/")) return reply({ id: "pi_1", latest_charge: "ch_t5022fee" });
     if (pathname.startsWith("/v1/charges/")) return reply({ id: "ch_t5022fee", amount: 900, currency: "usd", application_fee: "fee_1" });
-    if (pathname === "/v1/application_fees/fee_1") return reply({ id: "fee_1", account: ACCOUNT, charge: "ch_t5022fee", amount: p.feeAmount, currency: "usd" });
+    if (pathname === "/v1/application_fees/fee_1") return reply({ id: "fee_1", account: ACCOUNT, charge: "ch_t5022fee", amount: p.feeAmount, amount_refunded: p.feeBack, currency: "usd" });
     if (pathname === "/v1/application_fees/fee_1/refunds") {
       if (!post) return reply({ data: [], has_more: false });
       const form = new URLSearchParams(await req.text());
@@ -120,6 +122,8 @@ function database(options: {
   stillDue?: boolean;
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
+  /** What Mingla has written down of the fee that went back with refunds that came back. */
+  feeBack?: { minor: number | null; fee: string };
 } = {}): Db {
   const db: Db = { outside: [], asksFirst: [], news: [], due: [], flagged: [], ended: [], client: null };
   const answers = [...(options.answers ?? [])];
@@ -153,6 +157,7 @@ function database(options: {
           ask_first: args.p_leg_type === "buyer_refund" && options.stillDue !== undefined,
         });
       }
+      if (name === "issue_5022_order_fee_returned") return done(options.feeBack ?? null);
       if (name === "issue_5022_refund_still_due") {
         db.due.push(args.p_rows.map((row: Any) => `${row.id} ${row.amount} ${row.state}`));
         return done(options.stillDue);
@@ -223,6 +228,29 @@ Deno.test("#5022 a fee the provider does not confirm stops the refund where peop
     assertEquals([p.asked, db.flagged], [[], []]);
     assertEquals(told(db), ["guest 1 provider_pending stripe_verified_refund"]);
   });
+});
+
+Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) after a refund that came back only the rest of the fee is asked for, and only if Stripe says what Mingla has written down", async () => {
+  const rest = refund({ refund_kind: "venue_order_venue_approved", fee_reversal_required_cents: 13, application_fee_already_reversed_cents: 6 });
+  const none = refund({ fee_reversal_required_cents: 0, fee_state: "not_required", application_fee_already_reversed_cents: 19 });
+  const wrote = (minor: number | null) => ({ minor, fee: "fee_1" });
+  const runs: [string, SourceRefundOperation, number, number | null, string[], string[]][] = [
+    ["6 of 19 went back, and both say so", rest, 6, 6, ["refund null", "fee 13"], []],
+    ["Stripe took the 6 again when the refund came back", rest, 0, 6, ["refund null"], ["application_fee_returned_differs"]],
+    ["Stripe returned more than is written down", rest, 19, 6, ["refund null"], ["application_fee_returned_differs"]],
+    ["nothing is written down, and Stripe returned some", refund(), 6, 0, ["refund 1"], ["application_fee_returned_differs"]],
+    ["it was written down too late to be counted", rest, 6, null, ["refund null"], ["application_fee_returned_differs"]],
+    ["all of it went back before", none, 19, 19, ["refund 1"], []],
+    ["all of it, and Stripe took it again", none, 0, 19, ["refund 1"], ["application_fee_returned_differs"]],
+  ];
+  for (const [what, operation, stripe, mingla, asked, flagged] of runs) {
+    await withProvider({ feeBack: stripe }, async (p) => {
+      const db = database({ feeBack: wrote(mingla) });
+      await runSourceRefundOperation(db.client, operation);
+      assertEquals([p.asked, db.flagged, p.mails.length], [asked, flagged, flagged.length], what);
+      assertEquals(told(db)[0], "guest 1 processed stripe_verified_refund", `${what}: the guest is refunded all the same`);
+    });
+  }
 });
 
 Deno.test("#5022 a Till refund the provider refuses is failed at once, on both providers", async () => {

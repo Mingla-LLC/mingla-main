@@ -555,4 +555,19 @@ SELECT public.t50_sold_out('marked', 2);
 UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id('marked2_ref');
 SELECT public.t50_said('marked2', 'failed_terminal');
 SELECT public.t50_eq(public.t50_owed('marked'), 100::bigint, 'O47 what the order has left: 12.00 less 9.00 by hand and 2.00 since');
+
+-- A dashboard refund that counted fails later: the same people hear once more,
+-- with what is owed now (I-5022-DASHBOARD-REFUND-FAILURE-TOLD).
+CREATE FUNCTION public.t50_heard(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT string_agg(substring(n.payload->>'body' FROM 'needs (.*) back'), ' ' ORDER BY n.created_at, n.payload->>'body' DESC) FROM public.notification_outbox n
+  WHERE n.category_key = 'business.refund_stuck' AND n.user_id = public.t50_id('owner') AND n.payload->>'orderId' = public.t50_id(p_k)::text $f$;
+SELECT public.t50_debt('again');
+SELECT public.t50_outside('again', 're_ag', 1200); SELECT public.t50_eq(public.t50_owed('again') || ' ' || public.t50_heard('again'), '0 $12.00', 'O48 all of it went back in the dashboard');
+SELECT public.t50_outside('again', 're_ag', 1200, true);
+SELECT public.t50_eq(public.t50_owed('again') || ' ' || public.t50_heard('again'), '1200 $12.00 $12.00', 'O48 it failed: owed again, and they hear');
+SELECT public.t50_eq((SELECT count(DISTINCT user_id) || ' ' || count(*) FROM public.notification_outbox WHERE category_key = 'business.refund_stuck' AND payload->>'orderId' = public.t50_id('again')::text), '3 6', 'O48 the same three people, once for each failure');
+SELECT public.t50_outside('again', 're_ag', 1200, true); SELECT public.t50_outside('again', 're_ag', 1200); SELECT public.t50_outside('again', 're_never', 300, true);
+SELECT public.t50_eq(public.t50_heard('again'), '$12.00 $12.00', 'O48 told again, or one that never counted: nobody hears twice');
+SELECT public.t50_outside('again', 're_ag2', 400); SELECT public.t50_outside('again', 're_ag2', 400, true);
+SELECT public.t50_eq(public.t50_heard('again'), '$12.00 $12.00 $12.00', 'O48 part of it, and it failed too');
 ROLLBACK;

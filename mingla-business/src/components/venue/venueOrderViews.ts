@@ -100,6 +100,8 @@ export interface VenueOrder {
   soldOutAfterPayment?: boolean;
   /** #5022: what the guest still needs back because a card refund didn't go through; absent from an older server. */
   refundFailedMinor?: number;
+  /** #5022: Paystack doesn't send a refund this small, so the card can't be tried again. */
+  refundTooSmallForCard?: boolean;
   /** #5022: older than the queue's window, listed only because the guest is still owed a refund. */
   refundOnly?: boolean;
 }

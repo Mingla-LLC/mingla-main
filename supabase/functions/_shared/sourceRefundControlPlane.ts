@@ -44,6 +44,8 @@ export interface SourceRefundOperation {
   original_application_fee_cents: number | null;
   buyer_refund_requested_cents: number;
   fee_reversal_required_cents: number;
+  /** #5022: the part of its share that the venue has from a refund that came back. */
+  application_fee_already_reversed_cents?: number | null;
   buyer_state: SourceRefundState;
   fee_state: SourceRefundState | "not_required";
   active_buyer_attempt_no: number;
@@ -896,6 +898,19 @@ async function runVenueOrderRefund(
 ): Promise<void> {
   // Given back another way: only Mingla's fee is still to go back.
   const settled = operation.buyer_state === "cancelled_no_refund_due";
+  // Its whole share is with the venue already, so nothing is asked for later.
+  if (
+    operation.provider === "stripe" && operation.fee_reversal_required_cents <= 0 &&
+    (operation.application_fee_already_reversed_cents ?? 0) > 0 &&
+    !await feeWentBackAsRecorded(client, operation)
+  ) {
+    const { error } = await client.rpc("issue_3645_flag_source_refund_stopped", {
+      p_refund_id: operation.id,
+      p_safe_reason_code: "application_fee_returned_differs",
+    });
+    if (error) throw new Error("source_refund_stop_unavailable");
+    await alertRefundReview(operation.id, "fee_returned_differs");
+  }
   let guestSorted = settled || operation.buyer_state === "processed";
   if (!guestSorted) {
     try {
@@ -1192,6 +1207,29 @@ async function cancelStripeRefund(
   }
 }
 
+/**
+ * I-5022-FEE-GOES-BACK-ONCE: when another refund of the order came back, what
+ * Stripe says it returned of Mingla's fee is what Mingla has written down.
+ */
+async function feeWentBackAsRecorded(
+  client: ServiceClient,
+  operation: SourceRefundOperation,
+): Promise<boolean> {
+  const { data, error } = await client.rpc("issue_5022_order_fee_returned", { p_refund_id: operation.id });
+  if (error) throw new Error(`source_refund_fee_returned_unavailable:${error.message}`);
+  if (data === null || data === undefined) return true;
+  const feeId = operation.stripe_application_fee_id ?? data.fee;
+  if (typeof data.minor !== "number" || typeof feeId !== "string") return false;
+  try {
+    // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
+    const fee: StripeRow = await stripeTicketRefund().applicationFees.retrieve(feeId);
+    return Number(fee.amount_refunded ?? -1) === data.minor;
+  } catch (error) {
+    if (!isStripeFeeIdentityPermissionDenied(error)) throw error;
+    return false;
+  }
+}
+
 async function giveBackVenueOrderFee(
   client: ServiceClient,
   operation: SourceRefundOperation,
@@ -1202,7 +1240,7 @@ async function giveBackVenueOrderFee(
     operation,
     "application_fee_reversal",
   );
-  const stop = async (reasonCode: string): Promise<void> => {
+  const stop = async (reasonCode: string, words: "fee_not_given_back" | "fee_returned_differs" = "fee_not_given_back"): Promise<void> => {
     await stopVenueOrderRefund(
       client,
       operation,
@@ -1210,7 +1248,7 @@ async function giveBackVenueOrderFee(
       attempt.attemptNo,
       reasonCode,
     );
-    await alertRefundReview(operation.id, "fee_not_given_back");
+    await alertRefundReview(operation.id, words);
   };
   if (problem) return await stop(problem);
   if (operation.provider === "paystack") {
@@ -1239,6 +1277,9 @@ async function giveBackVenueOrderFee(
     );
   }
   if (!feeRefund) {
+    if (!await feeWentBackAsRecorded(client, operation)) {
+      return await stop("application_fee_returned_differs", "fee_returned_differs");
+    }
     try {
       feeRefund = await stripe.applicationFees.createRefund(feeId, {
         amount: operation.fee_reversal_required_cents,

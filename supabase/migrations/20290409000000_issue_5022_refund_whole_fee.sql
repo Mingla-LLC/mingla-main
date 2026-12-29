@@ -39,15 +39,27 @@ ALTER TABLE public.source_refunds ADD CONSTRAINT source_refunds_refund_kind_chec
   'venue_deposit_excess'::text, 'venue_order_line_refund'::text])
   OR refund_kind ~ '^venue_order_line_refund_[1-9][0-9]{0,3}$' OR refund_kind ~ '^venue_till_refund_[1-9][0-9]{0,3}$');
 
-CREATE FUNCTION public.issue_5022_order_refund_fee(p_order_id uuid, p_amount bigint)
- RETURNS TABLE(charged bigint, share bigint)
+-- How much of Mingla's fee is with the venue already for refunds that arrived,
+-- came back and will not be sent again. 20290409006000 has the rule; until
+-- then none is known. p_covers: how much of what failed before the new refund
+-- takes the place of (I-5022-FEE-GOES-BACK-ONCE).
+CREATE FUNCTION public.issue_5022_order_fee_spare(p_order_id uuid, p_covers bigint) RETURNS bigint
+ LANGUAGE plpgsql STABLE SET search_path TO '' AS $function$
+BEGIN
+  RETURN 0;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_order_fee_spare(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+-- share: what this refund gives back. already: the part of its share that the
+-- venue has from a refund that came back (application_fee_already_reversed_cents).
+CREATE FUNCTION public.issue_5022_order_refund_fee(p_order_id uuid, p_amount bigint, p_covers bigint DEFAULT 0)
+ RETURNS TABLE(charged bigint, share bigint, already bigint)
  LANGUAGE sql
  STABLE
  SET search_path TO ''
 AS $function$
-  SELECT f.fee, GREATEST(0, LEAST(p_amount, f.fee - r.live_fee,
-    CASE WHEN r.live_amount + p_amount >= o.total_cents THEN f.fee - r.live_fee
-         ELSE floor(f.fee::numeric * (r.asked_amount + p_amount) / o.total_cents + 0.5)::bigint - r.asked_fee END))
+  SELECT f.fee, GREATEST(0, LEAST(w.whole - w.has, f.fee - r.back_fee)), w.has
   FROM public.venue_orders o
   CROSS JOIN LATERAL (
     SELECT COALESCE(o.mingla_fee_cents, 0)::bigint + COALESCE(o.platform_service_fee_cents, 0) AS fee
@@ -58,18 +70,26 @@ AS $function$
     SELECT COALESCE(sum(x.amount) FILTER (WHERE x.live), 0)::bigint AS live_amount,
            COALESCE(sum(x.fee) FILTER (WHERE x.live), 0)::bigint AS live_fee,
            COALESCE(sum(x.amount), 0)::bigint AS asked_amount,
-           COALESCE(sum(x.fee), 0)::bigint AS asked_fee
+           COALESCE(sum(x.fee), 0)::bigint AS asked_fee,
+           COALESCE(sum(x.back), 0)::bigint AS back_fee
     FROM (
-      SELECT sr.buyer_refund_requested_cents AS amount, sr.fee_reversal_required_cents AS fee,
+      SELECT sr.buyer_refund_requested_cents AS amount, sr.fee_reversal_required_cents + sr.application_fee_already_reversed_cents AS fee,
+             CASE WHEN sr.buyer_state <> 'failed_terminal' OR sr.fee_state = 'processed' THEN sr.fee_reversal_required_cents END AS back,
              sr.buyer_state <> 'failed_terminal' AS live
       FROM public.source_refunds sr
       WHERE sr.source_type = 'venue_menu_order' AND sr.source_id = o.id
         AND (sr.buyer_state <> 'cancelled_no_refund_due' OR sr.settled_elsewhere_at IS NOT NULL)
     ) x
   ) r
+  CROSS JOIN LATERAL (
+    SELECT x.whole, LEAST(x.whole, public.issue_5022_order_fee_spare(o.id, p_covers)) AS has
+    FROM (SELECT GREATEST(0, LEAST(p_amount, f.fee - r.live_fee,
+      CASE WHEN r.live_amount + p_amount >= o.total_cents THEN f.fee - r.live_fee
+           ELSE floor(f.fee::numeric * (r.asked_amount + p_amount) / o.total_cents + 0.5)::bigint - r.asked_fee END)) AS whole) x
+  ) w
   WHERE o.id = p_order_id
 $function$;
-REVOKE ALL ON FUNCTION public.issue_5022_order_refund_fee(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_5022_order_refund_fee(uuid, bigint, bigint) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.issue_4490_till_mint_carrier_refund(p_payment_id uuid, p_amount_minor bigint, p_tip_minor bigint, p_actor uuid, p_device_user uuid, p_reason text, p_client_request_id uuid)
  RETURNS jsonb
@@ -87,6 +107,7 @@ DECLARE
   v_tip bigint := COALESCE(p_tip_minor, 0);
   v_total bigint;
   v_fee bigint;
+  v_has bigint;
   v_charged_fee bigint;
   v_reason text := btrim(COALESCE(p_reason, ''));
   v_done_amount bigint;
@@ -164,14 +185,14 @@ BEGIN
     RAISE EXCEPTION 'till_refund_over_paid' USING ERRCODE = '22023';
   END IF;
   -- Mingla's fee comes back pro rata (half up), never more than the refund.
-  SELECT f.charged, f.share INTO v_charged_fee, v_fee
-  FROM public.issue_5022_order_refund_fee(v_carrier.id, v_total) f;
+  SELECT f.charged, f.share, f.already INTO v_charged_fee, v_fee, v_has
+  FROM public.issue_5022_order_refund_fee(v_carrier.id, v_total, 0) f;
 
   INSERT INTO public.source_refunds(
     source_type, source_id, subject_id, brand_id, venue_id, refund_kind,
     requested_by_type, requested_by_user_id, reason, provider, currency,
     original_charge_cents, buyer_refund_requested_cents,
-    original_application_fee_cents, fee_reversal_required_cents,
+    original_application_fee_cents, application_fee_already_reversed_cents, fee_reversal_required_cents,
     fee_state, fee_leg_kind, financial_state,
     organizer_refund_liability_cents, platform_fee_absorption_cents,
     provider_payment_reference, provider_account_reference, idempotency_key
@@ -181,7 +202,7 @@ BEGIN
     'Refund at the venue: ' || v_reason,
     COALESCE(v_carrier.provider, 'stripe'), upper(v_carrier.currency),
     v_carrier.total_cents, v_total,
-    v_charged_fee, v_fee,
+    v_charged_fee, v_has, v_fee,
     CASE WHEN v_fee = 0 THEN 'not_required' ELSE 'queued' END,
     CASE WHEN v_fee = 0 THEN 'not_required'
          WHEN COALESCE(v_carrier.provider, 'stripe') = 'stripe' THEN 'stripe_application_fee_refund'
@@ -264,6 +285,7 @@ DECLARE
   v_amount bigint := COALESCE(p_amount_minor, 0);
   v_in_flight bigint;
   v_fee bigint;
+  v_has bigint;
   v_reason text := left(btrim(COALESCE(p_reason, '')), 480);
   v_n integer;
   v_charged_fee bigint;
@@ -309,8 +331,9 @@ BEGIN
   v_kind := CASE WHEN v_n = 1 THEN 'venue_order_line_refund' ELSE 'venue_order_line_refund_' || v_n::text END;
   -- Mingla's whole fee comes back pro rata on the running total of refunds
   -- (half up), so together they never give back more than was charged.
-  SELECT f.charged, f.share INTO v_charged_fee, v_fee
-  FROM public.issue_5022_order_refund_fee(v_order.id, v_amount) f;
+  SELECT f.charged, f.share, f.already INTO v_charged_fee, v_fee, v_has
+  FROM public.issue_5022_order_refund_fee(v_order.id, v_amount,
+    CASE WHEN current_setting('mingla.issue_5022_rest', true) = v_order.id::text THEN v_amount ELSE 0 END) f;
   IF length(v_reason) < 3 THEN
     v_reason := 'Sold out after payment';
   END IF;
@@ -319,7 +342,7 @@ BEGIN
     source_type, source_id, subject_id, brand_id, venue_id, refund_kind,
     requested_by_type, requested_by_user_id, reason, provider, currency,
     original_charge_cents, buyer_refund_requested_cents,
-    original_application_fee_cents, fee_reversal_required_cents,
+    original_application_fee_cents, application_fee_already_reversed_cents, fee_reversal_required_cents,
     fee_state, fee_leg_kind, financial_state,
     organizer_refund_liability_cents, platform_fee_absorption_cents,
     provider_payment_reference, provider_account_reference, idempotency_key
@@ -328,7 +351,7 @@ BEGIN
     v_kind, 'brand_staff', p_actor, v_reason,
     COALESCE(v_order.provider, 'stripe'), upper(v_order.currency),
     v_order.total_cents, v_amount,
-    v_charged_fee, v_fee,
+    v_charged_fee, v_has, v_fee,
     CASE WHEN v_fee = 0 THEN 'not_required' ELSE 'queued' END,
     CASE WHEN v_fee = 0 THEN 'not_required'
          WHEN COALESCE(v_order.provider, 'stripe') = 'stripe' THEN 'stripe_application_fee_refund'
@@ -386,6 +409,7 @@ DECLARE
   v_order      public.venue_orders%ROWTYPE;
   v_refund     public.source_refunds%ROWTYPE;
   v_fee        int;
+  v_has        int;
   v_charged_fee int;
   v_amount     int;
   v_reason     text;
@@ -461,8 +485,8 @@ BEGIN
   END IF;
   -- What is left of Mingla's whole fee: earlier refunds' shares are not given
   -- back again.
-  SELECT f.charged, f.share INTO v_charged_fee, v_fee
-  FROM public.issue_5022_order_refund_fee(p_order_id, v_amount) f;
+  SELECT f.charged, f.share, f.already INTO v_charged_fee, v_fee, v_has
+  FROM public.issue_5022_order_refund_fee(p_order_id, v_amount, v_order.total_cents) f;
 
   -- source_refunds.reason is CHECK'd to 3..500 characters. A one-character
   -- note from a caller must not become a constraint violation on a money row.
@@ -479,7 +503,7 @@ BEGIN
     source_type, source_id, subject_id, brand_id, venue_id, refund_kind,
     requested_by_type, requested_by_user_id, reason, provider, currency,
     original_charge_cents, buyer_refund_requested_cents,
-    original_application_fee_cents, fee_reversal_required_cents,
+    original_application_fee_cents, application_fee_already_reversed_cents, fee_reversal_required_cents,
     fee_state, fee_leg_kind, financial_state,
     organizer_refund_liability_cents, platform_fee_absorption_cents,
     provider_payment_reference, provider_account_reference, idempotency_key
@@ -488,7 +512,7 @@ BEGIN
     p_refund_kind, p_requested_by_type, p_requested_by_user_id, v_reason,
     coalesce(v_order.provider, 'stripe'), upper(v_order.currency),
     v_order.total_cents, v_amount,
-    v_charged_fee, v_fee,
+    v_charged_fee, v_has, v_fee,
     CASE WHEN v_fee = 0 THEN 'not_required' ELSE 'queued' END,
     CASE WHEN v_fee = 0 THEN 'not_required'
          WHEN coalesce(v_order.provider, 'stripe') = 'stripe'

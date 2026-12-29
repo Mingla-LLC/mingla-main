@@ -104,7 +104,29 @@ DROP TRIGGER t50_boom ON public.notification_outbox;
 SELECT public.t50_eq(public.issue_5022_till_refund_status(public.t50_id('odd_ref')) || '|' || (SELECT count(*) FROM public.issue_5022_refunds_to_sort(public.t50_id('venue')) f WHERE f.sale_id = public.t50_id('odd')),
   'failed|1', 'A7 the failure stands and is on the list');
 
+-- 6. A dashboard refund covered part of it and then failed: that part is owed
+-- again, and the same people hear, once (I-5022-DASHBOARD-REFUND-FAILURE-TOLD).
+CREATE FUNCTION public.t50_dash(p_k text, p_re text, p_minor bigint, p_failed boolean) RETURNS text LANGUAGE sql AS $f$
+  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, p_minor, NULL, p_failed, clock_timestamp(), true)
+  FROM public.venue_orders o WHERE o.id = public.t50_id(p_k || '_car') $f$;
+CREATE FUNCTION public.t50_heard(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT string_agg(substring(n.payload->>'body' FROM 'needs (.*) back'), ' ' ORDER BY n.created_at, n.payload->>'body' DESC) FROM public.notification_outbox n
+  WHERE n.category_key = 'business.refund_stuck' AND n.user_id = public.t50_id('owner') AND n.payload->>'saleId' = public.t50_id(p_k)::text $f$;
+SELECT public.t50_card('dash', 'Table 9'); SELECT public.t50_refund('dash'); SELECT public.t50_said('dash', 'failed_terminal');
+SELECT public.t50_dash('dash', 're_d1', 300, false);
+SELECT public.issue_5022_till_refund_retry(public.t50_id('dash_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', 600, 5000);
+SELECT public.t50_eq(public.t50_heard('dash'), '$9.00', 'A9 the first failure');
+SELECT public.t50_dash('dash', 're_d1', 300, true);
+SELECT public.t50_eq(public.t50_heard('dash'), '$9.00 $3.00', 'A9 the dashboard refund failed: they hear what is owed now');
+SELECT public.t50_eq((SELECT array_agg(DISTINCT payload->>'deep_link') || array_agg(DISTINCT payload->>'title') FROM public.notification_outbox WHERE category_key = 'business.refund_stuck' AND payload->>'saleId' = public.t50_id('dash')::text),
+  array['mingla-business://venue/' || public.t50_id('venue') || '/till/' || public.t50_id('dash'), 'A refund didn’t go through'], 'A9 the same words, and it opens the check');
+SELECT public.t50_eq((SELECT count(DISTINCT user_id) FROM public.notification_outbox WHERE category_key = 'business.refund_stuck' AND payload->>'body' LIKE '%$3.00%' AND payload->>'saleId' = public.t50_id('dash')::text), 3::bigint, 'A9 the same people');
+SELECT public.t50_dash('dash', 're_d1', 300, true); SELECT public.t50_dash('dash', 're_d1', 300, false); SELECT public.t50_dash('dash', 're_other', 100, true);
+SELECT public.t50_eq(public.t50_heard('dash'), '$9.00 $3.00', 'A9 the same news again, or one that never counted: nobody hears twice');
+SELECT public.t50_dash('dash', 're_d2', 300, false); SELECT public.t50_dash('dash', 're_d2', 300, true);
+SELECT public.t50_eq(public.t50_heard('dash'), '$9.00 $3.00 $3.00', 'A9 another one is another failure');
+
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ' ORDER BY p.proname || ':' || r.rolname) FROM pg_proc p CROSS JOIN pg_roles r
-  WHERE p.proname IN ('issue_5022_exact_money', 'issue_5022_till_refund_people', 'issue_5022_till_refund_notice_due', 'issue_5022_till_refund_tell')
+  WHERE p.proname IN ('issue_5022_exact_money', 'issue_5022_till_refund_people', 'issue_5022_till_refund_notice_due', 'issue_5022_till_refund_tell', 'issue_5022_till_refund_tell_team')
     AND r.rolname IN ('anon', 'authenticated', 'service_role') AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')), 'issue_5022_till_refund_notice_due:service_role', 'A8 only the message queue may ask');
 ROLLBACK;

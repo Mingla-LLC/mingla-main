@@ -33,6 +33,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "@mingla/offering-rendering/paystackRefundMinimum";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
 import { randomUuid } from "../utils/randomId";
@@ -105,6 +106,7 @@ interface OrderRow {
   sold_out?: boolean | null;
   /** #5022: absent from a server before it. */
   refund_failed_minor?: number | null;
+  provider?: string | null;
   venue_order_items: ItemRow[] | null;
 }
 
@@ -121,7 +123,7 @@ const ORDER_COLUMNS =
 const readOrderRows = async <T>(
   read: (columns: string) => PromiseLike<{ data: T | null; error: { code?: string } | null }>,
 ): Promise<T | null> => {
-  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor`);
+  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor, provider`);
   if (answer.error?.code === "42703") answer = await read(ORDER_COLUMNS);
   if (answer.error !== null) throw answer.error;
   return answer.data;
@@ -173,7 +175,7 @@ const mapRow = (row: OrderRow): VenueOrder => {
     escalationLevel: Number(row.escalation_level ?? 0),
     soldOutAfterPayment: row.sold_out === true,
     ...(typeof row.refund_failed_minor === "number"
-      ? { refundFailedMinor: row.refund_failed_minor }
+      ? { refundFailedMinor: row.refund_failed_minor, refundTooSmallForCard: row.provider === "paystack" && row.refund_failed_minor < PAYSTACK_MIN_REFUND_SUBUNITS }
       : {}),
   };
 };

@@ -358,13 +358,11 @@ CREATE OR REPLACE FUNCTION public.issue_5022_till_refund_tell() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
   v record;
-  v_words jsonb;
   v_payload jsonb;
   v_told bigint;
 BEGIN
-  SELECT s.id AS sale_id, s.brand_id, s.venue_id, r.source_refund_id, p.id AS payment_id,
+  SELECT s.brand_id, s.venue_id, r.source_refund_id, p.id AS payment_id,
     COALESCE(NULLIF(btrim(l.name), ''), 'the venue') AS venue,
-    NULLIF(btrim(COALESCE(s.check_label, (SELECT q.label FROM public.qr_spots q WHERE q.id = s.qr_spot_id), '')), '') AS check_label,
     public.issue_5022_exact_money(NEW.amount_minor + NEW.tip_minor, s.currency) AS money,
     COALESCE(p.receipt_email, NULLIF(btrim(o.buyer_email), '')) AS email,
     COALESCE(p.receipt_phone_e164, NULLIF(btrim(o.buyer_phone_e164), '')) AS phone
@@ -379,12 +377,7 @@ BEGIN
   -- A message that cannot be written never undoes the record of the failure:
   -- the check, the Till's list and Admin still show it.
   BEGIN
-    v_words := jsonb_build_object('check and venue', CASE WHEN v.check_label IS NULL THEN v.venue
-      ELSE v.check_label || ' at ' || v.venue END, 'amount', v.money);
-    PERFORM public.host_moment_say_v1('refund_stuck', v.brand_id, u, 'till:' || NEW.id, 'till_failed', v_words,
-      'mingla-business://venue/' || v.venue_id || '/till/' || v.sale_id,
-      jsonb_build_object('venueId', v.venue_id, 'saleId', v.sale_id), NEW.created_at)
-    FROM public.issue_5022_till_refund_people(NEW.refund_id) u;
+    PERFORM public.issue_5022_till_refund_tell_team(NEW.refund_id, NEW.id::text, NEW.amount_minor + NEW.tip_minor, NEW.created_at);
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'issue_5022 team not told about refund %: %', NEW.refund_id, SQLERRM;
   END;

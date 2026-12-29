@@ -37,7 +37,7 @@ export function RefundStatus({ paymentId, view, busy, retrying, onGiveBack, onRe
         <Text style={[styles.title, { color: REFUND_TONE[view.tone] }]}>{view.title}</Text>
         {view.body !== null ? <Words style={styles.body}>{view.body}</Words> : null}
       </View>
-      {view.canSort ? (
+      {view.canSort && (view.canRetry || onGiveBack !== undefined) ? (
         <View style={styles.actions}>
           {onGiveBack !== undefined ? (
             <Button label={REFUND_COPY.giveBack} variant="primary" size="md" wrapLabel disabled={busy} onPress={onGiveBack}

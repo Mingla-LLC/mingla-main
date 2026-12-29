@@ -9,6 +9,7 @@
  *
  * API contract: https://paystack.com/docs/api/refund/
  */
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../../../packages/offering-rendering/paystackRefundMinimum.ts";
 import {
   PAYSTACK_BASE_URL,
   PaystackApiError,
@@ -41,7 +42,7 @@ interface PaystackRefundOutcomeWriteResult {
   error: { message?: string } | null;
 }
 
-export const PAYSTACK_MIN_REFUND_SUBUNITS = 5_000;
+export { PAYSTACK_MIN_REFUND_SUBUNITS };
 
 interface RefundRecord {
   id?: string | number;

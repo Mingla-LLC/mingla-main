@@ -114,6 +114,10 @@ const REVIEW_WORDS = {
     subject: "Mingla's fee on a refund was not given back",
     text: "The guest's refund is sorted, but the provider refused to return Mingla's fee to the venue.",
   },
+  fee_returned_differs: {
+    subject: "Mingla's fee on a refund needs a look",
+    text: "An earlier refund of this order came back. What the provider returned of Mingla's fee is not what Mingla recorded, so no more was sent. The venue may be owed part of the fee.",
+  },
 } as const;
 
 /** Tells Mingla's team that a person has to look. Admin already lists the refund; a lost email changes nothing. */

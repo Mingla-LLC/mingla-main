@@ -350,7 +350,8 @@ BEGIN
   v_room:=public.organiser_refund_debt_room_cents(
     v_release.brand_id, v_release.currency, v_release.event_id, v_release.id
   );
-  v_liability:=least(v.organizer_refund_liability_cents, v_room);
+  -- #5022: less the fee that the venue kept from a refund that came back.
+  v_liability:=least(v.organizer_refund_liability_cents-v.application_fee_already_reversed_cents, v_room);
   IF v_liability<=0 THEN
     UPDATE public.source_refund_ledger_allocations SET
       state='posted',posted_at=COALESCE(posted_at,p_now),payout_release_id=v_release.id
@@ -952,18 +953,19 @@ CREATE FUNCTION public.issue_5022_till_refund_rest(v public.source_refunds, v_ti
 DECLARE
   r public.source_refunds%ROWTYPE;
   v_fee bigint;
+  v_has bigint;
   v_n integer;
 BEGIN
-  SELECT count(*) + 1, CASE WHEN bool_or(s.fee_reversal_required_cents > 0 AND (s.fee_state = 'processed' OR s.buyer_state <> 'failed_terminal')) THEN 0
-      ELSE LEAST(p_minor, max(s.fee_reversal_required_cents)) END INTO v_n, v_fee
+  SELECT count(*) + 1, COALESCE(max(s.fee_reversal_required_cents) FILTER (WHERE s.fee_state = 'processed' AND s.buyer_state = 'failed_terminal'), 0), CASE WHEN bool_or(s.fee_reversal_required_cents > 0 AND (s.fee_state = 'processed' OR s.buyer_state <> 'failed_terminal')) THEN 0
+      ELSE LEAST(p_minor, max(s.fee_reversal_required_cents)) END INTO v_n, v_has, v_fee
   FROM public.source_refunds s
   WHERE s.source_type = v.source_type AND s.source_id = v.source_id AND public.issue_5022_is_till_refund_kind(s.refund_kind);
   INSERT INTO public.source_refunds (source_type, source_id, subject_id, brand_id, venue_id, refund_kind, requested_by_type, requested_by_user_id,
-    reason, provider, currency, original_charge_cents, buyer_refund_requested_cents, original_application_fee_cents, fee_reversal_required_cents,
+    reason, provider, currency, original_charge_cents, buyer_refund_requested_cents, original_application_fee_cents, application_fee_already_reversed_cents, fee_reversal_required_cents,
     fee_state, fee_leg_kind, financial_state, organizer_refund_liability_cents, platform_fee_absorption_cents,
     provider_payment_reference, provider_account_reference, stripe_application_fee_id, idempotency_key)
   VALUES (v.source_type, v.source_id, v.subject_id, v.brand_id, v.venue_id, 'venue_till_refund_' || v_n, 'brand_staff', p_actor,
-    v.reason, v.provider, v.currency, v.original_charge_cents, p_minor, v.original_application_fee_cents, v_fee,
+    v.reason, v.provider, v.currency, v.original_charge_cents, p_minor, v.original_application_fee_cents, v_has, v_fee,
     CASE WHEN v_fee = 0 THEN 'not_required' ELSE 'queued' END, CASE WHEN v_fee = 0 THEN 'not_required' WHEN v.provider = 'stripe' THEN 'stripe_application_fee_refund' ELSE 'paystack_ledger_allocation' END, 'pending',
     p_minor - v_fee, v_fee, v.provider_payment_reference, v.provider_account_reference, v.stripe_application_fee_id,
     'venue_till_refund:' || v.source_id || ':' || v_n)
