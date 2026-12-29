@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4508-TICKET-MAPS-EXACT-PLACE | issue #4508 | Open in Maps on an RSVP ticket targets the host's exact pin and the street address, never the combined "place name · address" text, and shows only when the server sent the place (approved, in person) and the event is still on.
 /**
  * #4508 — Open in Maps on an approved RSVP's ticket.
  *

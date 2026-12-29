@@ -3,8 +3,6 @@
  * address first, the host's own place name under it, and Open in Maps. When
  * Maps can open, the address is a link too and the button is the same orange
  * as on paid tickets, so both read as tappable.
- *
- * MINGLA-INVARIANT: I-4508-TICKET-MAPS-EXACT-PLACE | issue #4508 | Open in Maps on an RSVP ticket targets the host's exact pin and the street address, never the combined "place name · address" text, and shows only when the server sent the place (approved, in person) and the event is still on.
  */
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
