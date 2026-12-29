@@ -522,8 +522,14 @@ describe("#4508 a signed-out guest brings people by number", () => {
     await going(tree);
     await settle();
     expect(asking()).toBe(false);
-    expect(hostTexts(tree).some((t) => t === "Finish this number or clear it" || t === "Enter a valid phone number")).toBe(true);
+    expect(hostTexts(tree)).toContain("Finish this number or clear it");
     expect(byTestID(tree, NUMBER)[0].props.value).toBe("+1 555 12");
+    // Long enough to look wrong on its own: Going still says what to do.
+    await type(tree, NUMBER, "1 555 0209");
+    await going(tree);
+    await settle();
+    expect(hostTexts(tree)).toContain("Finish this number or clear it");
+    expect(hostTexts(tree)).not.toContain("Enter a valid phone number");
     await type(tree, NUMBER, "");
     await going(tree);
     await settle();

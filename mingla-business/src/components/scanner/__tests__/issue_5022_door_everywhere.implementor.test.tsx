@@ -81,6 +81,7 @@ jest.mock("../../../hooks/useRsvpApprovals", () => ({
   useRsvpApprovalMode: () => ({ data: "auto" }),
   useSetRsvpStatus: () => ({ mutate: jest.fn(), isPending: false }),
   useBulkApproveRsvps: () => ({ mutate: jest.fn(), isPending: false }),
+  useRemoveHeldRsvpGuest: () => ({ mutate: jest.fn(), isPending: false }),
   useCheckInRsvpGuest: () => ({
     isPending: false,
     mutate: (input: unknown, then: any) =>

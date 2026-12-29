@@ -54,6 +54,10 @@ import {
   PendingRsvpPass,
   pendingRsvpWhereLine,
 } from "../../../src/components/purchases/PendingRsvpPass";
+import {
+  TicketWhereRow,
+  rsvpMapsTarget,
+} from "../../../src/components/purchases/TicketWhereRow";
 import { usePublicRsvpBySlug } from "../../../src/hooks/usePublicRsvpBySlug";
 import { isOrderGuestPackEligible } from "../../../src/utils/guestPackDisplay";
 import { QuestionsCard } from "../../../src/components/forms/QuestionsCard";
@@ -359,7 +363,8 @@ export default function PurchaseDetailRoute(): React.ReactElement {
     ? { label: order.locationText, geo: mapPoint }
     : reservation?.brand_address
       ? { label: reservation.brand_address, geo: reservationMapPoint }
-      : null;
+      : rsvpMapsTarget(rsvp);
+  const rsvpPlace = rsvpPending ? null : (rsvp?.venue.place ?? null);
   const ticketMapsActions = useVenueMapsActions({
     target: ticketMapsTarget,
     onOpenMaps: openTicketMapsTarget,
@@ -1274,7 +1279,15 @@ export default function PurchaseDetailRoute(): React.ReactElement {
                 item,
                 t,
                 rsvpPending ? { venueName: pendingVenueName } : null,
-              ).map(([label, value], index, rows) => (
+              ).map(([label, value], index, rows) => rsvpPlace !== null && label === t("ticket.details.where") ? (
+                <TicketWhereRow
+                  key={label}
+                  streetAddress={rsvpPlace.streetAddress}
+                  placeName={rsvpPlace.placeName}
+                  onOpenMaps={ticketMapsActions.canOpenMaps ? ticketMapsActions.requestOpenMaps : null}
+                  divider={index < rows.length - 1}
+                />
+              ) : (
                 <View
                   key={label}
                   style={[

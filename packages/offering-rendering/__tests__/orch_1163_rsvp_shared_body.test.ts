@@ -193,7 +193,8 @@ Deno.test("ORCH-1163 §H — FLOW B: the body owns the party, guests ride the wr
   assertStringIncludes(body, "contactReady = primaryValid && guestsValid");
   // guests submitted with the write, number-only.
   // #4508 round 8: each guest carries its payload (set by the guest model).
-  assertStringIncludes(body, "guests: config.allowPlusOnes ? submittedGuests.map((g) => g.payload) : []");
+  assertStringIncludes(body, "guests: submittedGuests.map((g) => g.payload)");
+  assertStringIncludes(body, "!config.allowPlusOnes ? [] : party");
 });
 
 // ── address privacy mirrors the event leg (city-only until going/maybe) ──

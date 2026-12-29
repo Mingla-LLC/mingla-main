@@ -672,12 +672,16 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
     p.numberRaw.trim().length > 0 &&
     p.numberE164.trim().length === 0 &&
     p.numberRaw.replace(/\D/g, "").length >= 7;
+  // A Going tap this number stopped says what to do next, in the field's own line.
+  const blocked = problemRaw !== null && problemRaw === p.numberRaw;
   // P3: digits with no country (and no "+code") need a country, not a
   // "valid number".
   const guestNumberError = guestNumberInvalid
     ? p.numberCountry === null && !p.numberRaw.trim().startsWith("+")
       ? RSVP_PARTY_COPY.pickCountry
-      : RSVP_PARTY_COPY.invalid
+      : blocked
+        ? RSVP_PARTY_COPY.unfinished
+        : RSVP_PARTY_COPY.invalid
     : null;
   const numberField: React.ReactNode = p.renderPhoneField ? (
     p.renderPhoneField({
@@ -720,11 +724,10 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
       placeholder="+1 555 123 4567"
       palette={p.palette}
       invalid={
-        p.numberRaw.trim().length > 0 &&
-        p.numberE164.length === 0 &&
-        p.numberRaw.replace(/\D/g, "").length >= 8
+        guestNumberInvalid &&
+        (blocked || p.numberRaw.replace(/\D/g, "").length >= 8)
       }
-      invalidMsg={RSVP_PARTY_COPY.invalid}
+      invalidMsg={blocked ? RSVP_PARTY_COPY.unfinished : RSVP_PARTY_COPY.invalid}
       keyboardType="phone-pad"
       autoCapitalize="none"
       disableAutofill
@@ -761,7 +764,7 @@ export const RsvpGuestPartyPanel: React.FC<RsvpGuestPartyPanelProps> = (p) => {
       preview={guestNumberPreview}
       signedOut={signedOut}
       problem={
-        problemRaw !== null && problemRaw === p.numberRaw && guestNumberError === null
+        blocked && guestNumberError === null
           ? RSVP_PARTY_COPY.unfinished
           : null
       }
