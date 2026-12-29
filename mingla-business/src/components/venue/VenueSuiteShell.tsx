@@ -1354,6 +1354,7 @@ export function VenueSuiteShell({
           }
         >
           <LazyVenueOrdersModule brandId={brandId} venueId={venueId} orderEntry={orderEntry}
+            canManageMoney={venueAccess.canManageMoney === true}
             initialOrderId={initialModule === "orders" ? initialItemId : null} />
         </React.Suspense>
       );

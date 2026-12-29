@@ -5,8 +5,10 @@
  *
  * I-5022-REFUND-STATUS-IS-THE-SERVERS | issue #5022 | The Till never works out a refund's state itself, offers Give it back another way and Try the card again only when the server says this person may (`refundCanSort`), and shows no new words to an older server. Enforced by tillRefunds.issue5022.implementor.test.ts and tillRefunds.issue5022.render.test.tsx.
  */
-import type { TillPayment, TillRefundStatus, TillRefundToSort, TillSale } from "../../../services/venueTillService";
+import type { TillChecks, TillPayment, TillRefundStatus, TillRefundToSort, TillSale } from "../../../services/venueTillService";
+import { formatCurrency } from "../../../utils/currency";
 import { REFUND_COPY } from "./refundCopy";
+import { tillAttemptFor, type TillAttempt } from "./tillPayModel";
 
 export type RefundTone = "plain" | "ok" | "bad";
 
@@ -94,3 +96,32 @@ export function refundAnswerWords(
 export function paidWithoutToSort<T extends { id: string }>(paid: readonly T[], toSort: readonly TillRefundToSort[]): T[] {
   return paid.filter((c) => !toSort.some((r) => r.saleId === c.id));
 }
+
+/** An amount on a check in Checks, in that check's own currency; never in a guessed one. */
+export const checkMoney = (minor: number, currency: string): string =>
+  currency === "" ? "--" : formatCurrency(minor, currency, true);
+
+/** One try at sorting a refund, and when that refund had last failed as it was made. */
+export interface SortAttempt extends TillAttempt {
+  readonly failedAt: string | null;
+}
+
+/** When a payment's refund last failed, as the server says it; null when it is not (or not known to be) failed. */
+export const lastFailedAt = (checks: Pick<TillChecks, "refundsToSort"> | null, paymentId: string): string | null =>
+  (checks?.refundsToSort ?? []).reduce<string | null>((last, r) =>
+    r.paymentId === paymentId && r.failedAt !== null && (last === null || r.failedAt > last) ? r.failedAt : last, null);
+
+/**
+ * The request id for one tap. A try whose answer was lost keeps its id, so the
+ * server answers that try. Once the refund has failed again since, that try is
+ * over: the tap is a new one, with a new id.
+ */
+export const sortAttemptFor = (
+  kept: SortAttempt | undefined,
+  key: string,
+  failedAt: string | null,
+  makeId?: () => string,
+): SortAttempt => {
+  const failedSince = kept !== undefined && kept.failedAt !== null && failedAt !== null && failedAt > kept.failedAt;
+  return kept !== undefined && !failedSince ? kept : { ...tillAttemptFor(null, key, makeId), failedAt };
+};

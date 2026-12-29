@@ -1,16 +1,15 @@
 /**
- * #5022: a refund on the Till. Where it stands on the payment, what to do when
- * it didn't go through (Give it back another way, Try the card again), and the
- * refunds still to sort in Checks. Every state is the server's; the words live
+ * #5022: a refund on the Till: what to do when it didn't go through (Give it back
+ * another way, the PIN for Try the card again), and the refunds still to sort in
+ * Checks. Where a refund stands is RefundStatus.tsx. Every state is the server's; the words live
  * in refundCopy.ts and the rules in tillRefundModel.ts.
  */
 
 import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { color, radius, size, space, type } from "../../../constants/designSystem";
+import { color, radius, space, type } from "../../../constants/designSystem";
 import type { TillPinPerson, TillRefundStatus, TillRefundToSort } from "../../../services/venueTillService";
-import { formatCurrency } from "../../../utils/currency";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -21,46 +20,12 @@ import { Words } from "../../ui/Words";
 import { checkTitle } from "./checkLabel";
 import { REFUND_COPY } from "./refundCopy";
 import { TILL_COPY } from "./tillCopy";
-import { checkRefundNote, type RefundTone, type RefundView } from "./tillRefundModel";
+import { REFUND_TONE } from "./RefundStatus";
+import { checkMoney, checkRefundNote } from "./tillRefundModel";
 import { TillStepUpHost, useStepUpSheet } from "./TillStepUp";
 
 export type GiveBackMethod = "cash" | "own_machine";
 type StepUpProps = { venueId: string; approvers: readonly TillPinPerson[] };
-
-const TONE: Record<RefundTone, string> = { plain: color.text1, ok: color.successText, bad: color.errorText };
-
-/** Where one payment's refund stands, and the two ways to sort one that didn't go through. */
-export function RefundStatus({ paymentId, view, busy, retrying, onGiveBack, onRetry }: {
-  paymentId: string;
-  view: RefundView;
-  busy: boolean;
-  retrying: boolean;
-  onGiveBack: () => void;
-  onRetry: () => void;
-}): React.ReactElement {
-  return (
-    <View style={styles.status} testID={`till-refund-status-${paymentId}`}>
-      <View
-        accessible
-        accessibilityLiveRegion="polite"
-        accessibilityLabel={view.body === null ? view.title : `${view.title}. ${view.body}`}
-        style={styles.words}
-        testID={`till-refund-words-${paymentId}`}
-      >
-        <Text style={[styles.title, { color: TONE[view.tone] }]}>{view.title}</Text>
-        {view.body !== null ? <Words style={styles.body}>{view.body}</Words> : null}
-      </View>
-      {view.canSort ? (
-        <View style={styles.actions}>
-          <Button label={REFUND_COPY.giveBack} variant="primary" size="md" wrapLabel disabled={busy} onPress={onGiveBack}
-            style={styles.action} testID={`till-refund-give-back-${paymentId}`} />
-          <Button label={REFUND_COPY.tryAgain} variant="secondary" size="md" wrapLabel disabled={busy} loading={retrying}
-            onPress={onRetry} style={styles.action} testID={`till-refund-retry-${paymentId}`} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
 
 function Head({ title, onClose, disabled }: { title: string; onClose: () => void; disabled: boolean }): React.ReactElement {
   return (
@@ -109,7 +74,9 @@ export function GiveBackSheet({ paymentId, amount, busy, onClose, onGiveBack, st
                     disabled={busy}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on, disabled: busy }}
-                    accessibilityLabel={label}
+                    // The web reads the state only from aria-checked.
+                    aria-checked={on}
+                    accessibilityLabel={on ? `${label}, ${REFUND_COPY.chosen}` : label}
                     style={[styles.option, on && styles.optionOn]}
                     testID={`till-give-back-${key}`}
                   >
@@ -169,7 +136,7 @@ export function CheckRefundRow({ title, amount, status, onPress, testID }: {
           <Text style={styles.rowAmount}>{amount}</Text>
         </View>
         {note !== null ? (
-          <Text style={[styles.note, note.tone === "bad" && { color: TONE.bad }]} testID={`${testID}-refund`}>{note.text}</Text>
+          <Text style={[styles.note, note.tone === "bad" && { color: REFUND_TONE.bad }]} testID={`${testID}-refund`}>{note.text}</Text>
         ) : null}
       </View>
       <Icon name="chevR" size={16} color={color.text3} />
@@ -189,20 +156,14 @@ export function RefundsToSort({ refunds, onPick }: {
       {refunds.map((r) => (
         <CheckRefundRow key={r.paymentId} status="failed" onPress={() => onPick(r.saleId)}
           title={checkTitle({ id: r.saleId, label: r.checkLabel, spotLabel: r.spotLabel })}
-          amount={formatCurrency(r.amountMinor, r.currency, true)} testID={`till-refund-to-sort-${r.paymentId}`} />
+          amount={checkMoney(r.amountMinor, r.currency)} testID={`till-refund-to-sort-${r.paymentId}`} />
       ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  status: { gap: space[2], marginTop: space[1] },
-  words: { gap: 2 },
-  title: { ...type.row },
   body: { ...type.small, color: color.text2 },
-  // Side by side where both fit, under each other on a phone or with large text.
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  action: { flexGrow: 1, maxWidth: size.sidePanel },
   grow: { flex: 1 },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2] },
   h2: { ...type.h2, color: color.text1, flex: 1, minWidth: 0 },

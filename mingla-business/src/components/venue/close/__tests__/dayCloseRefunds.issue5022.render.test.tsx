@@ -180,6 +180,26 @@ describe("#5022: the day's refunds", () => {
     t.unmount();
   });
 
+  test("a Mingla fee given back after the close is its own line, on its own or beside the rest", async () => {
+    const alone = await render(day({ ...CLOSED, late: { ...NO_LATE, minglaFeesReturnedMinor: 45 } }));
+    expect(words(alone, "day-close-late").slice(0, 1)).toEqual(["Late payments since close"]);
+    expect(words(alone, "day-close-late-fees")).toEqual(["Mingla fees", "+$0.45"]);
+    expect(spoken(alone, "day-close-late-fees")).toBe("Mingla fees, +$0.45");
+    alone.unmount();
+    const both = await render(day({ ...CLOSED, late: { ...NO_LATE, refundCount: 1, refundMinor: 900, minglaFeesReturnedMinor: 45 } }));
+    expect(words(both, "day-close-late").join(" | ")).toContain("$9.00 refunded since close | Mingla fees | +$0.45");
+    both.unmount();
+  });
+
+  test("no fee line when none came back, or from a server that does not say", async () => {
+    for (const late of [{ ...NO_LATE, refundCount: 1, refundMinor: 900, minglaFeesReturnedMinor: 0 }, { ...NO_LATE, refundCount: 1, refundMinor: 900 }]) {
+      const t = await render(day({ ...CLOSED, late }));
+      expect(find(t, "day-close-late")).toBeDefined();
+      expect(find(t, "day-close-late-fees")).toBeUndefined();
+      t.unmount();
+    }
+  });
+
   test.each([["none came back", NO_LATE], ["an older server", {}]])("no late card when nothing is late: %s", async (_why, late) => {
     const t = await render(day({ ...CLOSED, late }));
     expect(find(t, "day-close-late")).toBeUndefined();

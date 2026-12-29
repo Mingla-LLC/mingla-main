@@ -42,6 +42,8 @@ jest.mock("../../../hooks/useVenueOrders", () => ({
   __esModule: true,
   useVenueOrders: () => ({ data: [] }),
   useTransitionVenueOrder: () => ({ mutate: () => undefined, isPending: false }),
+  useVenueOrder: () => ({ data: undefined, isError: false }),
+  useRetryVenueOrderRefund: () => ({ mutate: () => undefined, isPending: false }),
   useDecideVenueOrderRefund: () => ({ mutate: () => undefined, isPending: false }),
 }));
 const mockUseVenueTabs = jest.fn((_brand: string | null, _venue: string | null) => ({ data: [] }));

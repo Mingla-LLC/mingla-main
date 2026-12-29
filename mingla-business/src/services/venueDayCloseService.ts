@@ -144,7 +144,9 @@ export interface DaySummary {
   totals: DayTotals;
   late: { count: number; amountMinor: number; tipMinor: number; payments: DayLatePayment[]; refundCount: number; refundMinor: number;
     /** #5022: refunds that failed after this day was closed. Absent from a server before it. */
-    refundsReturned?: DayCountAmount };
+    refundsReturned?: DayCountAmount;
+    /** #5022: Mingla's fees that came back after this day was closed. Absent from a server before it. */
+    minglaFeesReturnedMinor?: number };
   openChecks: DayOpenCheck[];
   blockingCount: number;
   canClose: boolean;
@@ -306,6 +308,7 @@ export function mapDaySummary(v: unknown): DaySummary {
       refundCount: num(late.refundCount),
       refundMinor: num(late.refundMinor),
       ...mapReturned(late.refundsReturned),
+      ...(numOrNull(late.minglaFeesReturnedMinor) === null ? {} : { minglaFeesReturnedMinor: num(late.minglaFeesReturnedMinor) }),
     },
     openChecks: arr(r.openChecks).map((c) => {
       const x = obj(c);

@@ -161,7 +161,7 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
     }
 
     // #5022: a Till refund that didn't go through opens its check. Every other
-    // stuck refund has no Till link and keeps opening the brand's payments.
+    // stuck refund opens its own link: the order, or the brand's payments.
     case "business.refund_stuck": {
       const till = head === "venue" && third === "till";
       const check = idOf(data, "checkId", "saleId") ?? (till ? uuid(fourth) : null);

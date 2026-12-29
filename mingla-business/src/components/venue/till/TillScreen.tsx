@@ -44,6 +44,7 @@ import type {
 } from "../../../services/venueTillService";
 import {
   cancelTillPayCode,
+  fetchTillChecks,
   fetchTillPayCode,
   keepTillLatePayment,
   startTillScan,
@@ -89,8 +90,19 @@ import { TillStepUpHost, useStepUpSheet } from "./TillStepUp";
 import type { TillPinPerson } from "../../../services/venueTillService";
 import { TILL_COPY, tillErrorCopy } from "./tillCopy";
 import { REFUND_COPY } from "./refundCopy";
-import { CheckRefundRow, GiveBackSheet, RefundsToSort, RefundStatus, RetryPinSheet, type GiveBackMethod } from "./TillRefunds";
-import { paidWithoutToSort, refundAnswerWords, refundButtonShown, refundMinorOf, refundView } from "./tillRefundModel";
+import { RefundStatus } from "./RefundStatus";
+import { CheckRefundRow, GiveBackSheet, RefundsToSort, RetryPinSheet, type GiveBackMethod } from "./TillRefunds";
+import {
+  checkMoney,
+  lastFailedAt,
+  paidWithoutToSort,
+  refundAnswerWords,
+  refundButtonShown,
+  refundMinorOf,
+  refundView,
+  sortAttemptFor,
+  type SortAttempt,
+} from "./tillRefundModel";
 import { checkTitle } from "./checkLabel";
 import { stockPill, tillSoldOutSentence } from "../stock/stockModel";
 import {
@@ -253,14 +265,15 @@ export function TillScreen({
   // amount and tip): an unclear failure keeps it so "Try again" refunds once;
   // a server answer (done or refused) ends the attempt.
   const refundAttempt = useRef<TillAttempt | null>(null);
-  // #5022: sorting a refund that didn't go through, the same way.
-  const sortAttempt = useRef<TillAttempt | null>(null);
+  // #5022: sorting a refund that didn't go through: one id for each way of
+  // sorting it, kept while that try's outcome is unknown.
+  const sortAttempts = useRef(new Map<string, SortAttempt>());
   const [giveBackFor, setGiveBackFor] = useState<string | null>(null);
   const [retryingRefund, setRetryingRefund] = useState<string | null>(null);
   const serversQuery = useTillServers(venueId, checkSheet === "actions" || checkSheet === "handover");
 
-  const currency = sale?.currency ?? catalog?.currency ?? "NGN";
-  const money = useCallback((minor: number): string => formatCurrency(minor, currency, true), [currency]);
+  const currency = (sale?.currency || catalog?.currency) ?? "";
+  const money = useCallback((minor: number): string => checkMoney(minor, currency), [currency]);
   const entryOffers = useMemo(
     () => (offersQuery.data?.offers ?? []).filter((o) => o.status === "live" && (o.kind === "entry" || o.kind === "group_package")),
     [offersQuery.data?.offers],
@@ -1193,16 +1206,20 @@ export function TillScreen({
   );
 
   // #5022: the refund being sorted. Gone from the screen once the server says it
-  // is sorted (here or by someone else), and its request id with it.
+  // is sorted (here or by someone else), and its request ids with it.
   const toGiveBack = paidPayments.find((p) => p.id === giveBackFor && p.refundCanSort === true) ?? null;
   const anyToSort = paidPayments.some((p) => p.refundCanSort === true);
   useEffect(() => {
     if (giveBackFor !== null && toGiveBack === null) setGiveBackFor(null);
-    if (!anyToSort) sortAttempt.current = null;
+    if (!anyToSort) sortAttempts.current.clear();
   }, [anyToSort, giveBackFor, toGiveBack]);
   const sortRefund = async (paymentId: string, how: GiveBackMethod | "card"): Promise<void> => {
-    const current = tillAttemptFor(sortAttempt.current, tillAttemptKey({ kind: "sort", paymentId, how }));
-    sortAttempt.current = current;
+    const key = tillAttemptKey({ kind: "sort", paymentId, how });
+    // Asked fresh, not from the list on screen: a try whose answer was lost may
+    // have been refused by the card since. Unknown keeps the same id.
+    const failedAt = lastFailedAt(await fetchTillChecks(venueId).catch(() => null), paymentId);
+    const current = sortAttemptFor(sortAttempts.current.get(key), key, failedAt);
+    sortAttempts.current.set(key, current);
     try {
       if (how === "card") {
         const after = await actions.refundRetry.mutateAsync({ paymentId, clientRequestId: current.id });
@@ -1212,11 +1229,11 @@ export function TillScreen({
         await actions.refundGiveBack.mutateAsync({ paymentId, method: how, clientRequestId: current.id });
         setToast({ kind: "success", message: REFUND_COPY.gaveBackToast });
       }
-      sortAttempt.current = null;
+      sortAttempts.current.delete(key);
       setGiveBackFor(null);
     } catch (err) {
       const code = err instanceof TillError ? err.code : "till_failed";
-      if (!tillAttemptKeepsId(code)) sortAttempt.current = null;
+      if (!tillAttemptKeepsId(code)) sortAttempts.current.delete(key);
       if (code === "till_refund_already_sorted" || code === "till_refund_not_failed") setGiveBackFor(null);
       fail(err);
     }
@@ -1455,7 +1472,6 @@ export function TillScreen({
         visible={checksOpen}
         checks={checksQuery.data ?? null}
         loading={checksQuery.isLoading}
-        currency={currency}
         onClose={() => setChecksOpen(false)}
         onPick={(id) => {
           setSaleId(id);
@@ -1841,7 +1857,6 @@ function ChecksSheet({
   visible,
   checks,
   loading,
-  currency,
   onClose,
   onPick,
   onNew,
@@ -1849,7 +1864,6 @@ function ChecksSheet({
   visible: boolean;
   checks: TillChecks | null;
   loading: boolean;
-  currency: string;
   onClose: () => void;
   onPick: (id: string) => void;
   onNew: () => void;
@@ -1881,7 +1895,7 @@ function ChecksSheet({
             <CheckRefundRow
               key={c.id}
               title={checkTitle({ id: c.id, label: c.checkLabel, spotLabel: c.spotLabel })}
-              amount={formatCurrency(c.totalDueMinor, currency, true)}
+              amount={checkMoney(c.totalDueMinor, c.currency)}
               status={c.refundStatus}
               onPress={() => onPick(c.id)}
               testID={`till-check-${c.id}`}
@@ -1890,7 +1904,7 @@ function ChecksSheet({
             <ListRow
               key={c.id}
               title={checkTitle({ id: c.id, label: c.checkLabel, spotLabel: c.spotLabel })}
-              value={formatCurrency(c.totalDueMinor, currency, true)}
+              value={checkMoney(c.totalDueMinor, c.currency)}
               trailing={c.waitingForPayment ? <Pill variant="warn">{TILL_COPY.waitingForPayment}</Pill> : undefined}
               onPress={() => onPick(c.id)}
               testID={`till-check-${c.id}`}
