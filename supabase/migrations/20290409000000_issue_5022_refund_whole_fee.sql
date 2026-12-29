@@ -270,8 +270,9 @@ BEGIN
   END IF;
   -- A whole-order refund still in flight takes everything that is left, so no
   -- line refund may start beside it. Other line refunds in flight are fine:
-  -- their money is netted just below.
-  IF EXISTS (SELECT 1 FROM public.source_refunds sr
+  -- their money is netted just below, and so is it when what is left of a
+  -- failed refund is sent again (issue_5022_order_refund_retry).
+  IF COALESCE(current_setting('mingla.issue_5022_rest', true), '') <> v_order.id::text AND EXISTS (SELECT 1 FROM public.source_refunds sr
              WHERE sr.source_type = 'venue_menu_order' AND sr.source_id = v_order.id
                AND NOT public.issue_4490_is_line_refund_kind(sr.refund_kind)
                AND sr.buyer_state NOT IN ('failed_terminal', 'processed')) THEN

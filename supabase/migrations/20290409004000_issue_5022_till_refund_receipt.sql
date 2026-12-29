@@ -41,8 +41,8 @@ AS $function$
     'finished', x.finished,
     'lines', CASE WHEN x.finished THEN public.issue_5022_receipt_lines(p.id, r.snapshot->'lines') ELSE r.snapshot->'lines' END,
     -- A card refund that did not go through and that nobody has sorted yet.
-    'refundFailedMinor', COALESCE((SELECT sum(f.amount_minor + f.tip_minor) FROM public.venue_till_refunds f
-                               WHERE f.payment_id = p.id AND public.issue_5022_till_refund_status(f.source_refund_id) = 'failed'), 0),
+    'refundFailedMinor', COALESCE((SELECT sum((public.issue_5022_till_refund_still(f.source_refund_id)).p_minor) FROM public.venue_till_refunds f
+                               WHERE f.payment_id = p.id AND f.source_refund_id IS NOT NULL), 0),
     'receiptNo', r.receipt_no,
     'paymentState', p.state,
     'refundedMinor', COALESCE((SELECT sum(f.amount_minor + f.tip_minor) FROM public.venue_till_refunds f

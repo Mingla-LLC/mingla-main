@@ -31,9 +31,10 @@ CREATE FUNCTION public.issue_5022_till_payment_refund(p_payment_id uuid, p_sale_
     'refundStatus', CASE WHEN f > 0 THEN 'failed' WHEN n > 0 THEN 'sent' WHEN b > 0 THEN 'returned' WHEN g > 0 THEN 'refunded' END,
     'refundStatusMinor', CASE WHEN f > 0 THEN f WHEN n > 0 THEN n WHEN g + b > 0 THEN g + b END)
   FROM (
-    SELECT COALESCE(sum(x.m) FILTER (WHERE x.s = 'failed'), 0) AS f, COALESCE(sum(x.m) FILTER (WHERE x.s = 'sent'), 0) AS n,
+    SELECT COALESCE(sum(x.o) FILTER (WHERE x.s = 'failed'), 0) AS f, COALESCE(sum(x.m) FILTER (WHERE x.s = 'sent'), 0) AS n,
            COALESCE(sum(x.m) FILTER (WHERE x.s = 'returned'), 0) AS b, COALESCE(sum(x.m) FILTER (WHERE x.s = 'refunded'), 0) AS g
-    FROM (SELECT public.issue_5022_till_refund_status(r.source_refund_id) AS s, r.amount_minor + r.tip_minor AS m
+    FROM (SELECT public.issue_5022_till_refund_status(r.source_refund_id) AS s, r.amount_minor + r.tip_minor AS m,
+            CASE WHEN r.source_refund_id IS NOT NULL THEN (public.issue_5022_till_refund_still(r.source_refund_id)).p_minor END AS o
           FROM public.venue_till_refunds r JOIN public.venue_till_payments p ON p.id = r.payment_id
           WHERE p.id = p_payment_id OR p.sale_id = p_sale_id) x) y
 $function$;
@@ -41,13 +42,15 @@ $function$;
 -- Every failed card refund of a venue that nobody has sorted out yet.
 CREATE FUNCTION public.issue_5022_refunds_to_sort(p_venue_id uuid) RETURNS TABLE (refund_id uuid, sale_id uuid, payment_id uuid, amount_minor bigint, failed_at timestamptz)
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
-  SELECT r.id, p.sale_id, p.id, r.amount_minor + r.tip_minor,
+  SELECT r.id, p.sale_id, p.id, w.p_minor,
          COALESCE((SELECT max(m.created_at) FROM public.venue_till_refund_moves m WHERE m.refund_id = r.id AND m.kind = 'failed'), sr.updated_at)
   FROM public.source_refunds sr
   JOIN public.venue_till_refunds r ON r.source_refund_id = sr.id
   JOIN public.venue_till_payments p ON p.id = r.payment_id
   JOIN public.venue_till_sales s ON s.id = p.sale_id
+  CROSS JOIN LATERAL public.issue_5022_till_refund_still(sr.id) w
   WHERE sr.venue_id = p_venue_id AND sr.refund_kind = 'venue_till_refund' AND sr.buyer_state = 'failed_terminal' AND s.venue_id = p_venue_id
+    AND w.p_minor > 0
 $function$;
 CREATE INDEX source_refunds_till_to_sort_idx ON public.source_refunds (venue_id)
   WHERE refund_kind = 'venue_till_refund' AND buyer_state = 'failed_terminal';
@@ -150,7 +153,8 @@ AS $function$
                         'payStarted', c.pay_started_at IS NOT NULL, 'textLinksLeft', 3 - c.text_link_count)
                       FROM public.venue_till_pay_codes c WHERE c.payment_id = p.id))
           -- #5022: how its refund stands.
-          || rf.j || jsonb_build_object('refundCanSort', COALESCE(rf.j->>'refundStatus' = 'failed', false))
+          || rf.j || jsonb_build_object('refundCanSort', EXISTS (SELECT 1 FROM public.venue_till_refunds r
+            WHERE r.payment_id = p.id AND r.source_refund_id IS NOT NULL AND (public.issue_5022_till_refund_still(r.source_refund_id)).p_can))
         ORDER BY p.seq)
       FROM public.venue_till_payments p
       CROSS JOIN LATERAL (SELECT public.issue_5022_till_payment_refund(p.id) AS j) rf

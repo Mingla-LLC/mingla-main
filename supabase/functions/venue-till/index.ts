@@ -1685,11 +1685,16 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         };
         let r: Awaited<ReturnType<typeof rpc>>;
         try {
-          if (!givingBack) provider = await askProvider(client, paymentId);
+          provider = await askProvider(client, paymentId).catch((caught) => {
+            // Cash can still be given for a refund the provider had clearly refused.
+            if (givingBack && caught instanceof RefundRetryUnavailable) return null;
+            throw caught;
+          });
+          const named = { ...args, p_provider: provider };
           r = await callAgain(() =>
             givingBack
-              ? rpc("issue_5022_till_refund_give_back", { ...args, p_method: method })
-              : rpc("issue_5022_till_refund_retry", { ...args, p_provider: provider })
+              ? rpc("issue_5022_till_refund_give_back", { ...named, p_method: method })
+              : rpc("issue_5022_till_refund_retry", named)
           );
         } catch (caught) {
           // The provider did not answer, or the check stayed busy: nothing was sent.

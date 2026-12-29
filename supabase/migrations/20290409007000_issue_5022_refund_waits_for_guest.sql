@@ -316,6 +316,12 @@ BEGIN
     -- What was already taken from a payout still needs a person.
     ops_note = CASE WHEN ops_note LIKE 'Refund failed after %' THEN ops_note || ' ' || p_note ELSE p_note END, updated_at = now()
   WHERE id = v.id RETURNING * INTO v;
+  -- What is asked for from now on knows that this one is on its way again.
+  IF v.buyer_state = 'queued' THEN
+    INSERT INTO public.source_refund_events (refund_id, event_key, event_type, from_state, to_state, actor_type, safe_reason_code, created_at)
+    VALUES (v.id, 'requeued:' || v.id || ':' || v.active_buyer_attempt_no, 'requested', 'failed_terminal', 'queued', 'operator', 'refund_requeued', clock_timestamp())
+    ON CONFLICT (event_key) DO NOTHING;
+  END IF;
   RETURN v;
 END;
 $function$;

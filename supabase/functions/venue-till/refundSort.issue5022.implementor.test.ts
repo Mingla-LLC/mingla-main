@@ -79,9 +79,9 @@ Deno.test("#5022 try again and give back reach the server with the payment, the 
   const who = { p_payment_id: PAYMENT, p_actor: STAFF, p_device_user: STAFF, p_client_request_id: REQ };
   assertEquals(w.writes(), [
     { name: "issue_5022_till_refund_retry", params: { ...who, p_provider: [] } },
-    { name: "issue_5022_till_refund_give_back", params: { ...who, p_method: "own_machine" } },
+    { name: "issue_5022_till_refund_give_back", params: { ...who, p_provider: [], p_method: "own_machine" } },
   ]);
-  assertEquals(w.asked, [`every ${PAYMENT}`, PAYMENT], "the provider is asked before money is sent again or given back");
+  assertEquals(w.asked, [`every ${PAYMENT}`, PAYMENT, `every ${PAYMENT}`], "the provider is asked before money is sent again or given back");
 });
 
 Deno.test("#5022 a bad request, another venue's payment or no money rights gives nothing back", async () => {
@@ -110,6 +110,8 @@ Deno.test("#5022 the money is not given back while the card refund may still pay
 Deno.test("#5022 while the provider does not say what it holds, nothing is sent again", async () => {
   const w = till({ down: true });
   assertEquals([await w.ask(RETRY), w.writes()], [{ status: 503, body: { code: "till_failed" } }, []]);
+  // Cash for a refund it had clearly refused does not wait for it.
+  assertEquals([(await w.ask(GIVE)).status, w.writes().map((c) => c.params.p_provider)], [200, [null]]);
 });
 
 Deno.test("#5022 the server's refusals reach the Till as their own codes", async () => {

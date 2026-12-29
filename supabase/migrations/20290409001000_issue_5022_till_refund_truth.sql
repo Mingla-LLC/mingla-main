@@ -106,13 +106,47 @@ $function$;
 CREATE TRIGGER issue_5022_settled_refund_stays BEFORE UPDATE ON public.source_refunds
   FOR EACH ROW WHEN (OLD.settled_elsewhere_at IS NOT NULL) EXECUTE FUNCTION public.issue_5022_settled_refund_stays();
 
+-- What the guest still needs of a Till refund that did not go through, and
+-- whether that can be sorted out now: not while the bank holds the money.
+-- Money that went back in the provider's dashboard since counts
+-- (issue_5022_order_refund_ledger). The check's words, its buttons and the
+-- calls behind them all come from here.
+CREATE FUNCTION public.issue_5022_till_refund_still(p_source_refund_id uuid, OUT p_minor bigint, OUT p_can boolean)
+ LANGUAGE plpgsql STABLE SET search_path TO '' AS $function$
+DECLARE
+  v_order uuid;
+  l record;
+  i integer;
+  n integer;
+BEGIN
+  p_minor := 0;
+  p_can := false;
+  SELECT sr.source_id INTO v_order FROM public.source_refunds sr WHERE sr.id = p_source_refund_id AND sr.buyer_state = 'failed_terminal';
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  SELECT * INTO l FROM public.issue_5022_order_refund_ledger(v_order, NULL);
+  i := array_position(l.p_ids, p_source_refund_id);
+  p_minor := l.p_lefts[i];
+  IF public.issue_5022_order_disputed(v_order) THEN
+    RETURN;
+  END IF;
+  -- What the payment has left goes to the oldest first.
+  FOR n IN 1 .. i - 1 LOOP
+    l.p_room := l.p_room - l.p_lefts[n];
+  END LOOP;
+  p_minor := GREATEST(0, LEAST(p_minor, l.p_room));
+  p_can := p_minor > 0;
+END;
+$function$;
+
 -- How a Till refund stands: refunded, sent, failed or returned.
 CREATE FUNCTION public.issue_5022_till_refund_status(p_source_refund_id uuid) RETURNS text
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
   SELECT COALESCE((SELECT CASE
       WHEN sr.settled_elsewhere_at IS NOT NULL THEN 'returned'
       WHEN sr.buyer_state = 'processed' THEN 'refunded'
-      WHEN sr.buyer_state = 'failed_terminal' THEN 'failed'
+      WHEN sr.buyer_state = 'failed_terminal' THEN CASE WHEN (public.issue_5022_till_refund_still(sr.id)).p_minor > 0 THEN 'failed' ELSE 'refunded' END
       ELSE 'sent' END
     FROM public.source_refunds sr WHERE sr.id = p_source_refund_id), 'refunded')
 $function$;
@@ -859,8 +893,11 @@ BEGIN
     UPDATE public.source_refunds SET ops_status='escalated',ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
   ELSE
-    INSERT INTO public.source_refund_events(refund_id,event_key,event_type,to_state,actor_type,safe_reason_code,created_at)
-    VALUES(v.id,'ops-resolved:'||v.id||':'||gen_random_uuid(),'ops_resolved',v.buyer_state,'operator','refund_sorted_by_ops',clock_timestamp());
+    -- Pressed twice, it was sorted the first time: what the guest had then counts.
+    IF v.source_type<>'venue_menu_order' OR NOT public.issue_5022_refund_sorted_by_ops(v) THEN
+      INSERT INTO public.source_refund_events(refund_id,event_key,event_type,to_state,actor_type,safe_reason_code,created_at)
+      VALUES(v.id,'ops-resolved:'||v.id||':'||gen_random_uuid(),'ops_resolved',v.buyer_state,'operator','refund_sorted_by_ops',clock_timestamp());
+    END IF;
     UPDATE public.source_refunds SET ops_status='resolved',ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
   END IF;
@@ -874,13 +911,13 @@ END $function$;
 
 -- ── the Till's two ways to sort a failed refund ─────────────────────────────
 -- Locks as every Till refund does (payment, check), then the refund and its
--- order. Whoever comes second reads what the first one left. p_provider: for the
--- card, every refund the provider holds for this payment, just read.
+-- order. Whoever comes second reads what the first one left. p_provider: every
+-- refund the provider holds for this payment, just read. The card needs it.
 CREATE FUNCTION public.issue_5022_till_refund_sort(p_kind text, p_payment_id uuid, p_method text, p_actor uuid, p_device_user uuid,
   p_client_request_id uuid, p_provider jsonb) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
-  l record;
+  v_left record;
   v_payment public.venue_till_payments%ROWTYPE;
   v_sale public.venue_till_sales%ROWTYPE;
   v_till public.venue_till_refunds%ROWTYPE;
@@ -919,7 +956,7 @@ BEGIN
   END IF;
   SELECT r.* INTO v_till FROM public.venue_till_refunds r JOIN public.source_refunds sr ON sr.id = r.source_refund_id
   WHERE r.payment_id = v_payment.id
-  ORDER BY (sr.buyer_state = 'failed_terminal') DESC, r.created_at DESC, r.id LIMIT 1;
+  ORDER BY (sr.buyer_state = 'failed_terminal') DESC, (public.issue_5022_till_refund_still(sr.id)).p_minor > 0 DESC, r.created_at DESC, r.id LIMIT 1;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'till_refund_not_failed' USING ERRCODE = 'PT409';
   END IF;
@@ -941,12 +978,15 @@ BEGIN
     PERFORM public.issue_5022_refund_requeue(v.id, 'Tried again at the Till');
     PERFORM set_config('mingla.issue_5022_refund_by', '', true);
   ELSE
-    -- Not if the same payment gave it back since, in the provider's dashboard.
+    -- Only what the same payment has not given back since. While the provider
+    -- does not answer, what Mingla knows decides: a clear refusal stays one.
+    IF p_provider IS NOT NULL THEN
+      PERFORM public.issue_5022_order_provider_said(v.source_id, p_provider);
+    END IF;
     PERFORM 1 FROM public.venue_orders o WHERE o.id = v.source_id FOR NO KEY UPDATE;
-    SELECT * INTO l FROM public.issue_5022_order_refund_ledger(v.source_id, NULL);
-    IF l.p_lefts[array_position(l.p_ids, v.id)] < v.buyer_refund_requested_cents THEN
-      RAISE EXCEPTION '%', CASE WHEN l.p_lefts[array_position(l.p_ids, v.id)] = 0 THEN 'till_refund_already_sorted' ELSE 'till_refund_over_paid' END
-        USING ERRCODE = 'PT409';
+    v_left := public.issue_5022_till_refund_still(v.id);
+    IF NOT v_left.p_can THEN
+      RAISE EXCEPTION '%', CASE WHEN v_left.p_minor = 0 THEN 'till_refund_already_sorted' ELSE 'till_refund_over_paid' END USING ERRCODE = 'PT409';
     END IF;
     UPDATE public.source_refunds SET
       buyer_state = 'cancelled_no_refund_due', settled_elsewhere_at = now(),
@@ -957,7 +997,7 @@ BEGIN
     WHERE id = v.id;
     INSERT INTO public.venue_till_refund_moves (refund_id, kind, method, amount_minor, tip_minor, fee_minor, attempt_no, business_date,
       by_user_id, device_user_id, client_request_id)
-    VALUES (v_till.id, 'given_back', p_method, v_till.amount_minor, v_till.tip_minor,
+    VALUES (v_till.id, 'given_back', p_method, LEAST(v_till.amount_minor, v_left.p_minor), GREATEST(v_left.p_minor - v_till.amount_minor, 0),
       COALESCE((SELECT m.fee_minor FROM public.venue_till_refund_moves m
                 WHERE m.refund_id = v_till.id AND m.kind = 'failed' ORDER BY m.seq DESC LIMIT 1), 0),
       GREATEST(v.active_buyer_attempt_no, 1), public.issue_4490_till_business_date(v_sale.venue_id, now()),
@@ -980,16 +1020,17 @@ CREATE FUNCTION public.issue_5022_till_refund_retry(p_payment_id uuid, p_actor u
  LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $function$
   SELECT public.issue_5022_till_refund_sort('retried', p_payment_id, NULL, p_actor, p_device_user, p_client_request_id, p_provider)
 $function$;
-CREATE FUNCTION public.issue_5022_till_refund_give_back(p_payment_id uuid, p_method text, p_actor uuid, p_device_user uuid, p_client_request_id uuid) RETURNS jsonb
+CREATE FUNCTION public.issue_5022_till_refund_give_back(p_payment_id uuid, p_method text, p_actor uuid, p_device_user uuid, p_client_request_id uuid,
+  p_provider jsonb DEFAULT NULL) RETURNS jsonb
  LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $function$
-  SELECT public.issue_5022_till_refund_sort('given_back', p_payment_id, p_method, p_actor, p_device_user, p_client_request_id, NULL)
+  SELECT public.issue_5022_till_refund_sort('given_back', p_payment_id, p_method, p_actor, p_device_user, p_client_request_id, p_provider)
 $function$;
 
 REVOKE ALL ON FUNCTION public.issue_5022_refund_moves_append_only(), public.issue_5022_settled_refund_stays(),
-  public.issue_5022_till_refund_status(uuid), public.issue_5022_till_refund_moved(), public.issue_5022_refund_came_back(uuid),
+  public.issue_5022_till_refund_status(uuid), public.issue_5022_till_refund_still(uuid), public.issue_5022_till_refund_moved(), public.issue_5022_refund_came_back(uuid),
   public.issue_5022_refund_retryable(public.source_refunds),
   public.issue_5022_refund_requeue(uuid, text), public.issue_5022_till_refund_sort(text, uuid, text, uuid, uuid, uuid, jsonb),
-  public.issue_5022_till_refund_retry(uuid, uuid, uuid, uuid, jsonb), public.issue_5022_till_refund_give_back(uuid, text, uuid, uuid, uuid)
+  public.issue_5022_till_refund_retry(uuid, uuid, uuid, uuid, jsonb), public.issue_5022_till_refund_give_back(uuid, text, uuid, uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_5022_till_refund_retry(uuid, uuid, uuid, uuid, jsonb),
-  public.issue_5022_till_refund_give_back(uuid, text, uuid, uuid, uuid) TO service_role;
+  public.issue_5022_till_refund_give_back(uuid, text, uuid, uuid, uuid, jsonb) TO service_role;

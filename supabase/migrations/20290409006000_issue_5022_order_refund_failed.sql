@@ -170,7 +170,14 @@ BEGIN
       END IF;
       v_minor := t.minor;
       FOR i IN 1 .. cardinality(p_ids) LOOP
-        CONTINUE WHEN p_ids[i] = t.id;
+        -- A refund that was on its way again when this one was asked for is not
+        -- in its amount: it stops for itself, and is still owed.
+        CONTINUE WHEN p_ids[i] = t.id OR (t.n = 2 AND (
+          SELECT e.to_state <> 'failed_terminal' FROM public.source_refund_events e
+          WHERE e.refund_id = p_ids[i] AND e.to_state IS NOT NULL AND COALESCE(e.leg_type, 'buyer_refund') = 'buyer_refund'
+            AND e.id < COALESCE((SELECT min(a.id) FROM public.source_refund_events a
+              WHERE a.refund_id = t.id AND a.event_key IN ('requested:' || t.id, 'order-refund-rest:' || t.id)), 0)
+          ORDER BY e.id DESC LIMIT 1));
         v_part := LEAST(p_lefts[i], COALESCE(v_minor, p_lefts[i]));
         p_lefts[i] := p_lefts[i] - v_part;
         v_minor := v_minor - v_part;
@@ -666,8 +673,10 @@ BEGIN
     FROM (SELECT COALESCE(sum(s.buyer_refund_requested_cents), 0)::integer AS minor FROM public.source_refunds s
           WHERE s.source_type = 'venue_menu_order' AND s.source_id = p_order_id AND s.buyer_state = 'processed') p
     WHERE x.id = p_order_id AND x.refunded_amount_cents > p.minor;
+    PERFORM set_config('mingla.issue_5022_rest', p_order_id::text, true);
     v_first := (public.issue_4490_venue_order_mint_partial_refund(p_order_id, v_owed, v_by,
       'The rest of a refund that did not go through', p_client_request_id::text)->>'refundId')::uuid;
+    PERFORM set_config('mingla.issue_5022_rest', '', true);
     INSERT INTO public.source_refund_events (refund_id, event_key, event_type, to_state, actor_type, safe_reason_code, created_at)
     VALUES (v_first, 'order-refund-rest:' || v_first, 'requested', 'queued', 'operator', 'order_refund_rest', clock_timestamp());
     PERFORM public.issue_5022_order_refund_store(p_order_id);

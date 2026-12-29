@@ -494,4 +494,16 @@ SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, 
     'issue_5022_order_refund_fill', 'issue_5022_order_refund_tell_team', 'issue_5022_order_refund_review_done')
     AND r.rolname IN ('anon', 'authenticated', 'service_role') AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')),
   'issue_5022_admin_refund_retry:service_role issue_5022_order_outside_refund:service_role issue_5022_order_refund_notice_due:service_role issue_5022_order_refund_retry:service_role issue_5022_record_refund_news:service_role issue_5022_refund_checked:service_role issue_5022_refund_checks_claim:service_role issue_5022_refund_still_due:service_role', 'O26 only the server may ask');
+
+-- An item's refund is on its way again when the rest of the order is cancelled:
+-- the cancelled part is not that item's money. All three stop: all of it is owed.
+SELECT public.t50_phone('during', '[{"item":"bread","qty":1},{"item":"soda","qty":1},{"item":"cocktail","qty":1}]');
+SELECT public.t50_sold_out('during', 1);
+SELECT public.t50_said('during1', 'failed_terminal');
+SELECT public.t50_again('during');
+SELECT public.t50_cancel('during');
+SELECT public.t50_eq((SELECT buyer_refund_requested_cents::bigint FROM public.source_refunds WHERE id = public.t50_id('during_ref')), (SELECT total_cents - 900::bigint FROM public.venue_orders WHERE id = public.t50_id('during')), 'O46 the rest, without the item on its way');
+SELECT public.t50_said('during1', 'failed_terminal', 'buyer_refund', 'during-2');
+SELECT public.t50_said('during', 'failed_terminal');
+SELECT public.t50_eq(public.t50_owed('during'), (SELECT total_cents::bigint FROM public.venue_orders WHERE id = public.t50_id('during')), 'O46 both stopped: the whole order is owed');
 ROLLBACK;

@@ -10,6 +10,7 @@ import {
   type ProviderRefund,
   recordSourceRefundNews,
   type RefundPayment,
+  RefundRetryUnavailable,
 } from "./sourceRefundProvider.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -17,12 +18,12 @@ type ServiceClient = any;
 
 /** What the provider holds for a Till payment, before its card refund is sent again. */
 export async function askTillRefundProvider(client: ServiceClient, paymentId: string): Promise<ProviderAnswer> {
-  const { data, error } = await client.from("venue_till_refunds")
-    .select("source_refunds(source_id)").eq("payment_id", paymentId).not("source_refund_id", "is", null).limit(1);
-  if (error) throw new Error("till_refund_lookup_failed");
-  const made = data?.[0]?.source_refunds as { source_id: string } | undefined;
-  // No card refund: the database says so.
-  return made ? await askBeforeRetry(client, made.source_id, (id) => alertRefundReview(id, "refund_paid_twice")) : [];
+  const { data, error } = await client.from("venue_till_payments").select("carrier_order_id").eq("id", paymentId).maybeSingle();
+  if (error) throw new RefundRetryUnavailable("till_refund_lookup_failed");
+  // Paid by card: the order that carries the payment. Other payments have no card refund, and the database says so.
+  return data?.carrier_order_id
+    ? await askBeforeRetry(client, String(data.carrier_order_id), (id) => alertRefundReview(id, "refund_paid_twice"))
+    : [];
 }
 
 /** The card refund stopped without a clear answer: only the provider knows whether it was made. */

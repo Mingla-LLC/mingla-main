@@ -181,7 +181,7 @@ SELECT public.t50_no($$DELETE FROM public.venue_till_refund_moves$$, 'append_onl
 SELECT public.t50_no($$UPDATE public.venue_till_refund_moves SET amount_minor = 1$$, 'append_only', 'T8 or changed');
 SELECT public.t50_eq((SELECT array_agg(has_table_privilege(r, 'public.venue_till_refund_moves', p)) FROM unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p), array_fill(false, array[12]), 'T8 no role reaches it');
 SELECT public.t50_eq((SELECT array_agg(has_function_privilege(r, f, 'EXECUTE') ORDER BY f, r) FROM unnest(array['anon', 'authenticated', 'service_role']) r,
-  unnest(array['public.issue_5022_till_refund_give_back(uuid,text,uuid,uuid,uuid)', 'public.issue_5022_till_refund_retry(uuid,uuid,uuid,uuid,jsonb)', 'public.issue_5022_till_refund_sort(text,uuid,text,uuid,uuid,uuid,jsonb)', 'public.issue_5022_refund_requeue(uuid,text)']) f),
+  unnest(array['public.issue_5022_till_refund_give_back(uuid,text,uuid,uuid,uuid,jsonb)', 'public.issue_5022_till_refund_retry(uuid,uuid,uuid,uuid,jsonb)', 'public.issue_5022_till_refund_sort(text,uuid,text,uuid,uuid,uuid,jsonb)', 'public.issue_5022_refund_requeue(uuid,text)']) f),
   array[false,false,false, false,false,true, false,false,true, false,false,false], 'T8 and only the server sorts one');
 SELECT public.t50_card('stuck');
 SELECT public.t50_refund('stuck');
@@ -222,4 +222,38 @@ SELECT public.t50_ok(public.t50_touched($$SELECT public.issue_5022_till_refund_r
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'processed')$$), 'T10 it goes through: heard');
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_said('live', 'failed_terminal', 'buyer_refund', 'live-late', 'provider_status_confirmed')$$), 'T10 it fails after it was paid: heard');
 SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_give('live')$$), 'T10 given back another way: heard');
+
+-- 11. Money the provider sent back on the same payment since counts: what is
+-- shown, and what may be given back, is only what is left of it.
+CREATE FUNCTION public.t50_dash(p_k text, p_minor bigint) RETURNS boolean LANGUAGE sql AS $f$
+  SELECT public.issue_5022_order_outside_refund(COALESCE(o.provider, 'stripe'), o.stripe_payment_intent_id, o.stripe_account_id, 'dash_' || p_k || p_minor, p_minor, NULL, false, clock_timestamp())
+  FROM public.venue_till_payments p JOIN public.venue_orders o ON o.id = p.carrier_order_id WHERE p.id = public.t50_id(p_k || '_pay') $f$;
+CREATE FUNCTION public.t50_shows(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' ', x->>'refundStatus', x->>'refundStatusMinor', x->>'refundCanSort')
+  FROM jsonb_array_elements(public.issue_4490_till_sale_projection(public.t50_id(p_k))->'payments') x WHERE x->>'id' = public.t50_id(p_k || '_pay')::text $f$;
+SELECT public.t50_card('partly');
+SELECT public.t50_refund('partly', 900);
+SELECT public.t50_said('partly', 'failed_terminal');
+SELECT public.t50_eq(public.t50_shows('partly'), 'failed 900 true', 'T11 all of it is owed');
+SELECT public.t50_ok(public.t50_dash('partly', 300), 'T11 300 went back from the dashboard');
+SELECT public.t50_eq(public.t50_shows('partly'), 'failed 600 true', 'T11 600 is left');
+SELECT public.t50_give('partly');
+SELECT public.t50_eq((SELECT amount_minor + tip_minor FROM public.venue_till_refund_moves WHERE refund_id = (SELECT id FROM public.venue_till_refunds WHERE source_refund_id = public.t50_id('partly_ref')) AND kind = 'given_back'), 600::bigint, 'T11 and only that is given back');
+SELECT public.t50_card('wholly');
+SELECT public.t50_refund('wholly', 900);
+SELECT public.t50_said('wholly', 'failed_terminal');
+SELECT public.t50_dash('wholly', 900);
+SELECT public.t50_ok(public.t50_shows('wholly') NOT LIKE 'failed%' AND public.t50_shows('wholly') NOT LIKE '%true', 'T11 all of it went back: nothing to sort');
+SELECT public.t50_no($$SELECT public.t50_give('wholly')$$, 'till_refund_already_sorted', 'T11 and nobody can give it again');
+SELECT public.t50_no($$SELECT public.t50_retry('wholly')$$, 'till_refund_already_sorted', 'T11 nor send it again');
+SELECT public.t50_card('asked');
+SELECT public.t50_refund('asked', 900);
+SELECT public.t50_said('asked', 'failed_terminal');
+INSERT INTO public.stripe_disputes (stripe_dispute_id, stripe_charge_id, stripe_payment_intent_id, stripe_account_id, amount, currency, status, reason, raw_event)
+SELECT 'dp_asked', 'ch_none_asked', o.stripe_payment_intent_id, o.stripe_account_id, o.total_cents, 'usd', 'needs_response', 'fraudulent', '{}'
+FROM public.venue_till_payments p JOIN public.venue_orders o ON o.id = p.carrier_order_id WHERE p.id = public.t50_id('asked_pay');
+SELECT public.t50_eq(public.t50_shows('asked'), 'failed 900 false', 'T11 while the bank decides it is shown, with nothing to press');
+SELECT public.t50_no($$SELECT public.t50_give('asked')$$, 'till_refund_over_paid', 'T11 and a press is refused');
+UPDATE public.stripe_disputes SET status = 'won' WHERE stripe_dispute_id = 'dp_asked';
+SELECT public.t50_eq(public.t50_shows('asked'), 'failed 900 true', 'T11 the venue won: it can be sorted again');
 ROLLBACK;
