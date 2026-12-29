@@ -5520,7 +5520,8 @@
         "mingla-admin/src/services/customAlertsService.js",
         "supabase/functions/_shared/adminPushDestinations.ts",
         "supabase/functions/notify-outbox-drain/index.ts",
-        "supabase/migrations/20280608004383_issue_4383_communications_scheduling.sql"
+        "supabase/migrations/20280608004383_issue_4383_communications_scheduling.sql",
+        "supabase/migrations/20290411005073_issue_5073_push_creators_audience.sql"
       ]
     },
     {

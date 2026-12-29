@@ -21,7 +21,7 @@ export const WHO = Object.freeze([
   Object.freeze({ id: "explorers", label: "Explorers" }),
   Object.freeze({ id: "team", label: "Team" }),
 ]);
-const AUDIENCE = Object.freeze({ hosts: "Hosts", explorers: "Explorers", both: "Hosts and explorers" });
+const AUDIENCE = Object.freeze({ hosts: "Hosts", explorers: "Explorers", both: "Hosts and explorers", creators: "Creators and Locals" });
 export const audienceWords = (value) => AUDIENCE[value] || "";
 
 // ── Words and times ──────────────────────────────────────────────────────────
@@ -163,7 +163,8 @@ export function stripView(home, now, zone = LAGOS) {
 
 // ── Schedule ─────────────────────────────────────────────────────────────────
 
-const matchesWho = (audience, who) => who === "everyone" || (audience === "both" ? who === "hosts" || who === "explorers" : String(audience).toLowerCase() === who);
+// A push for creators and Locals goes to people in the Explorer app, so it is under Explorers, as in Sent.
+const matchesWho = (audience, who) => who === "everyone" || (audience === "both" ? who === "hosts" || who === "explorers" : audience === "creators" ? who === "explorers" : String(audience).toLowerCase() === who);
 
 /** The day a push belongs to: today while it is going out, else the day it was set for. */
 function pushDay(push, schedule) {
@@ -333,8 +334,15 @@ export function pushTime(form, nowMs = Date.now()) {
 export function reachWords(audience, counts) {
   if (audience === "both") return "Everyone, in the app they use. Hosts get both.";
   const { people } = pushReach(audience, counts);
+  if (audience === "creators") return people === null ? "Creators and Locals. No count yet" : `Creators and Locals, ${plural(people, "person", "people")}`;
   const app = audience === "hosts" ? "the Host app" : "the Explorer app";
   return people === null ? `Everyone in ${app}` : `${plural(people, "person", "people")} in ${app}`;
+}
+
+/** Words about creators in a push to every explorer: say so, and name the choice that reaches only them. Never stops a send. */
+export function creatorsHint({ audience, title, body }) {
+  if (audience !== "explorers" && audience !== "both") return null;
+  return /\bcreators?\b/i.test(`${title} ${body}`) ? "This goes to every explorer. For creators only, choose Creators and Locals." : null;
 }
 
 /** "Everyone has it in about ten minutes." from the live counts and the server's pace. */
