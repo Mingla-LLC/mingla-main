@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, materials } from '../../constants/designSystem';
 import { Sheet } from './Sheet';
 import type { ShareModalProps } from './ShareModalContent';
+import { shareBodyInHand } from './shareBodyInHand';
 import { SHARE_HOME_AREA_REF, SHARE_SHEET_HEIGHT, shareSheetSnap } from './shareSheetLayout';
 
 export type { ShareModalProps } from './ShareModalContent';
@@ -76,7 +77,8 @@ export function shareRefusalOffersVisibility(
 // Sheet (the one native window) lives in this tiny eager shell from the first
 // frame; the body suspends INSIDE it, so loading the chunk never swaps one
 // window for another (#4969, I-4969-SHEET-HANDOFF). Facts, poster, QR and
-// transports load behind that already-visible boundary.
+// transports load behind that already-visible boundary. Phones have no chunk to
+// wait for: `shareBodyInHand` is the body itself there (#4764).
 type ShareModalContentModule = typeof import('./ShareModalContent');
 
 let shareModalContentPromise: Promise<ShareModalContentModule> | null = null;
@@ -96,6 +98,7 @@ const LazyShareBody = React.lazy(async () => {
 });
 
 export const ShareModal: React.FC<ShareModalProps> = (props) => {
+  const Body = shareBodyInHand ?? LazyShareBody;
   const dark = useColorScheme() === 'dark';
   const insets = useSafeAreaInsets();
   // Web has no system bar (inset 0) and keeps today's card height; native adds the real bottom safe area.
@@ -119,7 +122,7 @@ export const ShareModal: React.FC<ShareModalProps> = (props) => {
       panelBackground={dark ? materials.sheet.solidFill : color.paper}
     >
       <Suspense fallback={<View accessibilityLabel={`Share ${props.title}`} style={styles.loading}><ActivityIndicator accessibilityLabel="Preparing share" /></View>}>
-        <LazyShareBody
+        <Body
           visible={props.visible}
           onClose={props.onClose}
           url={props.url}
