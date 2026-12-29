@@ -156,6 +156,14 @@ export interface BusinessEventCalendarRow {
   shared?: boolean;
 }
 
+/** #4508 — an approved RSVP's exact place, from `fetch_my_rsvp_places`. */
+export interface RsvpTicketPlace {
+  streetAddress: string;
+  /** The name the host gave the place, when they gave one. */
+  placeName: string | null;
+  geo: { lat: number; lng: number } | null;
+}
+
 // ORCH-1163 [rsvp-shared-body]: one flat "Going" RSVP row for the consumer
 // Calendar tab. Each row is either the signed-in user's OWN primary RSVP
 // (role="primary") or a plus-one row they were brought as (role="guest"); the
@@ -192,6 +200,8 @@ export interface ConsumerRsvpRow {
     locationText: string | null;
     isOnline: boolean;
     onlineUrl: string | null;
+    /** #4508 — for Open in Maps; sent only once the host approves. */
+    place?: RsvpTicketPlace | null;
   };
   invitedBy: string | null;
   /** #4548 — when the RSVP was made (the RPC's `created_at`); drives the Guest pack "Updated" pill. */
@@ -689,9 +699,10 @@ export class CalendarService {
   static async fetchUserGoingRsvps(
     userId: string,
   ): Promise<ConsumerRsvpRow[]> {
-    const { data, error } = await supabase.rpc("fetch_user_going_rsvps", {
-      p_user_id: userId,
-    });
+    const [{ data, error }, places] = await Promise.all([
+      supabase.rpc("fetch_user_going_rsvps", { p_user_id: userId }),
+      CalendarService.fetchMyRsvpPlaces(),
+    ]);
 
     if (error) {
       console.error("[CalendarService] fetchUserGoingRsvps error:", error);
@@ -758,6 +769,7 @@ export class CalendarService {
           locationText: row.location_text ?? null,
           isOnline: Boolean(row.is_online),
           onlineUrl: row.online_url ?? null,
+          place: places.get(`${row.rsvp_id}:${row.guest_id ?? ""}`) ?? null,
         },
         invitedBy: row.invited_by ?? null,
         createdAt: row.created_at ?? null,
@@ -771,6 +783,43 @@ export class CalendarService {
       await fetchMySharedPurchasesSafely(),
     ).filter((row) => !ownKeys.has(`${row.rsvpId}:${row.guestId ?? ""}`));
     return [...ownRows, ...sharedRows];
+  }
+
+  /**
+   * #4508 — the exact place of each approved RSVP, keyed `rsvpId:guestId`. A
+   * failed read is logged and never costs the guest their ticket: it still
+   * shows the address, without Open in Maps, until the next refresh.
+   */
+  private static async fetchMyRsvpPlaces(): Promise<Map<string, RsvpTicketPlace>> {
+    let data: unknown = null;
+    let error: unknown = null;
+    try {
+      ({ data, error } = await supabase.rpc("fetch_my_rsvp_places"));
+    } catch (thrown) {
+      error = thrown;
+    }
+    if (error) {
+      console.error("[CalendarService] fetchMyRsvpPlaces error:", error);
+      return new Map();
+    }
+    type PlaceRow = {
+      rsvp_id: string;
+      guest_id: string | null;
+      lat: number | null;
+      lng: number | null;
+      place_name: string | null;
+      street_address: string;
+    };
+    return new Map(
+      ((data ?? []) as PlaceRow[]).map((row) => [
+        `${row.rsvp_id}:${row.guest_id ?? ""}`,
+        {
+          streetAddress: row.street_address,
+          placeName: row.place_name,
+          geo: row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null,
+        },
+      ]),
+    );
   }
 
   /**

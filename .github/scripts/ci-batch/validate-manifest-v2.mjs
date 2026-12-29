@@ -1038,7 +1038,8 @@ export function phase3dContractDigest(manifest) {
 // #4764 cancelled RSVP: migration 20290406004764_issue_4764_cancelled_rsvp_reads_cancelled registered after 20290405005023 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; its pg17 suite and sidecar added to both suite lists.
 // #4931 guest list count and inbox faults: migrations 20290407004931_issue_4931_roster_all_count and 20290407014931_issue_4931_inbox_two_faults registered in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they patch functions of 20290113003281, 20290317104931 and 20290325164931, which those replays skip); their pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #4931 old RSVP alerts: migration 20290407024931_issue_4931_old_rsvp_alerts registered in the #1857, #1931 and #2117 inventories (it changes rows only and finds none in a replay, so no replay skips it); its pg17 suite and sidecar registered in the two suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "7532c64be135c350937cde42867c9cc9a4bcf157ff462610e8a29d3727e32538";
+// #4508 web plus-ones: migration 20290410004508_issue_4508_web_plus_ones registered after 20290407024931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it alters a table of 20281119014508, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "ea98f7a47018b02ffdc78abebc51e7a3a58e488ec5a747d20b5f9b9b84e4ff94";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

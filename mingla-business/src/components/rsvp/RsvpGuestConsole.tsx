@@ -52,6 +52,7 @@ import { readRpcFailureMessage, rsvpRpcFailureCopy } from "../../services/rsvpRp
 import {
   useBulkApproveRsvps,
   useCheckInRsvpGuest,
+  useRemoveHeldRsvpGuest,
   useRsvpApprovalMode,
   useRsvpGuestList,
   useSetRsvpStatus,
@@ -270,6 +271,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   // #4508 - the sheet notice is an error unless a hand check-in just worked.
   const [sheetNoticeKind, setSheetNoticeKind] = useState<"error" | "success">("error");
   const checkInGuest = useCheckInRsvpGuest(eventId);
+  const removeHeld = useRemoveHeldRsvpGuest(eventId);
   const [checkingInGuestId, setCheckingInGuestId] = useState<string | null>(null);
   // #4508 - plus-ones admitted by hand this session (id -> time), shown at once
   // while the refreshed guest list is on its way.
@@ -494,6 +496,26 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
       );
     },
     [checkInGuest],
+  );
+
+  const handleRemoveHeldGuest = useCallback(
+    (pg: RsvpPlusGuest): void => {
+      setSheetNotice(null);
+      removeHeld.mutate(
+        { guestId: pg.id },
+        {
+          onSuccess: () => {
+            setSheetNoticeKind("success");
+            setSheetNotice("Extra spot removed.");
+          },
+          onError: (error) => {
+            setSheetNoticeKind("error");
+            setSheetNotice(rsvpRpcFailureCopy(error, "remove this extra spot"));
+          },
+        },
+      );
+    },
+    [removeHeld],
   );
 
   // The open sheet shows the freshest copy of its guest from the live list,
@@ -813,6 +835,8 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         noticeKind={sheetNoticeKind}
         onCheckInGuest={handleCheckInGuest}
         checkingInGuestId={checkingInGuestId}
+        onRemoveHeldGuest={handleRemoveHeldGuest}
+        removingHeldGuestId={removeHeld.isPending ? removeHeld.variables.guestId : null}
         onNoticeDismiss={() => setSheetNotice(null)}
         contributionId={selectedGuest
           ? contributionByRsvp.get(selectedGuest.id)?.contributionId ?? null

@@ -36,7 +36,18 @@ export interface RsvpGuestInvitesCardProps {
   message: Omit<GuestInviteMessageInput, "link">;
   onCopyText?: (text: string) => void | Promise<void>;
   onShareText?: (text: string) => void | Promise<void>;
+  /** No account: no link to pass on and no per-person status, only the digits
+   * typed and one line that is true for everyone. */
+  signedOut?: boolean;
 }
+
+/** One line for the whole party: it holds whoever each number belongs to. */
+export const signedOutInvitesLine = (
+  rsvpStatus: "going" | "waitlisted" | "pending",
+): string =>
+  rsvpStatus === "going"
+    ? "We text each person a link to their own pass, unless they already have one."
+    : "Once you're in, we text each person a link to their own pass, unless they already have one.";
 
 export const RsvpGuestInvitesCard: React.FC<RsvpGuestInvitesCardProps> = ({
   palette,
@@ -46,6 +57,7 @@ export const RsvpGuestInvitesCard: React.FC<RsvpGuestInvitesCardProps> = ({
   message,
   onCopyText,
   onShareText,
+  signedOut = false,
 }) => {
   const boldFace = themeFontFace(boldFamily);
   const copy = resolveCopyText(onCopyText);
@@ -60,6 +72,32 @@ export const RsvpGuestInvitesCard: React.FC<RsvpGuestInvitesCardProps> = ({
     timer.current = setTimeout(() => setFeedback(null), 2500);
   };
   if (invites.length === 0) return null;
+  if (signedOut) {
+    return (
+      <View style={styles.wrap} testID="issue-4508-rsvp-invites">
+        <Text
+          style={[styles.heading, { color: palette.primaryText, ...boldFace }]}
+          accessibilityRole="header"
+        >
+          Coming with you
+        </Text>
+        <Text style={[styles.hint, { color: palette.secondaryText }]}>
+          {signedOutInvitesLine(rsvpStatus)}
+        </Text>
+        {invites.map((guest, index) => (
+          <View
+            key={`guest-${index}`}
+            style={[styles.row, { borderColor: palette.panelBorder }]}
+            testID={`issue-4508-rsvp-invite-${index}`}
+          >
+            <Text style={[styles.name, { color: palette.primaryText, ...boldFace }]}>
+              {submittedGuestLabel(guest)}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  }
   const linked = invites.filter((g) => g.inviteUrl !== null && !g.claimed);
 
   return (

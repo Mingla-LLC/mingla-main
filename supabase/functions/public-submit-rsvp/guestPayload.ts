@@ -123,8 +123,11 @@ export function parseGuests(input: {
     if (seen.has(digits)) return { ok: false, error: "rsvp_guest_duplicate" };
     seen.add(digits);
     guests.push({
-      ...(name.length > 0 ? { name } : {}),
-      ...(email.length > 0 ? { email } : {}),
+      // A signed-out inviter gives a number only: a typed name or email would
+      // reach the host, or a stranger's inbox, unproven (the database drops
+      // it too).
+      ...(name.length > 0 && input.signedIn === true ? { name } : {}),
+      ...(email.length > 0 && input.signedIn === true ? { email } : {}),
       phone: rawPhone,
       phoneCountryIso,
     });
@@ -132,7 +135,8 @@ export function parseGuests(input: {
   return { ok: true, guests, plusCount };
 }
 
-/** Issue #4508 T1 — adding a plus-one needs a signed-in Mingla account. */
+/** Issue #4508 — looking up a number, picking a friend and bringing someone
+ * from a claimed pass need a signed-in Mingla account. */
 export const GUEST_SIGN_IN_REQUIRED = "rsvp_guest_sign_in_required";
 
 /** The one answer a caller without a verified session gets when it sends any
@@ -143,27 +147,27 @@ export const guestSignInRequiredResponse = (): {
   body: { error: string };
 } => ({ status: 403, body: { error: GUEST_SIGN_IN_REQUIRED } });
 
+export const GUEST_REGION_UNSUPPORTED = "rsvp_guest_region_unsupported";
+
 /**
- * Issue #4508 T1 — does a signed-out submit carry guests? Decided from the
- * guest COUNT alone (never a number): not_going carries none, plusCount when
- * sent (0 ignores a stray array, as the old app relies on), else the array's
- * length. Any guest from a caller without a verified session refuses the
- * whole RSVP (never a silent drop); a signed-out RSVP without guests passes.
+ * Issue #4508 — a signed-out inviter has no link to pass on, so a guest whose
+ * country the SMS adapter has no route for could never hear from us. Such a
+ * party is refused before anything is counted or written, and the page offers
+ * the event link instead. Decided from the number's country alone, never from
+ * whether it is on the list. Signed-in inviters are told per guest
+ * (applySmsRoute) and can send the link themselves.
  */
-export function signedOutGuestRefusal(input: {
+export function signedOutRegionRefusal(input: {
   signedIn: boolean;
-  rawGuests: unknown;
-  rawPlusCount: unknown;
-  rsvpStatus: unknown;
+  guests: readonly NormalizedGuest[];
+  routable(phone: string): boolean;
 }): { status: number; body: { error: string } } | null {
-  if (input.signedIn || input.rsvpStatus === "not_going") return null;
-  const count = typeof input.rawPlusCount === "number" &&
-      Number.isFinite(input.rawPlusCount)
-    ? Math.max(0, Math.floor(input.rawPlusCount))
-    : Array.isArray(input.rawGuests)
-    ? input.rawGuests.length
-    : 0;
-  return count > 0 ? guestSignInRequiredResponse() : null;
+  if (input.signedIn) return null;
+  return input.guests.every((guest) =>
+      !("phone" in guest) || input.routable(guest.phone)
+    )
+    ? null
+    : { status: 400, body: { error: GUEST_REGION_UNSUPPORTED } };
 }
 
 /** RPC messages the form can act on, with their HTTP status. */
@@ -250,18 +254,16 @@ export interface SubmitGuestRow {
 }
 
 /** Issue #4508 1.15 / C3 / R-2 / R-1 — one guest of the submit response. A
- * signed-out caller never learns whether a number has an account (onMingla
- * false, no name) nor why a guest will not be texted (willText only), and
- * gets no guest id and no invite link: a number already on the list is
- * answered like a new one (no row), and an id or a link that opens would
- * tell the two apart. The database already answers that way; this is the
- * second line. The guest's own text still carries their link. */
+ * signed-out caller gets the same answer for every number: the four digits
+ * they typed and nothing about an account, a guest id, an invite link, or
+ * whether a text will go. The database already answers that way; this is the
+ * second line. The guest's own text carries their link. */
 export function shapeSubmitGuest(
   guest: SubmitGuestRow,
   link: { url: string | null; code: string | null } | null,
   signedIn: boolean,
 ): Record<string, unknown> {
-  const willText = guest.willText !== false;
+  const willText = !signedIn || guest.willText !== false;
   return {
     guestId: signedIn ? guest.guestId ?? null : null,
     phoneLast4: guest.phoneLast4 ?? null,
@@ -290,8 +292,8 @@ export const UNSUPPORTED_REGION = "unsupported_region";
  * country mapping, e.g. some +233 numbers) is answered willText false with
  * notTextedReason "unsupported_region", so the inviter is told now to send
  * the invite themselves instead of "Text on its way". `phoneOf` gives the
- * stored number of a guest row (signed-in callers only: they alone have
- * guests); `routable` is the adapter's own routing rule.
+ * stored number of a guest row (signed-in callers only: a signed-out answer
+ * has no guest id, see signedOutRegionRefusal); `routable` is the adapter's own routing rule.
  */
 export function applySmsRoute<T extends SubmitGuestRow>(
   guests: readonly T[],

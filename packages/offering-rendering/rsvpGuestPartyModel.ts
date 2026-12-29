@@ -56,6 +56,11 @@ export const RSVP_GUEST_GETS_TEXT_AND_PASS = "Gets a text and a pass";
 /** issue #4508 R6 — before submit, for a number Mingla cannot text yet. */
 export const RSVP_GUEST_CANT_TEXT_YET =
   "We can't text this number yet. You'll get an invite to send them.";
+/** Signed out there is no invite link to pass on, so a number we cannot text
+ * is not added: the event's own link is the way (rsvpGuestErrors.ts repeats
+ * it for the server's refusal; a test pins them equal). */
+export const RSVP_GUEST_COUNTRY_NOT_TEXTED =
+  "We can't text this country yet. Share the event with them and they can RSVP themselves.";
 
 
 /** A friend the signed-in inviter can pick (from `get_user_circle`). */
@@ -114,6 +119,12 @@ export const RSVP_PARTY_COPY = {
   // issue #4508 P3 — digits typed with no country picked.
   pickCountry: "Pick a country first",
   add: "Add",
+  // Signed out (buyer web): the same words for every number, because the page
+  // must never say whether that person is already coming.
+  webGuestLine: "We'll text them once you're in",
+  webConfirmLine: "Gets a text and a pass once you're in",
+  // Going tapped with a number typed that cannot be added yet.
+  unfinished: "Finish this number or clear it",
   getsTextAndPass: RSVP_GUEST_GETS_TEXT_AND_PASS,
 } as const;
 
@@ -159,7 +170,8 @@ export const partyHas = (
 export type RsvpNumberPreview =
   | { kind: "idle" }
   | { kind: "checking" }
-  | { kind: "refused"; message: string }
+  /** `share`: the event's own link is the way to bring this person. */
+  | { kind: "refused"; message: string; share?: true }
   | { kind: "ready"; guest: RsvpPartyGuest; title: string; line: string }
   | { kind: "unchecked"; guest: RsvpPartyGuest; title: string; line: string; message: string };
 
@@ -169,6 +181,8 @@ export interface NumberPreviewInput {
   party: ReadonlyArray<RsvpPartyGuest>;
   /** The inviter's own number(s), digits or E.164; refused locally (1.3, 17). */
   ownPhones: ReadonlyArray<string>;
+  /** No account here: nothing is looked up and every number reads the same. */
+  signedOut?: boolean;
   lookup:
     | { state: "none" }
     | { state: "checking" }
@@ -280,6 +294,16 @@ export const numberPreview = (input: NumberPreviewInput): RsvpNumberPreview => {
   if (partyHas(input.party, { phone })) {
     return { kind: "refused", message: RSVP_PARTY_COPY.alreadyComing };
   }
+  if (input.signedOut === true) {
+    if (!rsvpGuestNumberTextable(phone)) {
+      return { kind: "refused", message: RSVP_GUEST_COUNTRY_NOT_TEXTED, share: true };
+    }
+    const guest: RsvpPartyGuest = {
+      ...numberGuest(phone, input.phoneCountryIso, null),
+      confirmLine: RSVP_PARTY_COPY.webConfirmLine,
+    };
+    return { kind: "ready", guest, title: guest.label, line: RSVP_PARTY_COPY.webGuestLine };
+  }
   if (input.lookup.state === "none" || input.lookup.state === "checking") {
     return { kind: "checking" };
   }
@@ -322,6 +346,20 @@ export const numberPreview = (input: NumberPreviewInput): RsvpNumberPreview => {
 /** The guest an Add press (bar, preview or done key) would add; null ⇒ nothing to add. */
 export const addableFromPreview = (preview: RsvpNumberPreview): RsvpPartyGuest | null =>
   preview.kind === "ready" || preview.kind === "unchecked" ? preview.guest : null;
+
+/**
+ * What a typed number that was never "Added" becomes when Going is tapped: the
+ * guest Add would add. A lookup still running does not hold the RSVP up: the
+ * number goes in unchecked and the server decides.
+ */
+export const guestToSettle = (input: NumberPreviewInput): RsvpPartyGuest | null => {
+  const preview = numberPreview(input);
+  return addableFromPreview(
+    preview.kind === "checking"
+      ? numberPreview({ ...input, lookup: { state: "failed" } })
+      : preview,
+  );
+};
 
 export const friendGuest = (friend: RsvpFriendOption): RsvpPartyGuest => ({
   key: partyGuestKey({ userId: friend.userId, phone: null }),

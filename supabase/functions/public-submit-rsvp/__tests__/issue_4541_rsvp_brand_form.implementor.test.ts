@@ -105,10 +105,10 @@ Deno.test("#4541 signed-out guest gate remains before atomic RSVP form RPC", asy
   const source = await Deno.readTextFile(
     new URL("../index.ts", import.meta.url),
   );
-  const refusal = source.indexOf("signedOutGuestRefusal({");
+  const region = source.indexOf("signedOutRegionRefusal({");
   const attemptGate = source.indexOf("signedOutGuestGate({");
   const submit = source.indexOf('admin.rpc("submit_event_rsvp_with_form"');
-  assert(refusal >= 0 && attemptGate > refusal && submit > attemptGate);
+  assert(region >= 0 && attemptGate > region && submit > attemptGate);
   assert(
     source.slice(submit, submit + 1_500).includes(
       '.setHeader("x-mingla-rsvp-client", inviterClient)',
