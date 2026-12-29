@@ -533,6 +533,19 @@ describe("rule 4: one request id for one attempt, and a double tap is one tap", 
     expect(new Set(ids).size).toBe(2);
   });
 
+  test("the card refused it after the list on screen was read: the tap still starts a new try", async () => {
+    pay = payment(FAILED);
+    checks = { open: [], paid: [], refundsToSort: [toSort()] };
+    answers.refund_retry = () => "lost";
+    tree = await mount();
+    await press(tree, RETRY);
+    // No refresh in between: only the read made at the tap can know.
+    checks = { open: [], paid: [], refundsToSort: [toSort({ failedAt: "2026-12-27T21:00:00Z" })] };
+    await press(tree, RETRY);
+    const ids = sent("refund_retry").map((b) => b.clientRequestId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
   test.each([
     ["the refund has not failed since", () => ({ open: [], paid: [], refundsToSort: [toSort()] })],
     ["another payment's refund failed since", () => ({ open: [], paid: [], refundsToSort: [toSort(), toSort({ paymentId: "p2", failedAt: "2026-12-28T09:00:00Z" })] })],
