@@ -228,7 +228,7 @@ CREATE FUNCTION public.t50_norm(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
 BEGIN
   IF jsonb_typeof(p) = 'object' THEN
     RETURN (SELECT COALESCE(jsonb_object_agg(regexp_replace(k, '[0-9a-f]{8}-[0-9a-f-]{27}', 'id'), public.t50_norm(v)), '{}') FROM jsonb_each(p) e(k, v)
-            WHERE k NOT IN ('seq', 'generatedAt', 'version', 'station_rev', 'reference', 'idempotency_key', 'client_request_id', 'pickup_code', 'pickupCode', 'carrier_order_id', 'close_id', 'code'));
+            WHERE k NOT IN ('seq', 'generatedAt', 'createdAt', 'version', 'station_rev', 'reference', 'idempotency_key', 'client_request_id', 'pickup_code', 'pickupCode', 'carrier_order_id', 'close_id', 'code'));
   ELSIF jsonb_typeof(p) = 'array' THEN
     RETURN (SELECT COALESCE(jsonb_agg(n ORDER BY n::text), '[]') FROM (SELECT public.t50_norm(v) AS n FROM jsonb_array_elements(p) e(v)) x);
   ELSIF jsonb_typeof(p) = 'string' THEN
