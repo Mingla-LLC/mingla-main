@@ -9,6 +9,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import React from "react";
 import { RealtimeClient } from "@supabase/realtime-js";
+import { CHANNEL_EVENTS } from "@supabase/realtime-js/dist/main/lib/constants";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,9 +31,9 @@ class mockSocket {
   send(raw: string): void {
     const { join_ref: joinRef, ref, topic, event, payload } = JSON.parse(raw) as { join_ref: string; ref: string; topic: string; event: string; payload: any };
     this.sent.push({ topic, event, payload });
-    if (event !== "phx_join" && event !== "phx_leave") return;
+    if (event !== CHANNEL_EVENTS.join && event !== CHANNEL_EVENTS.leave) return;
     const bound = ((payload?.config?.postgres_changes ?? []) as object[]).map((change, id) => ({ ...change, id: id + 1 }));
-    setTimeout(() => this.emit(joinRef, ref, topic, "phx_reply", { status: "ok", response: event === "phx_join" ? { postgres_changes: bound } : {} }), 1);
+    setTimeout(() => this.emit(joinRef, ref, topic, CHANNEL_EVENTS.reply, { status: "ok", response: event === CHANNEL_EVENTS.join ? { postgres_changes: bound } : {} }), 1);
   }
   say(topic: string, event: string, payload: unknown): void { this.emit(null, null, topic, event, payload); }
   close(): void { this.readyState = 3; this.onclose?.(); }
@@ -95,7 +96,7 @@ const reacts = (id: string): Promise<void> => act(async () => socket().say(TOPIC
 }));
 const reactionsOn = (name: string): number => (screens[name].reactionsByMessage.get("m1") ?? []).reduce((sum, pill) => sum + pill.count, 0);
 const sentFrames = (event: string): { payload: any }[] => socket().sent.filter((frame) => frame.topic === TOPIC && frame.event === event);
-const joins = (): number => sentFrames("phx_join").length;
+const joins = (): number => sentFrames(CHANNEL_EVENTS.join).length;
 const said = (event: string): number => sentFrames("broadcast").filter((frame) => frame.payload.event === event).length;
 
 beforeEach(() => { screens = {}; mockListReads.mockClear(); mockSocket.open.forEach((s) => { s.sent = []; }); });
@@ -129,7 +130,7 @@ test("two open screens on one chat both hear everything, and closing one leaves 
 
   await close(team);
   await wait();
-  expect(sentFrames("phx_leave")).toHaveLength(1);
+  expect(sentFrames(CHANNEL_EVENTS.leave)).toHaveLength(1);
 });
 
 test("reopening the chat straight after closing it is live again", async () => {
