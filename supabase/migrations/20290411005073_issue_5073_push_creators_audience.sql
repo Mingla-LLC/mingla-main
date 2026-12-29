@@ -6,7 +6,9 @@
 -- Every place that read "not explorers" as "hosts too" now names the audiences it means, so a value it
 -- does not know reaches nobody.
 --
--- Down path: cancel or delete any push with audience 'creators' (a sent one can become 'explorers'), put the
+-- Down path: first delete every admin_push_campaigns row with audience 'creators' or change its audience. That
+-- includes cancelled pushes and deleted drafts, which keep their row, or the old check is refused. A sent one can
+-- become 'explorers'; never change one that is still scheduled, or it goes to every explorer. Then put the
 -- audience check back to hosts, explorers and both, and put back private.push_valid_v1 and
 -- private.push_test_queue_v1 from 20290325074931, admin_push_schedule_v1 as that file left it,
 -- admin_push_sent_v1 from 20290325054931, issue_4383_push_preview from 20280608004383 and
