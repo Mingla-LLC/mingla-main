@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "../ui/Icon";
 import { formatCurrency } from "../utils/formatters";
 import type { DiscoverCardV2 } from "../../types/discoverFeed";
+import { discoverCardDate } from "./discoverCardDate";
 import { DISCOVER_SALE_LABEL_ENABLED } from "./discoverFlags";
 import { discoverVenueCardModel, type DiscoverVenueCardModel } from "./discoverVenueCard";
 import { colors, fontWeights, radius, spacing, typography } from "../../constants/designSystem";
@@ -43,13 +44,6 @@ function priceLabel(card: DiscoverCardV2, t: (key: string, values?: Record<strin
   return card.price.unit === "per_night" ? t("card.per_night", { price: label }) : label;
 }
 
-function dateLabel(value: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }).replace(",", " ·");
-}
-
 export const DiscoverCard = React.memo(function DiscoverCard({ card, saved, onPress, onSave, now }: Props) {
   const { t } = useTranslation("discover");
   // #4490 Explorer W6a: a venue card says its type, area, lead offer and "On tonight".
@@ -64,7 +58,7 @@ export const DiscoverCard = React.memo(function DiscoverCard({ card, saved, onPr
   const label = typeLabel(card, t);
   const isSale = card.source === "mingla" && DISCOVER_SALE_LABEL_ENABLED && card.price?.saleMinor != null;
   const meta = card.source === "mingla"
-    ? `${dateLabel(card.startsAtUtc)}${card.meta.venueOrPlace ? ` · ${card.meta.venueOrPlace}` : ""}`
+    ? `${discoverCardDate(card)}${card.meta.venueOrPlace ? ` · ${card.meta.venueOrPlace}` : ""}`
     : `${card.startsLocalDate}${card.venueName ? ` · ${card.venueName}` : ""}`;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={card.title} style={styles.card}>
