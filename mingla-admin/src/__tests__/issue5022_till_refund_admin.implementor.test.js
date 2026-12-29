@@ -35,5 +35,6 @@ test("Retry is offered on every stopped refund, one the fee check stopped too, n
 
 test("a retry the venue got to first says so", () => {
   assert.equal(refundQueueErrorMessage(new Error("till_refund_already_sorted"), "action"), "The venue already gave this money back another way. It can't be refunded again.");
+  assert.equal(refundQueueErrorMessage(new Error("paystack_refund_below_minimum"), "action"), "The amount is below Paystack's smallest refund. Give it back another way.");
   assert.match(service, /if \(error\) throw await edgeError\(error\);\n  return data\?\.refund/);
 });

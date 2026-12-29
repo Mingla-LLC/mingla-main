@@ -55,6 +55,7 @@ import {
   isInstallmentPaymentIntentEvent,
 } from "./installmentWebhookHandlers.ts";
 import { handleChargeDispute } from "./stripeDisputeHandlers.ts";
+import { noteDashboardRefund } from "./sourceRefundReads.ts";
 import { planV2SchemaAvailable } from "./installments/planV2Schema.ts";
 import {
   applyOverpaymentRefundEvent,
@@ -1059,18 +1060,16 @@ async function recordOutsideOrderRefund(
   refund: Record<string, unknown>,
   account: string | null,
 ): Promise<boolean> {
-  const { data, error } = await supabase.rpc("issue_5022_order_outside_refund", {
-    p_provider: "stripe",
-    p_payment_reference: objectString(refund, "payment_intent") ?? objectString(refund, "charge"),
-    p_account: account,
-    p_provider_refund_id: objectString(refund, "id"),
-    p_amount_minor: Number(refund.amount ?? 0),
-    p_currency: char3(refund.currency),
-    p_failed: ["failed", "canceled"].includes(String(refund.status)),
-    p_made_at: Number(refund.created) > 0 ? new Date(Number(refund.created) * 1000).toISOString() : null,
+  return await noteDashboardRefund(supabase, {
+    provider: "stripe",
+    paymentReference: objectString(refund, "payment_intent") ?? objectString(refund, "charge"),
+    account,
+    refundId: objectString(refund, "id"),
+    amount: Number(refund.amount ?? 0),
+    currency: char3(refund.currency),
+    failed: ["failed", "canceled"].includes(String(refund.status)),
+    madeAt: Number(refund.created) > 0 ? new Date(Number(refund.created) * 1000).toISOString() : null,
   });
-  if (error) throw new Error(`outside_refund_commit_failed: ${error.message}`);
-  return data === true;
 }
 
 /**

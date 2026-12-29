@@ -149,7 +149,7 @@ const payment = (over: Json = {}): Json => ({
   id: PAY, method: "scan", state: "paid", amountMinor: 900, tipMinor: 0, refundedMinor: 0, reference: "D80FA9C3",
   refundStatus: null, refundStatusMinor: null, refundCanSort: false, ...over,
 });
-const FAILED = { refundStatus: "failed", refundStatusMinor: 900, refundCanSort: true };
+const FAILED = { refundStatus: "failed", refundStatusMinor: 900, refundCanSort: true, refundCanRetry: true };
 const SENT = { refundStatus: "sent", refundStatusMinor: 900, state: "refunded", refundedMinor: 900 };
 const RETURNED = { refundStatus: "returned", refundStatusMinor: 900, state: "refunded", refundedMinor: 900 };
 const saleOf = (pay: Json, id = SALE): Json => ({
@@ -333,7 +333,7 @@ describe("rule 1: Give it back another way", () => {
     expect(button(tree, "till-give-back-cash").props.accessibilityState).toMatchObject({ checked: false });
     await press(tree, "till-give-back-confirm");
     expect(sent("refund_give_back")).toEqual([
-      { action: "refund_give_back", venueId: VENUE, paymentId: PAY, method: "own_machine", clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
+      { action: "refund_give_back", venueId: VENUE, paymentId: PAY, amountMinor: 900, method: "own_machine", clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
     ]);
     expect(toast(tree)).toBe("Saved. The guest has been paid back.");
     expect(sheetOpen(tree, "till-give-back-confirm")).toBe(false);
@@ -358,6 +358,58 @@ describe("rule 1: Give it back another way", () => {
   });
 });
 
+describe("what staff saw is what moves", () => {
+  const CHANGED = "The amount to give back has changed. We've refreshed it.";
+  test("give back: another amount is owed by now, so nothing is recorded, the sheet shows it and staff confirm again", async () => {
+    pay = payment(FAILED);
+    answers.refund_give_back = () => {
+      if (sent("refund_give_back").length === 1) {
+        pay = payment({ ...FAILED, refundStatusMinor: 700 });
+        return "till_refund_amount_changed";
+      }
+      pay = payment(RETURNED);
+      return { sale: saleOf(pay) };
+    };
+    tree = await mount();
+    await press(tree, GIVE);
+    await press(tree, "till-give-back-confirm");
+    expect(toast(tree)).toBe(CHANGED);
+    expect(sheetOpen(tree, "till-give-back-confirm")).toBe(true);
+    const words = within(tree, "till-give-back");
+    for (const line of ["Give $7.00 back", "I gave $7.00 back"]) expect(words).toContain(line);
+    await press(tree, "till-give-back-confirm");
+    const asked = sent("refund_give_back");
+    expect(asked.map((b) => b.amountMinor)).toEqual([900, 700]);
+    expect(asked[1].clientRequestId).not.toBe(asked[0].clientRequestId);
+    expect(toast(tree)).toBe("Saved. The guest has been paid back.");
+  });
+
+  test("the card: the same, and after part of it went back it is sent what is still owed", async () => {
+    pay = payment(FAILED);
+    answers.refund_retry = () => {
+      if (sent("refund_retry").length === 1) {
+        pay = payment({ ...FAILED, refundStatusMinor: 700 });
+        return "till_refund_amount_changed";
+      }
+      pay = payment({ ...SENT, refundStatusMinor: 700 });
+      return { sale: saleOf(pay) };
+    };
+    tree = await mount();
+    await press(tree, RETRY);
+    expect(toast(tree)).toBe(CHANGED);
+    expect(within(tree, WORDS)).toEqual(["Refund didn’t go through", "The guest still needs their $7.00 back."]);
+    await press(tree, RETRY);
+    expect(sent("refund_retry").map((b) => b.amountMinor)).toEqual([900, 700]);
+    expect(within(tree, WORDS)[0]).toBe("Refund sent, $7.00");
+  });
+
+  test("the card can't get it: only the other way is offered", async () => {
+    pay = payment({ ...FAILED, refundCanRetry: false });
+    tree = await mount();
+    expect([has(tree, GIVE), has(tree, RETRY)]).toEqual([true, false]);
+  });
+});
+
 describe("rule 1: Try the card again", () => {
   test("refused as already sorted: Give it back closes even before the new state is here", async () => {
     pay = payment(FAILED);
@@ -377,7 +429,7 @@ describe("rule 1: Try the card again", () => {
     };
     tree = await mount();
     await press(tree, RETRY);
-    expect(sent("refund_retry")).toEqual([{ action: "refund_retry", venueId: VENUE, paymentId: PAY, clientRequestId: expect.any(String) }]);
+    expect(sent("refund_retry")).toEqual([{ action: "refund_retry", venueId: VENUE, paymentId: PAY, amountMinor: 900, clientRequestId: expect.any(String) }]);
     expect(toast(tree)).toBe("Refund sent. It can take a few days to reach the guest.");
     expect(within(tree, WORDS)[0]).toBe("Refund sent, $9.00");
   });

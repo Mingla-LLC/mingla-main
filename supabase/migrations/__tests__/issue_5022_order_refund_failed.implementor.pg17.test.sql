@@ -48,7 +48,7 @@ CREATE FUNCTION public.t50_guest(p_k text) RETURNS text LANGUAGE sql AS $f$
   WHERE n.category_key = 'buyer_till_refund_failed' AND n.payload->>'venue_order_id' = public.t50_id(p_k)::text $f$;
 CREATE FUNCTION public.t50_owed(p_k text) RETURNS bigint LANGUAGE sql AS $f$ SELECT refund_failed_minor FROM public.venue_orders WHERE id = public.t50_id(p_k) $f$;
 CREATE FUNCTION public.t50_again(p_k text, p_req uuid DEFAULT gen_random_uuid(), p_by text DEFAULT 'owner') RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id(p_by), p_req, '[]') $f$;
+  SELECT public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id(p_by), p_req, '[]', public.t50_seen_order(public.t50_id(p_k)), 5000) $f$;
 CREATE FUNCTION public.t50_refunds(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT string_agg(refund_kind || ':' || buyer_refund_requested_cents || ':' || buyer_state || ':' || active_buyer_attempt_no, ' ' ORDER BY requested_at, refund_kind)
   FROM public.source_refunds WHERE source_type = 'venue_menu_order' AND source_id = public.t50_id(p_k) $f$;
@@ -315,15 +315,15 @@ CREATE FUNCTION public.t50_out_there(p_k text) RETURNS bigint LANGUAGE sql AS $f
 CREATE FUNCTION public.t50_ops(p_ref text, p_action text DEFAULT 'resolve_ops') RETURNS text LANGUAGE plpgsql AS $f$
 BEGIN
   IF p_action = 'retry_terminal' THEN
-    PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_ref || '_ref'), 'Again', public.t50_id('helper'), 'helper@t5022-order.test', '[]');
+    PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_ref || '_ref'), 'Again', public.t50_id('helper'), 'helper@t5022-order.test', '[]', 5000);
   ELSE
     PERFORM public.admin_request_source_refund_action(public.t50_id(p_ref || '_ref'), p_action, 'Paid by hand', public.t50_id('helper'), 'helper@t5022-order.test');
   END IF;
   RETURN 'done';
 EXCEPTION WHEN OTHERS THEN RETURN SQLERRM;
 END $f$;
-CREATE FUNCTION public.t50_outside(p_k text, p_re text, p_minor bigint, p_failed boolean DEFAULT false) RETURNS boolean LANGUAGE sql AS $f$
-  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, p_minor, 'USD', p_failed)
+CREATE FUNCTION public.t50_outside(p_k text, p_re text, p_minor bigint, p_failed boolean DEFAULT false) RETURNS text LANGUAGE sql AS $f$
+  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, p_minor, 'USD', p_failed, NULL, true)
   FROM public.venue_orders o WHERE o.id = public.t50_id(p_k) $f$;
 
 SELECT public.t50_debt('adm');
@@ -361,13 +361,13 @@ SELECT public.t50_eq(public.t50_owed('nai') || ' ' || public.t50_team('nai'), '1
 
 -- A refund made in the provider's dashboard, told twice and in any order.
 SELECT public.t50_debt('dash');
-SELECT public.t50_eq(public.t50_outside('dash', 're_dash', 1000) AND public.t50_outside('dash', 're_dash', 1000), true, 'O31 a refund made in the dashboard is this order''s');
+SELECT public.t50_eq(public.t50_outside('dash', 're_dash', 1000) || public.t50_outside('dash', 're_dash', 1000), 'notednoted', 'O31 a refund made in the dashboard is this order''s');
 SELECT public.t50_eq(public.t50_owed('dash'), 200::bigint, 'O31 and is counted once');
 SELECT public.t50_outside('dash', 're_dash', 1000, true); SELECT public.t50_outside('dash', 're_dash', 1000);
 SELECT public.t50_eq(public.t50_owed('dash'), 1200::bigint, 'O31 it failed, and stays failed');
 SELECT public.t50_outside('dash', 're_dash2', 1000);
 SELECT public.t50_eq(public.t50_sends('dash'), '200 sent, 0 left', 'O31 only the rest is sent');
-SELECT public.t50_eq(public.issue_5022_order_outside_refund('stripe', 'pi_nobody', 'acct_t5022', 're_x', 5, 'USD', false), false, 'O31 a payment that is no phone order''s is not');
+SELECT public.t50_eq(public.issue_5022_order_outside_refund('stripe', 'pi_nobody', 'acct_t5022', 're_x', 5, 'USD', false, NULL, true), 'not_an_order', 'O31 a payment that is no phone order''s is not');
 SELECT public.t50_debt('col');
 UPDATE public.venue_orders SET refunded_amount_cents = 1000, payment_status = 'partial_refund' WHERE id = public.t50_id('col');
 SELECT public.t50_eq(public.t50_owed('col'), 1200::bigint, 'O31 what went back is counted from the refunds, not from a sum that was once added twice');
@@ -401,7 +401,7 @@ SELECT public.t50_eq(public.t50_sends('pa') || ' ' || public.t50_owed('pb'), '12
 SELECT public.t50_phone('late'); SELECT public.t50_sold_out('late', 2);
 SELECT public.t50_said('late2', 'failed_terminal');
 CREATE FUNCTION public.t50_told(p_k text, p_re text, p_minor bigint, p_made timestamptz) RETURNS void LANGUAGE sql AS $f$
-  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, p_minor, 'USD', false, p_made)
+  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, p_minor, 'USD', false, p_made, true)
   FROM public.venue_orders o WHERE o.id = public.t50_id(p_k) $f$;
 SELECT public.t50_told('late', 're_late1', 200, now() - interval '3 days');
 SELECT public.t50_eq(public.t50_owed('late') || ' ' || public.t50_sends('late'), '300 300 sent, 0 left', 'O41 goodwill from before it failed was for something else, however late we hear');
@@ -425,20 +425,45 @@ SELECT public.t50_debt('askd');
 SELECT set_config('mingla.issue_5022_asked', '', true);
 SELECT public.t50_raises(format('SELECT public.admin_request_source_refund_action(%L, ''retry_terminal'', ''Again'', %L, ''helper@t5022-order.test'')', public.t50_id('askd_ref'), public.t50_id('helper')),
   'retry_not_allowed', 'O43 functions from before this release never asked the provider, so they cannot send it again');
-SELECT public.t50_raises(format('SELECT public.issue_5022_order_refund_retry(%L, %L, gen_random_uuid(), NULL)', public.t50_id('askd'), public.t50_id('owner')), 'provider_not_asked', 'O43 nor can anyone without its answer');
+SELECT public.t50_raises(format('SELECT public.issue_5022_order_refund_retry(%L, %L, gen_random_uuid(), NULL, 1200, 5000)', public.t50_id('askd'), public.t50_id('owner')), 'provider_not_asked', 'O43 nor can anyone without its answer');
 CREATE FUNCTION public.t50_answer(p_k text, p_mine text DEFAULT NULL, p_other bigint DEFAULT NULL, p_ref text DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $f$
   SELECT COALESCE(jsonb_agg(x), '[]') FROM (
     SELECT jsonb_build_object('id', 're_mine_' || p_k, 'amount', 1200, 'state', p_mine, 'operationId', public.t50_id(COALESCE(p_ref, p_k || '_ref')), 'attemptNo', NULL, 'madeAt', NULL) x WHERE p_mine IS NOT NULL
     UNION ALL SELECT jsonb_build_object('id', 're_else_' || p_k, 'amount', p_other, 'state', 'processed', 'operationId', NULL, 'attemptNo', NULL, 'madeAt', clock_timestamp()) WHERE p_other IS NOT NULL) y $f$;
-SELECT public.t50_raises(format('SELECT public.issue_5022_order_refund_retry(%L, %L, gen_random_uuid(), %L)', public.t50_id('askd'), public.t50_id('owner'), public.t50_answer('askd', 'processed')),
+SELECT public.t50_raises(format('SELECT public.issue_5022_order_refund_retry(%L, %L, gen_random_uuid(), %L, 1200, 5000)', public.t50_id('askd'), public.t50_id('owner'), public.t50_answer('askd', 'processed')),
   'refund_not_failed_at_provider', 'O43 nor while the provider says it paid it');
-SELECT public.t50_eq(public.issue_5022_order_refund_retry(public.t50_id('askd'), public.t50_id('owner'), gen_random_uuid(), public.t50_answer('askd', 'failed_terminal', 700)) - 'orderId', '{"replayed": false, "refundFailedMinor": 0}', 'O44 the provider knows of $7 we were never told of');
+-- What staff saw is what is sent, or nothing (I-5022-WHAT-STAFF-SAW-IS-WHAT-MOVES).
+SELECT public.t50_eq(public.issue_5022_order_refund_retry(public.t50_id('askd'), public.t50_id('owner'), gen_random_uuid(), public.t50_answer('askd', 'failed_terminal', 700), 1200, 5000) - 'orderId', '{"changed": true, "refundFailedMinor": 500}', 'O44 the provider knows of $7 we were never told of: nothing is sent, and the answer is what is left');
+SELECT public.t50_eq((SELECT string_agg(buyer_refund_requested_cents || buyer_state, ' ') FROM public.source_refunds WHERE source_id = public.t50_id('askd')) || ' ' || public.t50_owed('askd'), '1200failed_terminal 500', 'O44 the order now shows it');
+SELECT public.t50_eq(public.issue_5022_order_refund_retry(public.t50_id('askd'), public.t50_id('owner'), gen_random_uuid(), public.t50_answer('askd', 'failed_terminal', 700), 500, 5000) - 'orderId', '{"replayed": false, "refundFailedMinor": 0}', 'O44 and staff tap again');
 SELECT public.t50_eq((SELECT string_agg(buyer_refund_requested_cents || buyer_state, ' ' ORDER BY requested_at, buyer_refund_requested_cents) FROM public.source_refunds WHERE source_id = public.t50_id('askd')), '500queued 1200failed_terminal', 'O44 so $5 is sent');
 INSERT INTO t50_ids SELECT 'askdrest_ref', id FROM public.source_refunds WHERE source_id = public.t50_id('askd') AND buyer_refund_requested_cents = 500;
 SELECT public.t50_eq(public.issue_5022_refund_still_due(public.t50_id('askdrest_ref'), public.t50_answer('askd', 'failed_terminal', 700)), true, 'O45 just before it leaves: still owed');
 SELECT public.t50_eq(public.issue_5022_refund_still_due(public.t50_id('askdrest_ref'), public.t50_answer('askd', 'failed_terminal', 700) || public.t50_answer('askd', NULL, 100) || '[{"id":"re_new","amount":100,"state":"processed"}]'::jsonb), false, 'O45 not once some of it went back in between');
 SELECT public.t50_said('askdrest', 'failed_terminal');
 SELECT public.t50_eq(public.t50_owed('askd'), 400::bigint, 'O45 the order says what is left');
+
+-- News that a dashboard refund was made may be old: nothing counts until its provider was asked (I-5022-DASHBOARD-REFUND-READ-FIRST).
+SELECT public.t50_debt('news');
+CREATE FUNCTION public.t50_news(p_re text, p_failed boolean, p_read boolean) RETURNS text LANGUAGE sql AS $f$
+  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, 300, 'USD', p_failed, clock_timestamp(), p_read) || ' ' || public.t50_owed('news')
+  FROM public.venue_orders o WHERE o.id = public.t50_id('news') $f$;
+SELECT public.t50_news('re_news', false, false);
+SELECT public.t50_eq(public.t50_owed('news'), 1200::bigint, 'O61 news of a dashboard refund alone is not money back');
+SELECT public.t50_eq(public.t50_news('re_news', false, false), 'ask 1200', 'O61 it says to ask first, however often it comes');
+SELECT public.t50_eq(public.t50_news('re_news', true, true), 'noted 1200', 'O61 the provider says it failed: still owed');
+SELECT public.t50_eq(public.t50_news('re_news', false, false), 'noted 1200', 'O61 and the late news of it changes nothing');
+SELECT public.t50_eq(public.t50_news('re_news2', false, true), 'noted 900', 'O61 one the provider still has counts');
+
+-- Paystack takes nothing below its minimum: refused before it is asked, and still owed.
+SELECT public.t50_order('tiny', '[{"item":"jollof","qty":1}]'); SELECT public.t50_pay(public.t50_id('tiny'));
+SELECT public.pg_venue_order_mint_refund(public.t50_id('tiny'), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
+INSERT INTO t50_ids SELECT 'tiny_ref', id FROM public.source_refunds WHERE source_id = public.t50_id('tiny');
+SELECT public.t50_said('tiny', 'failed_terminal');
+SELECT public.issue_5022_order_outside_refund('paystack', o.paystack_reference, NULL, 'tiny_dash', o.total_cents - 4999, NULL, false, clock_timestamp(), true) FROM public.venue_orders o WHERE o.id = public.t50_id('tiny');
+SELECT public.t50_raises(format('SELECT public.issue_5022_order_refund_retry(%L, %L, gen_random_uuid(), ''[]'', 4999, 5000)', public.t50_id('tiny'), public.t50_id('owner2')), 'order_refund_too_small_for_card', 'O62 one kobo too little is refused with a reason');
+SELECT public.t50_eq(public.t50_owed('tiny') || ' ' || (SELECT count(*) FROM public.source_refunds WHERE source_id = public.t50_id('tiny')), '4999 1', 'O62 nothing was made, and it stays owed');
+SELECT public.t50_eq(public.issue_5022_order_refund_retry(public.t50_id('tiny'), public.t50_id('owner2'), gen_random_uuid(), '[]', 4999, 4999)->>'refundFailedMinor', '0', 'O62 the smallest one it takes goes');
 
 -- Admin's list follows the same rule, both ways.
 SELECT public.t50_debt('bk');
@@ -448,6 +473,15 @@ SELECT public.t50_eq(public.t50_owed('bk') || public.t50_review('bk'), '0resolve
 SELECT public.t50_outside('bk', 're_bk', 1200, true);
 SELECT public.t50_eq(public.t50_owed('bk') || public.t50_review('bk'), '1200needs_review', 'O34 that failed too: back on the list');
 SELECT public.t50_eq(public.t50_ops('bk') || public.t50_owed('bk') || public.t50_review('bk'), 'done0resolved', 'O34 and sorted by Admin after that is sorted');
+-- Covered, then owed again, while Admin held the refund: it never went back on the list, and Admin sorts it.
+SELECT public.t50_debt('bh'); UPDATE public.source_refunds SET ops_status = 'needs_review' WHERE id = public.t50_id('bh_ref'); SELECT public.t50_outside('bh', 're_bh', 1200);
+SELECT public.t50_eq(public.t50_owed('bh') || public.t50_review('bh'), '0resolved', 'O34 covered in the dashboard');
+SELECT public.t50_outside('bh', 're_bh', 1200, true);
+SET session_replication_role = replica;
+UPDATE public.source_refunds SET ops_status = 'resolved' WHERE id = public.t50_id('bh_ref');
+RESET session_replication_role;
+SELECT public.t50_eq(public.t50_owed('bh') || public.t50_review('bh'), '1200resolved', 'O34 owed, and off the list');
+SELECT public.t50_eq(public.t50_ops('bh') || public.t50_owed('bh') || public.t50_review('bh'), 'done0resolved', 'O34 sorted by Admin all the same: nothing is owed');
 SELECT public.t50_eq((SELECT COALESCE(string_agg(id::text, ' '), '') FROM public.venue_orders WHERE refund_failed_minor <> public.issue_5022_order_refund_owed(id)), '', 'O35 every order says exactly what the rule says');
 
 -- 14. The same refund reported as paid by two messages is added once.
@@ -515,7 +549,7 @@ SELECT public.t50_phone('marked');
 SELECT public.t50_sold_out('marked', 1);
 SELECT public.t50_said('marked1', 'failed_terminal');
 SELECT public.admin_request_source_refund_action(public.t50_id('marked1_ref'), 'resolve_ops', 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-order.test');
-SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, 'acct_t5022', 'dash_marked', 200, NULL, false, clock_timestamp()) FROM public.venue_orders o WHERE o.id = public.t50_id('marked');
+SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, 'acct_t5022', 'dash_marked', 200, NULL, false, clock_timestamp(), true) FROM public.venue_orders o WHERE o.id = public.t50_id('marked');
 SELECT public.admin_request_source_refund_action(public.t50_id('marked1_ref'), 'resolve_ops', 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-order.test');
 SELECT public.t50_sold_out('marked', 2);
 UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id('marked2_ref');

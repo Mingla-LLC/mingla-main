@@ -46,16 +46,26 @@ export async function stoppedCardRefund(
   paymentId: string,
   ask: (payment: RefundPayment) => Promise<ProviderRefund | null> = liveProviderRefund,
 ): Promise<"stopped" | "alive" | "unknown"> {
-  const made = await client.from("venue_till_refunds").select("source_refund_id")
-    .eq("payment_id", paymentId).not("source_refund_id", "is", null);
-  if (made.error) throw new Error("till_refund_lookup_failed");
-  const ids = ((made.data ?? []) as Array<{ source_refund_id: string }>).map((row) => row.source_refund_id);
-  if (ids.length === 0) return "stopped";
+  const paid = await client.from("venue_till_payments").select("carrier_order_id").eq("id", paymentId).maybeSingle();
+  if (paid.error) throw new Error("till_refund_lookup_failed");
+  if (!paid.data?.carrier_order_id) return "stopped";
   const { data, error } = await client.from("source_refunds").select(COLUMNS)
-    .in("id", ids).eq("buyer_state", "failed_terminal").limit(1);
+    .eq("source_type", "venue_menu_order").eq("source_id", paid.data.carrier_order_id)
+    .like("refund_kind", "venue_till_refund%").eq("buyer_state", "failed_terminal");
   if (error) throw new Error("till_refund_lookup_failed");
-  const refund = data?.[0];
-  if (!refund) return "stopped"; // Nothing to give back: the database says why.
+  // The first one, and any for what was left of it. None: the database says why.
+  for (const refund of data ?? []) {
+    const state = await stoppedRefund(client, refund, ask);
+    if (state !== "stopped") return state;
+  }
+  return "stopped";
+}
+
+async function stoppedRefund(
+  client: ServiceClient,
+  refund: RefundPayment & { active_buyer_attempt_no: number; last_error_code?: string | null },
+  ask: (payment: RefundPayment) => Promise<ProviderRefund | null>,
+): Promise<"stopped" | "alive" | "unknown"> {
   let live: ProviderRefund | null;
   try {
     live = await ask(refund);

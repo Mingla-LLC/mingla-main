@@ -13,7 +13,7 @@ CREATE FUNCTION public.t50_open(p_k text) RETURNS text LANGUAGE sql AS $f$
   FROM (SELECT public.admin_get_source_refund_operation(public.t50_id(p_k || '_ref'))->'summary' s) x $f$;
 CREATE FUNCTION public.t50_admin_retry(p_k text) RETURNS text LANGUAGE plpgsql AS $f$
 BEGIN
-  RETURN public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Try it again', public.t50_id('owner'), 'owner@t5022.test', '[]')->>'buyer_state';
+  RETURN public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Try it again', public.t50_id('owner'), 'owner@t5022.test', '[]', 5000)->>'buyer_state';
 EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $f$;
 
 SELECT public.t50_card('a');
@@ -25,7 +25,7 @@ SELECT public.t50_said('a', 'failed_terminal');
 SELECT public.t50_eq(public.t50_open('a'), 'Harmattan Kitchen|true|false|-', 'D2 a stopped one can');
 SELECT public.t50_eq(public.t50_admin_retry('a'), 'queued', 'D2 and is');
 SELECT public.t50_said('a', 'failed_terminal');
-SELECT public.issue_5022_till_refund_give_back(public.t50_id('a_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid());
+SELECT public.issue_5022_till_refund_give_back(public.t50_id('a_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id('a_pay')));
 SELECT public.t50_eq(public.t50_open('a') || '|' || (public.t50_row('a')->>'sorted'), 'Harmattan Kitchen|false|true|' || COALESCE((public.t50_ref('a')).ops_note, '-') || '|true', 'D3 not one that was given back another way');
 SELECT public.t50_eq(public.t50_admin_retry('a'), 'till_refund_already_sorted', 'D3 and is refused for good');
 

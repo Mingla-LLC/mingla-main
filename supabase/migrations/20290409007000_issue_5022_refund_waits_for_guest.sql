@@ -116,9 +116,10 @@ BEGIN
           INSERT INTO public.venue_till_refund_moves(
             refund_id,kind,method,amount_minor,tip_minor,attempt_no,business_date
           )
-          SELECT r.id,'paid_after',r.method,r.amount_minor,r.tip_minor,GREATEST(v_attempt,1),
+          SELECT r.id,'paid_after',r.method,LEAST(r.amount_minor,v_refund.buyer_refund_requested_cents),
+            GREATEST(v_refund.buyer_refund_requested_cents-r.amount_minor,0),GREATEST(v_attempt,1),
             public.issue_4490_till_business_date(v_refund.venue_id,now())
-          FROM public.venue_till_refunds r WHERE r.source_refund_id=p_refund_id
+          FROM public.venue_till_refunds r WHERE r.id=public.issue_5022_till_refund_of(p_refund_id)
           ON CONFLICT DO NOTHING;
         END IF;
         PERFORM public.issue_5022_order_refund_store(v_refund.source_id);
@@ -290,12 +291,12 @@ BEGIN
     END IF;
     SELECT * INTO l FROM public.issue_5022_order_refund_ledger(v.source_id, NULL);
     v_left := l.p_lefts[array_position(l.p_ids, v.id)];
-    IF v_left = 0 AND v.refund_kind = 'venue_till_refund' THEN
+    IF v_left = 0 AND public.issue_5022_is_till_refund_kind(v.refund_kind) THEN
       RAISE EXCEPTION 'till_refund_already_sorted' USING ERRCODE = 'PT409';
     END IF;
     -- This sends all of it or nothing, and never more than the payment has left.
     IF v.buyer_refund_requested_cents > LEAST(v_left, l.p_room) THEN
-      RAISE EXCEPTION '%', CASE WHEN v.refund_kind = 'venue_till_refund' THEN 'till_refund_over_paid' ELSE 'refund_over_paid' END USING ERRCODE = 'PT409';
+      RAISE EXCEPTION '%', CASE WHEN public.issue_5022_is_till_refund_kind(v.refund_kind) THEN 'till_refund_over_paid' ELSE 'refund_over_paid' END USING ERRCODE = 'PT409';
     END IF;
   END IF;
   -- Paystack still holds a refund that Mingla stopped waiting for, not one that
@@ -307,7 +308,9 @@ BEGIN
       AND a.provider_operation_id IS NOT NULL
       AND a.last_error_code IN ('attention_expired', 'attention_unreachable', 'refund_unanswered'));
   UPDATE public.source_refunds SET
-    active_buyer_attempt_no = active_buyer_attempt_no + CASE WHEN buyer_state = 'failed_terminal' AND NOT v_same THEN 1 ELSE 0 END,
+    -- A try's number is used once: the provider would answer a second one with the first one's result.
+    active_buyer_attempt_no = CASE WHEN buyer_state = 'failed_terminal' AND NOT v_same THEN 1 + GREATEST(active_buyer_attempt_no, (
+      SELECT max(a.attempt_no) FROM public.source_refund_attempts a WHERE a.refund_id = v.id AND a.leg_type = 'buyer_refund')) ELSE active_buyer_attempt_no END,
     active_fee_attempt_no = active_fee_attempt_no + CASE WHEN fee_state = 'failed_terminal' THEN 1 ELSE 0 END,
     provider_refund_id = CASE WHEN buyer_state = 'failed_terminal' AND NOT v_same THEN NULL ELSE provider_refund_id END,
     buyer_state = CASE WHEN buyer_state = 'failed_terminal' THEN 'queued' ELSE buyer_state END,
@@ -327,8 +330,8 @@ END;
 $function$;
 
 -- Admin's Retry of a venue order's refund, once the provider was asked.
-CREATE FUNCTION public.issue_5022_admin_refund_retry(p_refund_id uuid, p_reason text, p_actor_user_id uuid, p_actor_email text, p_provider jsonb)
- RETURNS jsonb
+CREATE FUNCTION public.issue_5022_admin_refund_retry(p_refund_id uuid, p_reason text, p_actor_user_id uuid, p_actor_email text, p_provider jsonb,
+  p_card_min bigint) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
   v public.source_refunds%ROWTYPE;
@@ -340,12 +343,15 @@ BEGIN
   IF NOT FOUND OR v.source_type <> 'venue_menu_order' THEN
     RAISE EXCEPTION 'refund_not_found';
   END IF;
+  IF v.provider = 'paystack' AND v.buyer_state = 'failed_terminal' AND v.buyer_refund_requested_cents < p_card_min THEN
+    RAISE EXCEPTION 'paystack_refund_below_minimum' USING ERRCODE = 'PT409';
+  END IF;
   PERFORM public.issue_5022_order_provider_said(v.source_id, p_provider);
   RETURN public.admin_request_source_refund_action(p_refund_id, 'retry_terminal', p_reason, p_actor_user_id, p_actor_email);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.issue_5022_admin_refund_retry(uuid, text, uuid, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.issue_5022_admin_refund_retry(uuid, text, uuid, text, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_5022_admin_refund_retry(uuid, text, uuid, text, jsonb, bigint) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_5022_admin_refund_retry(uuid, text, uuid, text, jsonb, bigint) TO service_role;
 
 -- As before, and a link the guest was sent since counts as money on its way.
 CREATE OR REPLACE FUNCTION public.issue_5022_till_refund_tell() RETURNS trigger

@@ -52,9 +52,9 @@ DECLARE v jsonb; r public.source_refunds%ROWTYPE;
 BEGIN
   PERFORM public.t50_service();
   CASE p_step
-    WHEN 'give' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid());
-    WHEN 'retry' THEN PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
-    WHEN 'admin' THEN PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Again', public.t50_id('stranger'), 'ops@example.com', '[]');
+    WHEN 'give' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay')));
+    WHEN 'retry' THEN PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', public.t50_seen(public.t50_id(p_k || '_pay')), 5000);
+    WHEN 'admin' THEN PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Again', public.t50_id('stranger'), 'ops@example.com', '[]', 5000);
     WHEN 'sweep' THEN
       SELECT * INTO r FROM public.issue_3391_claim_source_refund_operation(public.t50_id(p_k || '_ref'), 'sweep-test');
       IF r.id IS NULL THEN RETURN 'nothing to send'; END IF;
@@ -70,8 +70,8 @@ BEGIN
       RETURN CASE WHEN (public.claim_source_refund_attention_submission(public.t50_id(p_k || '_ref'), 1, 'attention_token_guest', (SELECT attention_expires_at - interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref')))->>'claimed')::boolean THEN 'sent in' ELSE 'refused' END;
     WHEN 'end' THEN
       RETURN CASE WHEN public.issue_5022_refund_attention_end(public.t50_id(p_k || '_ref'), 1, (SELECT COALESCE(attention_expires_at, now()) + interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref'))) THEN 'over' ELSE 'not over' END;
-    WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid());
-    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]');
+    WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay')));
+    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]', public.t50_seen_order(public.t50_id(p_k)), 5000);
     WHEN 'fails' THEN PERFORM public.t50_said(p_k, 'failed_terminal');
     WHEN 'dispute' THEN
       INSERT INTO public.stripe_disputes (stripe_dispute_id, stripe_charge_id, stripe_payment_intent_id, stripe_account_id, venue_order_id, amount, currency, status, reason, raw_event)

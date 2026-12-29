@@ -27,7 +27,7 @@ CREATE FUNCTION public.t50_due(p_k text) RETURNS boolean LANGUAGE sql AS $f$
   SELECT public.issue_5022_till_refund_notice_due(m.id) FROM public.venue_till_refund_moves m JOIN public.venue_till_refunds r ON r.id = m.refund_id
   WHERE r.source_refund_id = public.t50_id(p_k || '_ref') AND m.kind = 'failed' ORDER BY m.seq DESC LIMIT 1 $f$;
 CREATE FUNCTION public.t50_give(p_k text) RETURNS void LANGUAGE sql AS $f$
-  SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid()) $f$;
+  SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay'))) $f$;
 
 INSERT INTO public.brand_team_member_venue_grants (member_id, venue_id, access_profile, capabilities)
 SELECT m.id, public.t50_id('venue'), 'custom',
@@ -72,12 +72,12 @@ SELECT public.t50_eq(public.t50_guest('mine'), '', 'A3 no way to reach this gues
 
 -- 3. A second try that fails is a new failure for the team. The guest hears
 -- again only when that try had been on its way.
-SELECT public.issue_5022_till_refund_retry(public.t50_id('t3_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
+SELECT public.issue_5022_till_refund_retry(public.t50_id('t3_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', public.t50_seen(public.t50_id('t3_pay')), 5000);
 SELECT public.t50_eq(public.t50_due('t3'), false, 'A4 being tried again: a message that has not left yet is not sent');
 SELECT public.t50_said('t3', 'failed_terminal');
 SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE category_key = 'business.refund_stuck' AND user_id = public.t50_id('owner') AND payload->>'saleId' = public.t50_id('t3')::text), 2::bigint, 'A4 the team hears of each failure');
 SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id('t3_pay')::text), 2::bigint, 'A4 a refund refused twice at once: the guest was told once');
-SELECT public.issue_5022_till_refund_retry(public.t50_id('t3_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]');
+SELECT public.issue_5022_till_refund_retry(public.t50_id('t3_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', public.t50_seen(public.t50_id('t3_pay')), 5000);
 SELECT public.t50_said('t3', 'provider_pending');
 SELECT public.t50_said('t3', 'failed_terminal');
 SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id('t3_pay')::text), 4::bigint, 'A4 after a try that was on its way, the guest is told again');

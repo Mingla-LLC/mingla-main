@@ -1,14 +1,16 @@
 // #5022: "Try again" on an order whose card refund did not go through.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../../_shared/paystackRefunds.ts";
 import { refundRetry } from "../refundRetry.ts";
 
 const ORDER = "50220000-0000-4000-8000-0000000000d1";
 const VENUE = "50220000-0000-4000-8000-0000000000a1";
 const WHO = "50220000-0000-4000-8000-0000000000e1";
 const REQUEST = "50220000-0000-4000-8000-0000000000f1";
+const AMOUNTS = { p_minor: 1200, p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS };
 const respond = (body: Record<string, unknown>, status = 200) => new Response(JSON.stringify(body), { status });
 
-async function ask(body: Record<string, unknown>, over: { device?: boolean; message?: string; busy?: number; payment?: Record<string, unknown> } = {}) {
+async function ask(body: Record<string, unknown>, over: { device?: boolean; message?: string; busy?: number; changed?: number; payment?: Record<string, unknown> } = {}) {
   const sent: unknown[] = [];
   const row = { select: () => row, eq: () => row, order: () => Promise.resolve({ data: over.payment ? [over.payment] : [], error: null }), maybeSingle: () => Promise.resolve({ data: { id: ORDER, venue_id: VENUE }, error: null }) } as Record<string, unknown>;
   let busy = over.busy ?? 0;
@@ -18,7 +20,7 @@ async function ask(body: Record<string, unknown>, over: { device?: boolean; mess
       if (name === "issue_4490_pin_gate") return Promise.resolve({ data: over.device === true, error: null });
       sent.push([name, args]);
       if (busy-- > 0) return Promise.resolve({ data: null, error: { code: "40P01", message: "deadlock detected" } });
-      return Promise.resolve(over.message ? { data: null, error: { message: over.message } } : { data: { orderId: ORDER, refundFailedMinor: 0, replayed: false }, error: null });
+      return Promise.resolve(over.message ? { data: null, error: { message: over.message } } : { data: { orderId: ORDER, refundFailedMinor: over.changed ?? 0, ...(over.changed === undefined ? { replayed: false } : { changed: true }) }, error: null });
     },
   };
   const res = await refundRetry(client, { userId: WHO, jwt: "", body }, respond, (message) => respond({ error: message }, 409));
@@ -26,26 +28,26 @@ async function ask(body: Record<string, unknown>, over: { device?: boolean; mess
 }
 
 Deno.test("#5022 trying again asks the database once, as the person who pressed", async () => {
-  const done = await ask({ orderId: ORDER, clientRequestId: REQUEST });
+  const done = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST });
   assertEquals([done.status, done.body], [200, { kind: "refund_retried", orderId: ORDER, refundFailedMinor: 0, replayed: false }]);
-  assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST, p_provider: [] }]]);
-  const sorted = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { message: "order_refund_not_failed" });
+  assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST, p_provider: [], ...AMOUNTS }]]);
+  const sorted = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { message: "order_refund_not_failed" });
   assertEquals([sorted.status, sorted.body.error], [409, "order_refund_not_failed"]);
 });
 
 Deno.test("#5022 with no request name, or no PIN on a Till device, nothing is sent", async () => {
-  for (const [body, status] of [[{ orderId: "x", clientRequestId: REQUEST }, 404], [{ orderId: ORDER }, 400]] as const) {
+  for (const [body, status] of [[{ orderId: "x", clientRequestId: REQUEST }, 404], [{ orderId: ORDER, amountMinor: 1200 }, 400], [{ orderId: ORDER, clientRequestId: REQUEST }, 400]] as const) {
     const no = await ask(body);
     assertEquals([no.status, no.sent.length], [status, 0]);
   }
-  const device = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { device: true });
+  const device = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { device: true });
   assertEquals([device.status, device.body.error, device.sent.length], [401, "pin_session_required", 0]);
 });
 
 Deno.test("#5022 a tap that lost a race for the same rows is tried again, and never answers a crash", async () => {
-  const won = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { busy: 1 });
+  const won = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { busy: 1 });
   assertEquals([won.status, won.sent.length], [200, 2]);
-  const lost = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { busy: 99 });
+  const lost = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { busy: 99 });
   assertEquals([lost.status, lost.body.error, lost.sent.length], [503, "internal_error", 4]);
 });
 
@@ -66,24 +68,32 @@ Deno.test("#5022 the provider is asked first: the database gets every refund it 
     )) as typeof fetch;
   const names = (sent: unknown[]) => sent.map((x) => (x as unknown[])[0]);
   try {
-    const done = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment });
+    const done = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { payment });
     assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST, p_provider: [
       { id: "re_dash", amount: 1000, state: "processed", attemptNo: null, operationId: null, madeAt: "2026-09-21T14:13:20.000Z" },
       { id: "re_ours", amount: 6011, state: "failed_terminal", attemptNo: 1, operationId: "ours", madeAt: "2026-09-21T14:13:21.000Z" },
-    ] }]]);
+    ], ...AMOUNTS }]]);
     // It failed here and still pays there: that is recorded before the database decides.
     ours = "succeeded";
-    assertEquals(names((await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment })).sent), ["record_source_refund_provider_event", "issue_5022_order_refund_retry"]);
+    assertEquals(names((await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { payment })).sent), ["record_source_refund_provider_event", "issue_5022_order_refund_retry"]);
     ours = "failed";
     // Not all of them, or no answer: nothing is written and nothing is sent.
     more = true;
-    const part = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment });
+    const part = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { payment });
     more = false;
     status = 400;
-    const blind = await ask({ orderId: ORDER, clientRequestId: REQUEST }, { payment });
+    const blind = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { payment });
     assertEquals([part.status, part.body.error, part.sent, blind.status, blind.body.error, blind.sent], [503, "internal_error", [], 503, "internal_error", []]);
   } finally {
     globalThis.fetch = real;
     for (const k of Object.keys(env)) Deno.env.delete(k);
   }
+});
+
+Deno.test("#5022 when something else is owed than staff saw, nothing is said to be sent", async () => {
+  const body = { orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST };
+  const less = await ask(body, { changed: 500 });
+  assertEquals([less.status, less.body], [409, { error: "order_refund_amount_changed", message: "The amount to give back has changed. We've refreshed it." }]);
+  const none = await ask(body, { changed: 0 });
+  assertEquals([none.status, none.body.error], [409, "order_refund_not_failed"]);
 });

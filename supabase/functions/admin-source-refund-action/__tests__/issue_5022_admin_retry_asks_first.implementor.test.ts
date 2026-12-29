@@ -1,11 +1,12 @@
 // #5022: Admin's Retry on a venue order's failed card refund asks the provider first.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../../_shared/paystackRefunds.ts";
 import { createAdminSourceRefundActionHandler } from "../index.ts";
 
 const REFUND = "50220000-0000-4000-8000-0000000000d2";
 const ORDER = "50220000-0000-4000-8000-0000000000d1";
 
-async function retry(sourceType: string, providerStatus = 200) {
+async function retry(sourceType: string, providerStatus = 200, refused = "") {
   const sent: [string, Record<string, unknown>][] = [];
   const row = { id: REFUND, source_type: sourceType, source_id: ORDER, buyer_state: "failed_terminal", active_buyer_attempt_no: 1, provider: "stripe", currency: "USD", provider_payment_reference: "pi_1", provider_account_reference: "acct_1" };
   const read = { select: () => read, eq: () => read, maybeSingle: () => Promise.resolve({ data: row, error: null }), order: () => Promise.resolve({ data: [row], error: null }) } as Record<string, unknown>;
@@ -15,7 +16,7 @@ async function retry(sourceType: string, providerStatus = 200) {
       userEmail: "helper@example.test",
       isActiveAdmin: true,
       service: { from: () => read, rpc: () => Promise.resolve({ data: null, error: null }) },
-      rpc: (name: string, args: Record<string, unknown>) => (sent.push([name, args]), Promise.resolve({ data: { id: REFUND, buyer_state: "queued" }, error: null })),
+      rpc: (name: string, args: Record<string, unknown>) => (sent.push([name, args]), Promise.resolve(refused ? { data: null, error: { message: refused } } : { data: { id: REFUND, buyer_state: "queued" }, error: null })),
     })
   );
   const real = globalThis.fetch;
@@ -24,8 +25,8 @@ async function retry(sourceType: string, providerStatus = 200) {
   globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify(providerStatus === 200 ? { has_more: false, data: [{ id: "re_dash", amount: 700, status: "succeeded", metadata: {} }] } : { error: { type: "invalid_request_error", message: "no" } }), { status: providerStatus, headers: { "content-type": "application/json" } }))) as typeof fetch;
   try {
     const res = await handler(new Request("http://x", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer x" }, body: JSON.stringify({ refundId: REFUND, action: "retry_terminal", reason: "Guest wrote in" }) }));
-    await res.body?.cancel();
-    return { ok: res.ok, sent };
+    const said = await res.json();
+    return { ok: res.ok, sent, error: said.error };
   } finally {
     globalThis.fetch = real;
     for (const k of Object.keys(env)) Deno.env.delete(k);
@@ -36,8 +37,13 @@ Deno.test("#5022 a venue order's refund is sent again with the provider's answer
   const done = await retry("venue_menu_order");
   assertEquals([done.ok, done.sent.map(([name]) => name)], [true, ["issue_5022_admin_refund_retry"]]);
   assertEquals((done.sent[0][1].p_provider as { id: string }[]).map((x) => x.id), ["re_dash"]);
+  assertEquals(done.sent[0][1].p_card_min, PAYSTACK_MIN_REFUND_SUBUNITS);
   const blind = await retry("venue_menu_order", 400);
   assertEquals([blind.ok, blind.sent], [false, []]);
+  // Refusals that asking again cannot help keep their reason.
+  for (const [why, error] of [["paystack_refund_below_minimum", "paystack_refund_below_minimum"], ["retry_not_allowed", "action_failed"]]) {
+    assertEquals((await retry("venue_menu_order", 200, why)).error, error);
+  }
 });
 
 Deno.test("#5022 other refunds are retried as before", async () => {

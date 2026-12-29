@@ -2,6 +2,7 @@
 // checks who asks and whether the card refund could still pay; the server
 // decides (proved in issue_5022_till_refund_truth.implementor.pg17.test.sql).
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../_shared/paystackRefunds.ts";
 import { RefundRetryUnavailable } from "../_shared/sourceRefundReads.ts";
 import { createVenueTillHandler, type TillClient } from "./index.ts";
 
@@ -17,7 +18,7 @@ const TOKEN = Array.from(crypto.getRandomValues(new Uint8Array(32))).map((b) => 
 const PIN = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 800000));
 
 type Row = Record<string, unknown>;
-type World = { device?: boolean; rights?: boolean; venue?: string; card?: "stopped" | "alive" | "unknown"; refused?: string; down?: boolean };
+type World = { device?: boolean; rights?: boolean; venue?: string; card?: "stopped" | "alive" | "unknown"; refused?: string; down?: boolean; changed?: number; canGet?: Row | null };
 
 function till(w: World = {}) {
   const calls: Array<{ name: string; params: Row }> = [];
@@ -45,8 +46,8 @@ function till(w: World = {}) {
       if (name === "issue_4490_can_manage_money") return done(w.rights !== false);
       if (name === "issue_4490_pin_approve") return done({ ok: true, approverUserId: MANAGER, approvalId: "a1" });
       if (w.refused) return Promise.resolve({ data: null, error: { message: w.refused, code: "PT409" } });
-      const sale = { id: SALE, version: 4, payments: [{ id: PAYMENT, refundStatus: "failed", refundCanSort: true }] };
-      return done(name === "issue_4490_till_checks" ? sale : name.startsWith("issue_5022_") ? { sale, replayed: false } : sale);
+      const sale = { id: SALE, version: 4, payments: [{ id: PAYMENT, refundStatus: "failed", refundCanSort: true, refundCard: w.canGet ?? null }] };
+      return done(name === "issue_4490_till_checks" ? sale : name.startsWith("issue_5022_") ? (w.changed === undefined ? { sale, replayed: false } : { sale, changed: true, amountMinor: w.changed }) : sale);
     },
   };
   const env: Record<string, string> = { SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "service" };
@@ -68,8 +69,8 @@ function till(w: World = {}) {
   };
   return { ask, asked, calls, writes: () => calls.filter((c) => c.name.startsWith("issue_5022_")) };
 }
-const RETRY = { action: "refund_retry", paymentId: PAYMENT, clientRequestId: REQ };
-const GIVE = { action: "refund_give_back", paymentId: PAYMENT, method: "cash", clientRequestId: REQ };
+const RETRY = { action: "refund_retry", paymentId: PAYMENT, amountMinor: 800, clientRequestId: REQ };
+const GIVE = { action: "refund_give_back", paymentId: PAYMENT, amountMinor: 800, method: "cash", clientRequestId: REQ };
 
 Deno.test("#5022 try again and give back reach the server with the payment, the person and the request, and answer the check", async () => {
   const w = till();
@@ -78,8 +79,8 @@ Deno.test("#5022 try again and give back reach the server with the payment, the 
   assertEquals([retry.status, Object.keys(retry.body.data), give.status, Object.keys(give.body.data)], [200, ["sale"], 200, ["sale"]]);
   const who = { p_payment_id: PAYMENT, p_actor: STAFF, p_device_user: STAFF, p_client_request_id: REQ };
   assertEquals(w.writes(), [
-    { name: "issue_5022_till_refund_retry", params: { ...who, p_provider: [] } },
-    { name: "issue_5022_till_refund_give_back", params: { ...who, p_provider: [], p_method: "own_machine" } },
+    { name: "issue_5022_till_refund_retry", params: { ...who, p_provider: [], p_minor: 800, p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS } },
+    { name: "issue_5022_till_refund_give_back", params: { ...who, p_provider: [], p_minor: 800, p_method: "own_machine" } },
   ]);
   assertEquals(w.asked, [`every ${PAYMENT}`, PAYMENT, `every ${PAYMENT}`], "the provider is asked before money is sent again or given back");
 });
@@ -89,6 +90,9 @@ Deno.test("#5022 a bad request, another venue's payment or no money rights gives
     [{}, { ...GIVE, method: "card" }, 400, "till_invalid_payload"],
     [{}, { ...GIVE, clientRequestId: "x" }, 400, "till_invalid_payload"],
     [{}, { ...RETRY, paymentId: "x" }, 400, "till_invalid_payload"],
+    [{}, { ...RETRY, amountMinor: undefined }, 400, "till_invalid_payload"],
+    [{}, { ...GIVE, amountMinor: undefined }, 400, "till_invalid_payload"],
+    [{}, { ...GIVE, amountMinor: 0 }, 400, "till_invalid_payload"],
     [{ venue: SALE }, GIVE, 404, "till_payment_not_found"],
     [{ venue: SALE }, RETRY, 404, "till_payment_not_found"],
     [{ rights: false }, GIVE, 403, "not_authorized"],
@@ -115,7 +119,7 @@ Deno.test("#5022 while the provider does not say what it holds, nothing is sent 
 });
 
 Deno.test("#5022 the server's refusals reach the Till as their own codes", async () => {
-  for (const code of ["till_refund_already_sorted", "till_refund_not_failed"]) {
+  for (const code of ["till_refund_already_sorted", "till_refund_not_failed", "till_refund_too_small_for_card"]) {
     for (const body of [RETRY, GIVE]) {
       const res = await till({ refused: code }).ask(body);
       assertEquals([res.status, res.body.code], [409, code]);
@@ -138,4 +142,24 @@ Deno.test("#5022 on a Till device both need a fresh PIN for this payment and run
 Deno.test("#5022 only someone who may refund is offered the two buttons", async () => {
   const offered = async (w: World) => (await till(w).ask({ action: "sale", saleId: SALE })).body.data.sale.payments[0].refundCanSort;
   assertEquals([await offered({}), await offered({ rights: false }), await offered({ device: true, rights: false })], [true, false, true]);
+});
+
+Deno.test("#5022 when something else is owed than staff saw, the answer is the amount now, never done", async () => {
+  for (const body of [RETRY, GIVE]) {
+    assertEquals(await till({ changed: 700 }).ask(body), { status: 409, body: { code: "till_refund_amount_changed", amountMinor: 700 } });
+    assertEquals(await till({ changed: 0 }).ask(body), { status: 409, body: { code: "till_refund_already_sorted", amountMinor: 0 } });
+  }
+});
+
+Deno.test("#5022 Try the card again is offered only when the card can get the money", async () => {
+  const least = PAYSTACK_MIN_REFUND_SUBUNITS;
+  const offered = async (w: World) => {
+    const payment = (await till(w).ask({ action: "sale", saleId: SALE })).body.data.sale.payments[0];
+    return [payment.refundCanSort, payment.refundCanRetry];
+  };
+  assertEquals(await offered({ canGet: { minor: 1, provider: "stripe" } }), [true, true]);
+  assertEquals(await offered({ canGet: { minor: least, provider: "paystack" } }), [true, true]);
+  assertEquals(await offered({ canGet: { minor: least - 1, provider: "paystack" } }), [true, false], "too small: another way only");
+  assertEquals(await offered({ canGet: null }), [true, false]);
+  assertEquals(await offered({ canGet: { minor: 1, provider: "stripe" }, rights: false }), [false, false]);
 });

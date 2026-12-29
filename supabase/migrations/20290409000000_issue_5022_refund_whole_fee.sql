@@ -24,6 +24,21 @@ COMMENT ON COLUMN public.source_refunds.settled_elsewhere_at IS
   '#5022: when the venue gave this money back another way. The card refund is over for good.';
 
 -- I-5022-REFUND-WHOLE-FEE (#5022): a refund's share of the whole fee on the charge. The refund that empties the charge gives back whatever is left of the fee.
+-- The card refund of a Till payment, or the n-th: what was still owed of the
+-- one before it (issue_5022_till_refund_rest).
+CREATE FUNCTION public.issue_5022_is_till_refund_kind(p_kind text) RETURNS boolean
+ LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path TO '' AS $function$
+  SELECT COALESCE(p_kind = 'venue_till_refund' OR p_kind ~ '^venue_till_refund_[1-9][0-9]{0,3}$', false)
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_is_till_refund_kind(text) FROM PUBLIC, anon, authenticated, service_role;
+ALTER TABLE public.source_refunds DROP CONSTRAINT source_refunds_refund_kind_check;
+ALTER TABLE public.source_refunds ADD CONSTRAINT source_refunds_refund_kind_check CHECK (refund_kind = ANY (ARRAY[
+  'venue_eligible_cancel'::text, 'rsvp_discretionary'::text, 'event_cancel'::text, 'stay_cancellation'::text,
+  'venue_order_guest_cancel'::text, 'venue_order_venue_approved'::text, 'late_payment_no_value'::text,
+  'checkout_provider_reference_unresolved'::text, 'venue_staff_cancel'::text, 'venue_till_refund'::text,
+  'venue_deposit_excess'::text, 'venue_order_line_refund'::text])
+  OR refund_kind ~ '^venue_order_line_refund_[1-9][0-9]{0,3}$' OR refund_kind ~ '^venue_till_refund_[1-9][0-9]{0,3}$');
+
 CREATE FUNCTION public.issue_5022_order_refund_fee(p_order_id uuid, p_amount bigint)
  RETURNS TABLE(charged bigint, share bigint)
  LANGUAGE sql
@@ -132,7 +147,7 @@ BEGIN
   -- stops a second one, as pg_venue_order_mint_refund does.
   IF EXISTS (SELECT 1 FROM public.source_refunds sr
              WHERE sr.source_type = 'venue_menu_order' AND sr.source_id = v_carrier.id
-               AND (sr.refund_kind = 'venue_till_refund'
+               AND (public.issue_5022_is_till_refund_kind(sr.refund_kind)
                     OR sr.buyer_state NOT IN ('failed_terminal', 'processed'))) THEN
     RAISE EXCEPTION 'till_card_refunded_once' USING ERRCODE = 'PT409';
   END IF;

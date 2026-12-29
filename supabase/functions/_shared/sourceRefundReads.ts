@@ -2,7 +2,7 @@
  * #5022: the refunds a provider holds for one payment, as the provider tells
  * it. Nothing here sends money or writes to anybody.
  */
-import { listPaystackTransactionRefunds, paystackRefundCanonicalState } from "./paystackRefunds.ts";
+import { getPaystackRefund, listPaystackTransactionRefunds, paystackRefundCanonicalState } from "./paystackRefunds.ts";
 import { stripeTicketRefund } from "./stripe.ts";
 import { isStripeChargeId } from "./stripeChargeId.ts";
 
@@ -153,6 +153,12 @@ export class RefundRetryUnavailable extends Error {}
 // deno-lint-ignore no-explicit-any
 type ServiceClient = any;
 
+/** The venue order whose card refund did not go through, when this refund is one. Nothing about the guest is read. */
+export async function failedOrderRefund(client: ServiceClient, refundId: string): Promise<string | null> {
+  const { data } = await client.from("source_refunds").select("source_type,source_id,buyer_state").eq("id", refundId).maybeSingle();
+  return data?.source_type === "venue_menu_order" && data.buyer_state === "failed_terminal" ? String(data.source_id) : null;
+}
+
 /** Every refund the provider holds for an order's payment, as the database reads it (issue_5022_order_provider_said). */
 export type ProviderAnswer = PaymentRefund[];
 
@@ -212,6 +218,58 @@ export async function askBeforeRetry(
     console.warn("refund_retry_provider_unread", { order_id: orderId, error: why });
     throw new RefundRetryUnavailable(why);
   }
+}
+
+/** News of a refund that somebody made in the provider's dashboard. */
+export interface DashboardRefundNews {
+  provider: "stripe" | "paystack";
+  paymentReference: string | null;
+  account: string | null;
+  refundId: string | null;
+  amount: number;
+  currency: string | null;
+  failed: boolean;
+  madeAt: string | null;
+}
+
+/**
+ * When the payment is a phone order's, it counts towards what its guest has
+ * had back. News that says it was made or paid may be old, so the provider is
+ * asked how it stands now (I-5022-DASHBOARD-REFUND-READ-FIRST). Without a clear
+ * answer this throws: nothing is counted, and the webhook is sent again.
+ * False when it is no order's payment.
+ */
+export async function noteDashboardRefund(client: ServiceClient, news: DashboardRefundNews): Promise<boolean> {
+  const tell = async (failed: boolean, read: boolean): Promise<string> => {
+    const { data, error } = await client.rpc("issue_5022_order_outside_refund", {
+      p_provider: news.provider,
+      p_payment_reference: news.paymentReference,
+      p_account: news.account,
+      p_provider_refund_id: news.refundId,
+      p_amount_minor: news.amount,
+      p_currency: news.currency,
+      p_failed: failed,
+      p_made_at: news.madeAt,
+      p_read: read,
+    });
+    if (error) throw new Error(`outside_refund_commit_failed: ${error.message}`);
+    return String(data);
+  };
+  let said = await tell(news.failed, false);
+  if (said === "ask") {
+    const id = String(news.refundId);
+    let state: SourceRefundState;
+    if (news.provider === "paystack") {
+      state = paystackRefundCanonicalState((await getPaystackRefund(id)).status);
+    } else {
+      const row: StripeRow = await stripeTicketRefund().refunds.retrieve(id, {}, news.account ? { stripeAccount: news.account } : undefined);
+      if (!row.status) throw new Error("outside_refund_state_unknown");
+      state = stripeRefundState(row.status);
+    }
+    if (state === "failed_retryable") throw new Error("outside_refund_state_unknown");
+    said = await tell(state === "failed_terminal", true);
+  }
+  return said === "noted";
 }
 
 const BUSY = ["40P01", "40001", "55P03", "57014"];

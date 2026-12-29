@@ -1545,6 +1545,13 @@ function mapQueueRpcError(message: string): Response {
       message: "This refund is already sorted out.",
     }, 409);
   }
+  if (message.includes("order_refund_too_small_for_card")) {
+    return jsonResponse({
+      error: "order_refund_too_small_for_card",
+      message:
+        "This is too small to go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
+    }, 409);
+  }
   if (message.includes("no_refund_requested")) {
     return jsonResponse({
       error: "no_refund_requested",

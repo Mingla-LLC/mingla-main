@@ -71,6 +71,9 @@ const mockRetry = (body: Record<string, unknown>): unknown => {
   if (!replayed && row.refund_failed_minor <= 0) {
     return { data: null, error: Object.assign(new Error("non-2xx"), { context: { json: () => Promise.resolve({ error: "order_refund_not_failed", message: "This refund is already sorted out." }) } }) };
   }
+  if (!replayed && body.amountMinor !== row.refund_failed_minor) {
+    return { data: null, error: Object.assign(new Error("non-2xx"), { context: { json: () => Promise.resolve({ error: "order_refund_amount_changed", message: "The amount to give back has changed. We've refreshed it." }) } }) };
+  }
   if (!replayed) { mockDb.seen.add(id); mockDb.tries.push(id); row.refund_failed_minor = 0; }
   return lost === "answer" ? dropped
     : { data: { kind: "refund_retried", orderId: row.id, refundFailedMinor: row.refund_failed_minor, replayed }, error: null };
@@ -169,6 +172,20 @@ const sheet = (t: Tree): string => { const n = byId(t, SHEET); return n === unde
 beforeEach(() => {
   mockRank = 60;
   Object.assign(mockDb, { rows: [row()], older: false, tries: [], seen: new Set(), bodies: [], lose: null });
+});
+
+test("#5022 another amount is owed than the screen said: nothing is sent, it shows the new one, and the next tap sends that", async () => {
+  const t = await mount();
+  (mockDb.rows[0] as Row).refund_failed_minor = 700;
+  await tap(t);
+  await settle();
+  expect(mockDb.tries).toHaveLength(0);
+  expect(sheet(t)).toContain("The amount to give back has changed. We've refreshed it.");
+  expect(byId(t, WORDS)?.props.accessibilityLabel).toBe(`${FAILED}. The guest still needs their $7.00 back.`);
+  await tap(t);
+  expect(mockDb.bodies.map((b) => b.amountMinor)).toEqual([900, 700]);
+  expect(mockDb.tries).toHaveLength(1);
+  t.unmount();
 });
 
 describe("#5022 what Orders says", () => {
@@ -289,7 +306,7 @@ describe("#5022 Try the card again", () => {
   test("two taps at once send it once, and then it says it was sent", async () => {
     const t = await mount();
     await tap(t, 2);
-    expect(mockDb.bodies).toEqual([{ action: "refund_retry", orderId: ORDER, clientRequestId: mockDb.tries[0] }]);
+    expect(mockDb.bodies).toEqual([{ action: "refund_retry", orderId: ORDER, amountMinor: 900, clientRequestId: mockDb.tries[0] }]);
     expect(mockDb.tries[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(byId(t, WORDS)?.props.accessibilityLabel).toBe("Refund sent, $9.00. It can take a few days to reach the guest.");
     expect(byId(t, RETRY)).toBeUndefined();

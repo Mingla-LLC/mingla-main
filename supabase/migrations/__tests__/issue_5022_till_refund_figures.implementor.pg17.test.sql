@@ -37,9 +37,9 @@ CREATE FUNCTION public.t50_rows(p_ago integer DEFAULT 0) RETURNS text LANGUAGE s
   SELECT COALESCE(string_agg((r->>'kind') || ' ' || (r->>'method') || ' ' || (r->>'amountMinor') || ' ' || (r->>'tipMinor') || ' ' || (r->>'late'), ',' ORDER BY r->>'kind' COLLATE "C"), 'none')
   FROM jsonb_array_elements(public.issue_4490_day_export(public.t50_id('venue'), public.t50_today() - p_ago, public.t50_id('owner'), NULL)->'refundRows') r $f$;
 CREATE FUNCTION public.t50_give(p_k text, p_method text DEFAULT 'cash') RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), p_method, public.t50_id('owner'), NULL, gen_random_uuid()) $f$;
+  SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), p_method, public.t50_id('owner'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay'))) $f$;
 CREATE FUNCTION public.t50_retry(p_k text) RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]') $f$;
+  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', public.t50_seen(public.t50_id(p_k || '_pay')), 5000) $f$;
 CREATE FUNCTION public.t50_shown(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT COALESCE(p->>'refundStatus', 'none') || ' ' || COALESCE(p->>'refundStatusMinor', '-') || ' ' || (p->>'refundCanSort') || ' ' || (p->>'refundedMinor')
   FROM jsonb_array_elements(public.issue_4490_till_sale_projection(public.t50_id(p_k))->'payments') p WHERE p->>'id' = public.t50_id(p_k || '_pay')::text $f$;

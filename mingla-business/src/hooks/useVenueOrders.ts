@@ -272,8 +272,8 @@ export function useVenueOrder(
       ? venueOrdersKeys.one(brandId, venueId, orderId)
       : ["venueOrders", "disabled", "one"],
     enabled,
+    // No poll of its own: the queue's live channel refreshes everything under the venue.
     staleTime: VENUE_ORDERS_STALE_MS,
-    refetchInterval: VENUE_ORDERS_POLL_MS,
     queryFn: () => enabled ? fetchVenueOrder(brandId, venueId, orderId) : Promise.resolve(null),
   });
 }
@@ -466,7 +466,7 @@ export function useDecideVenueOrderRefund(
 
 export interface VenueOrderRefundRetryVars {
   orderId: string;
-  /** What the guest still needed back when it was tapped, for the words after it. */
+  /** What the guest still needed back on the screen when it was tapped: the server sends that, or nothing. */
   amountMinor: number;
 }
 
@@ -482,11 +482,11 @@ export function useRetryVenueOrderRefund(
   const attempts = useRef(new Map<string, string>());
   const inFlight = useRef(new Map<string, Promise<void>>());
 
-  const retry = async (orderId: string): Promise<void> => {
+  const retry = async (orderId: string, amountMinor: number): Promise<void> => {
     const send = async (): Promise<Record<string, unknown>> => {
       const id = attempts.current.get(orderId) ?? randomUuid();
       attempts.current.set(orderId, id);
-      const answer = await invokeStaff({ action: "refund_retry", orderId, clientRequestId: id });
+      const answer = await invokeStaff({ action: "refund_retry", orderId, amountMinor, clientRequestId: id });
       attempts.current.delete(orderId);
       return answer;
     };
@@ -504,10 +504,10 @@ export function useRetryVenueOrderRefund(
 
   return useMutation<void, Error, VenueOrderRefundRetryVars>({
     // Two taps in one moment are one try.
-    mutationFn: ({ orderId }) => {
+    mutationFn: ({ orderId, amountMinor }) => {
       const running = inFlight.current.get(orderId);
       if (running !== undefined) return running;
-      const started = retry(orderId).finally(() => inFlight.current.delete(orderId));
+      const started = retry(orderId, amountMinor).finally(() => inFlight.current.delete(orderId));
       inFlight.current.set(orderId, started);
       return started;
     },

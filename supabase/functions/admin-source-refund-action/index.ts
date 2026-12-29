@@ -5,7 +5,9 @@ import {
   readSourceRefundRecipientKeys,
   sourceRefundRecipientFingerprint,
 } from "../_shared/sourceRefundNotificationRecipient.ts";
-import { askBeforeRetry, callAgain } from "../_shared/sourceRefundReads.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../_shared/paystackRefunds.ts";
+import { PAYSTACK_REFUND_BELOW_MINIMUM_CODE } from "../_shared/paystackSourceRefundStop.ts";
+import { askBeforeRetry, callAgain, failedOrderRefund } from "../_shared/sourceRefundReads.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -372,19 +374,6 @@ async function recoveryRecipientHmacHeaders(
   };
 }
 
-/** #5022: the venue order whose card refund did not go through, when this is one. */
-async function failedOrderRefund(
-  // deno-lint-ignore no-explicit-any
-  service: any,
-  refundId: string,
-): Promise<string | null> {
-  const { data } = await service.from("source_refunds").select("source_type,source_id,buyer_state")
-    .eq("id", refundId).maybeSingle();
-  return data?.source_type === "venue_menu_order" && data.buyer_state === "failed_terminal"
-    ? String(data.source_id)
-    : null;
-}
-
 export function createAdminSourceRefundActionHandler(
   resolveContext: ResolveAdminActionContext = resolveAdminActionContext,
 ): (req: Request) => Promise<Response> {
@@ -477,7 +466,11 @@ export function createAdminSourceRefundActionHandler(
       const provider = orderId && await askBeforeRetry(context.service, orderId);
       ({ data, error } = await callAgain(() =>
         (provider
-          ? rpc("issue_5022_admin_refund_retry", { ...who, p_provider: provider })
+          ? rpc("issue_5022_admin_refund_retry", {
+            ...who,
+            p_provider: provider,
+            p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS,
+          })
           : rpc("admin_request_source_refund_action", { ...who, p_action: body.action })) as Promise<
             { data: unknown; error: { code?: string; message?: string } | null }
           >
@@ -486,13 +479,10 @@ export function createAdminSourceRefundActionHandler(
       error = caught;
     }
     if (error) {
-      // #5022: this one is final, so the page can say so.
-      const sorted = (error as { message?: string }).message ===
-        "till_refund_already_sorted";
-      return reply(
-        { error: sorted ? "till_refund_already_sorted" : "action_failed" },
-        409,
-      );
+      // #5022: asking again cannot help with these, so the page can say so.
+      const why = String((error as { message?: string }).message);
+      const final = ["till_refund_already_sorted", PAYSTACK_REFUND_BELOW_MINIMUM_CODE].includes(why);
+      return reply({ error: final ? why : "action_failed" }, 409);
     }
     return reply({ refund: data }, 202);
   };

@@ -3,7 +3,7 @@
 --
 -- 1. Every payment on a check says how its refund stands (refundStatus,
 --    refundStatusMinor) and whether it still has to be sorted out
---    (refundCanSort; the edge function keeps it only for people who may
+--    (refundCanSort, and refundCard for what the card can get; the edge function keeps it only for people who may
 --    refund). The paid checks list says the same per check, and gains
 --    refundsToSort: every failed refund of the venue, from any day.
 -- 2. The day's figures follow venue_till_refund_moves. A card refund that
@@ -31,9 +31,10 @@ CREATE FUNCTION public.issue_5022_till_payment_refund(p_payment_id uuid, p_sale_
     'refundStatus', CASE WHEN f > 0 THEN 'failed' WHEN n > 0 THEN 'sent' WHEN b > 0 THEN 'returned' WHEN g > 0 THEN 'refunded' END,
     'refundStatusMinor', CASE WHEN f > 0 THEN f WHEN n > 0 THEN n WHEN g + b > 0 THEN g + b END)
   FROM (
-    SELECT COALESCE(sum(x.o) FILTER (WHERE x.s = 'failed'), 0) AS f, COALESCE(sum(x.m) FILTER (WHERE x.s = 'sent'), 0) AS n,
+    SELECT COALESCE(sum(x.o) FILTER (WHERE x.s = 'failed'), 0) AS f, COALESCE(sum(x.c) FILTER (WHERE x.s = 'sent'), 0) AS n,
            COALESCE(sum(x.m) FILTER (WHERE x.s = 'returned'), 0) AS b, COALESCE(sum(x.m) FILTER (WHERE x.s = 'refunded'), 0) AS g
     FROM (SELECT public.issue_5022_till_refund_status(r.source_refund_id) AS s, r.amount_minor + r.tip_minor AS m,
+            COALESCE((SELECT sr.buyer_refund_requested_cents FROM public.source_refunds sr WHERE sr.id = r.source_refund_id), 0) AS c,
             CASE WHEN r.source_refund_id IS NOT NULL THEN (public.issue_5022_till_refund_still(r.source_refund_id)).p_minor END AS o
           FROM public.venue_till_refunds r JOIN public.venue_till_payments p ON p.id = r.payment_id
           WHERE p.id = p_payment_id OR p.sale_id = p_sale_id) x) y
@@ -42,18 +43,19 @@ $function$;
 -- Every failed card refund of a venue that nobody has sorted out yet.
 CREATE FUNCTION public.issue_5022_refunds_to_sort(p_venue_id uuid) RETURNS TABLE (refund_id uuid, sale_id uuid, payment_id uuid, amount_minor bigint, failed_at timestamptz)
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
-  SELECT r.id, p.sale_id, p.id, w.p_minor,
+  SELECT DISTINCT ON (r.id) r.id, p.sale_id, p.id, w.p_minor,
          COALESCE((SELECT max(m.created_at) FROM public.venue_till_refund_moves m WHERE m.refund_id = r.id AND m.kind = 'failed'), sr.updated_at)
   FROM public.source_refunds sr
-  JOIN public.venue_till_refunds r ON r.source_refund_id = sr.id
+  JOIN public.venue_till_refunds r ON r.id = public.issue_5022_till_refund_of(sr.id)
   JOIN public.venue_till_payments p ON p.id = r.payment_id
   JOIN public.venue_till_sales s ON s.id = p.sale_id
-  CROSS JOIN LATERAL public.issue_5022_till_refund_still(sr.id) w
-  WHERE sr.venue_id = p_venue_id AND sr.refund_kind = 'venue_till_refund' AND sr.buyer_state = 'failed_terminal' AND s.venue_id = p_venue_id
+  CROSS JOIN LATERAL public.issue_5022_till_refund_still(r.source_refund_id) w
+  WHERE sr.venue_id = p_venue_id AND public.issue_5022_is_till_refund_kind(sr.refund_kind) AND sr.buyer_state = 'failed_terminal' AND s.venue_id = p_venue_id
     AND w.p_minor > 0
+  ORDER BY r.id, sr.updated_at DESC
 $function$;
 CREATE INDEX source_refunds_till_to_sort_idx ON public.source_refunds (venue_id)
-  WHERE refund_kind = 'venue_till_refund' AND buyer_state = 'failed_terminal';
+  WHERE public.issue_5022_is_till_refund_kind(refund_kind) AND buyer_state = 'failed_terminal';
 
 -- A day's refund money: the refunds made (kind refund) and what happened to
 -- card refunds that day (venue_till_refund_moves). fee_minor is Mingla's fee
@@ -65,7 +67,8 @@ CREATE FUNCTION public.issue_5022_day_refund_rows(p_venue_id uuid, p_date date) 
   payment_id uuid, undone boolean)
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
   SELECT r.id, 'refund', r.by_user_id, r.method, p.provider_channel, r.amount_minor::bigint, r.tip_minor::bigint,
-         COALESCE((SELECT sr.fee_reversal_required_cents FROM public.source_refunds sr WHERE sr.id = r.source_refund_id), 0)::bigint, r.created_at,
+         COALESCE((SELECT sr.fee_reversal_required_cents FROM public.source_refunds sr
+           WHERE r.source_refund_id IS NOT NULL AND sr.idempotency_key = 'venue_till_refund:' || p.carrier_order_id), 0)::bigint, r.created_at,
          r.payment_id, COALESCE((SELECT n.kind = 'failed' AND n.business_date = p_date FROM public.venue_till_refund_moves n
                                  WHERE n.refund_id = r.id ORDER BY n.seq LIMIT 1), false)
   FROM public.venue_till_refunds r JOIN public.venue_till_payments p ON p.id = r.payment_id
@@ -154,7 +157,12 @@ AS $function$
                       FROM public.venue_till_pay_codes c WHERE c.payment_id = p.id))
           -- #5022: how its refund stands.
           || rf.j || jsonb_build_object('refundCanSort', EXISTS (SELECT 1 FROM public.venue_till_refunds r
-            WHERE r.payment_id = p.id AND r.source_refund_id IS NOT NULL AND (public.issue_5022_till_refund_still(r.source_refund_id)).p_can))
+            WHERE r.payment_id = p.id AND r.source_refund_id IS NOT NULL AND (public.issue_5022_till_refund_still(r.source_refund_id)).p_can),
+            -- What the card can get now, and who sends it (null: nothing can).
+            'refundCard', (SELECT jsonb_build_object('minor', w.p_card, 'provider', sr.provider) FROM public.venue_till_refunds r
+              JOIN public.source_refunds sr ON sr.id = r.source_refund_id
+              CROSS JOIN LATERAL public.issue_5022_till_refund_still(sr.id) w
+              WHERE r.payment_id = p.id AND w.p_card > 0 LIMIT 1))
         ORDER BY p.seq)
       FROM public.venue_till_payments p
       CROSS JOIN LATERAL (SELECT public.issue_5022_till_payment_refund(p.id) AS j) rf

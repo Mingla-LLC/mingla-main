@@ -83,3 +83,9 @@ CREATE FUNCTION public.t50_said_by_old(p_k text, p_state text, p_event text, p_a
   SELECT public.record_source_refund_provider_event(r.id, 'buyer_refund', p_attempt, 't5022:' || p_event, 'refund.updated', p_event, p_state,
     r.buyer_refund_requested_cents, COALESCE(p_op, 're_t5022_' || left(r.id::text, 8) || '_' || p_attempt), 'stripe_verified_refund_lifecycle')
   FROM public.source_refunds r WHERE r.id = public.t50_id(p_k || '_ref') $f$;
+-- What staff see of a failed refund, at the Till and on a phone order: what they send back with it. The smallest card refund.
+CREATE FUNCTION public.t50_seen(p_payment uuid) RETURNS bigint LANGUAGE sql AS $f$
+  SELECT GREATEST(1, COALESCE((SELECT (public.issue_5022_till_refund_still(r.source_refund_id)).p_minor FROM public.venue_till_refunds r
+    WHERE r.payment_id = p_payment AND r.source_refund_id IS NOT NULL ORDER BY r.created_at DESC LIMIT 1), 1)) $f$;
+CREATE FUNCTION public.t50_seen_order(p_order uuid) RETURNS bigint LANGUAGE sql AS $f$
+  SELECT GREATEST(1, COALESCE((SELECT o.refund_failed_minor FROM public.venue_orders o WHERE o.id = p_order), 1)) $f$;

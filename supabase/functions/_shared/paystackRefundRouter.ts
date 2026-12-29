@@ -1,4 +1,5 @@
 import { providerRefundState, recordSourceRefundNews } from "./sourceRefundProvider.ts";
+import { noteDashboardRefund } from "./sourceRefundReads.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { applyAdCreditWithdrawFromPaystackRefund } from "./adCreditWebhook.ts";
 import { planV2SchemaAvailable } from "./installments/planV2Schema.ts";
@@ -246,18 +247,17 @@ export async function handlePaystackRefundEvent(
     }
     // #5022: no ticket order's payment. A phone order's counts towards what its guest has had back.
     if ((outcome as OrderRefundWebhookOutcome).status === "unmatched") {
-      const { data: ofOrder, error: outsideError } = await supabase.rpc("issue_5022_order_outside_refund", {
-        p_provider: "paystack",
-        p_payment_reference: transaction,
-        p_account: null,
-        p_provider_refund_id: providerRefundId,
-        p_amount_minor: Math.max(0, Math.trunc(amountCents)),
-        p_currency: text(data.currency ?? nestedTransaction.currency) || null,
-        p_failed: eventName === "refund.failed",
-        p_made_at: Number.isFinite(madeAt) ? new Date(madeAt).toISOString() : null,
+      const ofOrder = await noteDashboardRefund(supabase, {
+        provider: "paystack",
+        paymentReference: transaction,
+        account: null,
+        refundId: providerRefundId,
+        amount: Math.max(0, Math.trunc(amountCents)),
+        currency: text(data.currency ?? nestedTransaction.currency) || null,
+        failed: eventName === "refund.failed",
+        madeAt: Number.isFinite(madeAt) ? new Date(madeAt).toISOString() : null,
       });
-      if (outsideError) throw new Error(`outside_refund_commit_failed: ${outsideError.message}`);
-      if (ofOrder === true) return { status: "matched" };
+      if (ofOrder) return { status: "matched" };
     }
     return outcome as OrderRefundWebhookOutcome;
   }

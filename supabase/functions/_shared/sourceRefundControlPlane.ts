@@ -1090,7 +1090,7 @@ async function sendVenueOrderRefund(
         metadata: {
           source_refund_id: operation.id,
           source_type: operation.source_type,
-          ...(operation.refund_kind === "venue_till_refund" ||
+          ...(operation.refund_kind?.startsWith("venue_till_refund") ||
               attempt.attemptNo > 1
             ? { attempt_no: String(attempt.attemptNo) }
             : {}),

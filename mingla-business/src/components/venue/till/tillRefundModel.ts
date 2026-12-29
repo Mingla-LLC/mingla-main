@@ -3,7 +3,7 @@
  * no network. The server says where a refund stands (`refundStatus`); a server
  * that does not say leaves the Till exactly as it was.
  *
- * I-5022-REFUND-STATUS-IS-THE-SERVERS | issue #5022 | The Till never works out a refund's state itself, offers Give it back another way and Try the card again only when the server says this person may (`refundCanSort`), and shows no new words to an older server. Enforced by tillRefunds.issue5022.implementor.test.ts and tillRefunds.issue5022.render.test.tsx.
+ * I-5022-REFUND-STATUS-IS-THE-SERVERS | issue #5022 | The Till never works out a refund's state itself, offers Give it back another way and Try the card again only when the server says this person may (`refundCanSort`) and, for the card, that it can work (`refundCanRetry`), and shows no new words to an older server. Enforced by tillRefunds.issue5022.implementor.test.ts and tillRefunds.issue5022.render.test.tsx.
  */
 import type { TillChecks, TillPayment, TillRefundStatus, TillRefundToSort, TillSale } from "../../../services/venueTillService";
 import { formatCurrency } from "../../../utils/currency";
@@ -16,11 +16,13 @@ export interface RefundView {
   title: string;
   body: string | null;
   tone: RefundTone;
-  /** Give it back another way / Try the card again. */
+  /** Give it back another way. */
   canSort: boolean;
+  /** Try the card again: only while the card can get all that is still owed. */
+  canRetry: boolean;
 }
 
-type RefundFacts = Pick<TillPayment, "refundStatus" | "refundStatusMinor" | "refundedMinor" | "refundCanSort">;
+type RefundFacts = Pick<TillPayment, "refundStatus" | "refundStatusMinor" | "refundedMinor" | "refundCanSort" | "refundCanRetry">;
 
 /** The amount a refund's status is about. */
 export const refundMinorOf = (p: Pick<TillPayment, "refundStatusMinor" | "refundedMinor">): number =>
@@ -33,12 +35,13 @@ export function refundView(p: RefundFacts, money: (minor: number) => string): Re
   const amount = money(refundMinorOf(p));
   switch (status) {
     case "sent":
-      return { title: REFUND_COPY.sent(amount), body: REFUND_COPY.sentBody, tone: "plain", canSort: false };
+      return { title: REFUND_COPY.sent(amount), body: REFUND_COPY.sentBody, tone: "plain", canSort: false, canRetry: false };
     case "refunded":
     case "returned":
-      return { title: REFUND_COPY.done(amount), body: null, tone: "ok", canSort: false };
+      return { title: REFUND_COPY.done(amount), body: null, tone: "ok", canSort: false, canRetry: false };
     case "failed":
-      return { title: REFUND_COPY.failed, body: REFUND_COPY.failedBody(amount), tone: "bad", canSort: p.refundCanSort === true };
+      return { title: REFUND_COPY.failed, body: REFUND_COPY.failedBody(amount), tone: "bad", canSort: p.refundCanSort === true,
+        canRetry: p.refundCanSort === true && p.refundCanRetry === true };
     default: {
       const never: never = status;
       return never;

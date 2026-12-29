@@ -129,6 +129,8 @@ export interface TillPayment {
   refundStatusMinor?: number | null;
   /** The refund didn't go through, nobody has sorted it, and this person may. */
   refundCanSort?: boolean;
+  /** And the card can get all that is still owed now. */
+  refundCanRetry?: boolean;
 }
 
 /** #5022: "returned" didn't go through on the card and was given back another way. */
@@ -424,7 +426,7 @@ export function mapTillSale(v: unknown): TillSale {
         shareId: strOrNull(pay.shareId),
         ...refundStatusOf(pay),
         ...("refundStatus" in pay
-          ? { refundStatusMinor: numOrNull(pay.refundStatusMinor), refundCanSort: pay.refundCanSort === true }
+          ? { refundStatusMinor: numOrNull(pay.refundStatusMinor), refundCanSort: pay.refundCanSort === true, refundCanRetry: pay.refundCanRetry === true }
           : {}),
       };
     }),
@@ -819,10 +821,15 @@ export async function refundTill(input: {
   return mapTillSale(data.sale);
 }
 
-/** #5022: ask the card provider again for a refund that didn't go through (money rights). */
+/**
+ * #5022: ask the card provider again for a refund that didn't go through (money
+ * rights). `amountMinor` is what the screen showed: when something else is owed
+ * by now, nothing moves and the answer is `till_refund_amount_changed`.
+ */
 export function retryTillRefund(input: {
   venueId: string;
   paymentId: string;
+  amountMinor: number;
   clientRequestId: string;
 }): Promise<TillSale> {
   return saleAction({ action: "refund_retry", ...input });
@@ -832,6 +839,7 @@ export function retryTillRefund(input: {
 export function giveBackTillRefund(input: {
   venueId: string;
   paymentId: string;
+  amountMinor: number;
   method: "cash" | "own_machine";
   clientRequestId: string;
 }): Promise<TillSale> {

@@ -23,8 +23,8 @@
 //   refund    { paymentId, amountMinor, tipMinor, reason, restock, clientRequestId }
 //             | { lineId, reason, clientRequestId }   (a paid offer line, in full:
 //               the money comes back and its booking is cancelled)
-//   refund_retry     { paymentId, clientRequestId }         → { sale }
-//   refund_give_back { paymentId, method: "cash"|"own_machine", clientRequestId } → { sale }
+//   refund_retry     { paymentId, amountMinor, clientRequestId }         → { sale }
+//   refund_give_back { paymentId, amountMinor, method: "cash"|"own_machine", clientRequestId } → { sale }
 //               #5022: a card refund that did not go through is sent to the
 //               card again, or given back another way, which ends the card
 //               refund for good. Rights, PIN and request ids as `refund`.
@@ -135,6 +135,7 @@ import {
   staffTokenHash,
 } from "../_shared/venueTillStaffSession.ts";
 import { askTillRefundProvider, stoppedCardRefund } from "../_shared/venueTillRefund.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../_shared/paystackRefunds.ts";
 import { callAgain, RefundRetryUnavailable } from "../_shared/sourceRefundReads.ts";
 import { DAY_CLOSE_ACTIONS, handleDayClose } from "./dayClose.ts";
 import {
@@ -180,6 +181,7 @@ export const TILL_SAFE_CODES = [
   // #5022: a card refund that did not go through.
   "till_refund_already_sorted",
   "till_refund_not_failed",
+  "till_refund_too_small_for_card",
   "till_settings_invalid",
   "till_receipt_not_paid",
   "till_card_refunded_once",
@@ -480,6 +482,13 @@ function ok(data: unknown): Response {
   return json(200, { kind: "success", data });
 }
 
+/** Whether the card can get what is owed now. Paystack takes no refund below its minimum. */
+function cardCanGet(payment: Record<string, unknown>): boolean {
+  const card = payment.refundCard as { minor?: unknown; provider?: unknown } | null | undefined;
+  const minor = Number(card?.minor ?? 0);
+  return minor > 0 && (card?.provider !== "paystack" || minor >= PAYSTACK_MIN_REFUND_SUBUNITS);
+}
+
 /** The payments of the check in an answer whose card refund can be sorted out. */
 function sortablePayments(data: unknown): Array<Record<string, unknown>> {
   const body = (data ?? {}) as { sale?: unknown; payments?: unknown };
@@ -768,6 +777,8 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         const may = await rpc("issue_4490_can_manage_money", { p_venue_id: venueId, p_user_id: actor });
         if (may.data !== true) for (const payment of payments) payment.refundCanSort = false;
       }
+      // Try the card again is offered only when it can work.
+      for (const payment of payments) payment.refundCanRetry = payment.refundCanSort === true && cardCanGet(payment);
       return json(200, { kind: "success", data });
     };
     const firePlaced = async (orderIds: unknown) => {
@@ -1640,8 +1651,11 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         const requestId = str(body.clientRequestId);
         const method = str(body.method);
         const givingBack = action === "refund_give_back";
+        // What staff saw. When something else is owed by now, nothing moves.
+        const amount = intOrNull(body.amountMinor);
         if (
           !UUID.test(paymentId) || !UUID.test(requestId) ||
+          amount === null || amount <= 0 ||
           (givingBack && method !== "cash" && method !== "own_machine")
         ) {
           return json(400, { code: "till_invalid_payload" });
@@ -1690,18 +1704,25 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
             if (givingBack && caught instanceof RefundRetryUnavailable) return null;
             throw caught;
           });
-          const named = { ...args, p_provider: provider };
+          const named = { ...args, p_provider: provider, p_minor: amount };
           r = await callAgain(() =>
             givingBack
               ? rpc("issue_5022_till_refund_give_back", { ...named, p_method: method })
-              : rpc("issue_5022_till_refund_retry", named)
+              : rpc("issue_5022_till_refund_retry", { ...named, p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS })
           );
         } catch (caught) {
           // The provider did not answer, or the check stayed busy: nothing was sent.
           if (caught instanceof RefundRetryUnavailable) return json(503, { code: "till_failed" });
           throw caught;
         }
-        return r.error ? tillFailure(r.error) : answer({ sale: (r.data as Record<string, unknown>).sale });
+        if (r.error) return tillFailure(r.error);
+        const done = r.data as { sale: unknown; changed?: boolean; amountMinor?: number };
+        return done.changed !== true
+          ? answer({ sale: done.sale })
+          : json(409, {
+            code: done.amountMinor === 0 ? "till_refund_already_sorted" : "till_refund_amount_changed",
+            amountMinor: done.amountMinor,
+          });
       }
 
       case "servers": {

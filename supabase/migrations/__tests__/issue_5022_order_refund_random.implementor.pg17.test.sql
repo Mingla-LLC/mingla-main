@@ -73,7 +73,7 @@ CREATE FUNCTION pg_temp.rr_answer(p_n integer) RETURNS jsonb LANGUAGE sql AS $f$
 CREATE FUNCTION pg_temp.rr_run(p_seed bigint, p_rounds integer, p_steps integer) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE
   o rr_order%ROWTYPE; r rr_ref%ROWTYPE; u record; v text; t numeric := 0; i integer; g integer; k text; v_key text;
-  v_owed bigint; v_new bigint; v_minor bigint; v_said text; v_ok boolean; v_step text; v_ref text;
+  v_owed bigint; v_new bigint; v_minor bigint; v_said text; v_ok boolean; v_step text; v_ref text; v_seen bigint; v_got jsonb;
 BEGIN
   DELETE FROM rr_seed; INSERT INTO rr_seed VALUES (p_seed);
   FOR g IN 1 .. p_rounds LOOP
@@ -130,7 +130,7 @@ BEGIN
         v_new := 1 + pg_temp.rr_int(v_minor::integer / 2);
         INSERT INTO rr_money VALUES (o.n, 'dash', v_ref, v_new, CASE v WHEN 'old dash' THEN 0 WHEN 'dash' THEN t ELSE t - 0.5 END, v = 'dash');
         IF v = 'dash' THEN
-          PERFORM public.issue_5022_order_outside_refund(o.provider, o.src, CASE o.provider WHEN 'stripe' THEN 'acct_t5022' END, v_ref, v_new, NULL, false, NULL);
+          PERFORM public.issue_5022_order_outside_refund(o.provider, o.src, CASE o.provider WHEN 'stripe' THEN 'acct_t5022' END, v_ref, v_new, NULL, false, NULL, true);
         END IF;
       ELSIF v IN ('cash', 'other cash') THEN
         v_new := 1 + pg_temp.rr_int(o.total::integer / 3);
@@ -168,7 +168,7 @@ BEGIN
       ELSIF v = 'admin again' THEN
         CONTINUE WHEN NOT v_ok;
         v_owed := pg_temp.rr_owed(o.n, true);
-        BEGIN PERFORM public.issue_5022_admin_refund_retry(r.id, 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-random.test', pg_temp.rr_answer(o.n)); v_said := NULL;
+        BEGIN PERFORM public.issue_5022_admin_refund_retry(r.id, 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-random.test', pg_temp.rr_answer(o.n), 5000); v_said := NULL;
         EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' THEN v_said := SQLERRM;
         END;
         IF v_said IS NULL THEN
@@ -179,10 +179,21 @@ BEGIN
       END IF;
       IF v IN ('again', 'unheard, again') THEN
         v_owed := pg_temp.rr_owed(o.n, true);
-        BEGIN PERFORM public.issue_5022_order_refund_retry(o.id, public.t50_id('rr_owner' || g || '_' || o.n), gen_random_uuid(), pg_temp.rr_answer(o.n)); v_said := NULL;
+        v_seen := public.t50_seen_order(o.id);
+        BEGIN SELECT public.issue_5022_order_refund_retry(o.id, public.t50_id('rr_owner' || g || '_' || o.n), gen_random_uuid(), pg_temp.rr_answer(o.n), v_seen, 5000) INTO v_got; v_said := NULL;
+          -- Money that we had not heard of: nothing is sent, and staff tap again on the new amount.
+          IF (v_got ? 'changed') <> (v_seen <> v_owed) THEN RAISE EXCEPTION 'T5022 FAIL: %: staff saw %, % is owed, and it answered %', v_step, v_seen, v_owed, v_got; END IF;
+          IF v_got ? 'changed' THEN
+            UPDATE rr_money m SET known = true WHERE m.n = o.n;
+            PERFORM pg_temp.rr_note('changed');
+            IF (SELECT y.refund_failed_minor FROM public.venue_orders y WHERE y.id = o.id) <> v_owed OR EXISTS (SELECT 1 FROM public.source_refunds s JOIN rr_ref x ON x.id = s.id WHERE s.source_id = o.id AND s.buyer_state = 'queued' AND x.state = 'failed') THEN
+              RAISE EXCEPTION 'T5022 FAIL: %: the amount changed, and something was sent', v_step; END IF;
+            v_said := 'nothing is left';
+            IF v_owed > 0 THEN PERFORM public.issue_5022_order_refund_retry(o.id, public.t50_id('rr_owner' || g || '_' || o.n), gen_random_uuid(), pg_temp.rr_answer(o.n), v_owed, 5000); v_said := NULL; END IF;
+          END IF;
         EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' THEN v_said := SQLERRM;
         END;
-        IF (v_said IS NULL) <> (v_owed > 0) THEN RAISE EXCEPTION 'T5022 FAIL: %: % is owed, and it answered %. %', v_step, v_owed, COALESCE(v_said, 'sent'), pg_temp.rr_show(o.n); END IF;
+        IF (v_said IS NULL) <> (v_owed >= CASE o.provider WHEN 'paystack' THEN 5000 ELSE 1 END) THEN RAISE EXCEPTION 'T5022 FAIL: %: % is owed, and it answered %. %', v_step, v_owed, COALESCE(v_said, 'sent'), pg_temp.rr_show(o.n); END IF;
         IF v_said IS NULL THEN
           SELECT sum(s.buyer_refund_requested_cents) INTO v_new FROM public.source_refunds s LEFT JOIN rr_ref x ON x.id = s.id
           WHERE s.source_type = 'venue_menu_order' AND s.source_id = o.id AND s.buyer_state = 'queued' AND COALESCE(x.state, 'failed') = 'failed';
@@ -192,8 +203,8 @@ BEGIN
           UPDATE rr_money m SET known = true WHERE m.n = o.n;
           PERFORM pg_temp.rr_note('sent again');
         ELSIF v = 'unheard, again' AND EXISTS (SELECT 1 FROM rr_money m WHERE m.ref = v_ref) THEN
-          -- Refused, so nothing was written: we hear of it now.
-          PERFORM public.issue_5022_order_outside_refund(o.provider, o.src, CASE o.provider WHEN 'stripe' THEN 'acct_t5022' END, v_ref, v_new, NULL, false, NULL);
+          -- Refused, so nothing was written: we hear of it now (or did, when only the amount changed).
+          PERFORM public.issue_5022_order_outside_refund(o.provider, o.src, CASE o.provider WHEN 'stripe' THEN 'acct_t5022' END, v_ref, v_new, NULL, false, NULL, true);
           UPDATE rr_money m SET known = true WHERE m.ref = v_ref;
         END IF;
       END IF;
@@ -204,18 +215,18 @@ BEGIN
         PERFORM public.issue_5022_order_refund_store(o.id);
       END LOOP;
       PERFORM pg_temp.rr_note(v);
-      FOR u IN SELECT x.n, x.id, y.refund_failed_minor AS stored FROM rr_order x JOIN public.venue_orders y ON y.id = x.id ORDER BY x.n LOOP
+      FOR u IN SELECT x.n, x.id, x.provider, y.refund_failed_minor AS stored FROM rr_order x JOIN public.venue_orders y ON y.id = x.id ORDER BY x.n LOOP
         v_owed := pg_temp.rr_owed(u.n);
         IF u.stored <> v_owed THEN
           RAISE EXCEPTION 'T5022 FAIL: %: order % says %, the model says %. %', v_step, u.n, u.stored, v_owed, pg_temp.rr_show(u.n);
         END IF;
         -- The button is there exactly when pressing it works.
         BEGIN
-          PERFORM public.issue_5022_order_refund_retry(u.id, public.t50_id('rr_owner' || g || '_' || u.n), gen_random_uuid(), '[]');
+          PERFORM public.issue_5022_order_refund_retry(u.id, public.t50_id('rr_owner' || g || '_' || u.n), gen_random_uuid(), '[]', public.t50_seen_order(u.id), 5000);
           RAISE EXCEPTION 'worked' USING ERRCODE = 'P5022';
         EXCEPTION WHEN SQLSTATE 'P5022' OR SQLSTATE 'PT409' OR raise_exception THEN v_said := SQLERRM;
         END;
-        IF (v_said = 'worked') <> (u.stored > 0) THEN RAISE EXCEPTION 'T5022 FAIL: %: order % says %, and trying again says %. %', v_step, u.n, u.stored, v_said,
+        IF (v_said = 'worked') <> (u.stored >= CASE u.provider WHEN 'paystack' THEN 5000 ELSE 1 END) THEN RAISE EXCEPTION 'T5022 FAIL: %: order % says %, and trying again says %. %', v_step, u.n, u.stored, v_said,
           pg_temp.rr_show(u.n); END IF;
       END LOOP;
       PERFORM pg_temp.rr_note('steps');

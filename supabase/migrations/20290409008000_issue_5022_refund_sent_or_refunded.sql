@@ -30,7 +30,7 @@ FROM public.source_refunds sr
 JOIN public.venue_till_refunds r ON r.source_refund_id = sr.id
 CROSS JOIN LATERAL (SELECT COALESCE((SELECT max(a.terminal_observed_at) FROM public.source_refund_attempts a
   WHERE a.refund_id = sr.id AND a.leg_type = 'application_fee_reversal'), sr.updated_at) AS at) x
-WHERE sr.refund_kind = 'venue_till_refund' AND sr.fee_state = 'processed' AND sr.fee_reversal_processed_cents > 0
+WHERE public.issue_5022_is_till_refund_kind(sr.refund_kind) AND sr.fee_state = 'processed' AND sr.fee_reversal_processed_cents > 0
 ON CONFLICT (refund_id) DO NOTHING;
 
 CREATE FUNCTION public.issue_5022_till_fee_returned() RETURNS trigger
@@ -38,13 +38,13 @@ CREATE FUNCTION public.issue_5022_till_fee_returned() RETURNS trigger
 BEGIN
   INSERT INTO public.venue_till_fee_returns (refund_id, fee_minor, business_date)
   SELECT r.id, NEW.fee_reversal_processed_cents, public.issue_4490_till_business_date(NEW.venue_id, now())
-  FROM public.venue_till_refunds r WHERE r.source_refund_id = NEW.id
+  FROM public.venue_till_refunds r WHERE r.id = public.issue_5022_till_refund_of(NEW.id)
   ON CONFLICT (refund_id) DO NOTHING;
   RETURN NULL;
 END;
 $function$;
 CREATE TRIGGER issue_5022_till_fee_returned AFTER UPDATE OF fee_state ON public.source_refunds
-  FOR EACH ROW WHEN (NEW.refund_kind = 'venue_till_refund' AND NEW.fee_state = 'processed' AND OLD.fee_state <> 'processed'
+  FOR EACH ROW WHEN (public.issue_5022_is_till_refund_kind(NEW.refund_kind) AND NEW.fee_state = 'processed' AND OLD.fee_state <> 'processed'
     AND NEW.fee_reversal_processed_cents > 0)
   EXECUTE FUNCTION public.issue_5022_till_fee_returned();
 
@@ -579,7 +579,8 @@ AS $function$
     'refundedMinor', COALESCE((SELECT sum(f.amount_minor + f.tip_minor) FROM public.venue_till_refunds f
                                WHERE f.payment_id = p.id AND public.issue_5022_till_refund_status(f.source_refund_id) <> 'failed'), 0),
     -- The part of refundedMinor that is still on its way to the card.
-    'refundSentMinor', COALESCE((SELECT sum(f.amount_minor + f.tip_minor) FROM public.venue_till_refunds f
+    'refundSentMinor', COALESCE((SELECT sum(sr.buyer_refund_requested_cents) FROM public.venue_till_refunds f
+                               JOIN public.source_refunds sr ON sr.id = f.source_refund_id
                                WHERE f.payment_id = p.id AND public.issue_5022_till_refund_status(f.source_refund_id) = 'sent'), 0),
     'refunds', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                            'amountMinor', f.amount_minor + f.tip_minor, 'at', f.created_at,

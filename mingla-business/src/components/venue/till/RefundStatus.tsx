@@ -43,8 +43,10 @@ export function RefundStatus({ paymentId, view, busy, retrying, onGiveBack, onRe
             <Button label={REFUND_COPY.giveBack} variant="primary" size="md" wrapLabel disabled={busy} onPress={onGiveBack}
               style={styles.action} testID={`till-refund-give-back-${paymentId}`} />
           ) : null}
-          <Button label={REFUND_COPY.tryAgain} variant={onGiveBack === undefined ? "primary" : "secondary"} size="md" wrapLabel disabled={busy} loading={retrying}
-            onPress={onRetry} style={styles.action} testID={`till-refund-retry-${paymentId}`} />
+          {view.canRetry ? (
+            <Button label={REFUND_COPY.tryAgain} variant={onGiveBack === undefined ? "primary" : "secondary"} size="md" wrapLabel disabled={busy} loading={retrying}
+              onPress={onRetry} style={styles.action} testID={`till-refund-retry-${paymentId}`} />
+          ) : null}
         </View>
       ) : null}
     </View>

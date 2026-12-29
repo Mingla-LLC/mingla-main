@@ -65,7 +65,7 @@ SELECT public.t50_eq(public.t50_told('void_first'), '0 refunded', 'R7 cash is re
 SELECT public.t50_said('card', 'failed_terminal');
 SELECT public.t50_eq(public.t50_paper('card') || '|' || (public.t50_money('card')->>'refundedMinor'), 'Bread|true|900|900|0|900|0|0', 'R5 it did not go through: not refunded, and the receipt says so');
 SELECT public.t50_eq(public.t50_told('card'), '0 -', 'R7 failed: neither');
-SELECT public.issue_5022_till_refund_give_back(public.t50_id('card_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid());
+SELECT public.issue_5022_till_refund_give_back(public.t50_id('card_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id('card_pay')));
 SELECT public.t50_eq(public.t50_paper('card') || '|' || (public.t50_money('card')->>'refundedMinor'), 'Bread|true|900|900|900|0|1|900', 'R5 given back another way: refunded');
 SELECT public.t50_eq(public.t50_told('card'), '0 refunded', 'R7 given back another way: refunded');
 SELECT public.t50_card('paid');

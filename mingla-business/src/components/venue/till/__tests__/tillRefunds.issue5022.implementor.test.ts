@@ -59,6 +59,11 @@ describe("rule 1: what is offered", () => {
     expect(refundView(one({ refundStatus: "failed", refundStatusMinor: 450, refundCanSort: true }), money))
       .toMatchObject({ body: "The guest still needs their $4.50 back.", canSort: true });
   });
+  test("the card is offered only when the server says it can get the money", () => {
+    const says = (over: Record<string, unknown>) => refundView(one({ refundStatus: "failed", refundStatusMinor: 450, ...over }), money)?.canRetry;
+    expect([says({ refundCanSort: true, refundCanRetry: true }), says({ refundCanSort: true, refundCanRetry: false }), says({ refundCanSort: true }),
+      says({ refundCanSort: false, refundCanRetry: true })]).toEqual([true, false, false, false]);
+  });
   test("Refund is not offered while a failed one waits, or once all of it is on its way", () => {
     expect(refundButtonShown(one({ state: "paid", refundedMinor: 0 }), true)).toBe(true);
     expect(refundButtonShown(one({ state: "paid", refundedMinor: 0 }), false)).toBe(false);
@@ -73,6 +78,8 @@ describe("rule 1: what is offered", () => {
   test("refusals in words", () => {
     expect(plain(tillErrorCopy("till_refund_already_sorted"))).toBe("Someone already sorted this refund.");
     expect(tillErrorCopy("till_refund_not_failed")).toBe("This card refund can still go through, so nothing changed.");
+    expect(plain(tillErrorCopy("till_refund_amount_changed"))).toBe("The amount to give back has changed. We've refreshed it.");
+    expect(plain(tillErrorCopy("till_refund_too_small_for_card"))).toBe("This is too small to go back on the card. Give it back another way.");
   });
 });
 
@@ -85,8 +92,8 @@ test("rule 2: an item refund spread over cash and card says the card part is on 
 
 describe("what is sent", () => {
   test.each<[string, () => Promise<{ id: string }>, Record<string, unknown>]>([
-    ["refund_retry", () => retryTillRefund({ venueId: VENUE, paymentId: "p", clientRequestId: "r1" }), {}],
-    ["refund_give_back", () => giveBackTillRefund({ venueId: VENUE, paymentId: "p", method: "cash", clientRequestId: "r1" }), { method: "cash" }],
+    ["refund_retry", () => retryTillRefund({ venueId: VENUE, paymentId: "p", amountMinor: 700, clientRequestId: "r1" }), { amountMinor: 700 }],
+    ["refund_give_back", () => giveBackTillRefund({ venueId: VENUE, paymentId: "p", amountMinor: 700, method: "cash", clientRequestId: "r1" }), { amountMinor: 700, method: "cash" }],
   ])("%s carries the request id, and on a Till device asks for a refund PIN with the same id", async (action, call, extra) => {
     setTillStaffSession({ venueId: VENUE, token: "ab".repeat(32), memberId: "m1", memberUserId: "u1", name: "Ada", canApprove: true, autoLockMinutes: 2 });
     mockInvoke

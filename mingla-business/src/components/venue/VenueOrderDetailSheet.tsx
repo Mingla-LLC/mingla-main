@@ -133,6 +133,7 @@ export function VenueOrderDetailSheet({
       refundStatusMinor: refundMinor,
       refundedMinor: 0,
       refundCanSort: onRefundRetry !== undefined,
+      refundCanRetry: true,
     },
     (minor) => formatCurrency(minor, order.currency, true),
   );

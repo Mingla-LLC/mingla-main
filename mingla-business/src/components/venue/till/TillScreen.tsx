@@ -38,6 +38,7 @@ import type {
   TillChecks,
   TillHourOffer,
   TillMenuItem,
+  TillPayment,
   TillSale,
   TillServer,
   TillTable,
@@ -300,7 +301,7 @@ export function TillScreen({
       const item = err instanceof TillError ? err.item : null;
       const refresh = ["till_check_changed", "till_hold_lapsed", "till_tab_settled_on_pad", "till_round_settled_elsewhere",
         "till_line_not_paid", "till_refund_line_invalid", "till_share_paid", "till_share_paying", "till_close_not_covered",
-        "till_check_not_empty", "till_refund_already_sorted", "till_refund_not_failed"];
+        "till_check_not_empty", "till_refund_already_sorted", "till_refund_not_failed", "till_refund_amount_changed", "till_refund_too_small_for_card"];
       if (refresh.includes(code) && saleId !== null) actions.refreshSale(saleId);
       // T13: "The next booking for {unit} is at {time}."
       if (code === "offer_space_taken" && err instanceof TillError && err.nextAt !== null && err.unitName !== null) {
@@ -1213,7 +1214,9 @@ export function TillScreen({
     if (giveBackFor !== null && toGiveBack === null) setGiveBackFor(null);
     if (!anyToSort) sortAttempts.current.clear();
   }, [anyToSort, giveBackFor, toGiveBack]);
-  const sortRefund = async (paymentId: string, how: GiveBackMethod | "card"): Promise<void> => {
+  const sortRefund = async (payment: TillPayment, how: GiveBackMethod | "card"): Promise<void> => {
+    // The amount on the screen as it was tapped: the server moves that, or nothing.
+    const [paymentId, amountMinor] = [payment.id, refundMinorOf(payment)];
     const key = tillAttemptKey({ kind: "sort", paymentId, how });
     // Asked fresh, not from the list on screen: a try whose answer was lost may
     // have been refused by the card since. Unknown keeps the same id.
@@ -1222,11 +1225,11 @@ export function TillScreen({
     sortAttempts.current.set(key, current);
     try {
       if (how === "card") {
-        const after = await actions.refundRetry.mutateAsync({ paymentId, clientRequestId: current.id });
+        const after = await actions.refundRetry.mutateAsync({ paymentId, amountMinor, clientRequestId: current.id });
         const failed = after?.payments.find((p) => p.id === paymentId)?.refundStatus === "failed";
         setToast(failed ? { kind: "error", message: REFUND_COPY.failed } : { kind: "success", message: REFUND_COPY.sentToast });
       } else {
-        await actions.refundGiveBack.mutateAsync({ paymentId, method: how, clientRequestId: current.id });
+        await actions.refundGiveBack.mutateAsync({ paymentId, amountMinor, method: how, clientRequestId: current.id });
         setToast({ kind: "success", message: REFUND_COPY.gaveBackToast });
       }
       sortAttempts.current.delete(key);
@@ -1238,11 +1241,11 @@ export function TillScreen({
       fail(err);
     }
   };
-  const retryRefund = (paymentId: string): void =>
+  const retryRefund = (payment: TillPayment): void =>
     void run(async () => {
-      setRetryingRefund(paymentId);
+      setRetryingRefund(payment.id);
       try {
-        await sortRefund(paymentId, "card");
+        await sortRefund(payment, "card");
       } finally {
         setRetryingRefund(null);
       }
@@ -1268,7 +1271,7 @@ export function TillScreen({
             <Text style={styles.paidRef} numberOfLines={1}>{p.reference}</Text>
             {refund !== null ? (
               <RefundStatus paymentId={p.id} view={refund} busy={busy} retrying={retryingRefund === p.id}
-                onGiveBack={() => setGiveBackFor(p.id)} onRetry={() => retryRefund(p.id)} />
+                onGiveBack={() => setGiveBackFor(p.id)} onRetry={() => retryRefund(p)} />
             ) : null}
             <View style={styles.paidActions}>
               <Button label={TILL_COPY.sendReceipt} variant="secondary" size="sm" onPress={() => setReceiptFor(p.id)}
@@ -1377,7 +1380,7 @@ export function TillScreen({
         busy={busy}
         onClose={() => setGiveBackFor(null)}
         onGiveBack={(method) => void run(async () => {
-          if (toGiveBack !== null) await sortRefund(toGiveBack.id, method);
+          if (toGiveBack !== null) await sortRefund(toGiveBack, method);
         })}
       />
       <RetryPinSheet active={retryingRefund !== null} stepUp={stepUpProps} />
