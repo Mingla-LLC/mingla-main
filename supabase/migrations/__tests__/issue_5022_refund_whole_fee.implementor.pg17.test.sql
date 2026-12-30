@@ -187,13 +187,18 @@ SELECT public.t50_eq(public.t50_look('under3', '2 minutes', true), 'no processed
 SELECT public.t50_paid_order('mute'); SELECT public.t50_some('mute', 'mute1', 300); SELECT public.t50_said('mute1', 'processed');
 SELECT public.ensure_source_refund_attempt(public.t50_id('mute1_ref'), 'application_fee_reversal'); SELECT public.t50_comes_back('mute1');
 SELECT public.t50_eq(public.t50_look('mute1', '23 hours', false), 'false in 30 queued needs_review', 'F24 not yet');
-SELECT public.t50_all('mute', 'mute2'); SELECT public.t50_arrives('mute2');
+-- Its own share is still to be asked for: Stripe never returns more than the fee, so not both go back whole.
+SELECT public.t50_all('mute', 'mute2'); SELECT public.t50_said('mute2', 'processed'); SELECT public.ensure_source_refund_attempt(public.t50_id('mute2_ref'), 'application_fee_reversal');
 SELECT public.t50_eq(public.t50_due('mute1'), 'in 30 queued resolved', 'F24 the guest has all of it: only the fee is open');
 SELECT public.t50_eq(public.t50_look('mute1', '25 hours', false), 'true no queued needs_review', 'F24 a day without an answer: a person looks, and the sweep stops');
 SELECT public.issue_5022_order_refund_store(public.t50_id('mute'));
 SELECT public.t50_eq(public.t50_due('mute1'), 'no queued needs_review', 'F24 and it stays on the list');
 SELECT public.t50_said('mute1', 'processed', 'application_fee_reversal'); SELECT public.issue_5022_order_refund_store(public.t50_id('mute'));
 SELECT public.t50_eq(public.t50_due('mute1'), 'no processed resolved', 'F24 until the share is written down');
+DO $$ BEGIN
+  PERFORM public.t50_said('mute2', 'processed', 'application_fee_reversal');
+  RAISE EXCEPTION 'T5022 FAIL: F24 more than the fee was written down as returned';
+EXCEPTION WHEN check_violation THEN PERFORM public.t50_eq(SQLERRM, 'application_fee_over_returned', 'F24 and with it the other share cannot be written down whole'); END $$;
 
 -- Every way a question about Mingla's fee opens, for a phone order and a Till
 -- check, with the guest paid, owed all of it and owed a part: whatever Admin does
