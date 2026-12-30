@@ -286,7 +286,8 @@ export function VenueOrderDetailSheet({
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.
-          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null} />
+          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null}
+            cardClosed={order.refundCardClosed === true} />
         ) : null}
 
         {refundOpen ? (
@@ -295,8 +296,9 @@ export function VenueOrderDetailSheet({
               The guest asked for a refund
             </Words>
             <Words style={styles.refundBody}>
-              You decide. Approve it and we return their money on the card they
-              paid with, or tell them why not — they read what you write.
+              {order.refundCardClosed === true
+                ? `You decide. ${REFUND_COPY.cardClosed}`
+                : "You decide. Approve it and we return their money on the card they paid with, or tell them why not — they read what you write."}
             </Words>
             {canDecideMoney ? (
               <>

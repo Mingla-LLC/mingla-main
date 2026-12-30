@@ -41,6 +41,7 @@ import { useTillStaffSession } from "../../../services/tillStaffSession";
 import { fetchTillPinStaff, type TillPinStaff } from "../../../services/venueTillService";
 import { TillStepUpHost } from "../till/TillStepUp";
 import { approvers } from "../till/pinModel";
+import { REFUND_COPY } from "../till/refundCopy";
 import { STOCK_COPY, stockErrorCopy } from "./stockCopy";
 import { canRefundSoldOutLine, swapChoice, swapPickable } from "./stockModel";
 
@@ -53,6 +54,8 @@ export interface OrderSoldOutSectionProps {
   currency: string;
   /** #5022: no money goes back while an earlier refund of the order is still being checked. */
   noRefunds?: boolean;
+  /** #5022: Stripe takes no more refunds of the payment; money goes back another way. */
+  cardClosed?: boolean;
 }
 
 /** Same key as the Till's "Who's selling" read (TillGate), so the cache is shared. */
@@ -76,7 +79,7 @@ export function OrderSoldOutSection(props: OrderSoldOutSectionProps): React.Reac
   );
 }
 
-function OrderSoldOutBody({ venueId, orderId, currency, noRefunds = false }: OrderSoldOutSectionProps): React.ReactElement {
+function OrderSoldOutBody({ venueId, orderId, currency, noRefunds = false, cardClosed = false }: OrderSoldOutSectionProps): React.ReactElement {
   const queryClient = useQueryClient();
   const query = useQuery<OrderSoldOut>({
     queryKey: orderSoldOutKey(venueId, orderId),
@@ -237,7 +240,7 @@ function OrderSoldOutBody({ venueId, orderId, currency, noRefunds = false }: Ord
       <ConfirmDialog
         visible={refundFor !== null}
         title={STOCK_COPY.refundConfirmTitle(money(refundFor?.refundPreviewMinor ?? 0))}
-        description={STOCK_COPY.refundConfirmBody}
+        description={cardClosed ? REFUND_COPY.cardClosed : STOCK_COPY.refundConfirmBody}
         confirmLabel={STOCK_COPY.refundAmount(money(refundFor?.refundPreviewMinor ?? 0))}
         cancelLabel="Keep it"
         destructive
@@ -253,7 +256,7 @@ function OrderSoldOutBody({ venueId, orderId, currency, noRefunds = false }: Ord
       <ConfirmDialog
         visible={swapConfirm !== null}
         title={STOCK_COPY.swapConfirmTitle(money(swapConfirm?.backMinor ?? 0))}
-        description={STOCK_COPY.swapConfirmBody(swapConfirm?.name ?? "")}
+        description={cardClosed ? `The guest gets ${swapConfirm?.name ?? ""} instead. ${REFUND_COPY.cardClosed}` : STOCK_COPY.swapConfirmBody(swapConfirm?.name ?? "")}
         confirmLabel={STOCK_COPY.swapConfirmGo(money(swapConfirm?.backMinor ?? 0))}
         cancelLabel="Keep it"
         destructive

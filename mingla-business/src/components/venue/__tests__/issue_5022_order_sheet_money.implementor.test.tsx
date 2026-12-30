@@ -9,6 +9,14 @@ import React from "react";
 import { StyleSheet } from "react-native";
 
 jest.mock("../stock/OrderSoldOutSection", () => ({ OrderSoldOutSection: (): null => null }));
+jest.mock("../../ui/ConfirmDialog", () => ({ ConfirmDialog: "ConfirmDialog" }));
+jest.mock("../../../services/tillStaffSession", () => ({ useTillStaffSession: (): null => null }));
+jest.mock("../../../services/supabase", () => ({ supabase: {} }));
+jest.mock("../../../services/venueStockService", () => ({ StockError: Error, resolveSoldOut: jest.fn(), fetchOrderSoldOut: jest.fn() }));
+jest.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({}),
+  useQuery: () => ({ data: { canRefund: true, canSwapEven: true, swapOptions: [], lines: [] }, isPending: false, isError: false }),
+}));
 jest.mock("../../ui/FitSheet", () => ({
   FitSheet: (p: { children?: React.ReactNode; footer?: React.ReactNode }) => [p.children, p.footer],
 }));
@@ -23,6 +31,7 @@ jest.mock("../../money/LazyOrderMoney", () => ({
 /* eslint-disable import/first */
 import { VenueOrderDetailSheet } from "../VenueOrderDetailSheet";
 import type { VenueOrder } from "../venueOrderViews";
+import { waitingOrders } from "../till/tillSoldOutModel";
 /* eslint-enable import/first */
 
 interface Node { type: unknown; props: Record<string, unknown>; children: (Node | string)[]; findAll(p: (n: Node) => boolean): Node[] }
@@ -80,6 +89,29 @@ describe("#5022 venue order sheet", () => {
     const before = moneyIn(show(order()))[0]!.props.version;
     expect(moneyIn(show(order()))[0]!.props.version).toBe(before);
     expect(moneyIn(show(order(change)))[0]!.props.version).not.toBe(before);
+  });
+
+  test("money that cannot go back on the card is not promised to it", () => {
+    const LINE = "This can’t go back on the card. Give it to the guest another way, then contact Mingla support to close it.";
+    const asked = { refundRequestedAt: "2026-12-24T10:00:00.000Z", refundDecision: null };
+    const words = (row: VenueOrder): string => textOf(show(row)).replace(/\s+/g, " ");
+    const open = words(order(asked));
+    expect(open).toContain("we return their money on the card they paid with");
+    const closed = words(order({ ...asked, refundCardClosed: true }));
+    expect(closed).toContain(`You decide. ${LINE}`);
+    expect(closed).not.toContain("on the card they paid with");
+    // The same where an item that sold out is refunded or swapped.
+    const { OrderSoldOutSection } = jest.requireActual("../stock/OrderSoldOutSection") as typeof import("../stock/OrderSoldOutSection");
+    const says = (cardClosed: boolean): unknown[] => {
+      let t!: Tree;
+      TestRenderer.act(() => { t = TestRenderer.create(<OrderSoldOutSection venueId="v1" orderId="o1" currency="USD" cardClosed={cardClosed} />); });
+      const all = t.root.findAll((n) => n.type === "ConfirmDialog").map((n) => n.props.description);
+      TestRenderer.act(() => t.unmount());
+      return all;
+    };
+    expect(says(true)).toEqual([LINE, `The guest gets  instead. ${LINE}`]);
+    for (const text of says(false)) expect(text).toContain("back to the");
+    expect(waitingOrders([order({ refundCardClosed: true }), order()], [1, 2].map(() => ({ lines: [{ resolution: null, quantity: 1, name: "Soup" }] })) as never).map((x) => x.cardClosed)).toEqual([true, undefined]);
   });
 
   test("a refund button never grows past its row, and its words wrap in the middle of it", () => {

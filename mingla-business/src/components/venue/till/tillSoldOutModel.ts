@@ -18,6 +18,8 @@ export interface TillSoldOutWaiting {
   currency: string;
   destination: string;
   items: string[];
+  /** #5022: Stripe takes no more refunds of the payment. */
+  cardClosed?: boolean;
 }
 
 /** The newest flagged orders (the order list is already newest first). */
@@ -41,6 +43,7 @@ export function waitingOrders(
       currency: order.currency,
       destination: venueOrderDestinationLabel(order),
       items: waiting.map((l) => `${l.quantity} × ${l.name}`),
+      ...(order.refundCardClosed === true ? { cardClosed: true } : {}),
     });
   });
   return out;
