@@ -102,9 +102,15 @@ SELECT public.t50_again('one');
 SELECT public.t50_said('one', 'provider_pending');
 SELECT public.t50_said('one', 'failed_terminal');
 -- What the sender gets for each message of the order, the oldest first.
-CREATE FUNCTION public.t50_names(p_k text) RETURNS text LANGUAGE sql AS $f$
-  SELECT string_agg(COALESCE(public.issue_5022_order_refund_notice_amount((n.payload->>'refund_event_id')::bigint, COALESCE((n.payload->>'all_owed')::boolean, false)), 'nothing'), ' ' ORDER BY (n.payload->>'refund_event_id')::bigint)
-  FROM public.notification_outbox n WHERE n.category_key = 'buyer_till_refund_failed' AND n.payload->>'venue_order_id' = public.t50_id(p_k)::text AND n.payload->>'channel_hint' = 'email' $f$;
+-- As the sender asks, in the order the refunds failed.
+CREATE FUNCTION public.t50_names(p_k text, p_channel text DEFAULT 'email') RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r record; s text;
+BEGIN
+  FOR r IN SELECT n.id FROM public.notification_outbox n WHERE n.category_key = 'buyer_till_refund_failed' AND n.payload->>'venue_order_id' = public.t50_id(p_k)::text
+    AND n.payload->>'channel_hint' = p_channel ORDER BY (n.payload->>'refund_event_id')::bigint
+  LOOP s := concat_ws(' ', s, COALESCE(public.issue_5022_order_refund_notice_amount(r.id), 'nothing')); END LOOP;
+  RETURN s;
+END $f$;
 SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id('one')::text), 4::bigint, 'O6 the guest hears again after a try that was on its way');
 SELECT public.t50_eq(public.t50_names('one'), '$12.00 $12.00', 'O7 the message may leave while the guest still needs it');
 SELECT public.t50_again('one');
@@ -613,4 +619,62 @@ SELECT public.t50_outside('hears4', 're_h7', 400);
 SELECT public.t50_eq(public.t50_names('hears4'), '$5.00 $3.00', 'O51 the first is covered in part');
 SELECT public.t50_outside('hears4', 're_h8', 600);
 SELECT public.t50_eq(public.t50_names('hears4'), 'nothing $2.00', 'O51 the first is covered, and the other says what is left');
+-- However they are sent, the messages about one order's refunds never name more
+-- together than is owed when each one leaves (I-5022-MESSAGES-NEVER-NAME-MORE).
+-- One message as its worker handles it: taken, asked about, and then sent, lost on the way (it is tried again) or given up.
+CREATE FUNCTION public.t50_leaves(p_ref text, p_how text DEFAULT 'sent', p_channel text DEFAULT 'email') RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v uuid; a text;
+BEGIN
+  SELECT n.id INTO STRICT v FROM public.notification_outbox n JOIN public.source_refund_events e ON e.id = (n.payload->>'refund_event_id')::bigint
+  WHERE n.category_key = 'buyer_till_refund_failed' AND e.refund_id = public.t50_id(p_ref || '_ref') AND n.payload->>'channel_hint' = p_channel ORDER BY e.id DESC LIMIT 1;
+  UPDATE public.notification_outbox SET status = 'processing' WHERE id = v;
+  a := public.issue_5022_order_refund_notice_amount(v);
+  UPDATE public.notification_outbox SET status = CASE WHEN a IS NULL OR p_how = 'sent' AND a <> 'wait' THEN 'done' WHEN a = 'wait' OR p_how = 'lost' THEN 'retry_wait' WHEN p_how = 'given up' THEN 'failed' ELSE 'processing' END,
+    last_error = CASE WHEN a IS NULL THEN 'refund_sorted' WHEN p_how <> 'sent' THEN 'network' END WHERE id = v;
+  RETURN COALESCE(a, 'nothing');
+END $f$;
+-- $9 and $3: two items, or an item and then the rest of the order. p_dash was given back in the dashboard first.
+CREATE FUNCTION public.t50_two(p_k text, p_dash bigint DEFAULT 0, p_cancel boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_phone(p_k);
+  UPDATE public.venue_orders SET buyer_email = 'guest@t5022.test' WHERE id = public.t50_id(p_k);
+  PERFORM public.t50_sold_out(p_k, 1);
+  IF p_cancel THEN
+    PERFORM public.t50_cancel(p_k); INSERT INTO t50_ids SELECT p_k || '2_ref', public.t50_id(p_k || '_ref');
+  ELSE PERFORM public.t50_sold_out(p_k, 2); END IF;
+  IF p_dash > 0 THEN PERFORM public.t50_outside(p_k, 're_' || p_k, p_dash); END IF;
+  PERFORM public.t50_said(p_k || '1', 'failed_terminal'); PERFORM public.t50_said(p_k || '2', 'failed_terminal');
+END $f$;
+SELECT public.t50_two('ma'); SELECT public.t50_eq(public.t50_leaves('ma1') || ' ' || public.t50_leaves('ma2'), '$9.00 $3.00', 'O52 with room for both, each its own');
+SELECT public.t50_two('mb'); SELECT public.t50_eq(public.t50_leaves('mb2') || ' ' || public.t50_leaves('mb1'), '$3.00 $9.00', 'O52 the other way round too');
+SELECT public.t50_two('mc', 400);
+SELECT public.t50_eq(public.t50_owed('mc') || ' ' || public.t50_leaves('mc1') || ' ' || public.t50_leaves('mc2'), '800 $8.00 nothing', 'O52 an earlier dashboard refund: the first names all of it, so the second says nothing');
+SELECT public.t50_two('md', 400);
+SELECT public.t50_eq(public.t50_owed('md') || ' ' || public.t50_leaves('md2') || ' ' || public.t50_leaves('md1'), '800 $3.00 $5.00', 'O52 the smaller one first: the other names the rest');
+SELECT public.t50_eq(public.t50_leaves('md1', 'sent', 'sms') || ' ' || public.t50_leaves('md2', 'sent', 'sms'), '$8.00 nothing', 'O52 texts are counted by themselves');
+SELECT public.t50_two('me', 0, true); SELECT public.t50_eq(public.t50_owed('me') || ' ' || public.t50_leaves('me1') || ' ' || public.t50_leaves('me2'), '1200 $9.00 $3.00', 'O52 an item and then the rest of the order');
+SELECT public.t50_two('mf', 400, true); SELECT public.t50_eq(public.t50_owed('mf') || ' ' || public.t50_leaves('mf2') || ' ' || public.t50_leaves('mf1'), '800 $3.00 $5.00', 'O52 the same with a dashboard refund first');
+-- A dashboard refund between the two messages.
+SELECT public.t50_two('mg'); SELECT public.t50_leaves('mg2'); SELECT public.t50_outside('mg', 're_mg', 400);
+SELECT public.t50_eq(public.t50_owed('mg') || ' ' || public.t50_leaves('mg1'), '800 $5.00', 'O52 between the two: the second names what the first did not');
+SELECT public.t50_two('mh'); SELECT public.t50_leaves('mh1'); SELECT public.t50_outside('mh', 're_mh', 400);
+SELECT public.t50_eq(public.t50_owed('mh') || ' ' || public.t50_leaves('mh2'), '800 nothing', 'O52 the first named more than is owed now: nothing is added');
+SELECT public.t50_two('mi'); SELECT public.t50_leaves('mi1'); SELECT public.t50_outside('mi', 're_mi', 900);
+SELECT public.t50_eq(public.t50_owed('mi') || ' ' || public.t50_leaves('mi2'), '300 $3.00', 'O52 the first is paid back: the guest still hears of the second');
+SELECT public.t50_two('mj', 400); SELECT public.t50_leaves('mj1'); SELECT public.t50_leaves('mj2'); SELECT public.t50_outside('mj', 're_mj', 400, true);
+SELECT public.t50_eq(public.t50_owed('mj') || ' ' || public.t50_leaves('mj2'), '1200 $4.00', 'O52 the dashboard refund failed: only what nobody named yet');
+-- One was named and may have arrived. The other waits when it matters, and only then.
+SELECT public.t50_two('mk', 400);
+SELECT public.t50_eq(public.t50_leaves('mk1', 'lost') || ' ' || public.t50_leaves('mk2') || ' ' || public.t50_leaves('mk1') || ' ' || public.t50_leaves('mk2'), '$8.00 wait $8.00 nothing', 'O52 the first is tried again and says the same');
+SELECT public.t50_two('ml', 400);
+SELECT public.t50_eq(public.t50_leaves('ml1', 'lost') || ' ' || public.t50_leaves('ml2') || ' ' || public.t50_leaves('ml1', 'given up') || ' ' || public.t50_leaves('ml2'), '$8.00 wait $8.00 $3.00', 'O52 it was given up: the guest hears from the other one');
+SELECT public.t50_two('mm'); SELECT public.t50_eq(public.t50_leaves('mm1', 'lost') || ' ' || public.t50_leaves('mm2') || ' ' || public.t50_leaves('mm1'), '$9.00 $3.00 $9.00', 'O52 with room for both nobody waits');
+SELECT public.t50_two('mn', 100);
+SELECT public.t50_eq(public.t50_leaves('mn2', 'lost') || ' ' || public.t50_leaves('mn1', 'lost'), '$3.00 wait', 'O52 the other order');
+SELECT public.t50_two('mo'); SELECT public.t50_leaves('mo1', 'lost'); SELECT public.t50_leaves('mo2', 'lost'); SELECT public.t50_outside('mo', 're_mo', 400);
+SELECT public.t50_eq(public.t50_leaves('mo2') || ' ' || public.t50_leaves('mo1') || ' ' || public.t50_leaves('mo2'), 'wait $5.00 $3.00', 'O52 both were under way when part of it went back: the one named first goes on, so neither waits for ever');
+SELECT public.t50_two('mp', 400); SELECT public.t50_leaves('mp1', 'crashed');
+SELECT public.t50_eq(public.t50_leaves('mp2'), 'wait', 'O52 another worker has the first one now');
+UPDATE public.notification_outbox SET payload = jsonb_set(payload, '{named,at}', to_jsonb(extract(epoch FROM clock_timestamp()) - 901)) WHERE payload->>'venue_order_id' = public.t50_id('mp')::text AND payload ? 'named';
+SELECT public.t50_eq(public.t50_leaves('mp2'), '$3.00', 'O52 a worker that never came back holds nobody up for long');
 ROLLBACK;

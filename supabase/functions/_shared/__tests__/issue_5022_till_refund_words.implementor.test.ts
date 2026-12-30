@@ -125,9 +125,12 @@ Deno.test("#5022 a guest who was already paid back is not told that it failed", 
   assertEquals([part.sent, part.said, notice.amount === part.said], [1, "$40.08", false]);
   // A phone order's is asked about its own refund.
   const order = await run(null, { refund_event_id: 42 });
-  assertEquals([order.sent, order.last.last_error, order.asked], [0, "refund_sorted", ["issue_5022_order_refund_notice_amount", { p_event_id: 42, p_all: false }]]);
+  assertEquals([order.sent, order.last.last_error, order.asked], [0, "refund_sorted", ["issue_5022_order_refund_notice_amount", { p_outbox_id: S }]]);
   const all = await run("$9.00", { refund_event_id: 42, all_owed: true });
-  assertEquals([all.said, all.asked], ["$9.00", ["issue_5022_order_refund_notice_amount", { p_event_id: 42, p_all: true }]]);
+  assertEquals([all.said, all.asked], ["$9.00", ["issue_5022_order_refund_notice_amount", { p_outbox_id: S }]]);
+  // Another message about the order is still being sent (I-5022-MESSAGES-NEVER-NAME-MORE): this one waits, and that is not one of its tries.
+  const waits = await run("wait", { refund_event_id: 42 });
+  assertEquals([waits.sent, waits.last.status, waits.last.last_error, "attempts" in waits.last, Date.parse(waits.last.next_attempt_at) > Date.now()], [0, "retry_wait", "other_message_open", false, true]);
 });
 
 Deno.test("#5022 Admin is told when the venue already gave the money back", async () => {

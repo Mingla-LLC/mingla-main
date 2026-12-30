@@ -42,6 +42,18 @@ BEGIN
     INSERT INTO t50_ids SELECT k || '_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(k);
     PERFORM public.t50_said(k, 'provider_pending');
   END LOOP;
+  -- And two with two failed refunds each, and money from the dashboard before them: $12, less $4.
+  FOREACH k IN ARRAY ARRAY['two', 'owt'] LOOP
+    PERFORM public.t50_order(k, '[{"item":"bread","qty":1},{"item":"soda","qty":1}]'::jsonb, '{}'::jsonb);
+    PERFORM public.t50_pay(public.t50_id(k));
+    UPDATE public.venue_orders SET buyer_email = 'guest@t5022.test' WHERE id = public.t50_id(k);
+    FOR n IN 1..2 LOOP
+      PERFORM public.t50_out(public.t50_id(k), n); PERFORM public.t50_resolve(public.t50_id(k), n, NULL, k || n);
+      INSERT INTO t50_ids SELECT k || n || '_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(k) AND id NOT IN (SELECT v FROM t50_ids);
+    END LOOP;
+    PERFORM public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, 're_' || k, 400, 'USD', false, NULL, true) FROM public.venue_orders o WHERE o.id = public.t50_id(k);
+    PERFORM public.t50_said(k || '1', 'failed_terminal'); PERFORM public.t50_said(k || '2', 'failed_terminal');
+  END LOOP;
 END $open$;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 CREATE OR REPLACE FUNCTION public.t50_id(p_k text) RETURNS uuid LANGUAGE sql AS $f$ SELECT v FROM public.t50_race_ids WHERE k = p_k $f$;
@@ -254,6 +266,36 @@ BEGIN
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;
+
+-- Two workers at once, a message each about one order: the second waits for the
+-- first to be asked, and together they name what is owed (I-5022-MESSAGES-NEVER-NAME-MORE).
+DO $told$
+DECLARE
+  v_conn text := format('dbname=%L user=%L password=%L host=%L port=%L', current_database(), current_user,
+    current_setting('issue_5022.dblink_password'), host(inet_server_addr()), current_setting('port'));
+  x record; v_a text; v_b text; c text; q text := 'SELECT public.issue_5022_order_refund_notice_amount(%L)'; m uuid[];
+BEGIN
+  FOREACH c IN ARRAY ARRAY['t50_a', 't50_b'] LOOP
+    PERFORM dblink_connect(c, v_conn);
+  END LOOP;
+  FOR x IN SELECT * FROM (VALUES ('two', 1, 2, '$8.00 / wait', '$8.00 / nothing'), ('owt', 2, 1, '$3.00 / wait', '$3.00 / $5.00')) t(k, one, two, want, after) LOOP
+    m := ARRAY(SELECT o.id FROM unnest(ARRAY[x.one, x.two]) WITH ORDINALITY w(n, i) JOIN public.source_refund_events e ON e.refund_id = public.t50_id(x.k || w.n || '_ref')
+      JOIN public.notification_outbox o ON o.idempotency_key = 'buyer_till_refund_failed:order:' || e.id || ':email' ORDER BY w.i);
+    PERFORM dblink_exec('t50_a', format('UPDATE public.notification_outbox SET status = ''processing'' WHERE id = ANY (%L::uuid[])', m));
+    PERFORM dblink_exec('t50_a', 'BEGIN');
+    SELECT r INTO v_a FROM dblink('t50_a', format(q, m[1])) t(r text);
+    PERFORM dblink_send_query('t50_b', format(q, m[2]));
+    PERFORM pg_sleep(0.3);
+    PERFORM public.t50_ok(dblink_is_busy('t50_b') = 1, 'R7 the second is held until the first was asked');
+    PERFORM dblink_exec('t50_a', 'COMMIT');
+    SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r text); PERFORM * FROM dblink_get_result('t50_b') t(r text);
+    PERFORM public.t50_eq(v_a || ' / ' || COALESCE(v_b, 'nothing'), x.want, 'R7 ' || x.k || ': the first is on its way');
+    PERFORM dblink_exec('t50_a', format('UPDATE public.notification_outbox SET status = ''done'' WHERE id = %L', m[1]));
+    SELECT r INTO v_b FROM dblink('t50_b', format(q, m[2])) t(r text);
+    PERFORM public.t50_eq(v_a || ' / ' || COALESCE(v_b, 'nothing'), x.after, 'R7 ' || x.k || ': it was sent, and together they name $8.00');
+  END LOOP;
+  PERFORM dblink_disconnect('t50_a'); PERFORM dblink_disconnect('t50_b');
+END $told$;
 
 -- Everything this suite made, in every table.
 SET session_replication_role = replica;

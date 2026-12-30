@@ -299,23 +299,69 @@ CREATE FUNCTION public.issue_5022_venue_refund_people(p_venue_id uuid) RETURNS S
 $function$;
 
 -- What the guest is still owed at the moment a message leaves, as it says it:
--- what is left of that refund. Nothing when it is on its way, or when none of it
--- is left and the guest hears about the rest of the order in its own message.
--- p_all: this message speaks for the whole order (issue_5022_order_guest_hears).
-CREATE FUNCTION public.issue_5022_order_refund_notice_amount(p_event_id bigint, p_all boolean) RETURNS text
- LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $function$
-  SELECT public.issue_5022_exact_money(CASE WHEN x.mine > 0 AND p_all IS NOT TRUE THEN LEAST(x.mine, o.refund_failed_minor) ELSE o.refund_failed_minor END, o.currency)
-  FROM public.source_refund_events e
-  JOIN public.source_refunds r ON r.id = e.refund_id
-  JOIN public.venue_orders o ON o.id = r.source_id
-  CROSS JOIN LATERAL (
-    SELECT COALESCE(sum(u.minor) FILTER (WHERE u.id = r.id), 0)::bigint AS mine,
-      COALESCE(bool_or(u.id <> r.id AND u.minor > 0 AND EXISTS (SELECT 1 FROM public.source_refund_events g
-        WHERE g.refund_id = u.id AND g.event_key LIKE 'guest-told:%')), false) AS others
-    FROM public.issue_5022_order_refund_ledger(o.id, NULL) l CROSS JOIN LATERAL unnest(l.p_ids, l.p_lefts) u(id, minor)
-  ) x
-  WHERE e.id = p_event_id AND r.source_type = 'venue_menu_order' AND r.buyer_state = 'failed_terminal' AND o.refund_failed_minor > 0
-    AND (x.mine > 0 OR p_all IS TRUE OR NOT x.others)
+-- what is left of that refund, or of the whole order when none of it is left
+-- and no other message says so, or when the message speaks for the whole order
+-- (all_owed, issue_5022_order_guest_hears). Null when there is nothing to say.
+-- MINGLA-INVARIANT: I-5022-MESSAGES-NEVER-NAME-MORE | issue #5022 | On each channel, what the messages about one order's refunds that are still owed name together is never more than is owed when each one leaves, however many workers send them and in whatever order
+-- The order is held, so messages ask one after the other, and what each one
+-- names is kept on its row. One that was named and whose sending is not over
+-- may or may not have reached the guest: a later one that it would cut short
+-- waits ('wait'), the one named first never does.
+CREATE FUNCTION public.issue_5022_order_refund_notice_amount(p_outbox_id uuid) RETURNS text
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  n public.notification_outbox%ROWTYPE;
+  o public.venue_orders%ROWTYPE;
+  v_ref uuid;
+  v_ids uuid[];
+  v_lefts bigint[];
+  v_owed bigint;
+  v_want bigint;
+  v_told bigint;
+  v_unsure bigint;
+BEGIN
+  SELECT * INTO n FROM public.notification_outbox WHERE id = p_outbox_id AND category_key = 'buyer_till_refund_failed';
+  SELECT e.refund_id INTO v_ref FROM public.source_refund_events e WHERE e.id = (n.payload->>'refund_event_id')::bigint;
+  SELECT x.* INTO o FROM public.venue_orders x JOIN public.source_refunds r ON r.source_id = x.id AND r.source_type = 'venue_menu_order'
+  WHERE r.id = v_ref FOR NO KEY UPDATE OF x;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO n FROM public.notification_outbox WHERE id = p_outbox_id;
+  v_owed := o.refund_failed_minor;
+  SELECT l.p_ids, l.p_lefts INTO v_ids, v_lefts FROM public.issue_5022_order_refund_ledger(o.id, NULL) l;
+  v_want := COALESCE(v_lefts[array_position(v_ids, v_ref)], 0);
+  IF v_owed <= 0 OR (SELECT r.buyer_state FROM public.source_refunds r WHERE r.id = v_ref) <> 'failed_terminal' THEN
+    v_want := 0;
+  ELSIF COALESCE((n.payload->>'all_owed')::boolean, false) OR (v_want = 0 AND NOT EXISTS (
+      SELECT 1 FROM unnest(v_ids, v_lefts) u(id, minor) JOIN public.source_refund_events g ON g.refund_id = u.id AND g.event_key LIKE 'guest-told:%'
+      WHERE u.id <> v_ref AND u.minor > 0)) THEN
+    v_want := v_owed;
+  END IF;
+  -- What the last message of each other refund that is still owed has named.
+  SELECT COALESCE(sum(m.minor), 0), COALESCE(sum(m.minor) FILTER (WHERE m.open AND (n.payload #>> '{named,since}' IS NULL OR m.since < (n.payload #>> '{named,since}')::numeric)), 0)
+  INTO v_told, v_unsure
+  FROM (
+    SELECT DISTINCT ON (e.refund_id) (m.payload #>> '{named,minor}')::bigint AS minor, (m.payload #>> '{named,since}')::numeric AS since,
+      m.status <> 'done' AS open, m.status = 'done' AND m.last_error IS NULL OR m.status IN ('pending', 'retry_wait')
+        -- One that its worker never came back from is over.
+        OR m.status = 'processing' AND (m.payload #>> '{named,at}')::numeric > extract(epoch FROM clock_timestamp()) - 900 AS counts
+    FROM unnest(v_ids, v_lefts) u(id, minor)
+    JOIN public.source_refund_events e ON e.refund_id = u.id AND e.leg_type = 'buyer_refund' AND e.to_state = 'failed_terminal'
+    JOIN public.notification_outbox m ON m.idempotency_key = 'buyer_till_refund_failed:order:' || e.id || ':' || (n.payload->>'channel_hint')
+    WHERE u.minor > 0 AND u.id <> v_ref
+    ORDER BY e.refund_id, e.id DESC
+  ) m WHERE m.counts AND m.minor IS NOT NULL;
+  v_want := LEAST(v_want, v_owed);
+  IF v_want > v_owed - v_told AND v_unsure > 0 THEN
+    RETURN 'wait';
+  END IF;
+  v_want := GREATEST(LEAST(v_want, v_owed - v_told), 0);
+  UPDATE public.notification_outbox SET payload = CASE WHEN v_want = 0 THEN payload - 'named' ELSE payload || jsonb_build_object('named', jsonb_build_object(
+    'minor', v_want, 'at', extract(epoch FROM clock_timestamp()), 'since', COALESCE((payload #>> '{named,since}')::numeric, extract(epoch FROM clock_timestamp())))) END
+  WHERE id = p_outbox_id;
+  RETURN CASE WHEN v_want > 0 THEN public.issue_5022_exact_money(v_want, o.currency) END;
+END;
 $function$;
 
 -- One failure, one alert for each person who may refund there: p_key names it.
@@ -893,11 +939,11 @@ REVOKE ALL ON FUNCTION public.issue_5022_order_refund_owed(uuid), public.issue_5
   public.issue_5022_order_provider_said(uuid, jsonb), public.issue_5022_refund_still_due(uuid, jsonb),
   public.issue_5022_refund_sorted_by_ops(public.source_refunds), public.issue_5022_order_refund_store(uuid),
   public.issue_5022_order_owed_changed(), public.issue_5022_order_outside_refund(text, text, text, text, bigint, text, boolean, timestamptz, boolean),
-  public.issue_5022_venue_refund_people(uuid), public.issue_5022_order_refund_notice_amount(bigint, boolean), public.issue_5022_order_refund_moved(),
+  public.issue_5022_venue_refund_people(uuid), public.issue_5022_order_refund_notice_amount(uuid), public.issue_5022_order_refund_moved(),
   public.issue_5022_order_refund_tell_team(uuid, text, bigint), public.issue_5022_order_refund_review_done(uuid, bigint),
   public.issue_5022_order_refund_fill(), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.issue_5022_order_refund_notice_amount(bigint, boolean), public.issue_5022_order_fee_returned(uuid), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint),
+GRANT EXECUTE ON FUNCTION public.issue_5022_order_refund_notice_amount(uuid), public.issue_5022_order_fee_returned(uuid), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint),
   public.issue_5022_order_outside_refund(text, text, text, text, bigint, text, boolean, timestamptz, boolean), public.issue_5022_refund_still_due(uuid, jsonb) TO service_role;
 
 SELECT public.issue_5022_order_refund_fill();

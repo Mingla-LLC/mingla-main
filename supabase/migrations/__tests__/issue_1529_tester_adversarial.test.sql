@@ -537,7 +537,9 @@ DECLARE
     -- #4931: the key of the last-day reminder. It reads whether the person was already reminded and writes nothing.
     'dispute_remind_key_v1',
     -- #5022: a message that was held back goes out after all, by UPDATE only.
-    'issue_5022_order_guest_hears'
+    'issue_5022_order_guest_hears',
+    -- #5022: what a waiting message may name now, kept on its row by UPDATE only.
+    'issue_5022_order_refund_notice_amount'
   ];
   v_unclassified text;
   v_missing_cc text;
