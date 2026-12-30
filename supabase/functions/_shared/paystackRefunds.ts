@@ -23,6 +23,8 @@ export interface PaystackRefundResult {
   currency: string | null;
   integration: string | null;
   transaction: string | null;
+  /** The payment's reference, where Paystack gives it beside its number. */
+  transactionReference?: string | null;
   replayed: boolean;
 }
 
@@ -52,6 +54,7 @@ interface RefundRecord {
   currency?: string;
   integration?: unknown;
   transaction?: unknown;
+  transaction_reference?: unknown;
   createdAt?: string;
   created_at?: string;
 }
@@ -120,6 +123,9 @@ function resultFromRecord(
       : null,
     integration: providerIdentity(row.integration),
     transaction: providerIdentity(row.transaction),
+    transactionReference: providerIdentity(
+      row.transaction_reference ?? asRecord(row.transaction).reference,
+    ),
     replayed,
   };
 }

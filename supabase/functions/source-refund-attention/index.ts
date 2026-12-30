@@ -16,6 +16,7 @@ import {
   sourceRefundSecurityFingerprint,
 } from "../_shared/sourceRefundAttentionToken.ts";
 import { sourceRefundClientIp } from "../_shared/sourceRefundClientIp.ts";
+import { exactPaystackIdentity } from "./paystackIdentity.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -125,27 +126,6 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
   } catch {
     return null;
   }
-}
-
-function exactPaystackIdentity(
-  authority: Record<string, unknown>,
-  provider: Awaited<ReturnType<typeof getPaystackRefund>>,
-): boolean {
-  const integrationIdentity = authority.integrationFingerprint ??
-    authority.providerAccountReference;
-  return authority.provider === "paystack" &&
-    authority.currency === "NGN" &&
-    provider.id === authority.providerRefundId &&
-    provider.amount === Number(authority.amountCents) &&
-    provider.currency === "NGN" &&
-    provider.transaction === authority.providerReference &&
-    typeof integrationIdentity === "string" &&
-    integrationIdentity.length > 0 &&
-    provider.integration === integrationIdentity &&
-    Number.isSafeInteger(Number(authority.attemptNo)) &&
-    Number(authority.attemptNo) > 0 &&
-    Number.isSafeInteger(Number(authority.generation)) &&
-    Number(authority.generation) > 0;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -411,7 +391,11 @@ serve(async (req) => {
     });
     clearTimeout(renewalTimer);
     if (
-      !exactPaystackIdentity(authority as Record<string, unknown>, result)
+      !exactPaystackIdentity(
+        authority as Record<string, unknown>,
+        result,
+        providerBefore,
+      )
     ) {
       return json({ error: "provider_response_unknown" }, 503);
     }
@@ -461,6 +445,7 @@ serve(async (req) => {
           !exactPaystackIdentity(
             authority as Record<string, unknown>,
             reconciled,
+            providerBefore,
           )
         ) {
           return json({ error: "provider_response_unknown" }, 503);
