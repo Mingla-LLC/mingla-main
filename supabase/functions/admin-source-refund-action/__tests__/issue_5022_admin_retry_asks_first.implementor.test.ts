@@ -6,6 +6,17 @@ import { createAdminSourceRefundActionHandler } from "../index.ts";
 const REFUND = "50220000-0000-4000-8000-0000000000d2";
 const ORDER = "50220000-0000-4000-8000-0000000000d1";
 
+/** Exactly these settings, whatever another file of the same run left behind; the answer puts everything back. */
+function onlyEnv(env: Record<string, string>): () => void {
+  const before = Deno.env.toObject();
+  const put = (all: Record<string, string>) => {
+    for (const k of Object.keys(Deno.env.toObject())) if (!(k in all)) Deno.env.delete(k);
+    for (const [k, v] of Object.entries(all)) Deno.env.set(k, v);
+  };
+  put(env);
+  return () => put(before);
+}
+
 async function retry(sourceType: string, providerStatus = 200, refused = "") {
   const sent: [string, Record<string, unknown>][] = [];
   const row = { id: REFUND, source_type: sourceType, source_id: ORDER, buyer_state: "failed_terminal", active_buyer_attempt_no: 1, provider: "stripe", currency: "USD", provider_payment_reference: "pi_1", provider_account_reference: "acct_1" };
@@ -20,8 +31,7 @@ async function retry(sourceType: string, providerStatus = 200, refused = "") {
     })
   );
   const real = globalThis.fetch;
-  const env = { MINGLA_STRIPE_MODE: "test", STRIPE_RAK_TICKET_REFUND_TEST: "rk_test_stand_in" };
-  for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
+  const restore = onlyEnv({ MINGLA_STRIPE_MODE: "test", STRIPE_RAK_TICKET_REFUND_TEST: "rk_test_stand_in" });
   globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify(providerStatus === 200 ? { has_more: false, data: [{ id: "re_dash", amount: 700, status: "succeeded", metadata: {} }] } : { error: { type: "invalid_request_error", message: "no" } }), { status: providerStatus, headers: { "content-type": "application/json" } }))) as typeof fetch;
   try {
     const res = await handler(new Request("http://x", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer x" }, body: JSON.stringify({ refundId: REFUND, action: "retry_terminal", reason: "Guest wrote in" }) }));
@@ -29,7 +39,7 @@ async function retry(sourceType: string, providerStatus = 200, refused = "") {
     return { ok: res.ok, sent, error: said.error };
   } finally {
     globalThis.fetch = real;
-    for (const k of Object.keys(env)) Deno.env.delete(k);
+    restore();
   }
 }
 

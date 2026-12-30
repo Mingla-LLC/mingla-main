@@ -27,6 +27,17 @@ async function ask(body: Record<string, unknown>, over: { device?: boolean; mess
   return { status: res.status, body: await res.json(), sent };
 }
 
+/** Exactly these settings, whatever another file of the same run left behind; the answer puts everything back. */
+function onlyEnv(env: Record<string, string>): () => void {
+  const before = Deno.env.toObject();
+  const put = (all: Record<string, string>) => {
+    for (const k of Object.keys(Deno.env.toObject())) if (!(k in all)) Deno.env.delete(k);
+    for (const [k, v] of Object.entries(all)) Deno.env.set(k, v);
+  };
+  put(env);
+  return () => put(before);
+}
+
 Deno.test("#5022 trying again asks the database once, as the person who pressed", async () => {
   const done = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST });
   assertEquals([done.status, done.body], [200, { kind: "refund_retried", orderId: ORDER, refundFailedMinor: 0, replayed: false }]);
@@ -54,8 +65,7 @@ Deno.test("#5022 a tap that lost a race for the same rows is tried again, and ne
 Deno.test("#5022 the provider is asked first: the database gets every refund it holds, and without an answer nothing is sent", async () => {
   const payment = { id: "ours", provider: "stripe", currency: "USD", provider_payment_reference: "pi_1", provider_account_reference: "acct_1", buyer_state: "failed_terminal", active_buyer_attempt_no: 1 };
   const real = globalThis.fetch;
-  const env = { MINGLA_STRIPE_MODE: "test", STRIPE_RAK_TICKET_REFUND_TEST: "rk_test_stand_in" };
-  for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
+  const restore = onlyEnv({ MINGLA_STRIPE_MODE: "test", STRIPE_RAK_TICKET_REFUND_TEST: "rk_test_stand_in" });
   let ours = "failed";
   let more = false;
   let status = 200;
@@ -86,7 +96,7 @@ Deno.test("#5022 the provider is asked first: the database gets every refund it 
     assertEquals([part.status, part.body.error, part.sent, blind.status, blind.body.error, blind.sent], [503, "internal_error", [], 503, "internal_error", []]);
   } finally {
     globalThis.fetch = real;
-    for (const k of Object.keys(env)) Deno.env.delete(k);
+    restore();
   }
 });
 

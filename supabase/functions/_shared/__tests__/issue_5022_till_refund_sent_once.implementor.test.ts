@@ -37,9 +37,20 @@ function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+/** Exactly these settings, whatever another file of the same run left behind; the answer puts everything back. */
+function onlyEnv(env: Record<string, string>): () => void {
+  const before = Deno.env.toObject();
+  const put = (all: Record<string, string>) => {
+    for (const k of Object.keys(Deno.env.toObject())) if (!(k in all)) Deno.env.delete(k);
+    for (const [k, v] of Object.entries(all)) Deno.env.set(k, v);
+  };
+  put(env);
+  return () => put(before);
+}
+
 async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Promise<T>): Promise<T> {
   const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, feeRows: [], asked: [], mails: [], ...over };
-  const env: Record<string, string> = {
+  const restore = onlyEnv({
     SOURCE_REFUNDS_POST_DISABLED: "false",
     MINGLA_STRIPE_MODE: "test",
     PAYSTACK_MODE: "test",
@@ -49,9 +60,7 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
     RESEND_API_KEY: "stand_in",
     MINGLA_FOOTER_ADDRESS: "Mingla",
     MINGLA_LOGO_URL: "https://example.test/logo.png",
-  };
-  const before = Object.fromEntries(Object.keys(env).map((k) => [k, Deno.env.get(k)]));
-  for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
+  });
   const real = globalThis.fetch;
   globalThis.fetch = (async (input: Any, init?: Any) => {
     const req = new Request(input, init);
@@ -113,7 +122,7 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
     return await run(p);
   } finally {
     globalThis.fetch = real;
-    for (const [k, v] of Object.entries(before)) v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
+    restore();
   }
 }
 
@@ -475,9 +484,8 @@ Deno.test("#5022 Paystack waits for the guest: the database says when their link
 });
 
 Deno.test("#5022 only the guest is asked for their bank details; the venue hears if that does not work", async () => {
-  const before = Deno.env.get("AD_CONVERSION_TOKENS");
-  Deno.env.set("AD_CONVERSION_TOKENS", JSON.stringify(Object.fromEntries(["ATTENTION_TOKEN", "ATTENTION_IP", "NOTIFICATION_RECIPIENT"]
-    .flatMap((k, i) => [[`SOURCE_REFUND_${k}_CURRENT_KID`, `k${i}`], [`SOURCE_REFUND_${k}_CURRENT_KEY_B64`, btoa("abc"[i].repeat(32))]]))));
+  const restore = onlyEnv({ AD_CONVERSION_TOKENS: JSON.stringify(Object.fromEntries(["ATTENTION_TOKEN", "ATTENTION_IP", "NOTIFICATION_RECIPIENT"]
+    .flatMap((k, i) => [[`SOURCE_REFUND_${k}_CURRENT_KID`, `k${i}`], [`SOURCE_REFUND_${k}_CURRENT_KEY_B64`, btoa("abc"[i].repeat(32))]]))) });
   const asked = async (sourceType: string) => {
     const categories: string[] = [];
     const client = {
@@ -501,7 +509,7 @@ Deno.test("#5022 only the guest is asked for their bank details; the venue hears
     // Every other kind of refund as before.
     assertEquals(await asked("venue_reservation"), ["source_refund_buyer_state", "source_refund_brand_state"]);
   } finally {
-    before === undefined ? Deno.env.delete("AD_CONVERSION_TOKENS") : Deno.env.set("AD_CONVERSION_TOKENS", before);
+    restore();
   }
 });
 
