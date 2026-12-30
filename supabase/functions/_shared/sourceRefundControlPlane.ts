@@ -1272,6 +1272,13 @@ export async function checkRefundFee(client: ServiceClient, refund: SourceRefund
   await alertRefundReview(refund.id, "fee_returned_differs");
 }
 
+/** The look at a refund's fee failed. After a day of that a person looks, and the sweep stops. */
+export async function refundFeeUnanswered(client: ServiceClient, refund: SourceRefundOperation & RefundToCheck): Promise<void> {
+  if (refund.provider !== "stripe" || refund.buyer_state !== "failed_terminal") return;
+  const { data } = await client.rpc("issue_5022_refund_fee_unanswered", { p_refund_id: refund.id, p_due_at: refund.provider_check_due_at });
+  if (data === true) await alertRefundReview(refund.id, "fee_unanswered");
+}
+
 async function giveBackVenueOrderFee(
   client: ServiceClient,
   operation: SourceRefundOperation,

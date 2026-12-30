@@ -187,13 +187,24 @@ END $function$;
 -- * one that asked for none of it, as the venue has it from one that came back,
 --   once the guest is paid: is it so?
 -- * one that came back before Stripe's answer about its share was written down:
---   did the venue get it? Two minutes on, so that no request is still under way.
+--   did the venue get it? issue_5022_refund_checked asks again until it is certain.
+-- When it failed, while that share has no answer; otherwise nothing. A request can
+-- start after the refund came back (its run had read "paid" before), so one that
+-- was ever paid counts too. Hearing again that it failed does not move the time.
+CREATE FUNCTION public.issue_5022_refund_fee_open_since(r public.source_refunds) RETURNS timestamptz
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT COALESCE((SELECT max(e.created_at) FROM public.source_refund_events e WHERE e.refund_id = r.id AND e.leg_type = 'buyer_refund'
+      AND e.to_state = 'failed_terminal' AND e.from_state IS DISTINCT FROM 'failed_terminal'), r.provider_state_at, r.updated_at)
+  WHERE r.source_type = 'venue_menu_order' AND r.provider = 'stripe' AND r.buyer_state = 'failed_terminal'
+    AND r.fee_reversal_required_cents > 0 AND r.fee_state NOT IN ('processed', 'not_required')
+    AND (EXISTS (SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id = r.id AND a.leg_type = 'application_fee_reversal')
+      OR EXISTS (SELECT 1 FROM public.source_refund_events e WHERE e.refund_id = r.id AND e.leg_type = 'buyer_refund' AND e.to_state = 'processed'))
+$function$;
 CREATE FUNCTION public.issue_5022_refund_fee_look() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 BEGIN
   IF NEW.buyer_state = 'failed_terminal' THEN
-    IF NEW.fee_state NOT IN ('processed', 'not_required')
-      AND EXISTS (SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id = NEW.id AND a.leg_type = 'application_fee_reversal') THEN
+    IF public.issue_5022_refund_fee_open_since(NEW) IS NOT NULL THEN
       NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '2 minutes');
     END IF;
   ELSIF NEW.fee_reversal_required_cents = 0 AND EXISTS (SELECT 1 FROM public.source_refunds s JOIN public.source_refund_attempts a ON a.refund_id = s.id AND a.leg_type = 'application_fee_reversal'
@@ -203,7 +214,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.issue_5022_refund_fee_look() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_5022_refund_fee_look(), public.issue_5022_refund_fee_open_since(public.source_refunds) FROM PUBLIC, anon, authenticated, service_role;
 CREATE TRIGGER issue_5022_refund_fee_look BEFORE UPDATE OF buyer_state ON public.source_refunds
   FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.provider = 'stripe'
     AND NEW.buyer_state IN ('processed', 'cancelled_no_refund_due', 'failed_terminal') AND OLD.buyer_state <> NEW.buyer_state)
@@ -244,19 +255,50 @@ BEGIN
 END;
 $function$;
 -- p_due_at as claimed: a question that came up since stays.
+-- MINGLA-INVARIANT: I-5022-FEE-ANSWER-IS-FOUND | issue #5022 | A share of Mingla's fee that Stripe returned is written down even when its refund came back first and the answer was lost: the sweep looks again until a look began when no request could still be under way, and after a day without an answer a person looks
+-- A function runs for 400 seconds at most, so ten minutes after the refund came
+-- back every request has ended, and what Stripe lists then is all there is.
 CREATE FUNCTION public.issue_5022_refund_checked(p_refund_id uuid, p_due_at timestamptz) RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 BEGIN
   IF NOT public.issue_1389_service_role() THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
-  UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = p_refund_id AND provider_check_due_at = p_due_at;
+  -- A claim puts the next look half an hour on: this one began half an hour before p_due_at.
+  UPDATE public.source_refunds r SET provider_check_due_at = (SELECT t.since + interval '10 minutes'
+      FROM public.issue_5022_refund_fee_open_since(r) t(since) WHERE p_due_at - interval '30 minutes' < t.since + interval '10 minutes')
+  WHERE r.id = p_refund_id AND r.provider_check_due_at = p_due_at;
+END;
+$function$;
+
+-- The look failed. True, once, when Stripe has not said for a day what became of
+-- the share: the refund goes to Admin review and is not looked at again.
+CREATE FUNCTION public.issue_5022_refund_fee_unanswered(p_refund_id uuid, p_due_at timestamptz) RETURNS boolean
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+  v_since timestamptz;
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id FOR UPDATE;
+  v_since := public.issue_5022_refund_fee_open_since(v);
+  IF v.provider_check_due_at IS DISTINCT FROM p_due_at OR v_since IS NULL OR v_since > now() - interval '24 hours' THEN
+    RETURN false;
+  END IF;
+  INSERT INTO public.source_refund_events (refund_id, leg_type, event_key, event_type, actor_type, safe_reason_code)
+  VALUES (v.id, 'application_fee_reversal', 'fee-unanswered:' || v.id || ':' || extract(epoch FROM v_since), 'ops_escalated', 'system', 'application_fee_unanswered')
+  ON CONFLICT (event_key) DO NOTHING;
+  UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id;
+  PERFORM public.issue_3645_flag_source_refund_stopped(v.id, 'application_fee_unanswered');
+  RETURN true;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.issue_5022_record_refund_news(uuid, text, integer, text, text, text, text, integer, text, text),
-  public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+  public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz), public.issue_5022_refund_fee_unanswered(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_5022_record_refund_news(uuid, text, integer, text, text, text, text, integer, text, text),
-  public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz) TO service_role;
+  public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz), public.issue_5022_refund_fee_unanswered(uuid, timestamptz) TO service_role;
 
 -- True once the guest can no longer do anything about it. The provider was
 -- asked just before; p_generation is the link it was asked about.

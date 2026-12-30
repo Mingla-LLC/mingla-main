@@ -143,6 +143,58 @@ SELECT public.t50_said('lost1', 'processed', 'application_fee_reversal', NULL, N
 UPDATE public.source_refund_attempts SET terminal_observed_at = clock_timestamp() WHERE refund_id = public.t50_id('lost1_ref') AND leg_type = 'application_fee_reversal';
 SELECT public.t50_eq(public.t50_check('lost2'), 'late', 'F18 it came after the next one was made: nobody guesses');
 
+-- It was paid, and came back while the request for its share may still be under
+-- way (I-5022-FEE-ANSWER-IS-FOUND). The sweep looks at once, and again when no
+-- request can be: hearing again that it failed does not put that off.
+CREATE FUNCTION public.t50_due(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT CASE WHEN r.provider_check_due_at IS NULL THEN 'no' WHEN r.provider_check_due_at <= clock_timestamp() THEN 'now'
+    ELSE 'in ' || round(extract(epoch FROM r.provider_check_due_at - clock_timestamp()) / 60) END || ' ' || r.fee_state || ' ' || r.ops_status
+  FROM public.source_refunds r WHERE r.id = public.t50_id(p_k || '_ref') $f$;
+-- The refund came back that long ago, and the sweep looks now. True: Stripe answered, false: it did not.
+CREATE FUNCTION public.t50_look(p_k text, p_ago interval, p_answer boolean) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE d timestamptz; v uuid := public.t50_id(p_k || '_ref'); s text := '';
+BEGIN
+  ALTER TABLE public.source_refund_events DISABLE TRIGGER USER; -- this test moves the clock
+  UPDATE public.source_refund_events SET created_at = clock_timestamp() - p_ago WHERE refund_id = v AND leg_type = 'buyer_refund' AND to_state = 'failed_terminal' AND from_state <> 'failed_terminal';
+  ALTER TABLE public.source_refund_events ENABLE TRIGGER USER;
+  UPDATE public.source_refunds SET provider_check_due_at = now() WHERE id = v;
+  SELECT c.provider_check_due_at INTO STRICT d FROM public.issue_5022_refund_checks_claim(100) c WHERE c.id = v;
+  IF p_answer THEN
+    PERFORM public.record_source_refund_provider_event(v, 'buyer_refund', 1, 'check:' || v || ':' || d, 'sweep_reconciliation', 're_look', 'failed_terminal', 0, NULL, 'provider_status_confirmed');
+    PERFORM public.issue_5022_refund_checked(v, d);
+  ELSE
+    s := public.issue_5022_refund_fee_unanswered(v, d) || ' ';
+  END IF;
+  RETURN s || public.t50_due(p_k);
+END $f$;
+SELECT public.t50_paid_order('under');
+SELECT public.t50_some('under', 'under1', 300); SELECT public.t50_said('under1', 'processed');
+SELECT public.ensure_source_refund_attempt(public.t50_id('under1_ref'), 'application_fee_reversal');
+-- As a webhook does it: the news asks to be confirmed, and then it is.
+SELECT public.t50_said('under1', 'failed_terminal'); SELECT public.t50_comes_back('under1');
+SELECT public.t50_eq(public.t50_due('under1'), 'now queued none', 'F23 paid, and it came back: the sweep looks at once');
+SELECT public.t50_eq(public.t50_look('under1', '0', true), 'in 10 queued none', 'F23 nothing at Stripe yet: it looks again once no request can be under way');
+SELECT public.t50_eq(public.t50_look('under1', '9 minutes', true), 'in 1 queued none', 'F23 a look that began before then does not end it, and hearing again that it failed does not put it off');
+SELECT public.t50_eq(public.t50_look('under1', '9 minutes', false), 'false in 30 queued none', 'F23 no answer: again in half an hour');
+SELECT public.t50_eq(public.t50_look('under1', '11 minutes', true), 'no queued none', 'F23 nothing there after that: it is certain, and the looking ends');
+-- Its answer is found by a later look.
+SELECT public.t50_paid_order('under2');
+SELECT public.t50_some('under2', 'under3', 300); SELECT public.t50_said('under3', 'processed'); SELECT public.t50_comes_back('under3');
+SELECT public.t50_eq(public.t50_look('under3', '1 minute', true), 'in 9 queued none', 'F23 the request may even start after that');
+SELECT public.ensure_source_refund_attempt(public.t50_id('under3_ref'), 'application_fee_reversal'); SELECT public.t50_said('under3', 'processed', 'application_fee_reversal');
+SELECT public.t50_eq(public.t50_look('under3', '2 minutes', true), 'no processed none', 'F23 written down: nothing more to look for');
+-- A day without an answer: a person looks, and the order being sorted does not take it off the list.
+SELECT public.t50_paid_order('mute'); SELECT public.t50_some('mute', 'mute1', 300); SELECT public.t50_said('mute1', 'processed');
+SELECT public.ensure_source_refund_attempt(public.t50_id('mute1_ref'), 'application_fee_reversal'); SELECT public.t50_comes_back('mute1');
+SELECT public.t50_eq(public.t50_look('mute1', '23 hours', false), 'false in 30 queued none', 'F24 not yet');
+SELECT public.t50_all('mute', 'mute2'); SELECT public.t50_arrives('mute2');
+SELECT public.t50_eq(public.t50_due('mute1'), 'in 30 queued none', 'F24 the guest has all of it: only the fee is open');
+SELECT public.t50_eq(public.t50_look('mute1', '25 hours', false), 'true no queued needs_review', 'F24 a day without an answer: a person looks, and the sweep stops');
+SELECT public.issue_5022_order_refund_store(public.t50_id('mute'));
+SELECT public.t50_eq(public.t50_due('mute1'), 'no queued needs_review', 'F24 and it stays on the list');
+SELECT public.t50_said('mute1', 'processed', 'application_fee_reversal'); SELECT public.issue_5022_order_refund_store(public.t50_id('mute'));
+SELECT public.t50_eq(public.t50_due('mute1'), 'no processed resolved', 'F24 until the share is written down');
+
 -- A payout that had left: the venue owes the money less the whole fee, no more.
 SELECT public.t50_paid_order('gone');
 WITH rel AS (

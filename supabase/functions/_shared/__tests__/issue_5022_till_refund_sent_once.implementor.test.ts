@@ -2,7 +2,7 @@
 // The real runner and webhook routers, with a stand-in for the provider's own
 // HTTP answers and for the database functions (proved in the SQL suites).
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { checkRefundFee, runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
+import { checkRefundFee, refundFeeUnanswered, runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
 import { enqueueSourceRefundNotifications } from "../sourceRefundNotifications.ts";
 import { checkSourceRefund, recordSourceRefundNews, type RefundNews } from "../sourceRefundProvider.ts";
 import { routeStripeEvent } from "../stripeWebhookRouter.ts";
@@ -324,6 +324,19 @@ Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) a share whose answer never came is 
   await withProvider({ feeRows: [], feeMode: "down" }, async () => {
     await assertRejects(() => checkRefundFee(database().client, row));
   });
+});
+
+Deno.test("#5022 (I-5022-FEE-ANSWER-IS-FOUND) a look that fails ends after a day with one message to Mingla's team, and says nothing before", async () => {
+  const came = { ...refund({ buyer_state: "failed_terminal", fee_state: "queued" } as Any), provider_check_due_at: "2026-12-29T10:00:00Z" } as Any;
+  for (const [row, over, mails, asked] of [[came, true, 1, 1], [came, false, 0, 1], [{ ...came, buyer_state: "processed" }, true, 0, 0], [{ ...came, provider: "paystack" }, true, 0, 0]] as [Any, boolean, number, number][]) {
+    await withProvider({}, async (p) => {
+      const calls: Any[] = [];
+      await refundFeeUnanswered({ rpc: (name: string, args: Any) => (calls.push([name, args]), Promise.resolve({ data: over, error: null })) } as Any, row);
+      assertEquals([p.mails.length, calls], [mails, asked ? [["issue_5022_refund_fee_unanswered", { p_refund_id: ID, p_due_at: came.provider_check_due_at }]] : []]);
+    });
+  }
+  const sweep = await Deno.readTextFile(new URL("../../source-refund-sweep/index.ts", import.meta.url));
+  assert(/source_refund_check_failed[\s\S]{0,200}await refundFeeUnanswered\(client, refund\);/.test(sweep), "the sweep counts a look that failed");
 });
 
 Deno.test("#5022 (I-5022-FEE-SHARES-NEVER-WAIT) once Stripe answers, sweeps alone finish every share of an order, each once", async () => {

@@ -354,7 +354,9 @@ BEGIN
       AND s.buyer_state = 'failed_terminal' AND s.ops_status = 'needs_review'
       AND COALESCE(s.ops_note, '') NOT LIKE 'Refund failed after %'
       AND NOT EXISTS (SELECT 1 FROM public.source_refund_events e
-        WHERE e.refund_id = s.id AND e.safe_reason_code IN ('refund_paid_by_two_tries', 'refund_paid_after_given_back'))
+        WHERE e.refund_id = s.id AND (e.safe_reason_code IN ('refund_paid_by_two_tries', 'refund_paid_after_given_back')
+          -- Nor while nobody knows whether Mingla's fee went back with it.
+          OR (e.safe_reason_code = 'application_fee_unanswered' AND s.fee_state NOT IN ('processed', 'not_required'))))
     ORDER BY s.id FOR UPDATE SKIP LOCKED
   LOOP
     INSERT INTO public.source_refund_events (refund_id, event_key, event_type, to_state, actor_type, safe_reason_code)

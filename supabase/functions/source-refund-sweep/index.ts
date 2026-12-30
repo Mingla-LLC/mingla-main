@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { serviceClient } from "../_shared/ticketCheckout.ts";
 import {
   checkRefundFee,
+  refundFeeUnanswered,
   runSourceRefundOperation,
   safeSourceRefundSummary,
   type SourceRefundOperation,
@@ -72,6 +73,7 @@ serve(async (req) => {
         refund_id: refund.id,
         error: caught instanceof Error ? caught.message : String(caught),
       });
+      await refundFeeUnanswered(client, refund);
     }
   }
   return Response.json({ claimed: results.length, results }, { status: 200 });
