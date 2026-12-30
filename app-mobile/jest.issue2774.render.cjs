@@ -29,6 +29,9 @@ module.exports = {
     ),
   },
   testMatch: [
+    // issue #4764 — the sign-up categories grid cannot grow out of control on
+    // the Android display sizes where it closed the app.
+    "**/__tests__/issue_4764_category_grid.implementor.render.test.tsx",
     // issue #4931 — the Explorer bell: what the hook may change, and the sheet.
     "**/__tests__/issue_4931_inbox_own_rows.implementor.render.test.tsx",
     "**/__tests__/issue_4931_accept_tells_asker.implementor.render.test.tsx",

@@ -89,6 +89,7 @@
         "app-mobile/src/components/CoachLikesPreview.tsx",
         "app-mobile/src/components/OnboardingFlow.tsx",
         "app-mobile/src/components/SpotlightOverlay.tsx",
+        "app-mobile/src/components/onboarding/CategoryGrid.tsx",
         "app-mobile/src/components/onboarding/TicketsFoundStep.tsx",
         "app-mobile/src/constants/coachMarkSteps.ts",
         "app-mobile/src/hooks/onboardingSequenceLogic.ts",
