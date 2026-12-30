@@ -13,8 +13,7 @@ export const REFUND_COPY = {
   failed: "Refund didn’t go through",
   failedBody: (amount: string): string => `The guest still needs their ${amount} back.`,
   // The provider was asked and has not answered: the money may still reach the guest.
-  checking: (provider: "stripe" | "paystack"): string =>
-    `We’re still checking this refund with ${provider === "paystack" ? "Paystack" : "Stripe"}. Don’t pay the guest again\u00a0yet.`,
+  checking: "We’re still checking this refund with our payment partner. Don’t pay the guest again\u00a0yet.",
   giveBack: "Give it back another way",
   tryAgain: "Try the card again",
   // Orders, under failedBody: word for word what the server answers to a try.

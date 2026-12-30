@@ -307,26 +307,26 @@ describe("rule 1: the payment says where its refund stands", () => {
 });
 
 describe("the provider has not answered", () => {
-  const STRIPE = "We’re still checking this refund with Stripe. Don’t pay the guest again yet.";
-  const PAYSTACK = "We’re still checking this refund with Paystack. Don’t pay the guest again yet.";
+  // The same words for both: Host never names who takes the payment.
+  const CHECKING = "We’re still checking this refund with our payment partner. Don’t pay the guest again yet.";
   const labels = (t: RenderTree): unknown[] => t.root.findAll((n) => typeof n.props.label === "string").map((n) => n.props.label);
 
   test.each([
-    ["a cancel", { ...SENT, refundStatusMinor: 400, refundedMinor: 400, state: "partially_refunded", refundChecking: "stripe" }, STRIPE],
-    ["a refund on Paystack", { ...SENT, refundChecking: "paystack" }, PAYSTACK],
-    ["one stopped after a day", { ...FAILED, refundChecking: "stripe" }, STRIPE],
-  ])("%s: one sentence and no button that moves money, until it answers by itself", async (_name, over, words) => {
+    ["a cancel", { ...SENT, refundStatusMinor: 400, refundedMinor: 400, state: "partially_refunded", refundChecking: "stripe" }],
+    ["a refund on Paystack", { ...SENT, refundChecking: "paystack" }],
+    ["one stopped after a day", { ...FAILED, refundChecking: "stripe" }],
+  ])("%s: one sentence and no button that moves money, until it answers by itself", async (_name, over) => {
     pay = payment(over);
     checks = { open: [], paid: [paidRow({ id: OLD_SALE, refundStatus: "sent", refundChecking: "paystack" })],
       refundsToSort: over.refundStatus === "failed" ? [toSort({ refundChecking: "stripe" })] : [] };
     tree = await mount();
-    expect(within(tree, WORDS)).toEqual([words]);
-    expect(tree.root.findAll((n) => n.props.testID === WORDS)[0].props.accessibilityLabel.replace(/\u00a0/g, " ")).toBe(words);
+    expect(within(tree, WORDS)).toEqual([CHECKING]);
+    expect(tree.root.findAll((n) => n.props.testID === WORDS)[0].props.accessibilityLabel.replace(/\u00a0/g, " ")).toBe(CHECKING);
     for (const label of ["Refund", "Refund it", "Give it back another way", "Try the card again"]) expect(labels(tree)).not.toContain(label);
-    if (over.refundStatus === "failed") expect(within(tree, `till-refund-to-sort-${PAY}`)).toContain(STRIPE);
+    if (over.refundStatus === "failed") expect(within(tree, `till-refund-to-sort-${PAY}`)).toContain(CHECKING);
     const tabs = tree.root.findAll((n) => n.props.value === "open" && Array.isArray(n.props.options))[0];
     await TestRenderer.act(async () => (tabs.props.onChange as (k: string) => void)("paid"));
-    expect(within(tree, `till-check-${OLD_SALE}`)).toContain(PAYSTACK);
+    expect(within(tree, `till-check-${OLD_SALE}`)).toContain(CHECKING);
 
     pay = payment(FAILED);
     checks = { open: [], paid: [], refundsToSort: [toSort()] };

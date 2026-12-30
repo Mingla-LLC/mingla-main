@@ -35,7 +35,7 @@ export function refundView(p: RefundFacts, money: (minor: number) => string): Re
   const status = p.refundStatus ?? null;
   if (status === null) return null;
   if (p.refundChecking) {
-    return { title: REFUND_COPY.checking(p.refundChecking), body: null, tone: "plain", canSort: false, canRetry: false };
+    return { title: REFUND_COPY.checking, body: null, tone: "plain", canSort: false, canRetry: false };
   }
   const amount = money(refundMinorOf(p));
   switch (status) {
@@ -59,7 +59,7 @@ export function checkRefundNote(
   status: TillRefundStatus | null | undefined,
   checking?: TillRefundChecking | null,
 ): { text: string; tone: RefundTone } | null {
-  if (checking) return { text: REFUND_COPY.checking(checking), tone: "plain" };
+  if (checking) return { text: REFUND_COPY.checking, tone: "plain" };
   switch (status) {
     case "failed":
       return { text: REFUND_COPY.failed, tone: "bad" };

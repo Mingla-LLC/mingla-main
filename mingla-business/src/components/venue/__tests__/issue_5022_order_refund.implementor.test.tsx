@@ -259,9 +259,9 @@ describe("#5022 what Orders says", () => {
   });
 
   test.each([
-    ["stripe", 0, "Stripe"], [null, 900, "Stripe"], ["paystack", 0, "Paystack"],
-  ])("the provider (%s) has not answered: one sentence, no button that moves money, until it does", async (provider, owed, name) => {
-    const words = `We’re still checking this refund with ${name}. Don’t pay the guest again yet.`;
+    ["stripe", 0], [null, 900], ["paystack", 0],
+  ])("the provider (%s) has not answered: one sentence, no button that moves money, until it does", async (provider, owed) => {
+    const words = "We’re still checking this refund with our payment partner. Don’t pay the guest again yet.";
     const open = { fulfillment_status: "placed", refund_requested_at: new Date().toISOString(), provider };
     mockDb.rows = [row({ ...open, refund_checking: true, refund_failed_minor: owed, created_at: "2026-01-05T20:00:00.000Z" }),
       ...Array.from({ length: 320 }, (_, i) => row({ id: `today-${i}`, created_at: new Date(Date.now() - i * 1000).toISOString(), refund_failed_minor: 0 }))];
