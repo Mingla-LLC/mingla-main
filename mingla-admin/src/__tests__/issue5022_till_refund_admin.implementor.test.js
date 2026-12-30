@@ -36,7 +36,7 @@ test("Retry is offered on every stopped refund, one the fee check stopped too, n
 test("a retry the venue got to first says so", () => {
   assert.equal(refundQueueErrorMessage(new Error("till_refund_already_sorted"), "action"), "The venue already gave this money back another way. It can't be refunded again.");
   assert.equal(refundQueueErrorMessage(new Error("paystack_refund_below_minimum"), "action"), "The amount is below Paystack's smallest refund. Give it back another way.");
-  assert.match(service, /if \(error\) throw await edgeError\(error\);\n  return data\?\.refund/);
+  assert.match(service, /if \(error\) throw await edgeError\(error\);\n {2}return data\?\.refund/);
 });
 
 test("a question about Mingla's fee is settled by a button of its own, never by the one that closes the guest's refund", () => {
@@ -51,5 +51,6 @@ test("a question about Mingla's fee is settled by a button of its own, never by 
   }
   assert.match(service, /settle_fee: "Settle fee question"/);
   assert.match(page, /fee_question === true \? \[\["To settle", "Mingla's fee only\. What the guest is owed stays open\."\]\]/);
+  assert.match(page, /label === "To settle" \? "break-words" : "break-all"/, "a sentence breaks between words, an id anywhere");
   assert.equal(refundQueueErrorMessage(new Error("fee_question_open"), "action"), "Settle the question about Mingla's fee first. Refresh the queue and open this refund again.");
 });

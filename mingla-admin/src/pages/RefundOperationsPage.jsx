@@ -550,7 +550,7 @@ export function RefundOperationsPage() {
             {summaryFields.map(([label, value]) => (
               <div key={label}>
                 <dt className="text-[var(--color-text-tertiary)]">{label}</dt>
-                <dd className="break-all">{value ?? "—"}</dd>
+                <dd className={label === "To settle" ? "break-words" : "break-all"}>{value ?? "—"}</dd>
               </div>
             ))}
           </dl>
