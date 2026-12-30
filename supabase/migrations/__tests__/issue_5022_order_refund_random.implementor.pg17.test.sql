@@ -30,7 +30,7 @@ CREATE FUNCTION pg_temp.rr_int(p integer) RETURNS integer LANGUAGE sql AS $f$
 -- The model: walk the order's own history once. p_all: also money we have not heard of.
 CREATE FUNCTION pg_temp.rr_owed(p_n integer, p_all boolean DEFAULT false) RETURNS bigint LANGUAGE plpgsql AS $f$
 DECLARE
-  h record; d record; v_beside uuid[]; v_give bigint; v_part bigint; v_room bigint;
+  h record; d record; v_beside uuid[]; v_over uuid[] := '{}'; v_give bigint; v_part bigint; v_room bigint;
 BEGIN
   IF EXISTS (SELECT 1 FROM rr_dispute x WHERE x.n = p_n AND x.state = 'open') THEN RETURN 0; END IF;
   DELETE FROM rr_debt;
@@ -44,13 +44,20 @@ BEGIN
   LOOP
     IF h.k = 1 THEN INSERT INTO rr_debt (id, rest) VALUES (h.id, h.minor);
     ELSIF h.k = 4 THEN
-      v_room := v_room - (SELECT rest FROM rr_debt WHERE id = h.id);
+      SELECT rest INTO v_part FROM rr_debt WHERE id = h.id;
       UPDATE rr_debt SET rest = 0 WHERE id = h.id;
+      -- One that a later refund stood in for: what failed refunds still ask for is not sorted with it.
+      IF h.id = ANY (v_over) THEN
+        v_part := LEAST(v_part, GREATEST(0, v_room - (SELECT sum(x.rest) FROM rr_debt x) - COALESCE((SELECT sum(r.minor) FROM rr_ref r
+          WHERE r.n = p_n AND r.state = 'failed' AND r.asked <= h.t AND r.id NOT IN (SELECT x.id FROM rr_debt x)), 0)));
+      END IF;
+      v_room := v_room - v_part;
     ELSE
       IF h.k = 3 THEN v_room := v_room - h.minor; END IF;
       v_give := h.minor;
       v_beside := CASE WHEN h.k = 2 THEN (SELECT r.beside FROM rr_ref r WHERE r.id = h.id) END;
       FOR d IN SELECT * FROM rr_debt WHERE id IS DISTINCT FROM h.id AND NOT id = ANY (COALESCE(v_beside, '{}')) ORDER BY seq LOOP
+        IF h.k = 2 THEN v_over := v_over || d.id; END IF;
         v_part := LEAST(d.rest, v_give);
         UPDATE rr_debt SET rest = rest - v_part WHERE id = d.id;
         v_give := v_give - v_part;
