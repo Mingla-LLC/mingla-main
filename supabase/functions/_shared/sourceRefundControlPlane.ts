@@ -1201,11 +1201,14 @@ async function cancelStripeRefund(
  * I-5022-FEE-GOES-BACK-ONCE: when another refund of the order came back, what
  * Stripe says it returned of Mingla's fee is what Mingla has written down.
  * A share that another refund has asked for may be there or not: Stripe names
- * its refund. So may this one's own, when two ask at once. False when anything else differs: then a person looks.
+ * its refund. So may this one's own, when two ask at once. One that a person
+ * returned names none: it is the refund's it was written down for, or this one's
+ * own (ownRow). False when anything else differs: then a person looks.
  */
 async function feeWentBackAsRecorded(
   client: ServiceClient,
   refund: { id: string; stripe_application_fee_id?: string | null; fee_reversal_required_cents?: number },
+  ownRow?: string,
 ): Promise<boolean> {
   const written = async () => {
     const { data, error } = await client.rpc("issue_5022_order_fee_returned", { p_refund_id: refund.id });
@@ -1228,7 +1231,11 @@ async function feeWentBackAsRecorded(
       if (mingla === null) return true;
       if (after === before) {
         const { late, shares } = mingla;
-        const there = new Map(rows.map((row) => [String(row.metadata?.source_refund_id), Number(row.amount)]));
+        const unnamed = await unnamedFeeRows(client, rows);
+        const there = new Map(rows.map((row) => [
+          String(row.metadata?.source_refund_id ?? (row.id === ownRow ? refund.id : unnamed.get(String(row.id)))),
+          Number(row.amount),
+        ]));
         return !late && there.size === rows.length && rows.reduce((sum, row) => sum + Number(row.amount), 0) === after &&
           [...there].every(([id, minor]) => minor === (id === refund.id ? refund.fee_reversal_required_cents : shares[id]?.minor)) &&
           Object.entries(shares).every(([id, share]) => !share.done || share.minor === 0 || there.has(id));
@@ -1241,6 +1248,17 @@ async function feeWentBackAsRecorded(
     return false;
   }
   throw new Error("application_fee_shares_moving");
+}
+
+/** What Stripe returned of the fee without naming a refund, as when a person did it: the refund it was written down for, if any. */
+async function unnamedFeeRows(client: ServiceClient, rows: StripeRow[]): Promise<Map<string, string | undefined>> {
+  const ids = rows.filter((row) => !row.metadata?.source_refund_id).map((row) => String(row.id));
+  if (ids.length === 0) return new Map();
+  const { data, error } = await client.from("source_refund_attempts").select("refund_id,provider_operation_id")
+    .eq("leg_type", "application_fee_reversal").in("provider_operation_id", ids);
+  if (error) throw new Error("source_refund_fee_attempts_unreadable");
+  const written = new Map((data ?? []).map((a: { refund_id: string; provider_operation_id: string }) => [a.provider_operation_id, a.refund_id]));
+  return new Map(ids.map((id) => [id, written.get(id)]));
 }
 
 /**
@@ -1318,12 +1336,27 @@ async function giveBackVenueOrderFee(
   if (!feeId) throw new Error("application_fee_identity_unproven");
   const stripe = stripeTicketRefund();
   let feeRefund: StripeRow | undefined;
-  if (!attempt.firstRun) {
+  if (!attempt.firstRun || attempt.attemptNo > 1) {
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe lists do not accept idempotency keys
-    const page = await stripe.applicationFees.listRefunds(feeId, { limit: 100 });
-    feeRefund = (page.data as StripeRow[]).find((row) =>
+    const rows = (await stripe.applicationFees.listRefunds(feeId, { limit: 100 })).data as StripeRow[];
+    feeRefund = rows.find((row) =>
       row.metadata?.source_refund_id === operation.id
     );
+    if (!feeRefund) {
+      // It was asked for before, and since then a person may have returned it:
+      // exactly this share is this one's, and anything else is for a person.
+      const unnamed = await unnamedFeeRows(client, rows);
+      const byHand = rows.filter((row) => unnamed.has(String(row.id)) && !unnamed.get(String(row.id)));
+      if (byHand.length > 0) {
+        if (
+          byHand.length > 1 || Number(byHand[0].amount) !== operation.fee_reversal_required_cents ||
+          !await feeWentBackAsRecorded(client, operation, String(byHand[0].id))
+        ) {
+          return await stop("application_fee_returned_differs", "fee_returned_differs");
+        }
+        feeRefund = byHand[0];
+      }
+    }
   }
   if (!feeRefund) {
     if (!await feeWentBackAsRecorded(client, operation)) {

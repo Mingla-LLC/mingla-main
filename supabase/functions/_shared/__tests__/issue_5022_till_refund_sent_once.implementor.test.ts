@@ -288,6 +288,32 @@ Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) after a refund that came back only 
   }
 });
 
+Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) a share asked for before is not sent again when a person returned it at Stripe", async () => {
+  const paid = refund({ refund_kind: "venue_order_venue_approved", buyer_state: "processed", fee_reversal_required_cents: 13 });
+  const hand = (amount: number, n = 1) => ({ id: `fr_hand${n}`, amount, metadata: {} });
+  const wrote = (done: boolean) => ({ late: false, fee: "fee_1", shares: { [OLDER]: { minor: 6, done } } });
+  const forOlder = { source_refund_attempts: [{ refund_id: OLDER, provider_operation_id: "fr_hand1" }] };
+  const runs: [string, Any[], Parameters<typeof database>[0], "written" | "sent" | "a person looks"][] = [
+    ["exactly this share is back: written down", [hand(13)], {}, "written"],
+    ["nothing is back", [], {}, "sent"],
+    ["another amount is back", [hand(6)], {}, "a person looks"],
+    ["twice", [hand(13), hand(13, 2)], {}, "a person looks"],
+    ["what is back was written down for another refund", [hand(13)], { rows: forOlder }, "sent"],
+    ["the other refund's share is there too", [older(6), hand(13)], { feeBack: wrote(true) }, "written"],
+    ["the other refund's was by hand as well, and written down", [hand(6), hand(13, 2)], { feeBack: wrote(true), rows: forOlder }, "written"],
+    ["the other refund's share is missing", [hand(13)], { feeBack: wrote(true) }, "a person looks"],
+  ];
+  for (const [what, feeRows, options, want] of runs) {
+    await withProvider({ feeRows }, async (p) => {
+      const db = database({ firstRun: false, ...options });
+      await runSourceRefundOperation(db.client, paid);
+      assertEquals([p.asked, db.flagged, p.mails.length, told(db)], want === "a person looks"
+        ? [[], ["application_fee_returned_differs"], 1, told(db)]
+        : [want === "sent" ? ["fee 13"] : [], [], 0, ["fee 1 processed stripe_verified_application_fee_refund"]], what);
+    });
+  }
+});
+
 Deno.test("#5022 (I-5022-FEE-NEVER-HOLDS-THE-GUEST) a refund that needs no fee is sent without a word about it; the sweep compares once the guest is paid", async () => {
   const none = (over = {}) => refund({ fee_reversal_required_cents: 0, fee_state: "not_required", ...over });
   await withProvider({ feeRows: [older(19)], feeMode: "down" }, async (p) => {
