@@ -240,7 +240,6 @@ interface GettingExperiencesScreenProps {
   mode: OnboardingMode
 }
 
-// Loading messages are now fetched via i18n in GettingExperiencesScreen
 /** The sign-up categories step's icon for each category. */
 const CATEGORY_STEP_ICONS: Record<string, string> = {
   nature: 'trees',
@@ -257,6 +256,7 @@ const CATEGORY_STEP_ICONS: Record<string, string> = {
   play: 'game-controller-outline',
 }
 
+// Loading messages are now fetched via i18n in GettingExperiencesScreen
 const LOADING_MESSAGE_KEYS = [
   'getting_experiences.loading_1',
   'getting_experiences.loading_2',
