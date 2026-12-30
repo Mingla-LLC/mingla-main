@@ -1,6 +1,7 @@
 -- #5022: many small changes in random order, the same ones on every run. After
 -- EVERY one, what each order says its guest still needs is compared with a
--- model that knows only what this file did, and with what "Try again" would do.
+-- model that knows only what this file did, and with what "Try again" would do,
+-- and no more of Mingla's fee went back than was taken (I-5022-FEE-NEVER-OVER-RETURNED).
 -- Checks I-5022-ONE-RULE-FOR-WHAT-IS-OWED and I-5022-ASK-BEFORE-TRYING-AGAIN
 -- where no single case was thought of.
 \set ON_ERROR_STOP on
@@ -129,6 +130,10 @@ BEGIN
         ELSE UPDATE rr_ref SET state = CASE v WHEN 'paid' THEN 'paid' ELSE 'live' END, sent = true, back = false WHERE id = r.id;
         END IF;
         UPDATE rr_order SET closed = EXISTS (SELECT 1 FROM rr_ref x WHERE x.n = o.n AND x.back) WHERE n = o.n AND provider = 'stripe';
+        -- Its share of Mingla's fee goes back too, now or after something else happened.
+        IF v = 'paid' AND i % 3 > 0 AND (public.t50_ref('rrx')).fee_state NOT IN ('processed', 'not_required') THEN
+          PERFORM public.t50_said('rrx', 'processed', 'application_fee_reversal', v_ref); PERFORM pg_temp.rr_note('fee');
+        END IF;
       ELSIF v IN ('dash', 'old dash', 'unheard, again') AND v_minor > 1 THEN
         v_new := 1 + pg_temp.rr_int(v_minor::integer / 2);
         INSERT INTO rr_money VALUES (o.n, 'dash', v_ref, v_new, CASE v WHEN 'old dash' THEN 0 WHEN 'dash' THEN t ELSE t - 0.5 END, v = 'dash');
@@ -227,6 +232,13 @@ BEGIN
           RAISE EXCEPTION 'T5022 FAIL: %: order % says %, the model says %. %', v_step, u.n, u.stored, v_owed, pg_temp.rr_show(u.n);
         END IF;
         IF u.closed <> u.says_closed THEN RAISE EXCEPTION 'T5022 FAIL: %: order % says closed %, the model says %. %', v_step, u.n, u.says_closed, u.closed, pg_temp.rr_show(u.n); END IF;
+        -- I-5022-FEE-NEVER-OVER-RETURNED, and the money book says what the refund says.
+        SELECT format('%s of %s', sum(x.fee_reversal_processed_cents), min(y.mingla_fee_cents + COALESCE(y.platform_service_fee_cents, 0))) INTO v_said
+        FROM public.source_refunds x JOIN public.venue_orders y ON y.id = x.source_id WHERE x.source_id = u.id
+        HAVING sum(x.fee_reversal_processed_cents) > min(y.mingla_fee_cents + COALESCE(y.platform_service_fee_cents, 0))
+          OR bool_or(EXISTS (SELECT 1 FROM public.source_refund_ledger_allocations a WHERE a.refund_id = x.id
+            AND a.amount_cents <> CASE a.allocation_type WHEN 'buyer_refund' THEN x.buyer_refund_requested_cents WHEN 'organizer_refund_liability' THEN x.organizer_refund_liability_cents ELSE x.fee_reversal_required_cents END));
+        IF FOUND THEN RAISE EXCEPTION 'T5022 FAIL: %: order % gave back % of the fee, or its money book differs. %', v_step, u.n, v_said, pg_temp.rr_show(u.n); END IF;
         -- The button is there exactly when pressing it works.
         BEGIN
           SELECT public.issue_5022_order_refund_retry(u.id, public.t50_id('rr_owner' || g || '_' || u.n), gen_random_uuid(), '[]', public.t50_seen_order(u.id), 5000) INTO v_got;
@@ -244,6 +256,6 @@ END $f$;
 
 SELECT pg_temp.rr_run(COALESCE(NULLIF(current_setting('t5022.seed', true), ''), '5022')::bigint, 6, 100);
 SELECT public.t50_ok((SELECT times FROM rr_count WHERE what = 'steps') >= 250, 'R1 every random step left every order with what the model says');
-SELECT public.t50_ok((SELECT count(*) FROM rr_count WHERE what IN ('fails', 'paid', 'dash', 'cash', 'other cash', 'dispute', 'sorted', 'not sorted', 'sent again', 'unheard, again', 'admin again', 'old admin again', 'whole', 'item', 'refused, closed', 'closed for good')) = 16, 'R2 and all of them were tried');
+SELECT public.t50_ok((SELECT count(*) FROM rr_count WHERE what IN ('fails', 'paid', 'dash', 'cash', 'other cash', 'dispute', 'sorted', 'not sorted', 'sent again', 'unheard, again', 'admin again', 'old admin again', 'whole', 'item', 'refused, closed', 'closed for good', 'fee')) = 17, 'R2 and all of them were tried');
 DO $$ BEGIN RAISE NOTICE 'R3 %', (SELECT jsonb_object_agg(what, times) FROM rr_count); END $$;
 ROLLBACK;

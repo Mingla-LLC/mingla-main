@@ -941,7 +941,12 @@ async function runVenueOrderRefund(
     guestSorted && operation.fee_reversal_required_cents > 0 &&
     operation.fee_state !== "processed"
   ) {
-    await giveBackVenueOrderFee(client, operation);
+    // Its share was settled when the guest's refund was recorded as paid (I-5022-FEE-NEVER-OVER-RETURNED).
+    const { data: now, error } = await client.from("source_refunds")
+      .select("fee_reversal_required_cents,fee_state").eq("id", operation.id).single();
+    if (error || !now) throw new Error("source_refund_fee_share_unreadable");
+    if (Number(now.fee_reversal_required_cents) <= 0 || now.fee_state === "processed") return;
+    await giveBackVenueOrderFee(client, { ...operation, fee_reversal_required_cents: Number(now.fee_reversal_required_cents), fee_state: now.fee_state });
   }
 }
 

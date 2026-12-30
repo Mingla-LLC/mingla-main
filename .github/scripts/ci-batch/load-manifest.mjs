@@ -791,7 +791,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5073 creators push audience: migration 20290411005073_issue_5073_push_creators_audience registered after 20290410014508 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it patches functions of 20290325044931 and 20290325074931, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #5022 Till checks: migration 20290412000000_issue_5022_till_close_empty registered after 20290411005073 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
 // #5022 Till refunds: migrations 20290413000000 through 20290413008000 registered after 20290412000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 12 pg17 suites and their shared fixture added to both suite lists.
-export const BOOTSTRAP_SHA256 = "0df2c51135f4506cb19f9d0bbe772e09e11a8ea2144b3ae52302cb02c49cad70";
+export const BOOTSTRAP_SHA256 = "1efc8b59dcf6758944d9bf5db16d86adc62c2cd68026c0fe6e5239a48631cdec";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

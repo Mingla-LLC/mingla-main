@@ -308,19 +308,99 @@ CREATE OR REPLACE FUNCTION public.issue_1221_enforce_allocation_monotonic()
 AS $function$
 BEGIN
   IF TG_OP='DELETE' THEN RAISE EXCEPTION 'append_only'; END IF;
-  -- #5022: a refund that was reported as paid and came back.
+  -- #5022: a refund that was reported as paid and came back, or one whose
+  -- share of Mingla's fee went down before it was posted.
   IF (OLD.state<>'prepared' OR NEW.state<>'posted')
      AND NOT (OLD.state='posted' AND NEW.state='prepared'
        AND current_setting('mingla.issue_5022_refund_came_back',true)=OLD.refund_id::text)
+     AND NOT (OLD.state='prepared' AND NEW.state='prepared' AND OLD.allocation_type<>'buyer_refund'
+       AND current_setting('mingla.issue_5022_refund_fee_fits',true)=OLD.refund_id::text)
      OR NEW.id<>OLD.id OR NEW.refund_id<>OLD.refund_id
      OR NEW.allocation_type<>OLD.allocation_type
-     OR NEW.amount_cents<>OLD.amount_cents OR NEW.currency<>OLD.currency
+     OR (NEW.amount_cents<>OLD.amount_cents AND (OLD.state<>'prepared' OR NEW.state<>'prepared'))
+     OR NEW.currency<>OLD.currency
      OR NEW.provider<>OLD.provider OR NEW.idempotency_key<>OLD.idempotency_key
      OR NEW.created_at<>OLD.created_at THEN
     RAISE EXCEPTION 'immutable_allocation';
   END IF;
   RETURN NEW;
 END $function$;
+
+-- The two parts of what is written down for a refund follow its share of the fee.
+CREATE FUNCTION public.issue_5022_refund_allocations_fit(r public.source_refunds) RETURNS void
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  PERFORM set_config('mingla.issue_5022_refund_fee_fits', r.id::text, true);
+  UPDATE public.source_refund_ledger_allocations a SET amount_cents = CASE a.allocation_type
+    WHEN 'platform_application_fee_reversal' THEN r.platform_fee_absorption_cents ELSE r.organizer_refund_liability_cents END
+  WHERE a.refund_id = r.id AND a.state = 'prepared' AND a.allocation_type <> 'buyer_refund';
+  PERFORM set_config('mingla.issue_5022_refund_fee_fits', '', true);
+  -- The whole refund had been Mingla's fee: the venue had no part in it.
+  INSERT INTO public.source_refund_ledger_allocations (refund_id, allocation_type, amount_cents, currency, provider, state, idempotency_key)
+  SELECT r.id, 'organizer_refund_liability', r.organizer_refund_liability_cents, r.currency, r.provider, 'prepared', 'source-refund-allocation:organizer:' || r.id
+  WHERE r.organizer_refund_liability_cents > 0
+  ON CONFLICT DO NOTHING;
+END;
+$function$;
+
+-- MINGLA-INVARIANT: I-5022-FEE-NEVER-OVER-RETURNED | issue #5022 | What goes back of Mingla's fee on an order is never more than was taken, and each refund's share goes back at most once. A refund's share is settled in the step that records its guest as paid (or that it was given back another way), and nothing past the fee can be recorded as returned
+-- A refund is given its share when it is asked for, but one that stopped may
+-- pay the guest long after, when others have used that share. So the share is
+-- settled when the guest is paid: what the refunds that paid, and the shares
+-- that went back before, leave of the fee. One transaction at a time per order.
+-- Once Stripe was asked for a share its amount stays: Stripe returns no more
+-- than the fee either, and the runner compares.
+CREATE FUNCTION public.issue_5022_refund_fee_fits() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v_fee bigint;
+  v_paid bigint;
+  v_back bigint;
+  v_kept bigint;
+  v_cut bigint;
+BEGIN
+  SELECT COALESCE(o.mingla_fee_cents, 0)::bigint + COALESCE(o.platform_service_fee_cents, 0) INTO v_fee
+  FROM public.venue_orders o WHERE o.id = NEW.source_id FOR UPDATE;
+  SELECT COALESCE(sum(s.fee_reversal_required_cents) FILTER (WHERE s.fee_state = 'processed' OR s.buyer_state = 'processed' OR s.settled_elsewhere_at IS NOT NULL), 0),
+    COALESCE(sum(s.fee_reversal_processed_cents) FILTER (WHERE s.fee_state = 'processed'), 0),
+    -- With the venue from refunds that came back, and not counted yet in one that took their place.
+    COALESCE(sum(s.fee_reversal_processed_cents) FILTER (WHERE s.fee_state = 'processed' AND s.buyer_state = 'failed_terminal'), 0)
+      - COALESCE(sum(s.application_fee_already_reversed_cents) FILTER (WHERE s.buyer_state NOT IN ('failed_terminal', 'cancelled_no_refund_due') OR s.settled_elsewhere_at IS NOT NULL), 0)
+  INTO v_paid, v_back, v_kept
+  FROM public.source_refunds s WHERE s.source_type = NEW.source_type AND s.source_id = NEW.source_id AND s.id <> NEW.id;
+  IF NEW.fee_state = 'processed' THEN
+    IF OLD.fee_state <> 'processed' AND v_back + NEW.fee_reversal_processed_cents > v_fee THEN
+      RAISE EXCEPTION 'application_fee_over_returned' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  v_cut := NEW.fee_reversal_required_cents - GREATEST(0, LEAST(NEW.fee_reversal_required_cents, v_fee - v_paid));
+  IF v_cut = 0 OR (NEW.provider = 'stripe' AND EXISTS (
+       SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id = NEW.id AND a.leg_type = 'application_fee_reversal')) THEN
+    RETURN NEW;
+  END IF;
+  NEW.fee_reversal_required_cents := NEW.fee_reversal_required_cents - v_cut;
+  NEW.platform_fee_absorption_cents := NEW.fee_reversal_required_cents;
+  NEW.organizer_refund_liability_cents := NEW.buyer_refund_requested_cents - NEW.fee_reversal_required_cents;
+  NEW.application_fee_already_reversed_cents := NEW.application_fee_already_reversed_cents
+    + LEAST(v_cut, GREATEST(0, v_kept - NEW.application_fee_already_reversed_cents));
+  IF NEW.fee_reversal_required_cents = 0 THEN
+    NEW.fee_state := 'not_required';
+    NEW.fee_leg_kind := 'not_required';
+    IF NEW.settled_elsewhere_at IS NOT NULL THEN
+      NEW.financial_state := 'reconciled';
+    END IF;
+  END IF;
+  PERFORM public.issue_5022_refund_allocations_fit(NEW);
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_refund_allocations_fit(public.source_refunds), public.issue_5022_refund_fee_fits() FROM PUBLIC, anon, authenticated, service_role;
+-- Runs before issue_5022_refund_fee_look (by name), which reads the share.
+CREATE TRIGGER issue_5022_refund_fee_fits BEFORE UPDATE OF buyer_state, fee_state ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND ((NEW.fee_state = 'processed' AND OLD.fee_state <> 'processed')
+    OR (NEW.buyer_state <> OLD.buyer_state AND (NEW.buyer_state = 'processed' OR NEW.settled_elsewhere_at IS NOT NULL))))
+  EXECUTE FUNCTION public.issue_5022_refund_fee_fits();
 
 CREATE OR REPLACE FUNCTION public.issue_1221_post_organizer_refund_liability(p_refund_id uuid, p_now timestamp with time zone DEFAULT now())
  RETURNS uuid
@@ -979,7 +1059,7 @@ CREATE OR REPLACE FUNCTION public.admin_request_source_refund_action(p_refund_id
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v public.source_refunds%ROWTYPE; v_before jsonb; v_after jsonb; v_gone bigint;
+DECLARE v public.source_refunds%ROWTYPE; v_before jsonb; v_after jsonb; v_gone bigint; v_less public.source_refunds%ROWTYPE;
 BEGIN
   IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
   IF p_action NOT IN ('reconcile_provider','retry_terminal','escalate','settle_fee','resolve_ops') THEN
@@ -1043,7 +1123,8 @@ BEGIN
             v.original_application_fee_cents-COALESCE(sum(s.fee_reversal_required_cents),0)::bigint)) AS fee
           FROM public.source_refunds s WHERE s.source_type=v.source_type AND s.source_id=v.source_id AND s.id<>v.id
             AND (s.buyer_state NOT IN ('failed_terminal','cancelled_no_refund_due') OR s.settled_elsewhere_at IS NOT NULL OR s.fee_state='processed')) x
-        WHERE r.id=v.id AND r.fee_reversal_required_cents<>x.fee;
+        WHERE r.id=v.id AND r.fee_reversal_required_cents<>x.fee RETURNING r.* INTO v_less;
+        IF FOUND THEN PERFORM public.issue_5022_refund_allocations_fit(v_less); END IF;
       END IF;
       UPDATE public.source_refunds SET buyer_state='cancelled_no_refund_due',settled_elsewhere_at=clock_timestamp(),
         financial_state=CASE WHEN fee_state IN ('processed','not_required') THEN 'reconciled'
@@ -1244,7 +1325,7 @@ BEGIN
       financial_state = CASE WHEN fee_state IN ('processed', 'not_required') THEN 'reconciled'
                              WHEN fee_state = 'failed_terminal' THEN 'failed_terminal' ELSE 'pending' END,
       next_retry_at = now(), lease_owner = NULL, leased_at = NULL, updated_at = now()
-    WHERE id = v.id;
+    WHERE id = v.id RETURNING LEAST(v_fee, fee_reversal_required_cents) INTO v_fee;
     INSERT INTO public.venue_till_refund_moves (refund_id, kind, method, amount_minor, tip_minor, fee_minor, attempt_no, business_date,
       by_user_id, device_user_id, client_request_id, source_refund_id)
     VALUES (v_till.id, 'given_back', p_method, LEAST(v_till.amount_minor, v_left.p_minor), GREATEST(v_left.p_minor - v_till.amount_minor, 0),

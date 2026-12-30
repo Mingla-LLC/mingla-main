@@ -153,6 +153,8 @@ function database(options: {
   cardClosed?: boolean;
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
+  /** The share of the fee once the guest is paid; null: it cannot be read. */
+  share?: number | null;
   /** Somebody was told already that the fee of this one differs. */
   feeReviewOpen?: boolean;
   /** What Mingla has written down of the fee that went back with refunds that came back. */
@@ -162,15 +164,19 @@ function database(options: {
   const answers = [...(options.answers ?? [])];
   const table = (name: string) => {
     let retries = false;
+    let id = "";
     const all = options.rows?.[name] ?? [];
     const list = () =>
       name === "source_refund_events" && retries && options.retries
         ? { data: [{ created_at: options.retries.since }], count: options.retries.count, error: null }
         : { data: all, count: all.length, error: null };
     const b: Any = {
-      eq: (_c: string, v: unknown) => ((retries = retries || v === "retry_scheduled"), b),
+      eq: (c: string, v: unknown) => ((retries = retries || v === "retry_scheduled"), c === "id" && (id = String(v)), b),
       then: (done: Any, no: Any) => Promise.resolve(list()).then(done, no),
       maybeSingle: () => Promise.resolve({ data: all[0] ?? null, error: null }),
+      // Its share of the fee, as it was settled when the guest was paid.
+      single: () => Promise.resolve(options.share === null ? { data: null, error: { message: "away" } }
+        : { data: { fee_reversal_required_cents: options.share ?? SHARES.get(id), fee_state: options.share === 0 ? "not_required" : "queued" }, error: null }),
     };
     for (const m of ["select", "not", "in", "like", "gte", "order", "limit", "insert", "upsert", "update"]) b[m] = () => b;
     return b;
@@ -226,7 +232,9 @@ function database(options: {
   return db;
 }
 
-const refund = (over: Partial<SourceRefundOperation> = {}): SourceRefundOperation => ({
+/** The share each refund was made with; it stays so unless a test says otherwise (share). */
+const SHARES = new Map<string, number>();
+const refund = (over: Partial<SourceRefundOperation> = {}): SourceRefundOperation => (SHARES.set(over.id ?? ID, over.fee_reversal_required_cents ?? 19), {
   id: ID, source_type: "venue_menu_order", source_id: "o", subject_id: "o", brand_id: "b", provider: "stripe",
   currency: "USD", original_charge_cents: 900, original_application_fee_cents: 19, buyer_refund_requested_cents: 900,
   fee_reversal_required_cents: 19, buyer_state: "queued", fee_state: "queued", active_buyer_attempt_no: 0,
@@ -289,7 +297,7 @@ Deno.test("#5022 (I-5022-FEE-GOES-BACK-ONCE) after a refund that came back only 
   ];
   for (const [what, operation, feeRows, feeTotal, feeBack, same] of runs) {
     await withProvider({ feeRows, feeTotal }, async (p) => {
-      const db = database({ feeBack });
+      const db = database({ feeBack, share: operation.fee_reversal_required_cents });
       await runSourceRefundOperation(db.client, operation);
       assertEquals([p.asked, db.flagged, p.mails.length], [["refund null", ...(same ? [`fee ${operation.fee_reversal_required_cents}`] : [])], same ? [] : ["application_fee_returned_differs"], same ? 0 : 1], what);
       assertEquals(told(db)[0], "guest 1 processed stripe_verified_refund", `${what}: the guest is refunded all the same`);
@@ -644,6 +652,28 @@ Deno.test("#5022 a new try is sent only if it is still owed once the provider ha
     const db = database({ attempt: 2, stillDue: true, rows });
     await runSourceRefundOperation(db.client, refund()).catch(() => {});
     assertEquals([db.due, p.asked, db.news], [[], [], []], "nothing is sent until the provider answers");
+  });
+});
+
+Deno.test("#5022 the share of the fee is the one settled when the guest was paid, not the one it was asked with", async () => {
+  // The same run pays the guest and gives back the fee: others had used most of it since.
+  await withProvider({}, async (p) => {
+    await runSourceRefundOperation(database({ share: 4 }).client, refund());
+    assertEquals(p.asked, ["refund 1", "fee 4"]);
+  });
+  await withProvider({}, async (p) => {
+    const db = database({ share: 0 });
+    await runSourceRefundOperation(db.client, refund());
+    assertEquals([p.asked, told(db)], [["refund 1"], ["guest 1 processed stripe_verified_refund"]], "nothing is left to give back");
+  });
+  await withProvider({}, async () => {
+    const db = database({ share: 4 });
+    await runSourceRefundOperation(db.client, naira({ buyer_state: "processed" }));
+    assertEquals(db.news.map((n: Any) => n.p_amount_observed_cents), [4], "Paystack: what is written down");
+  });
+  await withProvider({}, async (p) => {
+    await assertRejects(() => runSourceRefundOperation(database({ share: null }).client, refund({ buyer_state: "processed" })), Error, "source_refund_fee_share_unreadable");
+    assertEquals(p.asked, [], "not known: nothing is sent, and the run is tried again");
   });
 });
 
