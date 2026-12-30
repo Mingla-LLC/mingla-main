@@ -38,6 +38,7 @@ export const CLOSE_COPY = {
   notInDrawer: "not in the drawer",
   guestFees: "Guest-paid card fees",
   minglaFees: "Mingla fees",
+  minglaFeesBack: "Mingla fees given back",
   toBank: "Card money to your bank",
   depositsUsed: "Deposits used", // S (T12)
   depositsUsedHint: "Paid when the table was booked, so not in today's takings.",

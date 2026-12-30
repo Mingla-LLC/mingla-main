@@ -46,7 +46,7 @@ export function DayCloseLate({ summary }: { summary: DaySummary }): React.ReactE
         ) : null}
         {feesBack !== 0 ? (
           // Signed as it moves the venue's money: a fee given back comes in.
-          <DayCloseLine label={CLOSE_COPY.minglaFees} value={`${feesBack > 0 ? "+" : "−"}${money(Math.abs(feesBack))}`}
+          <DayCloseLine label={CLOSE_COPY.minglaFeesBack} value={`${feesBack > 0 ? "+" : "−"}${money(Math.abs(feesBack))}`}
             divider={late.payments.length > 0 || late.refundCount > 0 || returnedCount > 0} testID="day-close-late-fees" />
         ) : null}
       </GlassCard>
