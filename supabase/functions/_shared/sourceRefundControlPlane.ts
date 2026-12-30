@@ -1257,7 +1257,7 @@ async function unnamedFeeRows(client: ServiceClient, rows: StripeRow[]): Promise
   const { data, error } = await client.from("source_refund_attempts").select("refund_id,provider_operation_id")
     .eq("leg_type", "application_fee_reversal").in("provider_operation_id", ids);
   if (error) throw new Error("source_refund_fee_attempts_unreadable");
-  const written = new Map((data ?? []).map((a: { refund_id: string; provider_operation_id: string }) => [a.provider_operation_id, a.refund_id]));
+  const written = new Map<string, string>((data ?? []).map((a: { refund_id: string; provider_operation_id: string }) => [a.provider_operation_id, a.refund_id]));
   return new Map(ids.map((id) => [id, written.get(id)]));
 }
 
