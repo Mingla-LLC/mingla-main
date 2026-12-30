@@ -91,7 +91,7 @@ import { resolveScrollEnabled } from './onboarding/onboardingScrollPolicy'
 import { PhoneInput } from './onboarding/PhoneInput'
 import { OTPInput } from './onboarding/OTPInput'
 import { OnboardingCollaborationStep } from './onboarding/OnboardingCollaborationStep'
-import { CategoryTile } from './ui/CategoryTile'
+import { CategoryGrid } from './onboarding/CategoryGrid'
 import { OnboardingFriendsAndPairingStep } from './onboarding/OnboardingFriendsAndPairingStep'
 import { OnboardingConsentStep } from './onboarding/OnboardingConsentStep'
 import { TicketsFoundStep } from './onboarding/TicketsFoundStep'
@@ -231,6 +231,22 @@ interface GettingExperiencesScreenProps {
   warmPoolPromiseRef: React.MutableRefObject<Promise<void> | null>
   onComplete: () => void
   mode: OnboardingMode
+}
+
+/** The sign-up categories step's icon for each category. */
+const CATEGORY_STEP_ICONS: Record<string, string> = {
+  nature: 'trees',
+  icebreakers: 'cafe-outline',
+  drinks_and_music: 'wine-outline',
+  // ORCH-0597: split brunch_lunch_casual → brunch + casual_food.
+  brunch: 'coffee',
+  casual_food: 'utensils-crossed',
+  upscale_fine_dining: 'chef-hat',
+  // ORCH-0598: split movies_theatre → movies + theatre.
+  movies: 'film-new',
+  theatre: 'theater',
+  creative_arts: 'color-palette-outline',
+  play: 'game-controller-outline',
 }
 
 // Loading messages are now fetched via i18n in GettingExperiencesScreen
@@ -1067,9 +1083,6 @@ const OnboardingFlow = ({
   const [legalBrowserTitle, setLegalBrowserTitle] = useState('')
   const [legalBrowserVisible, setLegalBrowserVisible] = useState(false)
   const [resendCountdown, setResendCountdown] = useState(0)
-  // Measured grid height for the categories step. Drives per-tile height so
-  // all 11 categories (6 rows × 2 cols) fit at a glance without scrolling.
-  const [categoryGridHeight, setCategoryGridHeight] = useState(0)
   const [otpAttempts, setOtpAttempts] = useState(0)
   const [activeChannel, setActiveChannel] = useState<OtpChannel>('sms')
   const [channelConfirmation, setChannelConfirmation] = useState<string | null>(null)
@@ -3573,64 +3586,30 @@ const OnboardingFlow = ({
 
 
     if (subStep === 'categories') {
-      // 2 columns → ceil(N/2) rows. Recomputes if the category list grows/shrinks.
-      const CATEGORY_ROWS = Math.ceil(categories.length / 2)
-      const CATEGORY_ROW_GAP = 10
-      const computedTileHeight =
-        categoryGridHeight > 0
-          ? Math.floor((categoryGridHeight - CATEGORY_ROW_GAP * (CATEGORY_ROWS - 1)) / CATEGORY_ROWS)
-          : undefined
       return (
         <View style={styles.categoryStepRoot}>
           <Text style={styles.categoryHeadline}>{t('onboarding:categories.headline')}</Text>
           <Text style={styles.categoryBody}>{t('onboarding:categories.body')}</Text>
-          <View
-            style={styles.categoryGrid}
-            onLayout={(e) => {
-              const h = e.nativeEvent.layout.height
-              if (h > 0 && Math.abs(h - categoryGridHeight) > 1) {
-                setCategoryGridHeight(h)
-              }
+          <CategoryGrid
+            items={categories.map((cat) => ({
+              slug: cat.slug,
+              name: t(`common:category_${cat.slug}`),
+              icon: CATEGORY_STEP_ICONS[cat.slug] || 'compass-outline',
+              activeColor: cat.ux.activeColor,
+              selected: data.selectedCategories.includes(cat.slug),
+            }))}
+            onToggle={(slug) => {
+              const isSelected = data.selectedCategories.includes(slug)
+              logger.action(`Category ${isSelected ? 'deselected' : 'selected'}: ${slug}`)
+              setData((p) => {
+                const selected = p.selectedCategories.includes(slug);
+                if (selected) {
+                  return { ...p, selectedCategories: p.selectedCategories.filter((c) => c !== slug) };
+                }
+                return { ...p, selectedCategories: [...p.selectedCategories, slug] };
+              })
             }}
-          >
-            {categories.map((cat) => (
-              <CategoryTile
-                key={cat.slug}
-                slug={cat.slug}
-                name={t(`common:category_${cat.slug}`)}
-                tileHeight={computedTileHeight}
-                icon={({
-                  nature: 'trees',
-                  icebreakers: 'cafe-outline',
-                  drinks_and_music: 'wine-outline',
-                  // ORCH-0597: split brunch_lunch_casual → brunch + casual_food.
-                  brunch: 'coffee',
-                  casual_food: 'utensils-crossed',
-                  brunch_lunch_casual: 'restaurant-outline', // [TRANSITIONAL] legacy — remove after 2026-05-12
-                  upscale_fine_dining: 'chef-hat',
-                  // ORCH-0598: split movies_theatre → movies + theatre.
-                  movies: 'film-new',
-                  theatre: 'theater',
-                  movies_theatre: 'film-new', // [TRANSITIONAL] legacy — remove after 2026-05-13
-                  creative_arts: 'color-palette-outline',
-                  play: 'game-controller-outline',
-                } as Record<string, string>)[cat.slug] || 'compass-outline'}
-                activeColor={cat.ux.activeColor}
-                selected={data.selectedCategories.includes(cat.slug)}
-                onPress={() => {
-                  const isSelected = data.selectedCategories.includes(cat.slug)
-                  logger.action(`Category ${isSelected ? 'deselected' : 'selected'}: ${cat.slug}`)
-                  setData((p) => {
-                    const selected = p.selectedCategories.includes(cat.slug);
-                    if (selected) {
-                      return { ...p, selectedCategories: p.selectedCategories.filter((c) => c !== cat.slug) };
-                    }
-                    return { ...p, selectedCategories: [...p.selectedCategories, cat.slug] };
-                  })
-                }}
-              />
-            ))}
-          </View>
+          />
         </View>
       )
     }
@@ -4296,17 +4275,6 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.regular,
     color: colors.text.secondary,
     marginBottom: spacing.xs,
-  },
-  categoryGrid: {
-    flex: 1,
-    width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignContent: 'flex-start',
-    gap: 10,
-    marginTop: 4,
-    paddingBottom: spacing.xs,
   },
   // ─── Selection Tiles (Budget, Transport, Travel) ───
   tileGrid: {
