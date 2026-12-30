@@ -1262,14 +1262,14 @@ export async function checkRefundFee(client: ServiceClient, refund: SourceRefund
   }
   if (
     refund.provider !== "stripe" || refund.fee_reversal_required_cents !== 0 ||
-    !["processed", "cancelled_no_refund_due"].includes(refund.buyer_state) || await feeWentBackAsRecorded(client, refund)
+    !["processed", "cancelled_no_refund_due"].includes(refund.buyer_state)
   ) return;
-  const { error } = await client.rpc("issue_3645_flag_source_refund_stopped", {
+  const { data: review, error } = await client.rpc("issue_5022_refund_fee_compared", {
     p_refund_id: refund.id,
-    p_safe_reason_code: "application_fee_returned_differs",
+    p_matches: await feeWentBackAsRecorded(client, refund),
   });
   if (error) throw new Error("source_refund_stop_unavailable");
-  await alertRefundReview(refund.id, "fee_returned_differs");
+  if (review === true) await alertRefundReview(refund.id, "fee_returned_differs");
 }
 
 /** The look at a refund's fee failed. After a day of that a person looks, and the sweep stops. */

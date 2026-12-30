@@ -195,6 +195,145 @@ SELECT public.t50_eq(public.t50_due('mute1'), 'no queued needs_review', 'F24 and
 SELECT public.t50_said('mute1', 'processed', 'application_fee_reversal'); SELECT public.issue_5022_order_refund_store(public.t50_id('mute'));
 SELECT public.t50_eq(public.t50_due('mute1'), 'no processed resolved', 'F24 until the share is written down');
 
+-- Every way a question about Mingla's fee opens, for a phone order and a Till
+-- check, with the guest paid, owed all of it and owed a part: whatever Admin does
+-- about the fee, the guest is owed the same and can still be paid
+-- (I-5022-FEE-REVIEW-IS-NOT-THE-GUESTS).
+CREATE FUNCTION public.t50_admin(p_ref uuid, p_action text) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  IF p_action = 'retry_terminal' THEN PERFORM public.issue_5022_admin_refund_retry(p_ref, 'Looked at it', public.t50_id('owner'), 'helper@t5022.test', '[]', 5000);
+  ELSE PERFORM public.admin_request_source_refund_action(p_ref, p_action, 'Looked at it', public.t50_id('owner'), 'helper@t5022.test'); END IF;
+  RETURN 'done';
+EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $f$;
+-- The question opens: k is the refund. A day without an answer, a share that differs, one that is refused, and a refund that asks for none.
+CREATE FUNCTION public.t50_fee_opens(p_ref text, p_how text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v uuid := public.t50_id(p_ref || '_ref');
+BEGIN
+  IF p_how = 'day' THEN PERFORM public.t50_look(p_ref, '25 hours', false);
+  ELSIF p_how = 'none asked' THEN PERFORM public.t50_ok(public.issue_5022_refund_fee_compared(v, false), 'F25 a person looks');
+  ELSE
+    PERFORM public.issue_3645_flag_source_refund_stopped(v, 'application_fee_refund_refused');
+    PERFORM public.t50_said(p_ref, 'failed_terminal', 'application_fee_reversal', NULL, CASE p_how WHEN 'differs' THEN 'application_fee_returned_differs' ELSE 'application_fee_refund_refused' END);
+  END IF;
+END $f$;
+-- Returns the refund's id.
+CREATE FUNCTION public.t50_fee_case(p_k text, p_till boolean, p_how text, p_guest text) RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v_ref text := CASE WHEN p_till THEN p_k ELSE p_k || 'x' END; v_order uuid;
+BEGIN
+  IF p_till THEN
+    PERFORM public.t50_card(p_k); PERFORM public.t50_refund(p_k, 600); v_order := public.t50_id(p_k || '_car');
+    IF p_how = 'none asked' THEN -- the rest of one that came back
+      PERFORM public.t50_arrives(p_k); PERFORM public.t50_comes_back(p_k);
+      PERFORM public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, 're_n' || p_k, 100, 'USD', false, clock_timestamp(), true) FROM public.venue_orders o WHERE o.id = v_order;
+      PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', 500, 5000);
+      UPDATE t50_ids SET v = (SELECT r.source_refund_id FROM public.venue_till_refunds r WHERE r.payment_id = public.t50_id(p_k || '_pay')) WHERE k = p_k || '_ref';
+    END IF;
+  ELSE
+    v_order := public.t50_paid_order(p_k);
+    IF p_how = 'none asked' THEN PERFORM public.t50_all(p_k, p_k || 'w'); PERFORM public.t50_arrives(p_k || 'w'); PERFORM public.t50_comes_back(p_k || 'w'); END IF;
+    PERFORM public.t50_some(p_k, v_ref, 600);
+    UPDATE public.source_refunds SET requested_at = clock_timestamp() WHERE id = public.t50_id(v_ref || '_ref');
+  END IF;
+  PERFORM public.t50_said(v_ref, 'processed');
+  IF p_how <> 'none asked' THEN PERFORM public.ensure_source_refund_attempt(public.t50_id(v_ref || '_ref'), 'application_fee_reversal'); END IF;
+  IF p_how <> 'day' THEN PERFORM public.t50_fee_opens(v_ref, p_how); END IF;
+  IF p_guest <> 'paid' OR p_how = 'day' THEN PERFORM public.t50_comes_back(v_ref); END IF;
+  IF p_guest = 'part' THEN
+    PERFORM public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, 're_p' || p_k, 100, 'USD', false, clock_timestamp(), true) FROM public.venue_orders o WHERE o.id = v_order;
+  END IF;
+  IF p_how = 'day' AND p_guest = 'paid' THEN -- another refund took its place
+    PERFORM public.t50_all(p_k, p_k || 'y'); PERFORM public.t50_said(p_k || 'y', 'processed');
+  END IF;
+  IF p_how = 'day' THEN PERFORM public.t50_fee_opens(v_ref, p_how); END IF;
+  RETURN public.t50_id(v_ref || '_ref');
+END $f$;
+CREATE FUNCTION public.t50_guest_is_owed(p_ref uuid) RETURNS bigint LANGUAGE sql AS $f$
+  SELECT CASE WHEN public.issue_5022_is_till_refund_kind(r.refund_kind) THEN COALESCE((public.issue_5022_till_refund_still(r.id)).p_minor, 0) ELSE o.refund_failed_minor END
+  FROM public.source_refunds r JOIN public.venue_orders o ON o.id = r.source_id WHERE r.id = p_ref $f$;
+CREATE FUNCTION public.t50_fee_says(p_ref uuid) RETURNS text LANGUAGE sql AS $f$
+  SELECT CASE WHEN public.issue_5022_refund_fee_question(r) THEN 'fee open ' ELSE 'fee closed ' END || r.ops_status FROM public.source_refunds r WHERE r.id = p_ref $f$;
+CREATE FUNCTION public.t50_fee_matrix() RETURNS integer LANGUAGE plpgsql AS $f$
+DECLARE till boolean; how text; guest text; act text; k text; v uuid; v_owed bigint; r public.source_refunds%ROWTYPE; v_open boolean; v_can boolean; l text; n integer := 0;
+BEGIN
+  FOREACH till IN ARRAY array[false, true] LOOP FOREACH how IN ARRAY array['day', 'differs', 'refused', 'none asked'] LOOP
+  FOREACH guest IN ARRAY array['paid', 'owed', 'part'] LOOP FOREACH act IN ARRAY array['settle_fee', 'resolve_ops', 'escalate', 'reconcile_provider', 'retry_terminal'] LOOP
+    CONTINUE WHEN till AND how = 'day' AND guest = 'paid'; -- given back at the Till, its fee is asked for again
+    n := n + 1; k := 'mx' || n; l := format('F25 %s, %s, guest %s, %s: ', CASE WHEN till THEN 'Till' ELSE 'order' END, how, guest, act);
+    v := public.t50_fee_case(k, till, how, guest); v_owed := public.t50_guest_is_owed(v);
+    SELECT * INTO r FROM public.source_refunds WHERE id = v;
+    v_open := r.buyer_state = 'failed_terminal' AND v_owed > 0; v_can := public.issue_5022_refund_retryable(r);
+    IF how <> 'none asked' THEN PERFORM public.t50_eq(v_owed, CASE guest WHEN 'paid' THEN 0 WHEN 'owed' THEN 600 ELSE 500 END::bigint, l || 'owed before'); END IF;
+    PERFORM public.t50_eq(public.t50_fee_says(v), 'fee open needs_review', l || 'the question is open');
+    IF act = 'retry_terminal' THEN
+      -- What there was to send goes on its way; the question goes with it when its share is asked for again.
+      PERFORM public.t50_admin(v, act); SELECT * INTO r FROM public.source_refunds WHERE id = v;
+      PERFORM public.t50_ok(public.t50_guest_is_owed(v) = CASE WHEN r.buyer_state = 'queued' THEN v_owed - 600 + CASE WHEN how = 'none asked' AND till THEN 100 ELSE 0 END ELSE v_owed END, l || 'owed less what was sent');
+      CONTINUE;
+    END IF;
+    PERFORM public.t50_eq(public.t50_admin(v, act), CASE WHEN act = 'resolve_ops' AND r.buyer_state = 'failed_terminal' THEN 'fee_question_open' ELSE 'done' END, l || 'answer');
+    PERFORM public.t50_eq(public.t50_guest_is_owed(v), v_owed, l || 'the guest is owed the same');
+    IF act <> 'settle_fee' AND r.buyer_state = 'failed_terminal' OR act IN ('escalate', 'reconcile_provider') THEN
+      PERFORM public.t50_eq(public.t50_fee_says(v), CASE act WHEN 'escalate' THEN 'fee open escalated' ELSE 'fee open needs_review' END, l || 'still to settle');
+      PERFORM public.t50_eq(public.t50_admin(v, 'settle_fee'), 'done', l || 'then settled');
+    END IF;
+    PERFORM public.t50_eq(public.t50_fee_says(v), CASE WHEN v_open THEN 'fee closed needs_review' ELSE 'fee closed resolved' END, l || 'only the fee is settled');
+    PERFORM public.t50_eq(public.t50_admin(v, 'settle_fee') || public.t50_guest_is_owed(v), 'done' || v_owed, l || 'pressed again, nothing more');
+    SELECT * INTO r FROM public.source_refunds WHERE id = v;
+    PERFORM public.t50_eq(public.issue_5022_refund_retryable(r), v_can, l || 'Admin can send it as before');
+    CONTINUE WHEN NOT v_open;
+    IF act = 'reconcile_provider' AND NOT till THEN -- given back another way is still there, on its own
+      PERFORM public.t50_admin(v, 'resolve_ops'); SELECT * INTO r FROM public.source_refunds WHERE id = v;
+      PERFORM public.t50_eq(public.t50_guest_is_owed(v) || r.ops_status, CASE WHEN how = 'none asked' THEN 300 - CASE guest WHEN 'part' THEN 100 ELSE 0 END ELSE 0 END || 'resolved', l || 'and the guest''s refund, by itself');
+    ELSIF till THEN
+      PERFORM public.issue_5022_till_refund_retry(public.t50_id(k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', v_owed, 5000);
+      PERFORM public.t50_eq((SELECT buyer_state || ' ' || buyer_refund_requested_cents FROM public.source_refunds WHERE source_id = public.t50_id(k || '_car') ORDER BY buyer_state = 'queued' DESC LIMIT 1), 'queued ' || v_owed, l || 'the Till sends it');
+    ELSE
+      PERFORM public.issue_5022_order_refund_retry(public.t50_id(k), public.t50_id('owner'), gen_random_uuid(), '[]', v_owed, 5000);
+      PERFORM public.t50_eq((SELECT sum(buyer_refund_requested_cents) FROM public.source_refunds WHERE source_id = public.t50_id(k) AND buyer_state = 'queued')::bigint, v_owed, l || 'Orders sends it');
+    END IF;
+  END LOOP; END LOOP; END LOOP; END LOOP;
+  RETURN n;
+END $f$;
+SELECT public.t50_eq(public.t50_fee_matrix(), 115, 'F25 all of them');
+
+-- Settled by Admin first: a question about the fee a day later leaves it settled, and so does its answer.
+SELECT public.t50_paid_order('before'); SELECT public.t50_some('before', 'before1', 300); SELECT public.t50_said('before1', 'processed');
+SELECT public.ensure_source_refund_attempt(public.t50_id('before1_ref'), 'application_fee_reversal'); SELECT public.t50_comes_back('before1');
+SELECT public.t50_eq(public.t50_admin(public.t50_id('before1_ref'), 'resolve_ops') || public.t50_guest_is_owed(public.t50_id('before1_ref')), 'done0', 'F26 given back another way');
+SELECT public.t50_eq(public.t50_look('before1', '25 hours', false) || public.t50_guest_is_owed(public.t50_id('before1_ref')), 'true no queued needs_review0', 'F26 the fee question opens, and nothing is owed again');
+SAVEPOINT answered;
+SELECT public.t50_said('before1', 'processed', 'application_fee_reversal');
+SELECT public.t50_eq(public.t50_due('before1') || public.t50_guest_is_owed(public.t50_id('before1_ref')), 'no processed resolved0', 'F26 the answer comes: over, and still nothing owed');
+ROLLBACK TO answered;
+SELECT public.t50_eq(public.t50_admin(public.t50_id('before1_ref'), 'escalate') || public.t50_guest_is_owed(public.t50_id('before1_ref')), 'done0', 'F26 escalating the fee question does not open the guest''s refund');
+SELECT public.t50_eq(public.t50_admin(public.t50_id('before1_ref'), 'resolve_ops') || public.t50_fee_says(public.t50_id('before1_ref')) || public.t50_guest_is_owed(public.t50_id('before1_ref')), 'donefee closed resolved0', 'F26 settled');
+SELECT public.t50_eq(public.t50_look('before1', '25 hours', false) || ' ' || public.t50_fee_says(public.t50_id('before1_ref')), 'false no queued resolved fee closed resolved', 'F26 the look after that opens nothing new');
+SELECT public.t50_eq(public.t50_admin(public.t50_id('before1_ref'), 'escalate') || public.t50_guest_is_owed(public.t50_id('before1_ref')), 'done300', 'F26 with no fee question open, escalating it opens the guest''s refund again');
+
+-- Item 1's share is not known, so item 2's stopped. Once item 1's is known or
+-- settled, item 2's is asked for again without a person; Stripe is compared first, as always.
+SELECT public.t50_paid_order('sib'); SELECT public.t50_some('sib', 'sib1', 300); SELECT public.t50_said('sib1', 'processed');
+SELECT public.ensure_source_refund_attempt(public.t50_id('sib1_ref'), 'application_fee_reversal'); SELECT public.t50_comes_back('sib1');
+SELECT public.t50_some('sib', 'sib2', 200); SELECT public.t50_said('sib2', 'processed');
+SELECT public.t50_some('sib', 'sib3', 100); SELECT public.t50_said('sib3', 'processed');
+SELECT public.t50_fee_opens('sib2', 'differs'); SELECT public.t50_fee_opens('sib3', 'refused'); SELECT public.t50_look('sib1', '25 hours', false);
+SAVEPOINT sib;
+SELECT public.t50_eq(public.t50_admin(public.t50_id('sib1_ref'), 'settle_fee') || ' ' || public.t50_due('sib1') || ', ' || public.t50_due('sib2') || ', ' || public.t50_due('sib3'),
+  'done now queued needs_review, no queued resolved, no failed_terminal needs_review', 'F27 settled: the sweep looks at the first again and asks for the second; a refused one waits for a person');
+SELECT public.t50_eq((public.ensure_source_refund_attempt(public.t50_id('sib2_ref'), 'application_fee_reversal')->>'attempt_no')::integer, 2, 'F27 as a try of its own');
+SELECT public.t50_said('sib2', 'processed', 'application_fee_reversal');
+SELECT public.t50_eq(public.t50_due('sib2') || public.t50_guest_is_owed(public.t50_id('sib1_ref')), 'no processed resolved300', 'F27 it went back: nothing is left to do, and the first guest refund is still owed');
+ROLLBACK TO sib;
+SELECT public.t50_said('sib1', 'processed', 'application_fee_reversal');
+SELECT public.t50_eq(public.t50_due('sib1') || ', ' || public.t50_due('sib2'), 'no processed needs_review, no queued resolved', 'F27 the same when the first one''s answer comes');
+ROLLBACK TO sib;
+SELECT public.t50_admin(public.t50_id('sib2_ref'), 'escalate'); SELECT public.t50_admin(public.t50_id('sib1_ref'), 'settle_fee');
+SELECT public.t50_eq(public.t50_due('sib2'), 'no failed_terminal escalated', 'F27 one that somebody took on is left to them');
+-- One that asks for none: once it matches, its review is over.
+SELECT public.t50_fee_case('zero', false, 'none asked', 'paid');
+SELECT public.t50_eq(public.issue_5022_refund_fee_compared(public.t50_id('zerox_ref'), false)::text || public.issue_5022_refund_fee_compared(public.t50_id('zerox_ref'), true) || public.t50_fee_says(public.t50_id('zerox_ref')),
+  'falsefalsefee closed resolved', 'F27 no second message about the same, and over when it matches');
+
 -- A payout that had left: the venue owes the money less the whole fee, no more.
 SELECT public.t50_paid_order('gone');
 WITH rel AS (

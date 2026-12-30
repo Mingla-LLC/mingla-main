@@ -287,14 +287,95 @@ BEGIN
   IF v.provider_check_due_at IS DISTINCT FROM p_due_at OR v_since IS NULL OR v_since > now() - interval '24 hours' THEN
     RETURN false;
   END IF;
+  -- Somebody settled it already: that was one more look, not a new question.
+  IF EXISTS (SELECT 1 FROM public.source_refund_events e WHERE e.refund_id = v.id AND e.safe_reason_code = 'application_fee_unanswered'
+      AND e.id > COALESCE((SELECT max(f.id) FROM public.source_refund_events f WHERE f.refund_id = v.id AND f.leg_type = 'buyer_refund'
+        AND f.to_state = 'failed_terminal' AND f.from_state IS DISTINCT FROM 'failed_terminal'), 0)) THEN
+    UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id;
+    RETURN false;
+  END IF;
   INSERT INTO public.source_refund_events (refund_id, leg_type, event_key, event_type, actor_type, safe_reason_code)
-  VALUES (v.id, 'application_fee_reversal', 'fee-unanswered:' || v.id || ':' || extract(epoch FROM v_since), 'ops_escalated', 'system', 'application_fee_unanswered')
-  ON CONFLICT (event_key) DO NOTHING;
+  VALUES (v.id, 'application_fee_reversal', 'fee-unanswered:' || v.id || ':' || extract(epoch FROM v_since), 'ops_escalated', 'system', 'application_fee_unanswered');
   UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id;
   PERFORM public.issue_3645_flag_source_refund_stopped(v.id, 'application_fee_unanswered');
   RETURN true;
 END;
 $function$;
+
+-- A refund that asks for none of the fee was compared with the provider. True
+-- when a person has to look from now on; when it matches after all, the review
+-- that said otherwise is over.
+CREATE FUNCTION public.issue_5022_refund_fee_compared(p_refund_id uuid, p_matches boolean) RETURNS boolean
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+BEGIN
+  IF NOT public.issue_1389_service_role() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id FOR UPDATE;
+  IF v.id IS NULL OR v.fee_state <> 'not_required' OR public.issue_5022_refund_fee_question(v) IS DISTINCT FROM p_matches THEN
+    RETURN false;
+  END IF;
+  INSERT INTO public.source_refund_events (refund_id, leg_type, event_key, event_type, actor_type, safe_reason_code)
+  VALUES (v.id, 'application_fee_reversal', 'fee-compared:' || v.id || ':' || gen_random_uuid(), CASE WHEN p_matches THEN 'ops_resolved' ELSE 'ops_escalated' END, 'system',
+    CASE WHEN p_matches THEN 'application_fee_matches' ELSE 'application_fee_returned_differs' END);
+  IF NOT p_matches THEN
+    RETURN public.issue_3645_flag_source_refund_stopped(v.id, 'application_fee_returned_differs');
+  END IF;
+  IF v.ops_status = 'needs_review' THEN
+    PERFORM public.issue_5022_refund_fee_closed(v.id, NULL);
+  END IF;
+  RETURN false;
+END;
+$function$;
+
+-- What became of a refund's fee is known, or somebody settled it. The sweep
+-- looks once more at this one, and the other shares of the order that stopped
+-- because the provider's list did not match are asked for again: each is
+-- compared again before anything is sent, so one that still differs stops
+-- again. One that something else holds, or that was escalated, is left to a person.
+CREATE FUNCTION public.issue_5022_refund_fee_known(p_refund_id uuid) RETURNS void
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+  s public.source_refunds%ROWTYPE;
+BEGIN
+  UPDATE public.source_refunds r SET provider_check_due_at = clock_timestamp()
+  WHERE r.id = p_refund_id AND public.issue_5022_refund_fee_open_since(r) IS NOT NULL;
+  SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id;
+  FOR s IN
+    SELECT x.* FROM public.source_refunds x
+    WHERE x.source_type = v.source_type AND x.source_id = v.source_id AND x.id <> v.id AND x.provider = 'stripe'
+      AND x.buyer_state IN ('processed', 'cancelled_no_refund_due') AND x.ops_status = 'needs_review' AND public.issue_5022_refund_fee_question(x)
+      AND (SELECT e.safe_reason_code FROM public.source_refund_events e WHERE e.refund_id = x.id AND e.leg_type = 'application_fee_reversal'
+        ORDER BY e.id DESC LIMIT 1) = 'application_fee_returned_differs'
+    ORDER BY x.id FOR UPDATE SKIP LOCKED
+  LOOP
+    IF s.fee_state = 'failed_terminal' THEN
+      PERFORM public.issue_5022_refund_requeue(s.id, 'Mingla''s fee was asked for again');
+    ELSE
+      UPDATE public.source_refunds SET provider_check_due_at = clock_timestamp() WHERE id = s.id;
+    END IF;
+  END LOOP;
+END;
+$function$;
+CREATE FUNCTION public.issue_5022_refund_fee_answered() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF NEW.ops_status = 'needs_review' THEN
+    PERFORM public.issue_5022_refund_fee_closed(NEW.id, NULL);
+  END IF;
+  PERFORM public.issue_5022_refund_fee_known(NEW.id);
+  RETURN NULL;
+END;
+$function$;
+CREATE TRIGGER issue_5022_refund_fee_answered AFTER UPDATE OF fee_state ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.buyer_state = 'failed_terminal' AND NEW.fee_state = 'processed' AND OLD.fee_state <> 'processed')
+  EXECUTE FUNCTION public.issue_5022_refund_fee_answered();
+REVOKE ALL ON FUNCTION public.issue_5022_refund_fee_compared(uuid, boolean), public.issue_5022_refund_fee_known(uuid),
+  public.issue_5022_refund_fee_answered() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_5022_refund_fee_compared(uuid, boolean) TO service_role;
 REVOKE ALL ON FUNCTION public.issue_5022_record_refund_news(uuid, text, integer, text, text, text, text, integer, text, text),
   public.issue_5022_refund_checks_claim(integer), public.issue_5022_refund_checked(uuid, timestamptz), public.issue_5022_refund_fee_unanswered(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_5022_record_refund_news(uuid, text, integer, text, text, text, text, integer, text, text),

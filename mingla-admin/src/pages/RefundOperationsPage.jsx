@@ -327,6 +327,7 @@ export function RefundOperationsPage() {
       ["Fee state", selected.summary.fee_state],
       ["Financial state", selected.summary.financial_state],
       ["Ops state", selected.summary.ops_status],
+      ...(selected.summary.fee_question === true ? [["To settle", "Mingla's fee only. What the guest is owed stays open."]] : []),
       ["Generation", selected.summary.attention_generation],
       ...(selected.summary.ops_note ? [["Note", selected.summary.ops_note]] : []),
       ["Updated", selected.summary.updated_at],
@@ -602,7 +603,7 @@ export function RefundOperationsPage() {
                 {operatorActions.map((action) => (
                   <Button
                     key={action}
-                    variant={action === "resolve_ops" ? "primary" : "secondary"}
+                    variant={["resolve_ops", "settle_fee"].includes(action) ? "primary" : "secondary"}
                     size="sm"
                     disabled={busy}
                     onClick={() => void act(action)}

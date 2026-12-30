@@ -51,10 +51,12 @@ COMMENT ON TABLE public.venue_order_outside_refunds IS
 -- that was made at the Till is sorted there.
 CREATE FUNCTION public.issue_5022_refund_sorted_by_ops(r public.source_refunds) RETURNS boolean
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
-  SELECT r.buyer_state = 'failed_terminal' AND r.ops_status = 'resolved' AND NOT public.issue_5022_is_till_refund_kind(r.refund_kind) AND COALESCE((
-    SELECT e.safe_reason_code = 'refund_sorted_by_ops' FROM public.source_refund_events e
-    WHERE e.refund_id = r.id AND e.safe_reason_code IN ('refund_sorted_by_ops', 'refund_replaced')
-    ORDER BY e.id DESC LIMIT 1), true)
+  -- Not read from ops_status: a review of Mingla's fee may open and close since.
+  SELECT r.buyer_state = 'failed_terminal' AND NOT public.issue_5022_is_till_refund_kind(r.refund_kind)
+    AND CASE WHEN EXISTS (SELECT 1 FROM public.source_refund_events e
+        WHERE e.refund_id = r.id AND e.safe_reason_code IN ('refund_sorted_by_ops', 'refund_replaced', 'refund_reopened'))
+      THEN COALESCE(public.issue_5022_refund_guest_settled(r.id) = 'refund_sorted_by_ops', false)
+      ELSE r.ops_status = 'resolved' END
 $function$;
 
 -- Sorted is sorted: Admin does not offer to send it again either.
@@ -358,18 +360,19 @@ BEGIN
     RETURN;
   END IF;
   FOR r IN
-    SELECT s.id FROM public.source_refunds s
+    SELECT s.id, public.issue_5022_refund_sorted_by_ops(s) AS sorted FROM public.source_refunds s
     WHERE s.source_type = 'venue_menu_order' AND s.source_id = p_order_id AND NOT public.issue_5022_is_till_refund_kind(s.refund_kind)
       AND s.buyer_state = 'failed_terminal' AND s.ops_status = 'needs_review'
       AND COALESCE(s.ops_note, '') NOT LIKE 'Refund failed after %'
       AND NOT EXISTS (SELECT 1 FROM public.source_refund_events e
-        WHERE e.refund_id = s.id AND (e.safe_reason_code IN ('refund_paid_by_two_tries', 'refund_paid_after_given_back')
-          -- Nor while nobody knows whether Mingla's fee went back with it.
-          OR (e.safe_reason_code = 'application_fee_unanswered' AND s.fee_state NOT IN ('processed', 'not_required'))))
+        WHERE e.refund_id = s.id AND e.safe_reason_code IN ('refund_paid_by_two_tries', 'refund_paid_after_given_back'))
+      -- Nor while there is a question about Mingla's fee on it.
+      AND NOT public.issue_5022_refund_fee_question(s)
     ORDER BY s.id FOR UPDATE SKIP LOCKED
   LOOP
     INSERT INTO public.source_refund_events (refund_id, event_key, event_type, to_state, actor_type, safe_reason_code)
-    VALUES (r.id, 'refund-replaced:' || r.id || ':' || gen_random_uuid(), 'ops_resolved', 'failed_terminal', 'system', 'refund_replaced');
+    SELECT r.id, 'refund-replaced:' || r.id || ':' || gen_random_uuid(), 'ops_resolved', 'failed_terminal', 'system', 'refund_replaced'
+    WHERE NOT r.sorted;
     UPDATE public.source_refunds SET ops_status = 'resolved', updated_at = now() WHERE id = r.id;
   END LOOP;
 END;

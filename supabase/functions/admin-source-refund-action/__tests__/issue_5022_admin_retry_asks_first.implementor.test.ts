@@ -17,7 +17,7 @@ function onlyEnv(env: Record<string, string>): () => void {
   return () => put(before);
 }
 
-async function retry(sourceType: string, providerStatus = 200, refused = "") {
+async function retry(sourceType: string, providerStatus = 200, refused = "", action = "retry_terminal") {
   const sent: [string, Record<string, unknown>][] = [];
   const row = { id: REFUND, source_type: sourceType, source_id: ORDER, buyer_state: "failed_terminal", active_buyer_attempt_no: 1, provider: "stripe", currency: "USD", provider_payment_reference: "pi_1", provider_account_reference: "acct_1" };
   const read = { select: () => read, eq: () => read, maybeSingle: () => Promise.resolve({ data: row, error: null }), order: () => Promise.resolve({ data: [row], error: null }) } as Record<string, unknown>;
@@ -34,7 +34,7 @@ async function retry(sourceType: string, providerStatus = 200, refused = "") {
   const restore = onlyEnv({ MINGLA_STRIPE_MODE: "test", STRIPE_RAK_TICKET_REFUND_TEST: "rk_test_stand_in" });
   globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify(providerStatus === 200 ? { has_more: false, data: [{ id: "re_dash", amount: 700, status: "succeeded", metadata: {} }] } : { error: { type: "invalid_request_error", message: "no" } }), { status: providerStatus, headers: { "content-type": "application/json" } }))) as typeof fetch;
   try {
-    const res = await handler(new Request("http://x", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer x" }, body: JSON.stringify({ refundId: REFUND, action: "retry_terminal", reason: "Guest wrote in" }) }));
+    const res = await handler(new Request("http://x", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer x" }, body: JSON.stringify({ refundId: REFUND, action, reason: "Guest wrote in" }) }));
     const said = await res.json();
     return { ok: res.ok, sent, error: said.error };
   } finally {
@@ -59,4 +59,11 @@ Deno.test("#5022 a venue order's refund is sent again with the provider's answer
 Deno.test("#5022 other refunds are retried as before", async () => {
   const done = await retry("ticket_checkout_session", 400);
   assertEquals([done.ok, done.sent.map(([name]) => name)], [true, ["admin_request_source_refund_action"]]);
+});
+
+Deno.test("#5022 (I-5022-FEE-REVIEW-IS-NOT-THE-GUESTS) Mingla's fee is settled by an action of its own, and one that is still open says so", async () => {
+  const done = await retry("venue_menu_order", 400, "", "settle_fee");
+  assertEquals([done.ok, done.sent.map(([name, args]) => [name, args.p_action])], [true, [["admin_request_source_refund_action", "settle_fee"]]]);
+  const first = await retry("venue_menu_order", 200, "fee_question_open", "resolve_ops");
+  assertEquals([first.ok, first.error, first.sent.length], [false, "fee_question_open", 1]);
 });

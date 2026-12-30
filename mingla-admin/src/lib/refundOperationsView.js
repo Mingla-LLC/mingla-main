@@ -100,6 +100,7 @@ export function refundQueueErrorMessage(error, context = "load") {
   if (context === "more") return "Couldn't load more refund operations. Refresh the queue and try again.";
   if (context === "open") return "Couldn't open this refund. It may have changed; refresh the queue and try again.";
   if (message.includes("till_refund_already_sorted")) return "The venue already gave this money back another way. It can't be refunded again.";
+  if (message.includes("fee_question_open")) return "Settle the question about Mingla's fee first. Refresh the queue and open this refund again.";
   if (message.includes("paystack_refund_below_minimum")) return "The amount is below Paystack's smallest refund. Give it back another way.";
   if (context === "action") return "That refund action could not be applied. Refresh the queue and try again.";
   return "Couldn’t load refund operations. Try again.";

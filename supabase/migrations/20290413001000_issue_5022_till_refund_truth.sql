@@ -899,6 +899,61 @@ BEGIN
 END;
 $function$;
 
+-- What a person has to settle about a refund is one of two things: the guest's
+-- money, or Mingla's fee on it. These two say which.
+-- MINGLA-INVARIANT: I-5022-FEE-REVIEW-IS-NOT-THE-GUESTS | issue #5022 | Settling a question about Mingla's fee never changes what the guest is owed, never closes the guest's refund and never takes away a way to pay it. "Given back another way" is an act of its own, refused while the fee question is open
+CREATE FUNCTION public.issue_5022_refund_fee_question(r public.source_refunds) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT r.source_type = 'venue_menu_order' AND COALESCE((
+    SELECT CASE
+      WHEN e.safe_reason_code IN ('application_fee_settled_by_ops', 'application_fee_matches') THEN false
+      -- The provider never said; over once it does, or once the refund is sent again.
+      WHEN e.safe_reason_code = 'application_fee_unanswered' THEN r.buyer_state = 'failed_terminal' AND r.fee_state NOT IN ('processed', 'not_required')
+        AND NOT EXISTS (SELECT 1 FROM public.source_refund_events f WHERE f.refund_id = r.id AND f.id > e.id AND f.leg_type = 'buyer_refund'
+          AND f.to_state = 'failed_terminal' AND f.from_state IS DISTINCT FROM 'failed_terminal')
+      -- It asks for none of the fee, and what the provider returned is not what is written down.
+      WHEN e.to_state IS NULL THEN r.fee_state = 'not_required'
+      ELSE r.fee_state = e.to_state END
+    FROM public.source_refund_events e
+    WHERE e.refund_id = r.id AND (e.safe_reason_code IN ('application_fee_settled_by_ops', 'application_fee_matches', 'application_fee_unanswered', 'application_fee_returned_differs')
+      OR (e.leg_type = 'application_fee_reversal' AND e.to_state IN ('failed_terminal', 'needs_attention')))
+    ORDER BY e.id DESC LIMIT 1), false)
+$function$;
+-- How the guest's part was settled since it last failed: refund_sorted_by_ops
+-- (Admin), refund_replaced (paid another way), or null.
+CREATE FUNCTION public.issue_5022_refund_guest_settled(p_refund_id uuid) RETURNS text
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT NULLIF((SELECT e.safe_reason_code FROM public.source_refund_events e
+    WHERE e.refund_id = p_refund_id AND e.safe_reason_code IN ('refund_sorted_by_ops', 'refund_replaced', 'refund_reopened')
+      AND e.id > COALESCE((SELECT max(f.id) FROM public.source_refund_events f WHERE f.refund_id = p_refund_id AND f.leg_type = 'buyer_refund'
+        AND f.to_state = 'failed_terminal' AND f.from_state IS DISTINCT FROM 'failed_terminal'), 0)
+    ORDER BY e.id DESC LIMIT 1), 'refund_reopened')
+$function$;
+-- The fee question is over. The refund leaves the review list only when nothing
+-- else about it needs a person: the guest's own refund, one that may have been
+-- paid twice, a payout that has to be put right.
+CREATE FUNCTION public.issue_5022_refund_fee_closed(p_refund_id uuid, p_note text) RETURNS void
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v public.source_refunds%ROWTYPE;
+BEGIN
+  UPDATE public.source_refunds r SET
+    ops_status = CASE WHEN COALESCE(r.ops_note, '') LIKE 'Refund failed after %'
+        OR (r.buyer_state = 'failed_terminal' AND public.issue_5022_refund_guest_settled(r.id) IS NULL)
+        OR EXISTS (SELECT 1 FROM public.source_refund_events e
+          WHERE e.refund_id = r.id AND e.safe_reason_code IN ('refund_paid_by_two_tries', 'refund_paid_after_given_back')
+            AND e.id > COALESCE((SELECT max(x.id) FROM public.source_refund_events x WHERE x.refund_id = r.id AND x.safe_reason_code = 'refund_sorted_by_ops'), 0))
+      THEN 'needs_review' ELSE 'resolved' END,
+    ops_note = CASE WHEN p_note IS NULL OR r.ops_note LIKE 'Refund failed after %' THEN r.ops_note ELSE p_note END, updated_at = now()
+  WHERE r.id = p_refund_id RETURNING r.* INTO v;
+  IF v.buyer_state = 'failed_terminal' AND NOT public.issue_5022_is_till_refund_kind(v.refund_kind) THEN
+    PERFORM public.issue_5022_order_refund_store(v.source_id);
+  END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_refund_fee_question(public.source_refunds), public.issue_5022_refund_guest_settled(uuid),
+  public.issue_5022_refund_fee_closed(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.admin_request_source_refund_action(p_refund_id uuid, p_action text, p_reason text, p_actor_user_id uuid, p_actor_email text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -908,7 +963,7 @@ AS $function$
 DECLARE v public.source_refunds%ROWTYPE; v_before jsonb; v_after jsonb;
 BEGIN
   IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
-  IF p_action NOT IN ('reconcile_provider','retry_terminal','escalate','resolve_ops') THEN
+  IF p_action NOT IN ('reconcile_provider','retry_terminal','escalate','settle_fee','resolve_ops') THEN
     RAISE EXCEPTION 'invalid_action';
   END IF;
   IF char_length(btrim(COALESCE(p_reason,''))) NOT BETWEEN 3 AND 500 THEN
@@ -923,8 +978,25 @@ BEGIN
     UPDATE public.source_refunds SET next_retry_at=now(),ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
   ELSIF p_action='escalate' THEN
+    -- Escalating what Admin had sorted opens the guest's refund again; escalating the fee question does not.
+    IF v.source_type='venue_menu_order' AND public.issue_5022_refund_sorted_by_ops(v) AND NOT public.issue_5022_refund_fee_question(v) THEN
+      INSERT INTO public.source_refund_events(refund_id,event_key,event_type,actor_type,safe_reason_code,created_at)
+      VALUES(v.id,'ops-reopened:'||v.id||':'||gen_random_uuid(),'ops_escalated','operator','refund_reopened',clock_timestamp());
+    END IF;
     UPDATE public.source_refunds SET ops_status='escalated',ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
+  ELSIF p_action='settle_fee' OR public.issue_5022_refund_fee_question(v) THEN
+    IF p_action='resolve_ops' AND v.buyer_state='failed_terminal' AND public.issue_5022_refund_guest_settled(v.id) IS NULL THEN
+      RAISE EXCEPTION 'fee_question_open' USING ERRCODE='PT409';
+    END IF;
+    -- Pressed twice, or answered in the meantime: nothing is left to settle.
+    IF public.issue_5022_refund_fee_question(v) THEN
+      INSERT INTO public.source_refund_events(refund_id,leg_type,event_key,event_type,actor_type,safe_reason_code,created_at)
+      VALUES(v.id,'application_fee_reversal','fee-settled:'||v.id||':'||gen_random_uuid(),'ops_resolved','operator','application_fee_settled_by_ops',clock_timestamp());
+      PERFORM public.issue_5022_refund_fee_closed(v.id,p_reason);
+      PERFORM public.issue_5022_refund_fee_known(v.id);
+      SELECT * INTO v FROM public.source_refunds WHERE id=p_refund_id;
+    END IF;
   ELSE
     -- Pressed twice, it was sorted the first time: what the guest had then counts.
     IF v.source_type<>'venue_menu_order' OR NOT public.issue_5022_refund_sorted_by_ops(v) THEN
@@ -989,7 +1061,7 @@ BEGIN
   IF v.ops_status = 'needs_review' AND COALESCE(v.ops_note, '') NOT LIKE 'Refund failed after %' THEN
     INSERT INTO public.source_refund_events (refund_id, event_key, event_type, to_state, actor_type, safe_reason_code)
     VALUES (v.id, 'refund-replaced:' || v.id || ':' || r.id, 'ops_resolved', 'failed_terminal', 'system', 'refund_replaced');
-    UPDATE public.source_refunds SET ops_status = 'resolved', updated_at = now() WHERE id = v.id;
+    UPDATE public.source_refunds SET ops_status = 'resolved', updated_at = now() WHERE id = v.id AND NOT public.issue_5022_refund_fee_question(v);
   END IF;
   RETURN r;
 END;

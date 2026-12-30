@@ -29,6 +29,7 @@ type Provider = {
   feeLoses?: string;
   asked: string[];
   mails: string[];
+  mailText: string;
   /** What a waiting refund turned into just before it was called off. */
   late?: string;
 };
@@ -49,7 +50,7 @@ function onlyEnv(env: Record<string, string>): () => void {
 }
 
 async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Promise<T>): Promise<T> {
-  const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, feeRows: [], asked: [], mails: [], ...over };
+  const p: Provider = { refunds: [], answer: "succeeded", feeAmount: 19, feeRows: [], asked: [], mails: [], mailText: "", ...over };
   const restore = onlyEnv({
     SOURCE_REFUNDS_POST_DISABLED: "false",
     MINGLA_STRIPE_MODE: "test",
@@ -68,6 +69,7 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
     const post = req.method === "POST";
     if (hostname === "api.resend.com") {
       p.mails.push(req.headers.get("idempotency-key") ?? "");
+      p.mailText += String((await req.json()).text);
       return reply({ id: "m" });
     }
     if (p.answer === "down") return reply({ status: false, message: "away", error: { type: "api_error", message: "away" } }, 503);
@@ -143,6 +145,8 @@ function database(options: {
   stillDue?: boolean;
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
+  /** Somebody was told already that the fee of this one differs. */
+  feeReviewOpen?: boolean;
   /** What Mingla has written down of the fee that went back with refunds that came back. */
   feeBack?: { late: boolean; fee: string; shares: Record<string, { minor: number; done: boolean }> };
 } = {}): Db {
@@ -198,6 +202,10 @@ function database(options: {
       if (name === "issue_3645_flag_source_refund_stopped") {
         db.flagged.push(args.p_safe_reason_code);
         return done(true);
+      }
+      if (name === "issue_5022_refund_fee_compared") {
+        if (!args.p_matches) db.flagged.push("application_fee_returned_differs");
+        return done(!args.p_matches && options.feeReviewOpen !== true);
       }
       if (name === "issue_5022_refund_attention_end") {
         db.ended.push(args.p_generation);
@@ -294,8 +302,14 @@ Deno.test("#5022 (I-5022-FEE-NEVER-HOLDS-THE-GUEST) a refund that needs no fee i
       const db = database({ feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } });
       await checkRefundFee(db.client, paid);
       assertEquals([p.asked, db.flagged, p.mails.length], [[], same ? [] : ["application_fee_returned_differs"], same ? 0 : 1]);
+      // A person who settles the fee must know that the guest's money is another matter.
+      if (!same) assert(p.mailText.includes("This is only about Mingla's fee. The guest may still be owed money: check the order, and sort that separately."));
     });
   }
+  await withProvider({ feeRows: [older(19)], feeTotal: 0 }, async (p) => {
+    await checkRefundFee(database({ feeReviewOpen: true, feeBack: { late: false, fee: "fee_1", shares: { [OLDER]: { minor: 19, done: true } } } }).client, paid);
+    assertEquals(p.mails.length, 0, "nobody is told twice");
+  });
   const sweep = await Deno.readTextFile(new URL("../../source-refund-sweep/index.ts", import.meta.url));
   assert(/if \(await checkSourceRefund\(client, refund\)\) \{\s+await checkRefundFee\(client, refund\);\s+await client\.rpc\("issue_5022_refund_checked"/.test(sweep), "the sweep compares before it calls a refund checked");
   // Stripe does not answer: the question stays open.
@@ -332,6 +346,7 @@ Deno.test("#5022 (I-5022-FEE-ANSWER-IS-FOUND) a look that fails ends after a day
     await withProvider({}, async (p) => {
       const calls: Any[] = [];
       await refundFeeUnanswered({ rpc: (name: string, args: Any) => (calls.push([name, args]), Promise.resolve({ data: over, error: null })) } as Any, row);
+      if (mails) assert(p.mailText.includes("The guest may still be owed money"), "the message says so");
       assertEquals([p.mails.length, calls], [mails, asked ? [["issue_5022_refund_fee_unanswered", { p_refund_id: ID, p_due_at: came.provider_check_due_at }]] : []]);
     });
   }

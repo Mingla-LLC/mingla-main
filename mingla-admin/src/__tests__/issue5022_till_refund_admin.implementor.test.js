@@ -38,3 +38,18 @@ test("a retry the venue got to first says so", () => {
   assert.equal(refundQueueErrorMessage(new Error("paystack_refund_below_minimum"), "action"), "The amount is below Paystack's smallest refund. Give it back another way.");
   assert.match(service, /if \(error\) throw await edgeError\(error\);\n  return data\?\.refund/);
 });
+
+test("a question about Mingla's fee is settled by a button of its own, never by the one that closes the guest's refund", () => {
+  for (const [summary, want] of [
+    [{ retryable: true, buyer_state: "failed_terminal", ops_status: "needs_review" }, ["retry_terminal", "escalate"]],
+    [{ retryable: true, buyer_state: "processed", fee_state: "failed_terminal", ops_status: "needs_review" }, ["retry_terminal", "escalate"]],
+    [{ retryable: false, buyer_state: "processed", ops_status: "escalated" }, ["escalate"]],
+    [{ retryable: false, buyer_state: "failed_terminal", ops_status: "needs_review" }, ["reconcile_provider", "escalate"]],
+  ]) {
+    assert.deepEqual(actions({ ...summary, fee_question: true }), [...want, "settle_fee"]);
+    assert.deepEqual(actions({ ...summary, fee_question: false }), [...want, "resolve_ops"]);
+  }
+  assert.match(service, /settle_fee: "Settle fee question"/);
+  assert.match(page, /fee_question === true \? \[\["To settle", "Mingla's fee only\. What the guest is owed stays open\."\]\]/);
+  assert.equal(refundQueueErrorMessage(new Error("fee_question_open"), "action"), "Settle the question about Mingla's fee first. Refresh the queue and open this refund again.");
+});

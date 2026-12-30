@@ -65,25 +65,28 @@ export async function getSourceRefundOperation(
  */
 export function sourceRefundOperatorActions(summary) {
   if (!summary) return [];
+  // #5022: a question about Mingla's fee is settled on its own; what the guest is owed is not touched by it.
+  const settle = summary.fee_question === true ? "settle_fee" : "resolve_ops";
   // #5022: the server says which can be tried again, one stopped by the fee
   // check too, and never one the venue already gave back another way.
   const stopped = typeof summary.retryable === "boolean"
     ? summary.retryable
     : summary.buyer_state === "failed_terminal" ||
       summary.fee_state === "failed_terminal";
-  if (stopped) return ["retry_terminal", "escalate", "resolve_ops"];
+  if (stopped) return ["retry_terminal", "escalate", settle];
   if (summary.buyer_state === "processed" || summary.sorted === true) {
     return ["needs_review", "escalated"].includes(summary.ops_status)
-      ? ["escalate", "resolve_ops"]
+      ? ["escalate", settle]
       : [];
   }
-  return ["reconcile_provider", "escalate", "resolve_ops"];
+  return ["reconcile_provider", "escalate", settle];
 }
 
 export const SOURCE_REFUND_ACTION_LABELS = {
   reconcile_provider: "Reconcile provider",
   retry_terminal: "Retry refund",
   escalate: "Escalate",
+  settle_fee: "Settle fee question",
   resolve_ops: "Resolve Ops",
 };
 
