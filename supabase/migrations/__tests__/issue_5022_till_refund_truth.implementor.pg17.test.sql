@@ -2,6 +2,7 @@
 -- whatever staff do about it.
 -- MINGLA-INVARIANT: I-5022-REFUND-NEWS-IN-ANY-ORDER | issue #5022 | News about a venue order refund changes the money once, a late failure never undoes a later success, and a contradiction is checked with the provider before it counts
 -- MINGLA-INVARIANT: I-5022-TILL-REFUND-SETTLED-FOR-GOOD | issue #5022 | Once a failed Till refund was given back another way, no retry, sweep or provider event can send or revive the card refund
+-- MINGLA-INVARIANT: I-5022-WHAT-STAFF-SAW-IS-WHAT-MOVES | issue #5022 | A failed refund is sent to the card again, or recorded as given back, only for exactly the amount staff were shown and exactly what is still owed; when the two differ nothing moves
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

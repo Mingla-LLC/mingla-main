@@ -55,7 +55,7 @@ GRANT SELECT ON public.venue_order_outside_refunds TO service_role;
 COMMENT ON TABLE public.venue_order_outside_refunds IS
   '#5022: refunds of a phone order made in the provider''s own dashboard. Written by issue_5022_order_outside_refund and, for the past, once by issue_5022_order_refund_fill.';
 
--- MINGLA-INVARIANT: I-5022-CARD-CLOSED-IS-FINAL | issue #5022 | Once a refund that Stripe had made of a payment fails, Stripe refuses every later one of that payment, for any amount. From then on nothing offers, accepts or sends another card refund of it; what is owed stays owed until it was given back another way
+-- I-5022-CARD-CLOSED-IS-FINAL (#5022): Once a refund that Stripe had made of a payment fails, Stripe refuses every later one of that payment, for any amount. From then on nothing offers, accepts or sends another card refund of it; what is owed stays owed until it was given back another way
 -- True when Stripe made a refund of it that failed, by Mingla or in the
 -- dashboard, or once Stripe refused one for that reason (card_refunds_closed).
 -- Not for a refund that Stripe never made, has not answered about, or that was
@@ -98,7 +98,7 @@ CREATE OR REPLACE FUNCTION public.issue_5022_refund_retryable(r public.source_re
     AND NOT (r.source_type = 'venue_menu_order' AND r.buyer_state = 'failed_terminal' AND public.issue_5022_card_refunds_closed(r.source_id))
 $function$;
 
--- MINGLA-INVARIANT: I-5022-ONE-RULE-FOR-WHAT-IS-OWED | issue #5022 | What a guest still needs back on an order is worked out here and nowhere else, from rows of that order only: its refunds, its payment's dashboard refunds and disputes, what Admin decided, and money given back on the Till payment it carries. refund_failed_minor always equals it, and a retry sends exactly it or is refused
+-- I-5022-ONE-RULE-FOR-WHAT-IS-OWED (#5022): What a guest still needs back on an order is worked out here and nowhere else, from rows of that order only: its refunds, its payment's dashboard refunds and disputes, what Admin decided, and money given back on the Till payment it carries. refund_failed_minor always equals it, and a retry sends exactly it or is refused
 -- The order's money in the order it moved:
 --   * a refund that failed is owed, from the moment it failed;
 --   * a refund asked for in its place (of the whole order, or of the rest)
@@ -236,7 +236,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-5022-FEE-GOES-BACK-ONCE | issue #5022 | Mingla's fee goes back once for each part of a venue order that Mingla refunds, and never more than was charged. A refund that arrived and came back leaves its share with the venue: a refund that takes its place asks only for the rest, and only once Stripe says the same amount went back (issue_5022_order_fee_returned)
+-- I-5022-FEE-GOES-BACK-ONCE (#5022): Mingla's fee goes back once for each part of a venue order that Mingla refunds, and never more than was charged. A refund that arrived and came back leaves its share with the venue: a refund that takes its place asks only for the rest, and only once Stripe says the same amount went back (issue_5022_order_fee_returned)
 -- Only what cannot be sent again itself is spare: another refund took its place.
 CREATE OR REPLACE FUNCTION public.issue_5022_order_fee_spare(p_order_id uuid, p_covers bigint) RETURNS bigint
  LANGUAGE plpgsql STABLE SET search_path TO '' AS $function$
@@ -322,7 +322,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-5022-ORDER-REFUND-ALERT-OPENS | issue #5022 | The alert about an order's failed refund goes only to people who may refund at the venue and may open its orders. The brand's owner is always one (tg_brand_team_members_removal_guard keeps that row)
+-- I-5022-ORDER-REFUND-ALERT-OPENS (#5022): The alert about an order's failed refund goes only to people who may refund at the venue and may open its orders. The brand's owner is always one (tg_brand_team_members_removal_guard keeps that row)
 -- Whoever may refund a venue's orders: the owner, admins and finance manager,
 -- and staff given both that right and its orders there. Staff who may refund
 -- but not see orders are left out, as the alert's order would not open for
@@ -360,7 +360,7 @@ $function$;
 -- what is left of that refund, or of the whole order when none of it is left
 -- and no other message says so, or when the message speaks for the whole order
 -- (all_owed, issue_5022_order_guest_hears). Null when there is nothing to say.
--- MINGLA-INVARIANT: I-5022-MESSAGES-NEVER-NAME-MORE | issue #5022 | On each channel, what the messages about one order's refunds that are still owed name together is never more than is owed when each one leaves, however many workers send them and in whatever order
+-- I-5022-MESSAGES-NEVER-NAME-MORE (#5022): On each channel, what the messages about one order's refunds that are still owed name together is never more than is owed when each one leaves, however many workers send them and in whatever order
 -- The order is held, so messages ask one after the other, and what each one
 -- names is kept on its row, until a later one names everything in its place. One that was named and whose sending is not over
 -- may or may not have reached the guest: a later one that it would cut short
@@ -431,7 +431,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-5022-REPLACED-REFUND-LEAVES-REVIEW | issue #5022 | A failed refund of an order leaves the review list when, and only when, the guest has all of its money another way, comes back to it if that stops being so, and stays while the guest may have been paid twice, a payout has to be put right or a dispute is open
+-- I-5022-REPLACED-REFUND-LEAVES-REVIEW (#5022): A failed refund of an order leaves the review list when, and only when, the guest has all of its money another way, comes back to it if that stops being so, and stays while the guest may have been paid twice, a payout has to be put right or a dispute is open
 -- The caller holds the order. A refund that something else holds is left alone:
 -- whoever holds it comes here next.
 CREATE FUNCTION public.issue_5022_order_refund_review_done(p_order_id uuid, p_owed bigint) RETURNS void
@@ -672,7 +672,7 @@ CREATE TRIGGER issue_5022_order_owed_outside AFTER INSERT OR UPDATE OF failed, a
 -- A guest whose "didn't go through" was held back, because a dashboard refund
 -- had covered it, is told after all when that one fails. The held message
 -- itself goes out, so nobody hears twice; not when a later one went out since.
--- MINGLA-INVARIANT: I-5022-GUEST-HEARS-WHEN-MORE-IS-OWED | issue #5022 | When a dashboard refund that was counted fails and more is owed than the guest was told, they get the same message once more, with all that is owed now, in place of what they were told before. Once for each dashboard refund, however often its news comes
+-- I-5022-GUEST-HEARS-WHEN-MORE-IS-OWED (#5022): When a dashboard refund that was counted fails and more is owed than the guest was told, they get the same message once more, with all that is owed now, in place of what they were told before. Once for each dashboard refund, however often its news comes
 CREATE FUNCTION public.issue_5022_order_guest_hears(p_order_id uuid, p_payment_id uuid, p_minor bigint) RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 DECLARE
@@ -751,7 +751,7 @@ REVOKE ALL ON FUNCTION public.issue_5022_order_guest_hears(uuid, uuid, bigint) F
 -- it may come twice or in any order; one that failed stays failed. The provider
 -- says when it was made, in whole seconds; without that it is when we first
 -- heard. The order is held first, as everywhere.
--- MINGLA-INVARIANT: I-5022-DASHBOARD-REFUND-FAILURE-TOLD | issue #5022 | When a dashboard refund that was counted fails and the guest is owed more again, the people who heard about the first failure hear once more, in Orders and at the Till, with what is owed now. Once for each dashboard refund, however often its news comes
+-- I-5022-DASHBOARD-REFUND-FAILURE-TOLD (#5022): When a dashboard refund that was counted fails and the guest is owed more again, the people who heard about the first failure hear once more, in Orders and at the Till, with what is owed now. Once for each dashboard refund, however often its news comes
 CREATE FUNCTION public.issue_5022_order_outside_note(p_order_id uuid, p_provider text, p_provider_refund_id text, p_amount_minor bigint,
   p_failed boolean, p_made_at timestamptz) RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
@@ -800,7 +800,7 @@ END;
 $function$;
 
 -- The same, found by its payment.
--- MINGLA-INVARIANT: I-5022-DASHBOARD-REFUND-READ-FIRST | issue #5022 | News that a dashboard refund was made or is on its way counts as money back only once its provider was asked how it stands now: the news may be old, and the refund may have failed since. Until then the money stays owed
+-- I-5022-DASHBOARD-REFUND-READ-FIRST (#5022): News that a dashboard refund was made or is on its way counts as money back only once its provider was asked how it stands now: the news may be old, and the refund may have failed since. Until then the money stays owed
 -- not_an_order: no order's payment. ask: nothing is counted yet, read it from
 -- the provider and say it again with p_read. noted: counted, or known already.
 CREATE FUNCTION public.issue_5022_order_outside_refund(p_provider text, p_payment_reference text, p_account text,
@@ -836,7 +836,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-5022-ASK-BEFORE-TRYING-AGAIN | issue #5022 | A venue order's failed card refund is sent again only by a caller that has just asked the provider for every refund of that payment and handed the answer in here (issue_5022_refund_requeue refuses without it), and it never sends more than is left and owed
+-- I-5022-ASK-BEFORE-TRYING-AGAIN (#5022): A venue order's failed card refund is sent again only by a caller that has just asked the provider for every refund of that payment and handed the answer in here (issue_5022_refund_requeue refuses without it), and it never sends more than is left and owed
 -- p_rows: what the provider holds for the order's payment, one row for each
 -- refund (id, amount, state, operationId, madeAt). Those that Mingla did not
 -- make are counted. The caller holds the order's refunds that it will send.

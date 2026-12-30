@@ -54,7 +54,7 @@ BEGIN
       SELECT 1 FROM public.source_refund_attempts a
       WHERE a.refund_id=p_refund_id AND a.leg_type='buyer_refund' AND a.attempt_no=v_attempt
         AND p_provider_operation_id IS NOT NULL AND a.provider_operation_id<>p_provider_operation_id);
-    -- MINGLA-INVARIANT: I-5022-OLD-CALLERS-RECORD-IT | issue #5022 | News of a venue order's refund that disagrees with what is recorded is never refused with an error: a webhook gives up after five or six of those and the news is lost
+    -- I-5022-OLD-CALLERS-RECORD-IT (#5022): News of a venue order's refund that disagrees with what is recorded is never refused with an error: a webhook gives up after five or six of those and the news is lost
     -- News that disagrees with what is recorded is asked about
     -- first (issue_5022_record_refund_news). A caller that cannot ask has it recorded as it
     -- came. Either way provider_check_due_at has the sweep ask the provider.
@@ -182,7 +182,7 @@ BEGIN
   RETURN v_result;
 END $function$;
 
--- MINGLA-INVARIANT: I-5022-FEE-NEVER-HOLDS-THE-GUEST | issue #5022 | What became of Mingla's fee on an order's other refunds is only asked about once this guest's refund is paid; it never delays, blocks or fails it
+-- I-5022-FEE-NEVER-HOLDS-THE-GUEST (#5022): What became of Mingla's fee on an order's other refunds is only asked about once this guest's refund is paid; it never delays, blocks or fails it
 -- When the sweep asks Stripe about the fee of a refund that is over:
 -- * one that asked for none of it, as the venue has it from one that came back,
 --   once the guest is paid: is it so?
@@ -284,7 +284,7 @@ CREATE TRIGGER issue_5022_refund_ask_again BEFORE UPDATE OF buyer_state ON publi
   EXECUTE FUNCTION public.issue_5022_refund_ask_again();
 
 -- p_due_at as claimed: a question that came up since stays.
--- MINGLA-INVARIANT: I-5022-FEE-ANSWER-IS-FOUND | issue #5022 | A share of Mingla's fee that Stripe returned is written down even when its refund came back first and the answer was lost: the sweep looks again until a look began when no request could still be under way, and after a day without an answer a person looks
+-- I-5022-FEE-ANSWER-IS-FOUND (#5022): A share of Mingla's fee that Stripe returned is written down even when its refund came back first and the answer was lost: the sweep looks again until a look began when no request could still be under way, and after a day without an answer a person looks
 -- A function runs for 400 seconds at most, so ten minutes after the refund came
 -- back every request has ended, and what Stripe lists then is all there is.
 CREATE FUNCTION public.issue_5022_refund_checked(p_refund_id uuid, p_due_at timestamptz) RETURNS void
@@ -781,7 +781,7 @@ BEGIN
   );
 END $function$;
 
--- MINGLA-INVARIANT: I-5022-SORTED-REFUND-LEAVES-REVIEW | issue #5022 | A venue order's refund that is sorted leaves the review list, unless the guest may have been paid twice, Mingla's fee is stuck, or a payout has to be put right
+-- I-5022-SORTED-REFUND-LEAVES-REVIEW (#5022): A venue order's refund that is sorted leaves the review list, unless the guest may have been paid twice, Mingla's fee is stuck, or a payout has to be put right
 CREATE FUNCTION public.issue_5022_refund_review_done() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 BEGIN

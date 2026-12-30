@@ -6,6 +6,7 @@
  * QueryClient against a small server that keeps the database's own rules:
  * one request id is one try, and a try is refused when nothing is owed.
  */
+// MINGLA-INVARIANT: I-5022-ORDER-REFUND-RETRY-ONE-ID | issue #5022 | One request id per attempt at sending an order's refund again. It is kept until the server answers, so a lost answer is asked about, never sent twice; only when that attempt has failed since, and money is still owed, does the same tap start a new one
 import React from "react";
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

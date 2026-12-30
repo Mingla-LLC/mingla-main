@@ -1,7 +1,7 @@
 -- #5022: Mingla's fee on an order goes back once. A refund that stopped keeps
 -- the share it was given, and may still pay its guest long after others used
 -- that share: its share is settled when the guest is recorded as paid.
--- Checks I-5022-FEE-NEVER-OVER-RETURNED.
+-- MINGLA-INVARIANT: I-5022-FEE-NEVER-OVER-RETURNED | issue #5022 | What goes back of Mingla's fee on an order is never more than was taken, and each refund's share goes back at most once. A refund's share is settled in the step that records its guest as paid (or that it was given back another way), and nothing past the fee can be recorded as returned
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

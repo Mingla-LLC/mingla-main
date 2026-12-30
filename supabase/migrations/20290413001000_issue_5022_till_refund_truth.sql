@@ -180,7 +180,7 @@ CREATE FUNCTION public.issue_5022_till_refund_status(p_source_refund_id uuid) RE
     FROM public.source_refunds sr WHERE sr.id = p_source_refund_id), 'refunded')
 $function$;
 
--- MINGLA-INVARIANT: I-5022-NO-ANSWER-IS-SAID | issue #5022 | While the provider was asked for a venue order's refund and has not said what became of it, Host says that it is still being checked and offers no way to send or give back that money; as soon as the provider answers, that ends by itself
+-- I-5022-NO-ANSWER-IS-SAID (#5022): While the provider was asked for a venue order's refund and has not said what became of it, Host says that it is still being checked and offers no way to send or give back that money; as soon as the provider answers, that ends by itself
 -- Which provider owes us that answer, or null. It was asked:
 --   * to make the refund (once it named one, that refund is on its way);
 --   * to call off one that waited for the guest too long (cancelStripeRefund);
@@ -343,7 +343,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-5022-FEE-NEVER-OVER-RETURNED | issue #5022 | What goes back of Mingla's fee on an order is never more than was taken, and each refund's share goes back at most once. A refund's share is settled in the step that records its guest as paid (or that it was given back another way), and nothing past the fee can be recorded as returned
+-- I-5022-FEE-NEVER-OVER-RETURNED (#5022): What goes back of Mingla's fee on an order is never more than was taken, and each refund's share goes back at most once. A refund's share is settled in the step that records its guest as paid (or that it was given back another way), and nothing past the fee can be recorded as returned
 -- A refund is given its share when it is asked for, but one that stopped may
 -- pay the guest long after, when others have used that share. So the share is
 -- settled when the guest is paid: what the refunds that paid, and the shares
@@ -1000,7 +1000,7 @@ $function$;
 
 -- What a person has to settle about a refund is one of two things: the guest's
 -- money, or Mingla's fee on it. These two say which.
--- MINGLA-INVARIANT: I-5022-FEE-REVIEW-IS-NOT-THE-GUESTS | issue #5022 | Settling a question about Mingla's fee never changes what the guest is owed, never closes the guest's refund and never takes away a way to pay it. "Given back another way" is an act of its own, refused while the fee question is open
+-- I-5022-FEE-REVIEW-IS-NOT-THE-GUESTS (#5022): Settling a question about Mingla's fee never changes what the guest is owed, never closes the guest's refund and never takes away a way to pay it. "Given back another way" is an act of its own, refused while the fee question is open
 CREATE FUNCTION public.issue_5022_refund_fee_question(r public.source_refunds) RETURNS boolean
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
   SELECT r.source_type = 'venue_menu_order' AND COALESCE((
@@ -1201,7 +1201,7 @@ $function$;
 -- provider has said what went back; when it is not the same, nothing is sent or
 -- given back: {"changed": true} and the check as it is now, for them to look at
 -- again. p_card_min is the smallest refund Paystack takes (paystackRefunds.ts).
--- MINGLA-INVARIANT: I-5022-WHAT-STAFF-SAW-IS-WHAT-MOVES | issue #5022 | A failed refund is sent to the card again, or recorded as given back, only for exactly the amount staff were shown and exactly what is still owed; when the two differ nothing moves
+-- I-5022-WHAT-STAFF-SAW-IS-WHAT-MOVES (#5022): A failed refund is sent to the card again, or recorded as given back, only for exactly the amount staff were shown and exactly what is still owed; when the two differ nothing moves
 -- Locks as every Till refund does (payment, check), then the refund and its
 -- order. Whoever comes second reads what the first one left. p_provider: every
 -- refund the provider holds for this payment, just read. The card needs it.

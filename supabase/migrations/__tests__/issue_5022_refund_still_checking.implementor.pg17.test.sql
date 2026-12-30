@@ -1,7 +1,7 @@
 -- #5022: the provider was asked about a venue order's refund and has not
 -- answered. Host says so, offers nothing that moves money, and the state ends
 -- by itself once the provider answers, on both providers, at the Till and in Orders.
--- Proves I-5022-NO-ANSWER-IS-SAID.
+-- MINGLA-INVARIANT: I-5022-NO-ANSWER-IS-SAID | issue #5022 | While the provider was asked for a venue order's refund and has not said what became of it, Host says that it is still being checked and offers no way to send or give back that money; as soon as the provider answers, that ends by itself
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

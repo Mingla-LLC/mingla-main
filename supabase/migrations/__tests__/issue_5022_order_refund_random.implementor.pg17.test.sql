@@ -4,6 +4,7 @@
 -- and no more of Mingla's fee went back than was taken (I-5022-FEE-NEVER-OVER-RETURNED).
 -- Checks I-5022-ONE-RULE-FOR-WHAT-IS-OWED and I-5022-ASK-BEFORE-TRYING-AGAIN
 -- where no single case was thought of.
+-- MINGLA-INVARIANT: I-5022-ONE-RULE-FOR-WHAT-IS-OWED | issue #5022 | What a guest still needs back on an order is worked out by issue_5022_order_refund_ledger and nowhere else, from rows of that order only: its refunds, its payment's dashboard refunds and disputes, what Admin decided, and money given back on the Till payment it carries. refund_failed_minor always equals it, and a retry sends exactly it or is refused
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

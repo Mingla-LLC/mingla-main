@@ -1,6 +1,9 @@
 -- #5022: a venue order refund gives back this refund's share of Mingla's whole
 -- fee (issue_5022_order_refund_fee), whichever of the three makers wrote it.
 -- MINGLA-INVARIANT: I-5022-REFUND-WHOLE-FEE | issue #5022 | A venue order refund records the whole fee on the charge and gives back its share; part refunds that empty the charge give back exactly the whole fee, never more
+-- MINGLA-INVARIANT: I-5022-FEE-GOES-BACK-ONCE | issue #5022 | Mingla's fee goes back once for each part of a venue order that Mingla refunds, and never more than was charged. A refund that arrived and came back leaves its share with the venue: a refund that takes its place asks only for the rest, and only once Stripe says the same amount went back (issue_5022_order_fee_returned)
+-- MINGLA-INVARIANT: I-5022-FEE-ANSWER-IS-FOUND | issue #5022 | A share of Mingla's fee that Stripe returned is written down even when its refund came back first and the answer was lost: the sweep looks again until a look began when no request could still be under way, and after a day without an answer a person looks
+-- MINGLA-INVARIANT: I-5022-FEE-REVIEW-IS-NOT-THE-GUESTS | issue #5022 | Settling a question about Mingla's fee never changes what the guest is owed, never closes the guest's refund and never takes away a way to pay it. "Given back another way" is an act of its own, refused while the fee question is open
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

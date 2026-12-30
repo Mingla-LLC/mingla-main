@@ -1,7 +1,8 @@
 -- #5022: once a refund that Stripe made of a payment came back, Stripe takes no
 -- other of that payment. Nothing offers, accepts or sends one from then on;
 -- what is owed stays owed until it was given back another way, and Mingla's fee
--- still goes back once. Proves I-5022-CARD-CLOSED-IS-FINAL.
+-- still goes back once.
+-- MINGLA-INVARIANT: I-5022-CARD-CLOSED-IS-FINAL | issue #5022 | Once a refund that Stripe had made of a payment fails, Stripe refuses every later one of that payment, for any amount. From then on nothing offers, accepts or sends another card refund of it; what is owed stays owed until it was given back another way
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

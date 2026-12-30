@@ -1237,7 +1237,7 @@ async function cancelStripeRefund(
 }
 
 /**
- * MINGLA-INVARIANT: I-5022-FEE-SHARES-NEVER-WAIT | issue #5022 | A share of Mingla's fee never waits for another refund's share: each is told apart at Stripe by the refund it was asked for, so once Stripe answers, the sweep alone finishes every one
+ * I-5022-FEE-SHARES-NEVER-WAIT (#5022): A share of Mingla's fee never waits for another refund's share: each is told apart at Stripe by the refund it was asked for, so once Stripe answers, the sweep alone finishes every one
  * I-5022-FEE-GOES-BACK-ONCE: when another refund of the order came back, what
  * Stripe says it returned of Mingla's fee is what Mingla has written down.
  * A share that another refund has asked for may be there or not: Stripe names

@@ -1,6 +1,15 @@
 -- #5022: a phone order's card refund that does not go through is told once,
 -- and can be tried again from Orders, once and never for more than was paid.
 -- MINGLA-INVARIANT: I-5022-ORDER-REFUND-FAILURE-TOLD | issue #5022 | Every failure of a phone order's card refund tells the people who can refund there and the guest once each, and leaves the order with something to try again
+-- MINGLA-INVARIANT: I-5022-OLD-REFUND-FAILURES-FILLED | issue #5022 | A card refund of a phone order that failed before failures were told is filled in once, tells the team once and never the guest, and is left alone when the money went back another way
+-- MINGLA-INVARIANT: I-5022-REPLACED-REFUND-LEAVES-REVIEW | issue #5022 | A failed refund of an order leaves the review list when, and only when, the guest has all of its money another way, comes back to it if that stops being so, and stays while the guest may have been paid twice, a payout has to be put right or a dispute is open
+-- MINGLA-INVARIANT: I-5022-ORDER-REFUND-ALERT-OPENS | issue #5022 | The alert about an order's failed refund goes only to people who may refund at the venue and may open its orders. The brand's owner is always one (tg_brand_team_members_removal_guard keeps that row)
+-- MINGLA-INVARIANT: I-5022-ASK-BEFORE-TRYING-AGAIN | issue #5022 | A venue order's failed card refund is sent again only by a caller that has just asked the provider for every refund of that payment and handed the answer in here (issue_5022_refund_requeue refuses without it), and it never sends more than is left and owed
+-- MINGLA-INVARIANT: I-5022-DASHBOARD-REFUND-READ-FIRST | issue #5022 | News that a dashboard refund was made or is on its way counts as money back only once its provider was asked how it stands now: the news may be old, and the refund may have failed since. Until then the money stays owed
+-- MINGLA-INVARIANT: I-5022-OLD-CALLERS-RECORD-IT | issue #5022 | News of a venue order's refund that disagrees with what is recorded is never refused with an error: a webhook gives up after five or six of those and the news is lost
+-- MINGLA-INVARIANT: I-5022-DASHBOARD-REFUND-FAILURE-TOLD | issue #5022 | When a dashboard refund that was counted fails and the guest is owed more again, the people who heard about the first failure hear once more, in Orders and at the Till, with what is owed now. Once for each dashboard refund, however often its news comes
+-- MINGLA-INVARIANT: I-5022-MESSAGES-NEVER-NAME-MORE | issue #5022 | On each channel, what the messages about one order's refunds that are still owed name together is never more than is owed when each one leaves, however many workers send them and in whatever order
+-- MINGLA-INVARIANT: I-5022-GUEST-HEARS-WHEN-MORE-IS-OWED | issue #5022 | When a dashboard refund that was counted fails and more is owed than the guest was told, they get the same message once more, with all that is owed now, in place of what they were told before. Once for each dashboard refund, however often its news comes
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql
@@ -177,7 +186,7 @@ UPDATE public.source_refunds SET requested_at = now() - interval '25 hours' WHER
 SELECT public.schedule_source_refund_retry(public.t50_id('nine_ref'), 'provider_unavailable');
 SELECT public.t50_eq((SELECT ops_status FROM public.source_refunds WHERE id = public.t50_id('nine_ref')), 'needs_review', 'O14 a day without an answer is looked at');
 -- 10. Refunds that failed before any of this existed are filled in once.
--- MINGLA-INVARIANT: I-5022-OLD-REFUND-FAILURES-FILLED | issue #5022 | A card refund of a phone order that failed before failures were told is filled in once, tells the team once and never the guest, and is left alone when the money went back another way
+-- I-5022-OLD-REFUND-FAILURES-FILLED (#5022): A card refund of a phone order that failed before failures were told is filled in once, tells the team once and never the guest, and is left alone when the money went back another way
 -- As if none of it were there yet: nothing keeps the stored amount.
 CREATE FUNCTION public.t50_before_it(p_off boolean) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE t record;
@@ -280,7 +289,7 @@ SELECT public.t50_eq(public.t50_review('rep3'), 'needs_review', 'O23 a payout th
 
 -- 12. Everyone who is told can open that order, however old; nobody sees more
 -- than before; and the owner, always on the team, is always told.
--- MINGLA-INVARIANT: I-5022-ORDER-REFUND-ALERT-OPENS | issue #5022 | The alert about an order's failed refund goes only to people who may refund at the venue and may open its orders. The brand's owner is always one
+-- I-5022-ORDER-REFUND-ALERT-OPENS (#5022): The alert about an order's failed refund goes only to people who may refund at the venue and may open its orders. The brand's owner is always one
 SELECT public.t50_phone('open');
 SELECT public.t50_cancel('open');
 UPDATE public.venue_orders SET created_at = now() - interval '40 days' WHERE id = public.t50_id('open');
@@ -306,7 +315,7 @@ SELECT public.t50_raises(format('UPDATE public.brand_team_members SET removed_at
 
 -- 13. One rule for what is still owed. After each thing that can change it the
 -- order says so, and trying again sends exactly that or is refused.
--- MINGLA-INVARIANT: I-5022-ONE-RULE-FOR-WHAT-IS-OWED | issue #5022 | refund_failed_minor always equals issue_5022_order_refund_owed, and a retry sends exactly it or is refused
+-- I-5022-ONE-RULE-FOR-WHAT-IS-OWED (#5022): refund_failed_minor always equals issue_5022_order_refund_owed, and a retry sends exactly it or is refused
 CREATE FUNCTION public.t50_debt(p_k text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM public.t50_phone(p_k); PERFORM public.t50_cancel(p_k); PERFORM public.t50_said(p_k, 'failed_terminal');
@@ -430,7 +439,7 @@ SELECT public.t50_sold_out('pair', 2); SELECT public.t50_said('pair2', 'failed_t
 SELECT public.t50_told('pair', 're_two', (SELECT buyer_refund_requested_cents FROM public.source_refunds WHERE id = public.t50_id('pair1_ref')), clock_timestamp());
 SELECT public.t50_eq(public.t50_ops('pair1') || (public.t50_owed('pair') = (SELECT buyer_refund_requested_cents FROM public.source_refunds WHERE id = public.t50_id('pair2_ref'))), 'donetrue', 'O42 the other is still owed all of its own');
 
--- MINGLA-INVARIANT: I-5022-ASK-BEFORE-TRYING-AGAIN | issue #5022 | A venue order's failed card refund is sent again only by a caller that has just asked the provider and handed the answer in, and never more than is left and owed
+-- I-5022-ASK-BEFORE-TRYING-AGAIN (#5022): A venue order's failed card refund is sent again only by a caller that has just asked the provider and handed the answer in, and never more than is left and owed
 SELECT public.t50_debt('askd');
 SELECT set_config('mingla.issue_5022_asked', '', true);
 SELECT public.t50_raises(format('SELECT public.admin_request_source_refund_action(%L, ''retry_terminal'', ''Again'', %L, ''helper@t5022-order.test'')', public.t50_id('askd_ref'), public.t50_id('helper')),
@@ -503,7 +512,7 @@ SELECT public.t50_eq((SELECT payment_status || refunded_amount_cents FROM public
 
 -- 15. Functions from before this release, on this database: what they are told
 -- is recorded as it was, never refused, and the sweep asks the provider.
--- MINGLA-INVARIANT: I-5022-OLD-CALLERS-RECORD-IT | issue #5022 | News that disagrees with what is recorded is never refused with an error
+-- I-5022-OLD-CALLERS-RECORD-IT (#5022): News that disagrees with what is recorded is never refused with an error
 CREATE FUNCTION public.t50_due(p_k text) RETURNS boolean LANGUAGE sql AS $f$ SELECT provider_check_due_at IS NOT NULL FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref') $f$;
 SELECT public.t50_phone('gap'); SELECT public.t50_cancel('gap'); SELECT public.t50_said('gap', 'processed');
 SELECT public.t50_said_by_old('gap', 'failed_terminal', 'gap-1');

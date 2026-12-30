@@ -1,6 +1,9 @@
 // #5022 (I-5022-REFUND-SENT-ONCE): a venue order's card refund at the provider.
 // The real runner and webhook routers, with a stand-in for the provider's own
 // HTTP answers and for the database functions (proved in the SQL suites).
+// MINGLA-INVARIANT: I-5022-REFUND-SENT-ONCE | issue #5022 | A venue order's card refund pays the guest once: before any second try the provider is asked what it already did, and a refund that it holds, or that is no longer owed, is never sent again
+// MINGLA-INVARIANT: I-5022-FEE-NEVER-HOLDS-THE-GUEST | issue #5022 | What became of Mingla's fee on an order's other refunds is only asked about once this guest's refund is paid; it never delays, blocks or fails it
+// MINGLA-INVARIANT: I-5022-FEE-SHARES-NEVER-WAIT | issue #5022 | A share of Mingla's fee never waits for another refund's share: each is told apart at Stripe by the refund it was asked for, so once Stripe answers, the sweep alone finishes every one
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { checkRefundFee, refundFeeUnanswered, runSourceRefundOperation, type SourceRefundOperation } from "../sourceRefundControlPlane.ts";
 import { enqueueSourceRefundNotifications } from "../sourceRefundNotifications.ts";
@@ -742,7 +745,7 @@ Deno.test("#5022 a Stripe webhook is about the try that made the refund, and ask
   });
 });
 
-// MINGLA-INVARIANT: I-5022-CARD-CLOSED-IS-FINAL (the rule is in the order refund migration): what the functions do about it.
+// I-5022-CARD-CLOSED-IS-FINAL (declared in issue_5022_card_refunds_closed): what the functions do about it.
 Deno.test("#5022 once a refund that Stripe made came back, no other is sent, and Stripe's own refusal is final at once", async () => {
   const back = { id: "re_1", amount: 300, status: "failed", metadata: {} };
   for (const refund_kind of ["venue_till_refund", "venue_order_venue_approved", "venue_order_line_refund_2"]) {

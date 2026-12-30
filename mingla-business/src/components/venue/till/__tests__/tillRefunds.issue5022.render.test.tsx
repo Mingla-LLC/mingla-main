@@ -7,6 +7,7 @@
  *
  * FAILS ON REVERT: each test names the rule it holds.
  */
+// MINGLA-INVARIANT: I-5022-REFUND-STATUS-IS-THE-SERVERS | issue #5022 | The Till never works out a refund's state itself, offers Give it back another way and Try the card again only when the server says this person may (refundCanSort) and, for the card, that it can work (refundCanRetry), and shows no new words to an older server
 
 import React from "react";
 import { Dimensions, Modal, Platform, StyleSheet, Text } from "react-native";

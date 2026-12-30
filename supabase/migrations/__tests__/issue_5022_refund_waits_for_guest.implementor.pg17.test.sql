@@ -1,6 +1,7 @@
 -- #5022: a card refund that waits for the guest's bank details: sent while the
 -- link can be used, not gone through once it is over, and never both.
 -- MINGLA-INVARIANT: I-5022-REFUND-WAIT-ENDS | issue #5022 | A venue order's refund that waits for the guest ends when their link does, in the one step that closes the link, and never while details are being sent in
+-- MINGLA-INVARIANT: I-5022-SORTED-REFUND-LEAVES-REVIEW | issue #5022 | A venue order's refund that is sorted leaves the review list, unless the guest may have been paid twice, Mingla's fee is stuck, or a payout has to be put right
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

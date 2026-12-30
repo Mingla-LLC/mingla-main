@@ -4,6 +4,7 @@
 -- MINGLA-INVARIANT: I-5022-TILL-REFUND-ONE-WAY-OUT | issue #5022 | Giving a failed card refund back another way, trying the card again and the provider's own news never both count for one refund, in any order of two sessions
 -- Real PostgreSQL 17 through dblink. The data has to be committed for the
 -- second session to see it, so this suite removes everything it made.
+-- MINGLA-INVARIANT: I-5022-TRY-NUMBER-USED-ONCE | issue #5022 | Each try at a card refund has a number that no earlier try had, also when two people try at once and when an earlier try paid and came back in between: the provider answers a number it knows with that try's old result
 \set ON_ERROR_STOP on
 \getenv issue5022_dblink_password PGPASSWORD
 SET issue_5022.dblink_password TO :'issue5022_dblink_password';
@@ -160,7 +161,7 @@ BEGIN
   PERFORM * FROM dblink_get_result('t50_b') t(r text);
   PERFORM public.t50_eq(v_a || ' / ' || v_b, 'sending / till_refund_already_sorted', 'R2 no cash while the sweep sends the card refund');
 
-  -- MINGLA-INVARIANT: I-5022-TRY-NUMBER-USED-ONCE | issue #5022 | Each try at a card refund has a number that no earlier try had, also when two people try at once and when an earlier try paid and came back in between: the provider answers a number it knows with that try's old result
+  -- I-5022-TRY-NUMBER-USED-ONCE (#5022): Each try at a card refund has a number that no earlier try had, also when two people try at once and when an earlier try paid and came back in between: the provider answers a number it knows with that try's old result
   -- Two sessions try at once, eight times over: one new number each time, never
   -- one that was sent before. In every other round the first try is paid late
   -- and comes back, which takes the refund back to try 1.
