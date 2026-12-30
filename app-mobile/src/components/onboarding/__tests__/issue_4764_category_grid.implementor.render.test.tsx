@@ -1,5 +1,6 @@
+// MINGLA-INVARIANT: I-4764-CATEGORY-GRID-CANNOT-GROW | issue #4764 | The sign-up categories grid is fixed rows of two that share the room: no worked-out tile size, no wrapping, no measuring itself.
 /**
- * #4764 — I-4764-CATEGORY-GRID-CANNOT-GROW.
+ * #4764
  *
  * Explorer closed on real phones at "pick your categories" when the person had
  * changed Android's Display size: two exact tile widths no longer fitted one

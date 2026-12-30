@@ -91,6 +91,7 @@
         "app-mobile/src/components/SpotlightOverlay.tsx",
         "app-mobile/src/components/onboarding/CategoryGrid.tsx",
         "app-mobile/src/components/onboarding/TicketsFoundStep.tsx",
+        "app-mobile/src/components/ui/CategoryTile.tsx",
         "app-mobile/src/constants/coachMarkSteps.ts",
         "app-mobile/src/hooks/onboardingSequenceLogic.ts",
         "app-mobile/src/hooks/useOnboardingStateMachine.ts",
