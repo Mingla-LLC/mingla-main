@@ -696,6 +696,8 @@ END $f$;
 SELECT public.t50_eq(public.t50_told_less('na'), '$3.00 $3.00', 'O53 told what was left');
 SELECT public.t50_outside('na', 're_na', 600, true);
 SELECT public.t50_eq(public.t50_owed('na') || ' ' || public.t50_messages('na') || ' ' || public.t50_leaves('na1') || ' ' || public.t50_leaves('na1', 'sent', 'sms'), '900 2 $9.00 $9.00', 'O53 more is owed now, and the guest hears it');
+SELECT public.t50_eq((SELECT string_agg(payload->>'channel_hint' || ' ' || COALESCE(country_code, 'none'), ', ' ORDER BY payload->>'channel_hint', created_at) FROM public.notification_outbox
+  WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id('na')::text), (SELECT 'email none, email none, sms ' || c || ', sms ' || c FROM (SELECT public.mingla_e164_country(buyer_phone_e164) AS c FROM public.venue_orders WHERE id = public.t50_id('na')) x), 'O53 the text keeps its country');
 SELECT public.t50_outside('na', 're_na', 600, true); SELECT public.t50_outside('na', 're_na2', 300); SELECT public.t50_outside('na', 're_na2', 300, true);
 SELECT public.t50_eq(public.t50_owed('na') || ' ' || public.t50_messages('na'), '900 2', 'O53 not for the same news, nor when no more is owed than they were told');
 SELECT public.t50_told_less('nb'); SELECT public.t50_outside('nb', 're_nb', 600, true); SELECT public.t50_outside('nb', 're_nb2', 400);
