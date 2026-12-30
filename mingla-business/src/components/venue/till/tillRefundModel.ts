@@ -4,8 +4,10 @@
  * that does not say leaves the Till exactly as it was.
  *
  * I-5022-REFUND-STATUS-IS-THE-SERVERS | issue #5022 | The Till never works out a refund's state itself, offers Give it back another way and Try the card again only when the server says this person may (`refundCanSort`) and, for the card, that it can work (`refundCanRetry`), and shows no new words to an older server. Enforced by tillRefunds.issue5022.implementor.test.ts and tillRefunds.issue5022.render.test.tsx.
+ *
+ * I-5022-NO-ANSWER-IS-SAID | issue #5022 | While the server says a provider has not answered yet (`refundChecking`), the Till and Orders say so and show no button that sends or gives back that money. Enforced by tillRefunds.issue5022.render.test.tsx and issue_5022_order_refund.implementor.test.tsx.
  */
-import type { TillChecks, TillPayment, TillRefundStatus, TillRefundToSort, TillSale } from "../../../services/venueTillService";
+import type { TillChecks, TillPayment, TillRefundChecking, TillRefundStatus, TillRefundToSort, TillSale } from "../../../services/venueTillService";
 import { formatCurrency } from "../../../utils/currency";
 import { REFUND_COPY } from "./refundCopy";
 import { tillAttemptFor, type TillAttempt } from "./tillPayModel";
@@ -22,7 +24,7 @@ export interface RefundView {
   canRetry: boolean;
 }
 
-type RefundFacts = Pick<TillPayment, "refundStatus" | "refundStatusMinor" | "refundedMinor" | "refundCanSort" | "refundCanRetry">;
+type RefundFacts = Pick<TillPayment, "refundStatus" | "refundStatusMinor" | "refundedMinor" | "refundCanSort" | "refundCanRetry" | "refundChecking">;
 
 /** The amount a refund's status is about. */
 export const refundMinorOf = (p: Pick<TillPayment, "refundStatusMinor" | "refundedMinor">): number =>
@@ -32,6 +34,9 @@ export const refundMinorOf = (p: Pick<TillPayment, "refundStatusMinor" | "refund
 export function refundView(p: RefundFacts, money: (minor: number) => string): RefundView | null {
   const status = p.refundStatus ?? null;
   if (status === null) return null;
+  if (p.refundChecking) {
+    return { title: REFUND_COPY.checking(p.refundChecking), body: null, tone: "plain", canSort: false, canRetry: false };
+  }
   const amount = money(refundMinorOf(p));
   switch (status) {
     case "sent":
@@ -50,7 +55,11 @@ export function refundView(p: RefundFacts, money: (minor: number) => string): Re
 }
 
 /** The line under a check in Checks. */
-export function checkRefundNote(status: TillRefundStatus | null | undefined): { text: string; tone: RefundTone } | null {
+export function checkRefundNote(
+  status: TillRefundStatus | null | undefined,
+  checking?: TillRefundChecking | null,
+): { text: string; tone: RefundTone } | null {
+  if (checking) return { text: REFUND_COPY.checking(checking), tone: "plain" };
   switch (status) {
     case "failed":
       return { text: REFUND_COPY.failed, tone: "bad" };
@@ -66,13 +75,14 @@ export function checkRefundNote(status: TillRefundStatus | null | undefined): { 
 
 /**
  * The ordinary Refund button. A refund that didn't go through is sorted first,
- * and one on its way for the whole payment leaves nothing to refund.
+ * one on its way for the whole payment leaves nothing to refund, and one the
+ * provider has not answered about is waited for.
  */
 export function refundButtonShown(
-  p: Pick<TillPayment, "state" | "amountMinor" | "tipMinor" | "refundStatus" | "refundStatusMinor" | "refundedMinor">,
+  p: Pick<TillPayment, "state" | "amountMinor" | "tipMinor" | "refundStatus" | "refundStatusMinor" | "refundedMinor" | "refundChecking">,
   canManageMoney: boolean,
 ): boolean {
-  if (!canManageMoney || p.state === "refunded" || p.refundStatus === "failed") return false;
+  if (!canManageMoney || p.state === "refunded" || p.refundStatus === "failed" || p.refundChecking) return false;
   return !(p.refundStatus === "sent" && refundMinorOf(p) >= p.amountMinor + p.tipMinor);
 }
 

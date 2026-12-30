@@ -100,9 +100,11 @@ export interface VenueOrder {
   soldOutAfterPayment?: boolean;
   /** #5022: what the guest still needs back because a card refund didn't go through; absent from an older server. */
   refundFailedMinor?: number;
+  /** #5022: the provider that was asked about a card refund of this order and has not answered yet. */
+  refundChecking?: "stripe" | "paystack";
   /** #5022: Paystack doesn't send a refund this small, so the card can't be tried again. */
   refundTooSmallForCard?: boolean;
-  /** #5022: older than the queue's window, listed only because the guest is still owed a refund. */
+  /** #5022: older than the queue's window, listed only for a refund that is not over. */
   refundOnly?: boolean;
 }
 
@@ -270,7 +272,7 @@ export function filterVenueOrdersForView(
     case "ready":
       return orders.filter((o) => o.fulfillmentStatus === "ready");
     case "refunds":
-      return orders.filter((o) => hasOpenRefundRequest(o) || hasFailedRefund(o));
+      return orders.filter((o) => hasOpenRefundRequest(o) || hasFailedRefund(o) || o.refundChecking !== undefined);
     case "done":
       return orders.filter(
         (o) =>

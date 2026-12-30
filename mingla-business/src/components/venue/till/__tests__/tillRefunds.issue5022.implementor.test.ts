@@ -75,6 +75,17 @@ describe("rule 1: what is offered", () => {
     const late = (over: Record<string, unknown>) => mapTillSale({ id: SALE, payments: [{ ...pay, state: "paid", lateAt: "2026-12-27T20:00:00Z", refundedMinor: 0, ...over }] });
     expect(latePayments(late({ refundStatus: "failed", refundStatusMinor: 900 }))).toHaveLength(0);
   });
+  test("while the provider has not answered there is nothing to press, whatever else the server says", () => {
+    for (const refundStatus of ["sent", "failed"]) {
+      const p = one({ refundStatus, refundStatusMinor: 450, refundedMinor: 450, state: "partially_refunded", refundCanSort: true, refundCanRetry: true,
+        refundChecking: "stripe", paidLate: true });
+      expect(refundView(p, money)).toMatchObject({ body: null, tone: "plain", canSort: false, canRetry: false });
+      expect(refundButtonShown(p, true)).toBe(false);
+      expect(latePayments({ state: "paid", payments: [p] } as never)).toEqual([]);
+    }
+    // Any other word is not an answer this app knows.
+    expect("refundChecking" in one({ refundStatus: "sent", refundChecking: "somebody" })).toBe(false);
+  });
   test("refusals in words", () => {
     expect(plain(tillErrorCopy("till_refund_already_sorted"))).toBe("Someone already sorted this refund.");
     expect(tillErrorCopy("till_refund_not_failed")).toBe("This card refund can still go through, so nothing changed.");

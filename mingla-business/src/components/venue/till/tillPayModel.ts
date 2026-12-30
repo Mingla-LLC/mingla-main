@@ -130,8 +130,8 @@ export const latePayments = (sale: TillSale | null): Array<{ payment: TillPaymen
   if (sale === null) return [];
   const open = sale.state === "open" || sale.state === "paying";
   return sale.payments
-    // #5022: a refund that didn't go through is sorted on the payment itself.
-    .filter((p) => p.paidLate && !p.lateKept && p.refundStatus !== "failed" && (p.state === "paid" || p.state === "partially_refunded") && refundable(p) > 0)
+    // #5022: a refund that didn't go through, or is still being checked, is on the payment itself.
+    .filter((p) => p.paidLate && !p.lateKept && p.refundStatus !== "failed" && !p.refundChecking && (p.state === "paid" || p.state === "partially_refunded") && refundable(p) > 0)
     .map((payment) => ({ payment, canKeep: open && sale.remainingMinor > 0 && payment.refundedMinor === 0 }));
 };
 

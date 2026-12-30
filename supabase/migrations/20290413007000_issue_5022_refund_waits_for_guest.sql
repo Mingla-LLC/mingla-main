@@ -254,6 +254,26 @@ BEGIN
   RETURNING r.*;
 END;
 $function$;
+-- A refund that was stopped after a day without an answer (I-5022-NO-ANSWER-IS-SAID)
+-- is asked about until the provider says what became of it.
+CREATE FUNCTION public.issue_5022_refund_stopped_unanswered(r public.source_refunds) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT r.buyer_state = 'failed_terminal' AND public.issue_5022_refund_checking(r) IS NOT NULL
+$function$;
+CREATE FUNCTION public.issue_5022_refund_ask_again() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF public.issue_5022_refund_stopped_unanswered(NEW) THEN
+    NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '10 minutes');
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_refund_stopped_unanswered(public.source_refunds), public.issue_5022_refund_ask_again() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER issue_5022_refund_ask_again BEFORE UPDATE OF buyer_state ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.buyer_state = 'failed_terminal' AND OLD.buyer_state <> 'failed_terminal')
+  EXECUTE FUNCTION public.issue_5022_refund_ask_again();
+
 -- p_due_at as claimed: a question that came up since stays.
 -- MINGLA-INVARIANT: I-5022-FEE-ANSWER-IS-FOUND | issue #5022 | A share of Mingla's fee that Stripe returned is written down even when its refund came back first and the answer was lost: the sweep looks again until a look began when no request could still be under way, and after a day without an answer a person looks
 -- A function runs for 400 seconds at most, so ten minutes after the refund came
@@ -265,8 +285,13 @@ BEGIN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
   -- A claim puts the next look half an hour on: this one began half an hour before p_due_at.
+  -- One that stopped without an answer is known now: the provider was asked
+  -- after that try had ended, and holds none that pays the guest.
   UPDATE public.source_refunds r SET provider_check_due_at = (SELECT t.since + interval '10 minutes'
-      FROM public.issue_5022_refund_fee_open_since(r) t(since) WHERE p_due_at - interval '30 minutes' < t.since + interval '10 minutes')
+      FROM (SELECT COALESCE(public.issue_5022_refund_fee_open_since(r), CASE WHEN public.issue_5022_refund_stopped_unanswered(r) THEN r.provider_state_at END)) t(since)
+      WHERE p_due_at - interval '30 minutes' < t.since + interval '10 minutes'),
+    last_error_code = CASE WHEN public.issue_5022_refund_stopped_unanswered(r) AND p_due_at - interval '30 minutes' >= r.provider_state_at + interval '10 minutes'
+      THEN 'refund_not_found' ELSE r.last_error_code END
   WHERE r.id = p_refund_id AND r.provider_check_due_at = p_due_at;
 END;
 $function$;
@@ -291,12 +316,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.source_refund_events e WHERE e.refund_id = v.id AND e.safe_reason_code = 'application_fee_unanswered'
       AND e.id > COALESCE((SELECT max(f.id) FROM public.source_refund_events f WHERE f.refund_id = v.id AND f.leg_type = 'buyer_refund'
         AND f.to_state = 'failed_terminal' AND f.from_state IS DISTINCT FROM 'failed_terminal'), 0)) THEN
-    UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id;
+    -- The guest's own refund is still asked about.
+    UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id AND NOT public.issue_5022_refund_stopped_unanswered(v);
     RETURN false;
   END IF;
   INSERT INTO public.source_refund_events (refund_id, leg_type, event_key, event_type, actor_type, safe_reason_code)
   VALUES (v.id, 'application_fee_reversal', 'fee-unanswered:' || v.id || ':' || extract(epoch FROM v_since), 'ops_escalated', 'system', 'application_fee_unanswered');
-  UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id;
+  UPDATE public.source_refunds SET provider_check_due_at = NULL WHERE id = v.id AND NOT public.issue_5022_refund_stopped_unanswered(v);
   PERFORM public.issue_3645_flag_source_refund_stopped(v.id, 'application_fee_unanswered');
   RETURN true;
 END;

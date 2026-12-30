@@ -62,6 +62,7 @@ export interface SourceRefundOperation {
   /** The link the guest was last sent to give their details, and since when it waits. */
   attention_generation?: number | null;
   provider_state_at?: string | null;
+  last_error_code?: string | null;
   stripe_application_fee_id: string | null;
   provider_refund_id: string | null;
 }
@@ -1059,11 +1060,16 @@ async function sendVenueOrderRefund(
   let over: string | null = null;
   if (attempt.providerOperationId) {
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
-    const row = await stripe.refunds.retrieve(
+    const row: StripeRow = await stripe.refunds.retrieve(
       attempt.providerOperationId,
       {},
       account,
-    );
+    ).catch((error: unknown) => {
+      // It was being called off, and that has no answer yet either.
+      throw operation.last_error_code === CANCEL_UNANSWERED
+        ? new Error(CANCEL_UNANSWERED, { cause: error })
+        : error;
+    });
     over = stripeWaitOver(row, operation);
     const now = over === null
       ? row
@@ -1174,6 +1180,9 @@ function stripeWaitOver(
     : null;
 }
 
+/** Host says that it is still being checked (I-5022-NO-ANSWER-IS-SAID, issue_5022_refund_checking). */
+const CANCEL_UNANSWERED = "refund_cancel_unanswered";
+
 /** Stripe can still pay a refund that waits for the guest, so it is called off there first. */
 async function cancelStripeRefund(
   // deno-lint-ignore no-explicit-any
@@ -1190,8 +1199,8 @@ async function cancelStripeRefund(
   } catch (error) {
     // The guest may have answered in between: what Stripe says now counts.
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
-    const now: StripeRow = await stripe.refunds.retrieve(row.id, {}, account);
-    if (now.status === "requires_action") throw error;
+    const now: StripeRow | null = await stripe.refunds.retrieve(row.id, {}, account).catch(() => null);
+    if (!now || now.status === "requires_action") throw new Error(CANCEL_UNANSWERED, { cause: error });
     return now;
   }
 }

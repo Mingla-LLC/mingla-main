@@ -136,7 +136,11 @@ export function VenueOrderCard({
           </Text>
         ) : null}
 
-        {hasFailedRefund(order) ? (
+        {order.refundChecking !== undefined ? (
+          <Text style={styles.refundNote} testID={`venue-order-refund-checking-flag-${order.id}`}>
+            {REFUND_COPY.checking(order.refundChecking)}
+          </Text>
+        ) : hasFailedRefund(order) ? (
           <Text style={styles.escalation} testID={`venue-order-refund-failed-flag-${order.id}`}>
             {REFUND_COPY.failed}
           </Text>

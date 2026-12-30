@@ -519,6 +519,8 @@ export function TillScreen({
   const overpaid = overpaidToRefund(sale);
   // O2 late money: refund it, or keep it towards what is still due.
   const late = latePayments(sale);
+  // #5022: a line is refunded on whichever payment covers it, so it waits too.
+  const refundUnanswered = (sale?.payments ?? []).some((p) => p.refundChecking);
   const [keeping, setKeeping] = useState<string | null>(null);
   const keepLate = async (paymentId: string): Promise<void> => {
     if (sale === null || keeping !== null) return;
@@ -844,7 +846,7 @@ export function TillScreen({
             onPress={
               rowCanVoid(sale, row)
                 ? () => setVoidRow(row)
-                : rowRefundable(row, canManageMoney)
+                : !refundUnanswered && rowRefundable(row, canManageMoney)
                   ? () => setLineRefund(row)
                   : undefined
             }
@@ -1900,6 +1902,7 @@ function ChecksSheet({
               title={checkTitle({ id: c.id, label: c.checkLabel, spotLabel: c.spotLabel })}
               amount={checkMoney(c.totalDueMinor, c.currency)}
               status={c.refundStatus}
+              checking={c.refundChecking}
               onPress={() => onPick(c.id)}
               testID={`till-check-${c.id}`}
             />

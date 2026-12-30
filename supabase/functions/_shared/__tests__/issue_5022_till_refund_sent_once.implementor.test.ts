@@ -32,6 +32,8 @@ type Provider = {
   mailText: string;
   /** What a waiting refund turned into just before it was called off. */
   late?: string;
+  /** Calling it off is not answered; "all": nor is any question about it. */
+  cancelMode?: "lost" | "all";
 };
 
 function reply(body: unknown, status = 200): Response {
@@ -102,12 +104,14 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
     const cancel = pathname.match(/^\/v1\/refunds\/(\w+)\/cancel$/);
     if (cancel) {
       p.asked.push(`cancel ${cancel[1]}`);
+      if (p.cancelMode) return away();
       const row = p.refunds.find((r) => r.id === cancel[1]);
       if (p.late) row.status = p.late;
       if (row.status !== "requires_action") return reply({ error: { type: "invalid_request_error", message: "no" } }, 400);
       row.status = "canceled";
       return reply(row);
     }
+    if (pathname.startsWith("/v1/refunds/") && p.cancelMode === "all" && p.asked.length > 0) return away();
     if (pathname.startsWith("/v1/refunds/")) return reply(p.refunds.find((r) => pathname.endsWith(r.id)));
     if (pathname === "/v1/refunds" && !post) return reply({ data: p.refunds, has_more: false });
     if (pathname === "/v1/refunds") {
@@ -513,6 +517,31 @@ Deno.test("#5022 Stripe waits for the guest: sent until its link ends, then call
   const unsent = { display_details: { expires_at: now() + 86_400, email_sent: null } };
   assertEquals(await run(waitingRow({ next_action: unsent }), waiting(5)), [[], "guest 1 needs_attention stripe_verified_refund", []]);
   assertEquals(await run(waitingRow({ next_action: unsent })), [["cancel re_1"], "guest 1 failed_terminal attention_unreachable", ["attention_unreachable"]]);
+});
+
+// The database turns this one word into what Host says (issue_5022_refund_checking).
+Deno.test("#5022 (I-5022-NO-ANSWER-IS-SAID) a cancel that Stripe never answered has a name of its own, until Stripe answers", async () => {
+  const ended = { display_details: { expires_at: now() - 60, email_sent: { email_sent_at: now() - 7200 } } };
+  for (const cancelMode of ["lost", "all"] as const) {
+    await withProvider({ refunds: [waitingRow({ next_action: ended })], cancelMode }, async (p) => {
+      const db = database({ firstRun: false, operationId: "re_1" });
+      await assertRejects(() => runSourceRefundOperation(db.client, refund(waiting())), Error, "refund_cancel_unanswered");
+      // Nor does Stripe answer the next look: still the same, never "sent" again.
+      const again = refund({ ...waiting(), last_error_code: "refund_cancel_unanswered" });
+      const unseen = { ...again, buyer_state: "failed_retryable" } as typeof again;
+      await assertRejects(() => runSourceRefundOperation(db.client, again), Error, "refund_cancel_unanswered");
+      await assertRejects(() => runSourceRefundOperation(db.client, unseen), Error, "refund_cancel_unanswered");
+      assertEquals(told(db), []);
+      p.cancelMode = undefined;
+      await runSourceRefundOperation(db.client, again);
+      assertEquals(told(db)[0], "guest 1 failed_terminal attention_expired");
+    });
+  }
+  // A question that is not about calling it off keeps its own word.
+  await withProvider({ refunds: [waitingRow()], cancelMode: "all", asked: ["before"] }, async () => {
+    const e = await assertRejects(() => runSourceRefundOperation(database({ firstRun: false, operationId: "re_1" }).client, refund(waiting()))) as Error;
+    assert(e.message !== "refund_cancel_unanswered");
+  });
 });
 
 Deno.test("#5022 Paystack waits for the guest: the database says when their link is over", async () => {

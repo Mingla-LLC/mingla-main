@@ -306,6 +306,37 @@ describe("rule 1: the payment says where its refund stands", () => {
   });
 });
 
+describe("the provider has not answered", () => {
+  const STRIPE = "We’re still checking this refund with Stripe. Don’t pay the guest again yet.";
+  const PAYSTACK = "We’re still checking this refund with Paystack. Don’t pay the guest again yet.";
+  const labels = (t: RenderTree): unknown[] => t.root.findAll((n) => typeof n.props.label === "string").map((n) => n.props.label);
+
+  test.each([
+    ["a cancel", { ...SENT, refundStatusMinor: 400, refundedMinor: 400, state: "partially_refunded", refundChecking: "stripe" }, STRIPE],
+    ["a refund on Paystack", { ...SENT, refundChecking: "paystack" }, PAYSTACK],
+    ["one stopped after a day", { ...FAILED, refundChecking: "stripe" }, STRIPE],
+  ])("%s: one sentence and no button that moves money, until it answers by itself", async (_name, over, words) => {
+    pay = payment(over);
+    checks = { open: [], paid: [paidRow({ id: OLD_SALE, refundStatus: "sent", refundChecking: "paystack" })],
+      refundsToSort: over.refundStatus === "failed" ? [toSort({ refundChecking: "stripe" })] : [] };
+    tree = await mount();
+    expect(within(tree, WORDS)).toEqual([words]);
+    expect(tree.root.findAll((n) => n.props.testID === WORDS)[0].props.accessibilityLabel.replace(/\u00a0/g, " ")).toBe(words);
+    for (const label of ["Refund", "Refund it", "Give it back another way", "Try the card again"]) expect(labels(tree)).not.toContain(label);
+    if (over.refundStatus === "failed") expect(within(tree, `till-refund-to-sort-${PAY}`)).toContain(STRIPE);
+    const tabs = tree.root.findAll((n) => n.props.value === "open" && Array.isArray(n.props.options))[0];
+    await TestRenderer.act(async () => (tabs.props.onChange as (k: string) => void)("paid"));
+    expect(within(tree, `till-check-${OLD_SALE}`)).toContain(PAYSTACK);
+
+    pay = payment(FAILED);
+    checks = { open: [], paid: [], refundsToSort: [toSort()] };
+    await TestRenderer.act(async () => mockServer.live.filter((l) => l.table === "venue_till_sales").forEach((l) => l.handler({ new: { id: SALE } })));
+    await settle();
+    expect(within(tree, WORDS)).toEqual(["Refund didn’t go through", "The guest still needs their $9.00 back."]);
+    expect([has(tree, GIVE), has(tree, RETRY)]).toEqual([true, true]);
+  });
+});
+
 describe("rule 1: Give it back another way", () => {
   test("the approved sheet, cash chosen first; the choice sent is the one on screen", async () => {
     pay = payment(FAILED);

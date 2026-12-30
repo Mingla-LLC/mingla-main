@@ -106,6 +106,7 @@ interface OrderRow {
   sold_out?: boolean | null;
   /** #5022: absent from a server before it. */
   refund_failed_minor?: number | null;
+  refund_checking?: boolean | null;
   provider?: string | null;
   venue_order_items: ItemRow[] | null;
 }
@@ -123,7 +124,7 @@ const ORDER_COLUMNS =
 const readOrderRows = async <T>(
   read: (columns: string) => PromiseLike<{ data: T | null; error: { code?: string } | null }>,
 ): Promise<T | null> => {
-  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor, provider`);
+  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor, refund_checking, provider`);
   if (answer.error?.code === "42703") answer = await read(ORDER_COLUMNS);
   if (answer.error !== null) throw answer.error;
   return answer.data;
@@ -177,6 +178,7 @@ const mapRow = (row: OrderRow): VenueOrder => {
     ...(typeof row.refund_failed_minor === "number"
       ? { refundFailedMinor: row.refund_failed_minor, refundTooSmallForCard: row.provider === "paystack" && row.refund_failed_minor < PAYSTACK_MIN_REFUND_SUBUNITS }
       : {}),
+    ...(row.refund_checking === true ? { refundChecking: row.provider === "paystack" ? "paystack" as const : "stripe" as const } : {}),
   };
 };
 
@@ -224,10 +226,11 @@ export const fetchVenueOrders = async (
       .or("metadata->>tab_settlement.is.null,metadata->>tab_settlement.neq.true")
       .or("money_path.eq.venue_collected,payment_status.in.(paid,partial_refund,refunded)");
     if (venueId !== null) query = query.eq("venue_id", venueId);
-    // #5022: an order whose guest is still owed a card refund stays, however
-    // old, and is read first so the row limit never drops it.
+    // #5022: an order whose guest is still owed a card refund, or whose refund
+    // the provider has not answered about, stays, however old, and is read first so the row limit never drops it.
     query = columns.includes("refund_failed_minor")
-      ? query.or(`created_at.gte.${since},refund_failed_minor.gt.0`).order("refund_failed_minor", { ascending: false, nullsFirst: false })
+      ? query.or(`created_at.gte.${since},refund_failed_minor.gt.0,refund_checking.is.true`)
+        .order("refund_failed_minor", { ascending: false, nullsFirst: false }).order("refund_checking", { ascending: false })
       : query.gte("created_at", since);
     return query
       .order("created_at", { ascending: false })

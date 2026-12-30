@@ -31,6 +31,7 @@ const NO_CLEAR_ANSWER = [
   "paystack_refund_transaction_state_ambiguous",
   "paystack_refund_duplicate_ambiguous",
   "refund_unanswered",
+  "refund_not_found",
 ];
 
 const COLUMNS =

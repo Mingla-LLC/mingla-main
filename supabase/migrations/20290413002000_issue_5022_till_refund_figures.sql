@@ -29,7 +29,11 @@ CREATE FUNCTION public.issue_5022_till_payment_refund(p_payment_id uuid, p_sale_
   -- The most urgent first: failed, sent, then what the guest has.
   SELECT jsonb_build_object(
     'refundStatus', CASE WHEN f > 0 THEN 'failed' WHEN n > 0 THEN 'sent' WHEN b > 0 THEN 'returned' WHEN g > 0 THEN 'refunded' END,
-    'refundStatusMinor', CASE WHEN f > 0 THEN f WHEN n > 0 THEN n WHEN g + b > 0 THEN g + b END)
+    'refundStatusMinor', CASE WHEN f > 0 THEN f WHEN n > 0 THEN n WHEN g + b > 0 THEN g + b END,
+    -- The provider that was asked and has not answered yet (I-5022-NO-ANSWER-IS-SAID).
+    'refundChecking', CASE WHEN f > 0 OR n > 0 THEN (SELECT max(public.issue_5022_refund_checking(sr))
+      FROM public.venue_till_payments p JOIN public.source_refunds sr ON sr.source_type = 'venue_menu_order' AND sr.source_id = p.carrier_order_id
+      WHERE (p.id = p_payment_id OR p.sale_id = p_sale_id) AND public.issue_5022_is_till_refund_kind(sr.refund_kind)) END)
   FROM (
     SELECT COALESCE(sum(x.o) FILTER (WHERE x.s = 'failed'), 0) AS f, COALESCE(sum(x.c) FILTER (WHERE x.s = 'sent'), 0) AS n,
            COALESCE(sum(x.m) FILTER (WHERE x.s = 'returned'), 0) AS b, COALESCE(sum(x.m) FILTER (WHERE x.s = 'refunded'), 0) AS g
@@ -156,7 +160,7 @@ AS $function$
                         'payStarted', c.pay_started_at IS NOT NULL, 'textLinksLeft', 3 - c.text_link_count)
                       FROM public.venue_till_pay_codes c WHERE c.payment_id = p.id))
           -- #5022: how its refund stands.
-          || rf.j || jsonb_build_object('refundCanSort', EXISTS (SELECT 1 FROM public.venue_till_refunds r
+          || rf.j || jsonb_build_object('refundCanSort', rf.j->>'refundChecking' IS NULL AND EXISTS (SELECT 1 FROM public.venue_till_refunds r
             WHERE r.payment_id = p.id AND r.source_refund_id IS NOT NULL AND (public.issue_5022_till_refund_still(r.source_refund_id)).p_can),
             -- What the card can get now, and who sends it (null: nothing can).
             'refundCard', (SELECT jsonb_build_object('minor', w.p_card, 'provider', sr.provider) FROM public.venue_till_refunds r
@@ -226,7 +230,8 @@ BEGIN
       SELECT jsonb_agg(jsonb_build_object(
           'saleId', s.id, 'checkLabel', s.check_label,
           'spotLabel', (SELECT q.label FROM public.qr_spots q WHERE q.id = s.qr_spot_id),
-          'paymentId', f.payment_id, 'amountMinor', f.amount_minor, 'currency', s.currency, 'failedAt', f.failed_at)
+          'paymentId', f.payment_id, 'amountMinor', f.amount_minor, 'currency', s.currency, 'failedAt', f.failed_at,
+          'refundChecking', public.issue_5022_till_payment_refund(f.payment_id)->>'refundChecking')
         ORDER BY f.failed_at DESC, f.refund_id)
       FROM public.issue_5022_refunds_to_sort(p_venue_id) f
       JOIN public.venue_till_sales s ON s.id = f.sale_id), '[]'::jsonb));

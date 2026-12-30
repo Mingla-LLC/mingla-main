@@ -125,9 +125,11 @@ export function VenueOrderDetailSheet({
   const presentation = VENUE_ORDER_STATUS_PRESENTATION[order.fulfillmentStatus];
   const destination = venueOrderDestinationLabel(order);
   const notice = escalationNotice(order);
-  const refundOpen = hasOpenRefundRequest(order);
+  // #5022: nothing that sends money until the provider says what became of the last refund.
+  const checking = order.refundChecking ?? null;
+  const refundOpen = hasOpenRefundRequest(order) && checking === null;
   const failedMinor = hasFailedRefund(order) ? order.refundFailedMinor ?? null : null;
-  const refundMinor = failedMinor ?? refundSentMinor;
+  const refundMinor = failedMinor ?? refundSentMinor ?? (checking === null ? null : 0);
   const refund = refundMinor === null ? null : refundView(
     {
       refundStatus: failedMinor === null ? "sent" : "failed",
@@ -135,13 +137,14 @@ export function VenueOrderDetailSheet({
       refundedMinor: 0,
       refundCanSort: onRefundRetry !== undefined,
       refundCanRetry: order.refundTooSmallForCard !== true,
+      refundChecking: checking,
     },
     (minor) => formatCurrency(minor, order.currency, true),
   );
   if (refund?.canSort === true && !refund.canRetry) refund.body = `${refund.body} ${REFUND_COPY.tooSmall}`;
   const allActions = canWorkQueue ? legalActionsFor(order.fulfillmentStatus) : [];
   // Cancelling a paid order is the front half of a refund — event_manager+.
-  const actions = canDecideMoney
+  const actions = canDecideMoney && checking === null
     ? allActions
     : allActions.filter((a) => a !== "cancel");
   const safe = actions.filter(
@@ -283,7 +286,7 @@ export function VenueOrderDetailSheet({
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.
-          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} />
+          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null} />
         ) : null}
 
         {refundOpen ? (
@@ -354,7 +357,7 @@ export function VenueOrderDetailSheet({
           </View>
         ) : null}
 
-        {allActions.length === 0 && canWorkQueue && failedMinor === null ? (
+        {allActions.length === 0 && canWorkQueue && failedMinor === null && checking === null ? (
           <Words style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
           </Words>

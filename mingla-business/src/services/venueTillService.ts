@@ -131,10 +131,14 @@ export interface TillPayment {
   refundCanSort?: boolean;
   /** And the card can get all that is still owed now. */
   refundCanRetry?: boolean;
+  refundChecking?: TillRefundChecking | null;
 }
 
 /** #5022: "returned" didn't go through on the card and was given back another way. */
 export type TillRefundStatus = "sent" | "refunded" | "failed" | "returned";
+
+/** #5022: the provider that was asked about the refund and has not said yet what became of it. */
+export type TillRefundChecking = "stripe" | "paystack";
 
 /** #5022: a refund that didn't go through and still has to be sorted, from any day. */
 export interface TillRefundToSort {
@@ -145,6 +149,7 @@ export interface TillRefundToSort {
   amountMinor: number;
   currency: string;
   failedAt: string | null;
+  refundChecking?: TillRefundChecking | null;
 }
 
 /** 08-O4: one share of a split check (every amount is the server's). */
@@ -321,6 +326,7 @@ export interface TillCheckRow {
   waitingForPayment: boolean;
   /** #5022: the refund on this check (absent from a server that does not say). */
   refundStatus?: TillRefundStatus | null;
+  refundChecking?: TillRefundChecking | null;
 }
 
 export interface TillChecks {
@@ -335,6 +341,11 @@ function refundStatusOf(v: Json): { refundStatus?: TillRefundStatus | null } {
   if (!("refundStatus" in v)) return {};
   const s = v.refundStatus;
   return { refundStatus: s === "sent" || s === "refunded" || s === "failed" || s === "returned" ? s : null };
+}
+
+function refundCheckingOf(v: Json): { refundChecking?: TillRefundChecking } {
+  const by = v.refundChecking;
+  return by === "stripe" || by === "paystack" ? { refundChecking: by } : {};
 }
 
 function mapItem(v: unknown): TillItem {
@@ -425,6 +436,7 @@ export function mapTillSale(v: unknown): TillSale {
         payCode: pay.payCode !== null && typeof pay.payCode === "object" ? mapPayCodeState(pay.payCode) : null,
         shareId: strOrNull(pay.shareId),
         ...refundStatusOf(pay),
+        ...refundCheckingOf(pay),
         ...("refundStatus" in pay
           ? { refundStatusMinor: numOrNull(pay.refundStatusMinor), refundCanSort: pay.refundCanSort === true, refundCanRetry: pay.refundCanRetry === true }
           : {}),
@@ -612,6 +624,7 @@ function mapCheckRow(v: unknown): TillCheckRow {
     paidAt: strOrNull(r.paidAt),
     waitingForPayment: r.waitingForPayment === true,
     ...refundStatusOf(r),
+    ...refundCheckingOf(r),
   };
 }
 
@@ -625,6 +638,7 @@ function mapRefundToSort(v: unknown): TillRefundToSort {
     amountMinor: num(r.amountMinor),
     currency: str(r.currency),
     failedAt: strOrNull(r.failedAt),
+    ...refundCheckingOf(r),
   };
 }
 

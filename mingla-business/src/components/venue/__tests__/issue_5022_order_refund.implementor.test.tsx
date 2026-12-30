@@ -32,8 +32,8 @@ const mockRead = () => {
     eq: (k: string, v: unknown) => { has.push((r) => r[k] === v); return q; },
     gte: (k: string, v: string) => { has.push((r) => String(r[k]) >= v); return q; },
     or: (f: string) => {
-      const m = /^created_at\.gte\.([^,]+),refund_failed_minor\.gt\.0$/.exec(f);
-      if (m !== null) has.push((r) => r.created_at >= m[1] || r.refund_failed_minor > 0);
+      const m = /^created_at\.gte\.([^,]+),refund_failed_minor\.gt\.0,refund_checking\.is\.true$/.exec(f);
+      if (m !== null) has.push((r) => r.created_at >= m[1] || r.refund_failed_minor > 0 || r.refund_checking === true);
       return q;
     },
     order: (k: string, o: { ascending: boolean; nullsFirst?: boolean }) => { orderBy.push([k, o]); return q; },
@@ -52,7 +52,7 @@ const mockRead = () => {
             return (x < y) === o.ascending ? -1 : 1;
           }
           return 0;
-        }).slice(0, most).map(({ refund_failed_minor, ...r }) => asks ? { ...r, refund_failed_minor } : r),
+        }).slice(0, most).map(({ refund_failed_minor, refund_checking, ...r }) => asks ? { ...r, refund_failed_minor, refund_checking } : r),
         error: null,
       });
     },
@@ -141,7 +141,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   source: "qr", spot_label_at_order: "Table 7", pickup_code: null, zone_at_order: null, buyer_name: "Ada", currency: "USD",
   total_cents: 900, tip_cents: 0, created_at: new Date().toISOString(), acknowledged_at: null, acknowledged_by_user_id: null,
   ready_at: null, delivered_at: null, refund_requested_at: null, refund_decision: null, escalation_level: 0, sold_out: null,
-  venue_order_items: [], refund_failed_minor: 900, ...over,
+  venue_order_items: [], refund_failed_minor: 900, refund_checking: false, ...over,
 });
 
 let client: QueryClient;
@@ -255,6 +255,27 @@ describe("#5022 what Orders says", () => {
     expect(/\bNew\b/.test(textOf(card))).toBe(isNew);
     expect(/\bNew\b/.test(String(card.props.accessibilityLabel))).toBe(isNew);
     expect(/Status:\s+New\b/.test(textOf(byId(t, SHEET) as Node))).toBe(isNew);
+    t.unmount();
+  });
+
+  test.each([
+    ["stripe", 0, "Stripe"], [null, 900, "Stripe"], ["paystack", 0, "Paystack"],
+  ])("the provider (%s) has not answered: one sentence, no button that moves money, until it does", async (provider, owed, name) => {
+    const words = `We’re still checking this refund with ${name}. Don’t pay the guest again yet.`;
+    const open = { fulfillment_status: "placed", refund_requested_at: new Date().toISOString(), provider };
+    mockDb.rows = [row({ ...open, refund_checking: true, refund_failed_minor: owed, created_at: "2026-01-05T20:00:00.000Z" }),
+      ...Array.from({ length: 320 }, (_, i) => row({ id: `today-${i}`, created_at: new Date(Date.now() - i * 1000).toISOString(), refund_failed_minor: 0 }))];
+    const t = await mount();
+    expect(textOf(byId(t, WORDS) as Node)).toBe(words);
+    await TestRenderer.act(async () => { (byId(t, "venue-orders-view-refunds")?.props.onPress as () => void)(); });
+    expect(textOf(byId(t, `venue-order-refund-checking-flag-${ORDER}`) as Node)).toBe(words);
+    for (const id of [RETRY, "venue-order-action-cancel", "venue-order-refund-decision", `venue-order-refund-failed-flag-${ORDER}`]) expect(byId(t, id)).toBeUndefined();
+    // The kitchen carries on.
+    expect(byId(t, "venue-order-action-acknowledge")).toBeDefined();
+    mockDb.rows = [row({ ...open, refund_checking: false, refund_failed_minor: 900_000 })];
+    await refresh();
+    expect(sheet(t)).toContain(FAILED);
+    for (const id of [RETRY, "venue-order-action-cancel", "venue-order-refund-decision"]) expect(byId(t, id)).toBeDefined();
     t.unmount();
   });
 

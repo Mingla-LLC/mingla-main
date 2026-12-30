@@ -9,7 +9,7 @@ import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius, space, type } from "../../../constants/designSystem";
-import type { TillPinPerson, TillRefundStatus, TillRefundToSort } from "../../../services/venueTillService";
+import type { TillPinPerson, TillRefundChecking, TillRefundStatus, TillRefundToSort } from "../../../services/venueTillService";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -118,14 +118,16 @@ export function RetryPinSheet({ active, stepUp }: { active: boolean; stepUp: Ste
 }
 
 /** One check with a refund, in Checks: nothing on it is cut, at any text size. */
-export function CheckRefundRow({ title, amount, status, onPress, testID }: {
+export function CheckRefundRow({ title, amount, status, checking, onPress, testID }: {
   title: string;
   amount: string;
   status: TillRefundStatus;
+  /** Asked, and not answered yet. */
+  checking?: TillRefundChecking | null;
   onPress: () => void;
   testID: string;
 }): React.ReactElement {
-  const note = checkRefundNote(status);
+  const note = checkRefundNote(status, checking);
   return (
     <Pressable onPress={onPress} accessibilityRole="button" testID={testID}
       accessibilityLabel={[title, amount, note?.text].filter(Boolean).join(", ")}
@@ -154,7 +156,7 @@ export function RefundsToSort({ refunds, onPick }: {
     <View style={styles.toSort} testID="till-refunds-to-sort">
       <Banner tone="danger" title={REFUND_COPY.toSort(refunds.length)} testID="till-refunds-to-sort-count" />
       {refunds.map((r) => (
-        <CheckRefundRow key={r.paymentId} status="failed" onPress={() => onPick(r.saleId)}
+        <CheckRefundRow key={r.paymentId} status="failed" checking={r.refundChecking} onPress={() => onPick(r.saleId)}
           title={checkTitle({ id: r.saleId, label: r.checkLabel, spotLabel: r.spotLabel })}
           amount={checkMoney(r.amountMinor, r.currency)} testID={`till-refund-to-sort-${r.paymentId}`} />
       ))}

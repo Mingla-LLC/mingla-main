@@ -29,6 +29,11 @@ CREATE INDEX venue_orders_refund_failed_idx ON public.venue_orders (venue_id, cr
 COMMENT ON COLUMN public.venue_orders.refund_failed_minor IS
   '#5022: what the guest still needs back because a card refund of this order did not go through. 0 when there is nothing to try again.';
 
+ALTER TABLE public.venue_orders ADD COLUMN refund_checking boolean NOT NULL DEFAULT false;
+CREATE INDEX venue_orders_refund_checking_idx ON public.venue_orders (venue_id, created_at DESC) WHERE refund_checking;
+COMMENT ON COLUMN public.venue_orders.refund_checking IS
+  '#5022: the provider was asked about a card refund of this order and has not said yet what became of it (issue_5022_refund_checking).';
+
 -- Refunds of an order that were made at the provider and not by Mingla.
 CREATE TABLE public.venue_order_outside_refunds (
   provider text NOT NULL CHECK (provider IN ('stripe', 'paystack')),
@@ -457,6 +462,7 @@ CREATE FUNCTION public.issue_5022_order_refund_store(p_order_id uuid) RETURNS bi
 DECLARE
   v_was bigint;
   v_owed bigint;
+  v_checking boolean;
   v_outside text := NULLIF(current_setting('mingla.issue_5022_outside_failed', true), '');
 BEGIN
   -- Two changes to one order can come at once and cannot see each other: each
@@ -466,7 +472,12 @@ BEGIN
     RETURN 0;
   END IF;
   v_owed := public.issue_5022_order_refund_owed(p_order_id);
-  UPDATE public.venue_orders SET refund_failed_minor = v_owed WHERE id = p_order_id AND refund_failed_minor <> v_owed;
+  -- I-5022-NO-ANSWER-IS-SAID. One that stopped is over once nothing is owed.
+  v_checking := EXISTS (SELECT 1 FROM public.source_refunds r
+    WHERE r.source_type = 'venue_menu_order' AND r.source_id = p_order_id AND NOT public.issue_5022_is_till_refund_kind(r.refund_kind)
+      AND public.issue_5022_refund_checking(r) IS NOT NULL AND (r.buyer_state <> 'failed_terminal' OR v_owed > 0));
+  UPDATE public.venue_orders SET refund_failed_minor = v_owed, refund_checking = v_checking
+  WHERE id = p_order_id AND (refund_failed_minor <> v_owed OR refund_checking <> v_checking);
   PERFORM public.issue_5022_order_refund_review_done(p_order_id, v_owed);
   IF v_was = 0 AND v_owed > 0 OR v_outside IS NOT NULL AND v_owed > v_was THEN
     BEGIN
@@ -552,6 +563,29 @@ CREATE TRIGGER issue_5022_order_refund_moved AFTER UPDATE OF buyer_state ON publ
 CREATE TRIGGER issue_5022_order_refund_made AFTER INSERT ON public.source_refunds
   FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NOT public.issue_5022_is_till_refund_kind(NEW.refund_kind))
   EXECUTE FUNCTION public.issue_5022_order_refund_moved();
+
+-- The provider answered, or did not, and nothing else changed: an open screen
+-- hears of it. When the refund's state changes too, the triggers for that do it.
+CREATE FUNCTION public.issue_5022_refund_checking_changed() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+BEGIN
+  IF public.issue_5022_refund_checking(OLD) IS NOT DISTINCT FROM public.issue_5022_refund_checking(NEW) THEN
+    RETURN NULL;
+  END IF;
+  IF public.issue_5022_is_till_refund_kind(NEW.refund_kind) THEN
+    UPDATE public.venue_till_sales SET updated_at = now()
+    WHERE id IN (SELECT s.id FROM public.venue_till_sales s JOIN public.venue_till_payments p ON p.sale_id = s.id
+      WHERE p.carrier_order_id = NEW.source_id FOR NO KEY UPDATE OF s SKIP LOCKED);
+  ELSE
+    PERFORM public.issue_5022_order_refund_store(NEW.source_id);
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+CREATE TRIGGER issue_5022_refund_checking_changed AFTER UPDATE OF last_error_code ON public.source_refunds
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND OLD.buyer_state = NEW.buyer_state
+    AND OLD.last_error_code IS DISTINCT FROM NEW.last_error_code)
+  EXECUTE FUNCTION public.issue_5022_refund_checking_changed();
 
 -- Everything else that changes what is owed: what Admin does with a failed
 -- refund, a refund made at the Till, the order's own money and payment, money
@@ -1017,7 +1051,7 @@ REVOKE ALL ON FUNCTION public.issue_5022_order_refund_owed(uuid), public.issue_5
   public.issue_5022_order_disputed(uuid), public.issue_5022_order_outside_note(uuid, text, text, bigint, boolean, timestamptz),
   public.issue_5022_order_provider_said(uuid, jsonb), public.issue_5022_refund_still_due(uuid, jsonb),
   public.issue_5022_refund_sorted_by_ops(public.source_refunds), public.issue_5022_order_refund_store(uuid),
-  public.issue_5022_order_owed_changed(), public.issue_5022_order_outside_refund(text, text, text, text, bigint, text, boolean, timestamptz, boolean),
+  public.issue_5022_order_owed_changed(), public.issue_5022_refund_checking_changed(), public.issue_5022_order_outside_refund(text, text, text, text, bigint, text, boolean, timestamptz, boolean),
   public.issue_5022_venue_refund_people(uuid), public.issue_5022_order_told(uuid[], bigint[], text), public.issue_5022_order_refund_notice_amount(uuid), public.issue_5022_order_refund_moved(),
   public.issue_5022_order_refund_tell_team(uuid, text, bigint), public.issue_5022_order_refund_review_done(uuid, bigint),
   public.issue_5022_order_refund_fill(), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint)

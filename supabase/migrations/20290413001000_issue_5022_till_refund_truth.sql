@@ -179,6 +179,22 @@ CREATE FUNCTION public.issue_5022_till_refund_status(p_source_refund_id uuid) RE
     FROM public.source_refunds sr WHERE sr.id = p_source_refund_id), 'refunded')
 $function$;
 
+-- MINGLA-INVARIANT: I-5022-NO-ANSWER-IS-SAID | issue #5022 | While the provider was asked for a venue order's refund and has not said what became of it, Host says that it is still being checked and offers no way to send or give back that money; as soon as the provider answers, that ends by itself
+-- Which provider owes us that answer, or null. It was asked:
+--   * to make the refund (once it named one, that refund is on its way);
+--   * to call off one that waited for the guest too long (cancelStripeRefund);
+--   * for a whole day, until the refund was stopped. The sweep goes on asking
+--     (issue_5022_refund_ask_again).
+-- A Paystack refund that waits for details nobody can send any more is known.
+CREATE FUNCTION public.issue_5022_refund_checking(r public.source_refunds) RETURNS text
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT CASE WHEN r.source_type = 'venue_menu_order' AND r.settled_elsewhere_at IS NULL AND (
+      (r.buyer_state = 'failed_retryable' AND r.provider_refund_id IS NULL AND r.last_error_code IS DISTINCT FROM 'source_refund_earlier_try_waiting')
+      OR (r.buyer_state IN ('needs_attention', 'failed_retryable') AND r.last_error_code = 'refund_cancel_unanswered')
+      OR (r.buyer_state = 'failed_terminal' AND r.last_error_code = 'refund_unanswered'))
+    THEN r.provider END
+$function$;
+
 -- Every change of a Till card refund is written down where it happens, so no
 -- path can miss it. The check's own row only gets a new time, which is what an
 -- open Till listens to; if someone holds that row, they are changing it anyway.
@@ -1224,7 +1240,7 @@ CREATE FUNCTION public.issue_5022_till_refund_give_back(p_payment_id uuid, p_met
 $function$;
 
 REVOKE ALL ON FUNCTION public.issue_5022_refund_moves_append_only(), public.issue_5022_settled_refund_stays(),
-  public.issue_5022_till_refund_status(uuid), public.issue_5022_till_refund_still(uuid), public.issue_5022_till_refund_of(uuid), public.issue_5022_till_refund_moved(), public.issue_5022_refund_came_back(uuid),
+  public.issue_5022_refund_checking(public.source_refunds), public.issue_5022_till_refund_status(uuid), public.issue_5022_till_refund_still(uuid), public.issue_5022_till_refund_of(uuid), public.issue_5022_till_refund_moved(), public.issue_5022_refund_came_back(uuid),
   public.issue_5022_refund_retryable(public.source_refunds),
   public.issue_5022_refund_requeue(uuid, text), public.issue_5022_till_refund_sort(text, uuid, text, uuid, uuid, uuid, jsonb, bigint, bigint),
   public.issue_5022_till_refund_rest(public.source_refunds, public.venue_till_refunds, bigint, uuid),

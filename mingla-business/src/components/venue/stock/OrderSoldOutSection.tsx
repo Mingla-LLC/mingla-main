@@ -51,6 +51,8 @@ export interface OrderSoldOutSectionProps {
   venueId: string;
   orderId: string;
   currency: string;
+  /** #5022: no money goes back while an earlier refund of the order is still being checked. */
+  noRefunds?: boolean;
 }
 
 /** Same key as the Till's "Who's selling" read (TillGate), so the cache is shared. */
@@ -74,7 +76,7 @@ export function OrderSoldOutSection(props: OrderSoldOutSectionProps): React.Reac
   );
 }
 
-function OrderSoldOutBody({ venueId, orderId, currency }: OrderSoldOutSectionProps): React.ReactElement {
+function OrderSoldOutBody({ venueId, orderId, currency, noRefunds = false }: OrderSoldOutSectionProps): React.ReactElement {
   const queryClient = useQueryClient();
   const query = useQuery<OrderSoldOut>({
     queryKey: orderSoldOutKey(venueId, orderId),
@@ -93,7 +95,7 @@ function OrderSoldOutBody({ venueId, orderId, currency }: OrderSoldOutSectionPro
   const requestIds = useRef<Map<string, string>>(new Map());
   const money = (minor: number): string => formatCurrency(minor, currency, true);
 
-  const data = query.data;
+  const data = query.data && noRefunds ? { ...query.data, canRefund: false } : query.data;
 
   const run = async (line: SoldOutLine, resolution: "swap" | "refund", swapId: string | null): Promise<void> => {
     if (busy) return;
@@ -146,6 +148,10 @@ function OrderSoldOutBody({ venueId, orderId, currency }: OrderSoldOutSectionPro
     );
   }
 
+  // One that gives money back is not offered at all while refunds wait.
+  const optionsFor = (line: SoldOutLine) =>
+    data.swapOptions.filter((o) => o.menuItemId !== line.menuItemId && !(noRefunds && swapChoice(line, o).kind === "cheaper"));
+
   return (
     <View style={styles.wrap} testID="order-sold-out">
       <View style={styles.head}>
@@ -183,9 +189,9 @@ function OrderSoldOutBody({ venueId, orderId, currency }: OrderSoldOutSectionPro
                 <View style={styles.panel} testID="order-sold-out-swap-panel">
                   <Text style={styles.panelTitle}>{STOCK_COPY.swapTitle(line.name)}</Text>
                   <Text style={styles.body}>{STOCK_COPY.swapSub}</Text>
-                  {data.swapOptions.filter((o) => o.menuItemId !== line.menuItemId).length === 0 ? (
+                  {optionsFor(line).length === 0 ? (
                     <Text style={styles.body}>{STOCK_COPY.swapNone}</Text>
-                  ) : data.swapOptions.filter((o) => o.menuItemId !== line.menuItemId).map((option) => {
+                  ) : optionsFor(line).map((option) => {
                     const choice = swapChoice(line, option);
                     const price = money(option.priceMinor * line.quantity);
                     const pickable = swapPickable(choice, data.canRefund, data.canSwapEven);
