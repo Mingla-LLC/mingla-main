@@ -927,6 +927,12 @@ export async function processGenericOutcome(
         return "done";
       }
     }
+    // #5022: money that cannot go back on the card is not said to be on its way there.
+    if (row.category_key === "buyer_venue_order_sold_out" && Number(payload.refund_minor) > 0) {
+      const { data, error } = await admin.from("venue_orders").select("refund_card_closed").eq("id", payload.venue_order_id).maybeSingle();
+      if (error) throw new Error("order_card_unreadable");
+      payload.card_closed = data?.refund_card_closed === true;
+    }
     let tillReceiptUrl: string | null = null;
     if (row.category_key === TILL_RECEIPT_CATEGORY) {
       const till = await resolveTillReceiptDispatch(admin, row);

@@ -93,7 +93,7 @@ serve(wrapEdgeHandler("venue-order-status", async (req) => {
         "currency, subtotal_cents, service_charge_cents, buyer_subtotal_cents, " +
         "tax_amount_cents, tip_cents, total_cents, refunded_amount_cents, money_path, " +
         "brand_id, venue_id, buyer_name, provider, expires_at, stripe_payment_intent_id, " +
-        "stripe_checkout_session_id, stripe_account_id, paystack_reference, metadata",
+        "stripe_checkout_session_id, stripe_account_id, paystack_reference, metadata, refund_card_closed",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -233,6 +233,8 @@ serve(wrapEdgeHandler("venue-order-status", async (req) => {
           ? names.get(l.swapped_to_item_id) ?? null
           : null,
         refundedMinor: typeof l.sold_out_refund_minor === "number" ? l.sold_out_refund_minor : null,
+        // #5022: the card takes no money back any more, so none is said to be on its way.
+        cardClosed: order.refund_card_closed === true,
       }));
     }
   }

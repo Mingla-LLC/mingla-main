@@ -51,7 +51,7 @@ Deno.test("#5022 a venue order's refund is sent again with the provider's answer
   const blind = await retry("venue_menu_order", 400);
   assertEquals([blind.ok, blind.sent], [false, []]);
   // Refusals that asking again cannot help keep their reason.
-  for (const [why, error] of [["paystack_refund_below_minimum", "paystack_refund_below_minimum"], ["retry_not_allowed", "action_failed"]]) {
+  for (const [why, error] of [["paystack_refund_below_minimum", "paystack_refund_below_minimum"], ["card_refunds_closed", "card_refunds_closed"], ["retry_not_allowed", "action_failed"]]) {
     assertEquals((await retry("venue_menu_order", 200, why)).error, error);
   }
 });

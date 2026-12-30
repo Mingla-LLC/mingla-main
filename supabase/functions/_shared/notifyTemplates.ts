@@ -932,6 +932,16 @@ export function renderCategoryMessage(
         ? fmtAmount({ amount_cents: refund, currency: payload.currency })
         : "";
       const swap = str(payload.swap_name, "");
+      if (payload.card_closed === true && amount) {
+        // #5022: no money goes to this card any more, so it is not promised.
+        const ask = `Ask them to give ${amount} back another way`;
+        const swapped = payload.outcome === "swap" ? `The kitchen swapped it for ${swap}. ` : "";
+        return {
+          push: { title: `${item} sold out`, body: `${swapped}${ask}.` },
+          email: { subject: `${item} sold out at ${venue}`, body: `${item} sold out after you paid. ${swapped}${ask}.` },
+          sms: soldOutSms(venue, item, link, [ask]),
+        };
+      }
       const outcome = payload.outcome === "swap"
         ? (amount
           ? `The kitchen swapped it for ${swap}, and ${amount} is on its way back to your card`

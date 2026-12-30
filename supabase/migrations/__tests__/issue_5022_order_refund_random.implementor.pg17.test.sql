@@ -11,8 +11,10 @@ INSERT INTO t50_ids VALUES ('helper', gen_random_uuid());
 INSERT INTO auth.users (id, email) VALUES (public.t50_id('helper'), 'helper@t5022-random.test');
 INSERT INTO public.admin_users (id, email, role, status) VALUES (public.t50_id('helper'), 'helper@t5022-random.test', 'admin', 'active');
 
-CREATE TEMP TABLE rr_order (n integer PRIMARY KEY, id uuid, provider text, src text, total bigint) ON COMMIT DROP;
-CREATE TEMP TABLE rr_ref (id uuid PRIMARY KEY, n integer, kind text, minor bigint, asked numeric, failed numeric, state text DEFAULT 'live', sent boolean DEFAULT false, sorted numeric, beside uuid[]) ON COMMIT DROP;
+CREATE TEMP TABLE rr_order (n integer PRIMARY KEY, id uuid, provider text, src text, total bigint, closed boolean NOT NULL DEFAULT false) ON COMMIT DROP;
+-- closed: Stripe made a refund of it that came back, so it takes no other (I-5022-CARD-CLOSED-IS-FINAL).
+CREATE TEMP TABLE rr_ref (id uuid PRIMARY KEY, n integer, kind text, minor bigint, asked numeric, failed numeric, state text DEFAULT 'live', sent boolean DEFAULT false, sorted numeric, beside uuid[], final boolean NOT NULL DEFAULT false, back boolean NOT NULL DEFAULT false) ON COMMIT DROP;
+-- final: sorted by Admin while the card was closed, which nothing opens again. back: made by the provider, and it came back.
 -- beside: refunds on their way when this one was asked for, so not in its amount.
 -- kind: dash (the provider's dashboard), cash, bank (a lost dispute). t: when. known: whether we heard.
 CREATE TEMP TABLE rr_money (n integer, kind text, ref text, minor bigint, t numeric, known boolean) ON COMMIT DROP;
@@ -101,7 +103,7 @@ BEGIN
       v_step := format('seed %s round %s step %s: %s, order %s', p_seed, g, i, v, o.n);
       SELECT * INTO r FROM rr_ref x WHERE x.n = o.n AND CASE v WHEN 'pending' THEN x.state = 'live' WHEN 'fails' THEN x.state <> 'failed' WHEN 'paid' THEN x.state <> 'paid'
           AND x.minor <= o.total - COALESCE((SELECT sum(y.minor) FROM rr_ref y WHERE y.n = o.n AND y.state <> 'failed' AND y.id <> x.id), 0) - COALESCE((SELECT sum(m.minor) FROM rr_money m WHERE m.n = o.n AND m.kind = 'dash'), 0)
-        ELSE x.state = 'failed' END ORDER BY (x.asked * 7919 + i * 104729 + x.minor) % 101, x.asked LIMIT 1;
+        ELSE x.state = 'failed' END AND NOT x.final ORDER BY (x.asked * 7919 + i * 104729 + x.minor) % 101, x.asked LIMIT 1;
       v_ok := FOUND;
       -- What the payment has left at the provider.
       v_minor := o.total - COALESCE((SELECT sum(y.minor) FROM rr_ref y WHERE y.n = o.n AND y.state <> 'failed'), 0) - COALESCE((SELECT sum(m.minor) FROM rr_money m WHERE m.n = o.n AND m.kind = 'dash'), 0);
@@ -123,9 +125,10 @@ BEGIN
         CONTINUE WHEN NOT v_ok;
         PERFORM public.t50_said('rrx', CASE v WHEN 'pending' THEN 'provider_pending' WHEN 'fails' THEN 'failed_terminal' ELSE 'processed' END, 'buyer_refund', v_ref, 'provider_status_confirmed');
         IF v = 'fails' THEN
-          UPDATE rr_ref SET state = 'failed', failed = CASE WHEN failed IS NULL OR r.sent THEN CASE WHEN kind = 'rest' AND NOT r.sent THEN asked ELSE t END ELSE failed END, sent = false, sorted = NULL WHERE id = r.id;
-        ELSE UPDATE rr_ref SET state = CASE v WHEN 'paid' THEN 'paid' ELSE 'live' END, sent = true WHERE id = r.id;
+          UPDATE rr_ref SET state = 'failed', back = r.sent, failed = CASE WHEN failed IS NULL OR r.sent THEN CASE WHEN kind = 'rest' AND NOT r.sent THEN asked ELSE t END ELSE failed END, sent = false, sorted = NULL WHERE id = r.id;
+        ELSE UPDATE rr_ref SET state = CASE v WHEN 'paid' THEN 'paid' ELSE 'live' END, sent = true, back = false WHERE id = r.id;
         END IF;
+        UPDATE rr_order SET closed = EXISTS (SELECT 1 FROM rr_ref x WHERE x.n = o.n AND x.back) WHERE n = o.n AND provider = 'stripe';
       ELSIF v IN ('dash', 'old dash', 'unheard, again') AND v_minor > 1 THEN
         v_new := 1 + pg_temp.rr_int(v_minor::integer / 2);
         INSERT INTO rr_money VALUES (o.n, 'dash', v_ref, v_new, CASE v WHEN 'old dash' THEN 0 WHEN 'dash' THEN t ELSE t - 0.5 END, v = 'dash');
@@ -156,14 +159,16 @@ BEGIN
       ELSIF v IN ('sorted', 'not sorted') THEN
         CONTINUE WHEN NOT v_ok;
         PERFORM public.admin_request_source_refund_action(r.id, CASE v WHEN 'sorted' THEN 'resolve_ops' ELSE 'escalate' END, 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-random.test');
-        UPDATE rr_ref SET sorted = CASE v WHEN 'sorted' THEN COALESCE(sorted, t) END WHERE id = r.id;
+        UPDATE rr_ref SET sorted = CASE v WHEN 'sorted' THEN COALESCE(sorted, t) END, final = (SELECT s.settled_elsewhere_at IS NOT NULL FROM public.source_refunds s WHERE s.id = r.id) WHERE id = r.id RETURNING final INTO v_ok;
+        IF v_ok AND NOT (o.closed AND v = 'sorted') THEN RAISE EXCEPTION 'T5022 FAIL: %: over for good while the card is open', v_step; END IF;
+        IF v_ok THEN PERFORM pg_temp.rr_note('closed for good'); END IF;
       ELSIF v = 'old admin again' THEN
         CONTINUE WHEN NOT v_ok;
         PERFORM set_config('mingla.issue_5022_asked', '', true);
         BEGIN
           PERFORM public.admin_request_source_refund_action(r.id, 'retry_terminal', 'Asked by the guest', public.t50_id('helper'), 'helper@t5022-random.test');
           RAISE EXCEPTION 'T5022 FAIL: % was sent without asking the provider', v_step USING ERRCODE = 'XX000';
-        EXCEPTION WHEN raise_exception THEN NULL;
+        EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' THEN NULL;
         END;
       ELSIF v = 'admin again' THEN
         CONTINUE WHEN NOT v_ok;
@@ -172,7 +177,7 @@ BEGIN
         EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' THEN v_said := SQLERRM;
         END;
         IF v_said IS NULL THEN
-          IF r.minor > v_owed OR r.sorted IS NOT NULL THEN RAISE EXCEPTION 'T5022 FAIL: %: sent % when % was owed', v_step, r.minor, v_owed; END IF;
+          IF r.minor > v_owed OR r.sorted IS NOT NULL OR o.closed THEN RAISE EXCEPTION 'T5022 FAIL: %: sent % when % was owed', v_step, r.minor, v_owed; END IF;
           UPDATE rr_ref SET state = 'live' WHERE id = r.id;
           UPDATE rr_money m SET known = true WHERE m.n = o.n;
         END IF;
@@ -189,11 +194,12 @@ BEGIN
             IF (SELECT y.refund_failed_minor FROM public.venue_orders y WHERE y.id = o.id) <> v_owed OR EXISTS (SELECT 1 FROM public.source_refunds s JOIN rr_ref x ON x.id = s.id WHERE s.source_id = o.id AND s.buyer_state = 'queued' AND x.state = 'failed') THEN
               RAISE EXCEPTION 'T5022 FAIL: %: the amount changed, and something was sent', v_step; END IF;
             v_said := 'nothing is left';
-            IF v_owed > 0 THEN PERFORM public.issue_5022_order_refund_retry(o.id, public.t50_id('rr_owner' || g || '_' || o.n), gen_random_uuid(), pg_temp.rr_answer(o.n), v_owed, 5000); v_said := NULL; END IF;
+            IF v_owed > 0 THEN SELECT public.issue_5022_order_refund_retry(o.id, public.t50_id('rr_owner' || g || '_' || o.n), gen_random_uuid(), pg_temp.rr_answer(o.n), v_owed, 5000) INTO v_got; v_said := NULL; END IF;
           END IF;
+          IF v_got ? 'cardClosed' THEN v_said := 'the card is closed'; UPDATE rr_money m SET known = true WHERE m.n = o.n; PERFORM pg_temp.rr_note('refused, closed'); END IF;
         EXCEPTION WHEN raise_exception OR SQLSTATE 'PT409' THEN v_said := SQLERRM;
         END;
-        IF (v_said IS NULL) <> (v_owed >= CASE o.provider WHEN 'paystack' THEN 5000 ELSE 1 END) THEN RAISE EXCEPTION 'T5022 FAIL: %: % is owed, and it answered %. %', v_step, v_owed, COALESCE(v_said, 'sent'), pg_temp.rr_show(o.n); END IF;
+        IF (v_said IS NULL) <> (v_owed >= CASE o.provider WHEN 'paystack' THEN 5000 ELSE 1 END AND NOT o.closed) THEN RAISE EXCEPTION 'T5022 FAIL: %: % is owed, and it answered %. %', v_step, v_owed, COALESCE(v_said, 'sent'), pg_temp.rr_show(o.n); END IF;
         IF v_said IS NULL THEN
           SELECT sum(s.buyer_refund_requested_cents) INTO v_new FROM public.source_refunds s LEFT JOIN rr_ref x ON x.id = s.id
           WHERE s.source_type = 'venue_menu_order' AND s.source_id = o.id AND s.buyer_state = 'queued' AND COALESCE(x.state, 'failed') = 'failed';
@@ -215,18 +221,20 @@ BEGIN
         PERFORM public.issue_5022_order_refund_store(o.id);
       END LOOP;
       PERFORM pg_temp.rr_note(v);
-      FOR u IN SELECT x.n, x.id, x.provider, y.refund_failed_minor AS stored FROM rr_order x JOIN public.venue_orders y ON y.id = x.id ORDER BY x.n LOOP
+      FOR u IN SELECT x.n, x.id, x.provider, x.closed, y.refund_card_closed AS says_closed, y.refund_failed_minor AS stored FROM rr_order x JOIN public.venue_orders y ON y.id = x.id ORDER BY x.n LOOP
         v_owed := pg_temp.rr_owed(u.n);
         IF u.stored <> v_owed THEN
           RAISE EXCEPTION 'T5022 FAIL: %: order % says %, the model says %. %', v_step, u.n, u.stored, v_owed, pg_temp.rr_show(u.n);
         END IF;
+        IF u.closed <> u.says_closed THEN RAISE EXCEPTION 'T5022 FAIL: %: order % says closed %, the model says %. %', v_step, u.n, u.says_closed, u.closed, pg_temp.rr_show(u.n); END IF;
         -- The button is there exactly when pressing it works.
         BEGIN
-          PERFORM public.issue_5022_order_refund_retry(u.id, public.t50_id('rr_owner' || g || '_' || u.n), gen_random_uuid(), '[]', public.t50_seen_order(u.id), 5000);
+          SELECT public.issue_5022_order_refund_retry(u.id, public.t50_id('rr_owner' || g || '_' || u.n), gen_random_uuid(), '[]', public.t50_seen_order(u.id), 5000) INTO v_got;
+          IF v_got ? 'cardClosed' THEN RAISE EXCEPTION 'the card is closed'; END IF;
           RAISE EXCEPTION 'worked' USING ERRCODE = 'P5022';
         EXCEPTION WHEN SQLSTATE 'P5022' OR SQLSTATE 'PT409' OR raise_exception THEN v_said := SQLERRM;
         END;
-        IF (v_said = 'worked') <> (u.stored >= CASE u.provider WHEN 'paystack' THEN 5000 ELSE 1 END) THEN RAISE EXCEPTION 'T5022 FAIL: %: order % says %, and trying again says %. %', v_step, u.n, u.stored, v_said,
+        IF (v_said = 'worked') <> (u.stored >= CASE u.provider WHEN 'paystack' THEN 5000 ELSE 1 END AND NOT u.closed) THEN RAISE EXCEPTION 'T5022 FAIL: %: order % says %, and trying again says %. %', v_step, u.n, u.stored, v_said,
           pg_temp.rr_show(u.n); END IF;
       END LOOP;
       PERFORM pg_temp.rr_note('steps');
@@ -236,6 +244,6 @@ END $f$;
 
 SELECT pg_temp.rr_run(COALESCE(NULLIF(current_setting('t5022.seed', true), ''), '5022')::bigint, 6, 100);
 SELECT public.t50_ok((SELECT times FROM rr_count WHERE what = 'steps') >= 250, 'R1 every random step left every order with what the model says');
-SELECT public.t50_ok((SELECT count(*) FROM rr_count WHERE what IN ('fails', 'paid', 'dash', 'cash', 'other cash', 'dispute', 'sorted', 'not sorted', 'sent again', 'unheard, again', 'admin again', 'old admin again', 'whole', 'item')) = 14, 'R2 and all of them were tried');
+SELECT public.t50_ok((SELECT count(*) FROM rr_count WHERE what IN ('fails', 'paid', 'dash', 'cash', 'other cash', 'dispute', 'sorted', 'not sorted', 'sent again', 'unheard, again', 'admin again', 'old admin again', 'whole', 'item', 'refused, closed', 'closed for good')) = 16, 'R2 and all of them were tried');
 DO $$ BEGIN RAISE NOTICE 'R3 %', (SELECT jsonb_object_agg(what, times) FROM rr_count); END $$;
 ROLLBACK;

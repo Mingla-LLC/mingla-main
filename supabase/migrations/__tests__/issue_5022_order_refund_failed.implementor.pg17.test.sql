@@ -48,13 +48,13 @@ CREATE FUNCTION public.t50_guest(p_k text) RETURNS text LANGUAGE sql AS $f$
   WHERE n.category_key = 'buyer_till_refund_failed' AND n.payload->>'venue_order_id' = public.t50_id(p_k)::text $f$;
 CREATE FUNCTION public.t50_owed(p_k text) RETURNS bigint LANGUAGE sql AS $f$ SELECT refund_failed_minor FROM public.venue_orders WHERE id = public.t50_id(p_k) $f$;
 CREATE FUNCTION public.t50_again(p_k text, p_req uuid DEFAULT gen_random_uuid(), p_by text DEFAULT 'owner') RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id(p_by), p_req, '[]', public.t50_seen_order(public.t50_id(p_k)), 5000) $f$;
+  SELECT public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id(p_by), p_req, '[]', public.t50_seen_order(public.t50_id(p_k)), 1) $f$;
 CREATE FUNCTION public.t50_refunds(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT string_agg(refund_kind || ':' || buyer_refund_requested_cents || ':' || buyer_state || ':' || active_buyer_attempt_no, ' ' ORDER BY requested_at, refund_kind)
   FROM public.source_refunds WHERE source_type = 'venue_menu_order' AND source_id = public.t50_id(p_k) $f$;
 
 -- 1. A cancelled order: pending, then failed.
-SELECT public.t50_phone('one');
+SELECT public.t50_phone('one'); SELECT public.t50_paystack(public.t50_id('one'));
 SELECT public.t50_cancel('one');
 SELECT public.t50_said('one', 'provider_pending');
 SELECT public.t50_eq(public.t50_team('one') || public.t50_guest('one') || public.t50_owed('one'), '0', 'O1 nothing is said while it is on its way');
@@ -333,7 +333,7 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN RETURN SQLERRM;
 END $f$;
 CREATE FUNCTION public.t50_outside(p_k text, p_re text, p_minor bigint, p_failed boolean DEFAULT false) RETURNS text LANGUAGE sql AS $f$
-  SELECT public.issue_5022_order_outside_refund('stripe', o.stripe_payment_intent_id, o.stripe_account_id, p_re, p_minor, 'USD', p_failed, NULL, true)
+  SELECT public.issue_5022_order_outside_refund(o.provider, COALESCE(o.stripe_payment_intent_id, o.paystack_reference), o.stripe_account_id, p_re, p_minor, 'USD', p_failed, NULL, true)
   FROM public.venue_orders o WHERE o.id = public.t50_id(p_k) $f$;
 
 SELECT public.t50_debt('adm');
@@ -370,7 +370,7 @@ UPDATE public.paystack_disputes SET status = 'resolved', is_resolved = true, res
 SELECT public.t50_eq(public.t50_owed('nai') || ' ' || public.t50_team('nai'), '1200 finance owner refunds', 'O30 the venue won: now it is owed, and the team is told');
 
 -- A refund made in the provider's dashboard, told twice and in any order.
-SELECT public.t50_debt('dash');
+SELECT public.t50_phone('dash'); SELECT public.t50_paystack(public.t50_id('dash')); SELECT public.t50_cancel('dash'); SELECT public.t50_said('dash', 'failed_terminal');
 SELECT public.t50_eq(public.t50_outside('dash', 're_dash', 1000) || public.t50_outside('dash', 're_dash', 1000), 'notednoted', 'O31 a refund made in the dashboard is this order''s');
 SELECT public.t50_eq(public.t50_owed('dash'), 200::bigint, 'O31 and is counted once');
 SELECT public.t50_outside('dash', 're_dash', 1000, true); SELECT public.t50_outside('dash', 're_dash', 1000);
@@ -515,7 +515,7 @@ SELECT public.t50_eq((SELECT count(*) FROM t50_claimed WHERE id = public.t50_id(
 SELECT public.issue_5022_refund_checked(id, due - interval '1 second') FROM t50_claimed;
 SELECT public.t50_eq(public.t50_due('gap'), true, 'O38 a question that came up since stays');
 SELECT public.issue_5022_refund_checked(id, due) FROM t50_claimed;
-SELECT public.t50_eq(public.t50_due('gap'), false, 'O38 answered');
+SELECT public.t50_ok((public.t50_ref('gap')).provider_check_due_at > now() + interval '50 minutes', 'O38 answered: only the later look at a paid refund is left');
 SELECT public.t50_eq((public.t50_said('gap', 'failed_terminal', 'buyer_refund', 'gap-3')->>'confirm_needed') || ' ' || public.t50_owed('gap') || ' ' || public.t50_due('gap'), 'true 0 true',
   'O39 a function of this release asks first; should it get no answer, the sweep will');
 
@@ -723,7 +723,7 @@ SELECT public.t50_eq(public.t50_owed('ng') || ' ' || public.t50_leaves('ng2'), '
 -- the old one closes it, and never lowers what the guest is owed.
 CREATE FUNCTION public.t50_taken_over(p_k text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
-  PERFORM public.t50_phone(p_k); PERFORM public.t50_cancel(p_k);
+  PERFORM public.t50_phone(p_k); IF p_k = 'ob' THEN PERFORM public.t50_paystack(public.t50_id(p_k)); END IF; PERFORM public.t50_cancel(p_k);
   PERFORM public.t50_outside(p_k, 're_' || p_k, 400); PERFORM public.t50_said(p_k, 'failed_terminal');
   PERFORM public.t50_again(p_k);
   INSERT INTO t50_ids SELECT p_k || 'rest_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(p_k) AND id <> public.t50_id(p_k || '_ref');

@@ -52,7 +52,8 @@ export async function refundRetry(
       })
     );
     if (error) return mapError(String(error.message ?? ""));
-    const answer = data as { changed?: boolean; refundFailedMinor?: number };
+    const answer = data as { changed?: boolean; cardClosed?: boolean; refundFailedMinor?: number };
+    if (answer.cardClosed === true) return mapError("order_refund_card_closed");
     if (answer.changed === true) {
       return answer.refundFailedMinor === 0
         ? mapError("order_refund_not_failed")

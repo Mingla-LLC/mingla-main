@@ -18,7 +18,7 @@ const TOKEN = Array.from(crypto.getRandomValues(new Uint8Array(32))).map((b) => 
 const PIN = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 800000));
 
 type Row = Record<string, unknown>;
-type World = { device?: boolean; rights?: boolean; venue?: string; card?: "stopped" | "alive" | "unknown"; refused?: string; down?: boolean; changed?: number; canGet?: Row | null };
+type World = { device?: boolean; rights?: boolean; venue?: string; card?: "stopped" | "alive" | "unknown"; refused?: string; down?: boolean; changed?: number; closed?: boolean; canGet?: Row | null };
 
 function till(w: World = {}) {
   const calls: Array<{ name: string; params: Row }> = [];
@@ -47,7 +47,7 @@ function till(w: World = {}) {
       if (name === "issue_4490_pin_approve") return done({ ok: true, approverUserId: MANAGER, approvalId: "a1" });
       if (w.refused) return Promise.resolve({ data: null, error: { message: w.refused, code: "PT409" } });
       const sale = { id: SALE, version: 4, payments: [{ id: PAYMENT, refundStatus: "failed", refundCanSort: true, refundCard: w.canGet ?? null }] };
-      return done(name === "issue_4490_till_checks" ? sale : name.startsWith("issue_5022_") ? (w.changed === undefined ? { sale, replayed: false } : { sale, changed: true, amountMinor: w.changed }) : sale);
+      return done(w.closed && name === "issue_5022_till_refund_retry" ? { cardClosed: true, sale } : name === "issue_4490_till_checks" ? sale : name.startsWith("issue_5022_") ? (w.changed === undefined ? { sale, replayed: false } : { sale, changed: true, amountMinor: w.changed }) : sale);
     },
   };
   const env: Record<string, string> = { SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "service" };
@@ -125,6 +125,11 @@ Deno.test("#5022 the server's refusals reach the Till as their own codes", async
       assertEquals([res.status, res.body.code], [409, code]);
     }
   }
+});
+
+Deno.test("#5022 a card that takes no more money back is refused with a code of its own, and no check is sent as if it worked", async () => {
+  const res = await till({ closed: true }).ask(RETRY);
+  assertEquals([res.status, res.body], [409, { code: "till_refund_card_closed" }]);
 });
 
 Deno.test("#5022 on a Till device both need a fresh PIN for this payment and run as whoever approved", async () => {

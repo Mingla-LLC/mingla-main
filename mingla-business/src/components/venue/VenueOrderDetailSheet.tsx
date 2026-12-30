@@ -136,12 +136,12 @@ export function VenueOrderDetailSheet({
       refundStatusMinor: refundMinor,
       refundedMinor: 0,
       refundCanSort: onRefundRetry !== undefined,
-      refundCanRetry: order.refundTooSmallForCard !== true,
+      refundCanRetry: order.refundTooSmallForCard !== true && order.refundCardClosed !== true,
       refundChecking: checking,
     },
     (minor) => formatCurrency(minor, order.currency, true),
   );
-  if (refund?.canSort === true && !refund.canRetry) refund.body = `${refund.body} ${REFUND_COPY.tooSmall}`;
+  if (refund?.canSort === true && !refund.canRetry) refund.body = `${refund.body} ${order.refundCardClosed === true ? REFUND_COPY.cardClosed : REFUND_COPY.tooSmall}`;
   const allActions = canWorkQueue ? legalActionsFor(order.fulfillmentStatus) : [];
   // Cancelling a paid order is the front half of a refund — event_manager+.
   const actions = canDecideMoney && checking === null

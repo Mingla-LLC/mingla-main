@@ -107,6 +107,7 @@ interface OrderRow {
   /** #5022: absent from a server before it. */
   refund_failed_minor?: number | null;
   refund_checking?: boolean | null;
+  refund_card_closed?: boolean | null;
   provider?: string | null;
   venue_order_items: ItemRow[] | null;
 }
@@ -124,7 +125,7 @@ const ORDER_COLUMNS =
 const readOrderRows = async <T>(
   read: (columns: string) => PromiseLike<{ data: T | null; error: { code?: string } | null }>,
 ): Promise<T | null> => {
-  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor, refund_checking, provider`);
+  let answer = await read(`${ORDER_COLUMNS}, refund_failed_minor, refund_checking, refund_card_closed, provider`);
   if (answer.error?.code === "42703") answer = await read(ORDER_COLUMNS);
   if (answer.error !== null) throw answer.error;
   return answer.data;
@@ -178,6 +179,7 @@ const mapRow = (row: OrderRow): VenueOrder => {
     ...(typeof row.refund_failed_minor === "number"
       ? { refundFailedMinor: row.refund_failed_minor, refundTooSmallForCard: row.provider === "paystack" && row.refund_failed_minor < PAYSTACK_MIN_REFUND_SUBUNITS }
       : {}),
+    ...(row.refund_card_closed === true ? { refundCardClosed: true } : {}),
     ...(row.refund_checking === true ? { refundChecking: row.provider === "paystack" ? "paystack" as const : "stripe" as const } : {}),
   };
 };

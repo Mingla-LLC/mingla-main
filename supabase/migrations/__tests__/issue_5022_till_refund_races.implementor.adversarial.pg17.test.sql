@@ -18,7 +18,10 @@ DO $open$
 DECLARE k text;
 BEGIN
   FOREACH k IN ARRAY ARRAY['gg', 'gr', 'rg', 'ga', 'ag', 'gw', 'wg', 'rw', 'wr', 'gs', 'sg', 'kl', 'tn', 'ta'] || ARRAY(SELECT 'm' || n FROM generate_series(1, 30) n) LOOP
-    PERFORM public.t50_card(k); PERFORM public.t50_refund(k); PERFORM public.t50_said(k, 'failed_terminal');
+    PERFORM public.t50_card(k);
+    -- These come back and are tried again, which Stripe refuses.
+    IF k IN ('tn', 'ta') THEN PERFORM public.t50_paystack(public.t50_id(k || '_car')); END IF;
+    PERFORM public.t50_refund(k); PERFORM public.t50_said(k, 'failed_terminal');
   END LOOP;
   -- Two that wait for the guest's bank details, with a link.
   FOREACH k IN ARRAY ARRAY['de', 'ed'] LOOP
@@ -29,7 +32,7 @@ BEGIN
   -- And two phone orders'.
   FOREACH k IN ARRAY ARRAY['oo', 'to'] LOOP
     PERFORM public.t50_order(k, '[{"item":"bread","qty":1}]'::jsonb, '{}'::jsonb);
-    PERFORM public.t50_pay(public.t50_id(k));
+    PERFORM public.t50_pay(public.t50_id(k)); IF k = 'to' THEN PERFORM public.t50_paystack(public.t50_id(k)); END IF;
     PERFORM public.pg_venue_order_mint_refund(public.t50_id(k), 'venue_order_guest_cancel', 'guest', NULL, 'The guest cancelled');
     INSERT INTO t50_ids SELECT k || '_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(k);
     PERFORM public.t50_said(k, 'failed_terminal');
@@ -67,8 +70,8 @@ BEGIN
   PERFORM public.t50_service();
   CASE p_step
     WHEN 'give' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay')));
-    WHEN 'retry' THEN PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', public.t50_seen(public.t50_id(p_k || '_pay')), 5000);
-    WHEN 'admin' THEN PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Again', public.t50_id('stranger'), 'ops@example.com', '[]', 5000);
+    WHEN 'retry' THEN PERFORM public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id('owner'), NULL, gen_random_uuid(), '[]', public.t50_seen(public.t50_id(p_k || '_pay')), 1);
+    WHEN 'admin' THEN PERFORM public.issue_5022_admin_refund_retry(public.t50_id(p_k || '_ref'), 'Again', public.t50_id('stranger'), 'ops@example.com', '[]', 1);
     WHEN 'sweep' THEN
       SELECT * INTO r FROM public.issue_3391_claim_source_refund_operation(public.t50_id(p_k || '_ref'), 'sweep-test');
       IF r.id IS NULL THEN RETURN 'nothing to send'; END IF;
@@ -85,7 +88,7 @@ BEGIN
     WHEN 'end' THEN
       RETURN CASE WHEN public.issue_5022_refund_attention_end(public.t50_id(p_k || '_ref'), 1, (SELECT COALESCE(attention_expires_at, now()) + interval '10 seconds' FROM public.source_refunds WHERE id = public.t50_id(p_k || '_ref'))) THEN 'over' ELSE 'not over' END;
     WHEN 'give2' THEN PERFORM public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), 'cash', public.t50_id('owner2'), NULL, gen_random_uuid(), NULL, public.t50_seen(public.t50_id(p_k || '_pay')));
-    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]', public.t50_seen_order(public.t50_id(p_k)), 5000);
+    WHEN 'again' THEN PERFORM public.issue_5022_order_refund_retry(public.t50_id(p_k), public.t50_id('owner'), gen_random_uuid(), '[]', public.t50_seen_order(public.t50_id(p_k)), 1);
     WHEN 'back' THEN
       PERFORM public.t50_said(p_k, 'failed_terminal', 'buyer_refund', NULL, 'provider_status_confirmed', 1, 're_t5022_' || left(public.t50_id(p_k || '_ref')::text, 8) || '_1');
     WHEN 'number' THEN

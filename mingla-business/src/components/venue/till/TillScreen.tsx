@@ -301,7 +301,7 @@ export function TillScreen({
       const item = err instanceof TillError ? err.item : null;
       const refresh = ["till_check_changed", "till_hold_lapsed", "till_tab_settled_on_pad", "till_round_settled_elsewhere",
         "till_line_not_paid", "till_refund_line_invalid", "till_share_paid", "till_share_paying", "till_close_not_covered",
-        "till_check_not_empty", "till_refund_already_sorted", "till_refund_not_failed", "till_refund_amount_changed", "till_refund_too_small_for_card"];
+        "till_check_not_empty", "till_refund_already_sorted", "till_refund_not_failed", "till_refund_amount_changed", "till_refund_too_small_for_card", "till_refund_card_closed"];
       if (refresh.includes(code) && saleId !== null) actions.refreshSale(saleId);
       // T13: "The next booking for {unit} is at {time}."
       if (code === "offer_space_taken" && err instanceof TillError && err.nextAt !== null && err.unitName !== null) {

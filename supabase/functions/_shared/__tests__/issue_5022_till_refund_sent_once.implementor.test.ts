@@ -118,6 +118,8 @@ async function withProvider<T>(over: Partial<Provider>, run: (p: Provider) => Pr
       const form = new URLSearchParams(await req.text());
       p.asked.push(`refund ${form.get("metadata[attempt_no]")}`);
       if (p.answer === "refuse") return reply({ error: { type: "invalid_request_error", code: "balance_insufficient", message: "no" } }, 400);
+      // As Stripe answers once a refund that it made of the charge has failed, whatever the amount: no code, only words.
+      if (p.refunds.some((r) => r.status === "failed")) return reply({ error: { type: "invalid_request_error", message: "A previous attempt to refund charge ch_t5022fee to card card_1 failed" } }, 400);
       const row = { id: `re_${p.refunds.length + 1}`, amount: Number(form.get("amount")), status: p.answer, metadata: { source_refund_id: ID, attempt_no: form.get("metadata[attempt_no]") } };
       p.refunds.push(row);
       return reply(row);
@@ -147,6 +149,8 @@ function database(options: {
   answers?: Any[];
   /** A new try: whether it is still owed. */
   stillDue?: boolean;
+  /** Stripe takes no more refunds of the payment. */
+  cardClosed?: boolean;
   retries?: { count: number; since: string };
   rows?: Record<string, Any[]>;
   /** Somebody was told already that the fee of this one differs. */
@@ -184,6 +188,7 @@ function database(options: {
           provider_operation_id: args.p_leg_type === "buyer_refund" ? options.operationId ?? null : null,
           first_run: options.firstRun ?? true,
           ask_first: args.p_leg_type === "buyer_refund" && options.stillDue !== undefined,
+          card_closed: args.p_leg_type === "buyer_refund" && options.cardClosed === true,
         });
       }
       if (name === "issue_5022_order_fee_returned") return done(options.feeBack ?? null);
@@ -470,11 +475,11 @@ Deno.test("#5022 a phone order's refund stops under the same limits as a check's
       await runSourceRefundOperation(day.client, refund({ refund_kind }));
       assertEquals(told(day), ["guest 1 failed_terminal refund_unanswered"]);
     });
-    // Its first request is what it always was, and a second names itself.
+    // Its first request is what it always was, and a second names itself (the first was called off, so Stripe takes another).
     await withProvider({}, async (p) => {
       await runSourceRefundOperation(database().client, refund({ refund_kind }));
       assertEquals(p.asked, ["refund null", "fee 19"]);
-      p.refunds[0].status = "failed";
+      p.refunds[0].status = "canceled";
       await runSourceRefundOperation(database({ attempt: 2 }).client, refund({ refund_kind, active_buyer_attempt_no: 2 }));
       assertEquals(p.asked.slice(2), ["refund 2", "fee 19"]);
     });
@@ -610,8 +615,8 @@ Deno.test("#5022 before a second request the provider is asked what it already d
     await runSourceRefundOperation(db.client, refund({ active_buyer_attempt_no: 2 }));
     assertEquals([p.asked, told(db)[0]], [["fee 19"], "guest 1 processed earlier_try_reconciled"]);
   });
-  // It really failed: the second try is sent, once, under its own number.
-  await withProvider({ refunds: [row("1", "failed")] }, async (p) => {
+  // It was called off: the second try is sent, once, under its own number.
+  await withProvider({ refunds: [row("1", "canceled")] }, async (p) => {
     await runSourceRefundOperation(database({ attempt: 2 }).client, refund({ active_buyer_attempt_no: 2 }));
     assertEquals(p.asked, ["refund 2", "fee 19"]);
   });
@@ -707,6 +712,83 @@ Deno.test("#5022 a Stripe webhook is about the try that made the refund, and ask
   });
 });
 
+// MINGLA-INVARIANT: I-5022-CARD-CLOSED-IS-FINAL (the rule is in the order refund migration): what the functions do about it.
+Deno.test("#5022 once a refund that Stripe made came back, no other is sent, and Stripe's own refusal is final at once", async () => {
+  const back = { id: "re_1", amount: 300, status: "failed", metadata: {} };
+  for (const refund_kind of ["venue_till_refund", "venue_order_venue_approved", "venue_order_line_refund_2"]) {
+    // The database knows: Stripe is not asked for it, and no question about the fee is opened.
+    await withProvider({ refunds: [back], feeAmount: 14 }, async (p) => {
+      const db = database({ cardClosed: true });
+      await runSourceRefundOperation(db.client, refund({ refund_kind }));
+      assertEquals([p.asked, db.flagged, told(db)], [[], ["card_refunds_closed"], ["guest 1 failed_terminal card_refunds_closed"]]);
+    });
+    // It does not know yet, and Stripe says so: asked once, stopped once, never paid.
+    await withProvider({ refunds: [back] }, async (p) => {
+      const db = database();
+      await runSourceRefundOperation(db.client, refund({ refund_kind }));
+      assertEquals([p.asked.length, db.flagged, told(db)], [1, ["card_refunds_closed"], ["guest 1 failed_terminal card_refunds_closed"]]);
+      assertEquals(db.news[0].p_provider_operation_id, null, "Stripe never made this one");
+    });
+  }
+  // Its own answer was lost, and it went through: that is found first.
+  await withProvider({ refunds: [back, { id: "re_2", amount: 900, status: "succeeded", metadata: { source_refund_id: ID, attempt_no: "1" } }] }, async () => {
+    const db = database({ cardClosed: true, firstRun: false });
+    await runSourceRefundOperation(db.client, refund());
+    assertEquals(told(db)[0], "guest 1 processed stripe_verified_refund");
+  });
+  // Given back another way since: Mingla's fee still goes.
+  await withProvider({ refunds: [back] }, async (p) => {
+    await runSourceRefundOperation(database({ cardClosed: true }).client, refund({ buyer_state: "cancelled_no_refund_due" }));
+    assertEquals(p.asked, ["fee 19"]);
+  });
+  // Any other refusal keeps its own name, and Paystack is as it was.
+  await withProvider({ answer: "refuse" }, async () => {
+    const db = database();
+    await runSourceRefundOperation(db.client, refund());
+    assertEquals(db.flagged, ["stripe_refund_refused"]);
+  });
+  await withProvider({ refunds: [{ id: 900, status: "failed", amount: 500000, currency: "NGN", merchant_note: `mingla_source_refund:${ID}:1`, transaction: { id: 71, reference: "ref_1" } }] }, async (p) => {
+    await runSourceRefundOperation(database({ attempt: 2 }).client, naira({ active_buyer_attempt_no: 2 }));
+    assertEquals(p.asked.length, 1);
+  });
+});
+
+// Stripe sends both when a refund comes back. An account that is not subscribed
+// to refund.failed hears only the first. The body is Stripe's, as it came in test mode.
+Deno.test("#5022 charge.refund.updated alone records that a refund came back; refund.failed before or after it says the same again", async () => {
+  const body = {
+    id: "re_1", object: "refund", amount: 900, balance_transaction: "txn_1", charge: "ch_t5022fee", created: now() - 120, currency: "usd",
+    destination_details: { card: { reference_status: "pending", reference_type: "acquirer_reference_number", type: "refund" }, type: "card" },
+    failure_balance_transaction: "txn_2", failure_reason: "expired_or_canceled_card", metadata: { source_refund_id: ID, attempt_no: "1" },
+    payment_intent: "pi_1", reason: null, receipt_number: null, source_transfer_reversal: null, status: "failed", transfer_reversal: null,
+  };
+  for (const types of [["charge.refund.updated"], ["refund.failed", "charge.refund.updated"], ["charge.refund.updated", "refund.failed"]]) {
+    await withProvider({ refunds: [body] }, async (p) => {
+      // As the database answers: the first is asked about and then written down, the next finds it so.
+      const db = database({ rows: { source_refunds: [stripeRow({ active_buyer_attempt_no: 1, buyer_state: "processed" })] }, answers: [CONFIRM, { buyer_state: "failed_terminal" }, { ignored: true }] });
+      for (const type of types) await stripeNews(db, body, type);
+      assertEquals(told(db), ["guest 1 failed_terminal stripe_verified_refund_lifecycle", "guest 1 failed_terminal provider_status_confirmed",
+        ...types.slice(1).map(() => "guest 1 failed_terminal stripe_verified_refund_lifecycle")], types.join(", "));
+      assert(db.news.every((n) => n.p_provider_operation_id === "re_1"), "with the refund that Stripe had made, which is what closes the card");
+      assertEquals(p.asked, [], "and nothing is sent");
+    });
+  }
+  // Still paid: the same event, two minutes earlier.
+  await withProvider({ refunds: [{ ...body, status: "succeeded" }] }, async () => {
+    const db = database({ rows: { source_refunds: [stripeRow({ active_buyer_attempt_no: 1, buyer_state: "processed" })] } });
+    await stripeNews(db, { ...body, status: "succeeded", failure_reason: null, failure_balance_transaction: null }, "charge.refund.updated");
+    assertEquals(told(db), ["guest 1 processed stripe_verified_refund_lifecycle"]);
+  });
+  // Called off, which is not that it failed: the database can tell.
+  await withProvider({ refunds: [{ ...body, status: "canceled" }] }, async () => {
+    const db = database({ rows: { source_refunds: [stripeRow({ active_buyer_attempt_no: 1 })] } });
+    await stripeNews(db, { ...body, status: "canceled" }, "refund.updated");
+    const swept = database();
+    await checkSourceRefund(swept.client, { ...refund({ active_buyer_attempt_no: 1 }), provider_check_due_at: "t" } as Any);
+    assertEquals([db.news[0].p_provider_event_type, swept.news[0].p_provider_event_type], ["refund.canceled", "refund.canceled"]);
+  });
+});
+
 Deno.test("#5022 a Paystack webhook of an earlier try is taken, and one Paystack does not stand by changes nothing", async () => {
   const note = `mingla_source_refund:${ID}:1`;
   const event = (db: Db) =>
@@ -758,6 +840,8 @@ Deno.test("#5022 the sweep asks the provider about news that disagreed, and reco
   // Somebody else's refund of the same payment is not one of its tries.
   assertEquals(await check([{ id: "re_x", amount: 100, status: "succeeded", metadata: {} }], "processed"), [true]);
   assertEquals(await check([row("re_1", "1", "pending")], "failed_terminal"), [true, "guest 1 provider_pending provider_status_confirmed"]);
+  // It came back and nobody told us: a later look at a paid one finds it.
+  assertEquals(await check([row("re_1", "1", "failed")], "processed"), [true, "guest 1 failed_terminal provider_status_confirmed"]);
   // Not done yet, while it is recorded as paid: asked again later.
   assertEquals(await check([row("re_1", "1", "pending")], "processed"), [false]);
   await withProvider({ answer: "down" }, () => assertRejects(() => checkSourceRefund(database().client, { ...refund(), provider_check_due_at: "t" } as Any)));

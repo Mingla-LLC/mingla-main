@@ -65,6 +65,7 @@ export const TILL_ERROR_COPY = {
   till_refund_not_failed: "This card refund can still go through, so nothing changed.",
   till_refund_amount_changed: "The amount to give back has changed. We've refreshed\u00a0it.",
   till_refund_too_small_for_card: "This is too small to go back on the card. Give it back another\u00a0way.",
+  till_refund_card_closed: "This can't go back on the card. Give it back another\u00a0way.",
   till_card_refunded_once: "This card payment was already refunded once. Pay the rest back in cash.",
   // Tap to pay and scan to pay (O2)
   till_card_not_ready: "Card payments aren't ready for this brand yet. Take cash or the card machine.",

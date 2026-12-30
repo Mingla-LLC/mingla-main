@@ -482,7 +482,7 @@ export function createAdminSourceRefundActionHandler(
     if (error) {
       // #5022: asking again cannot help with these, so the page can say so.
       const why = String((error as { message?: string }).message);
-      const final = ["till_refund_already_sorted", "fee_question_open", PAYSTACK_REFUND_BELOW_MINIMUM_CODE].includes(why);
+      const final = ["till_refund_already_sorted", "fee_question_open", "card_refunds_closed", PAYSTACK_REFUND_BELOW_MINIMUM_CODE].includes(why);
       return reply({ error: final ? why : "action_failed" }, 409);
     }
     return reply({ refund: data }, 202);

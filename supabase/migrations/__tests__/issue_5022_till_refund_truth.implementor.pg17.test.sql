@@ -15,7 +15,7 @@ CREATE FUNCTION public.t50_order_money(p_k text) RETURNS text LANGUAGE sql AS $f
 CREATE FUNCTION public.t50_books(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT string_agg(a.allocation_type || ':' || a.state, ' ' ORDER BY a.allocation_type) FROM public.source_refund_ledger_allocations a WHERE a.refund_id = public.t50_id(p_k || '_ref') $f$;
 CREATE FUNCTION public.t50_retry(p_k text, p_req uuid DEFAULT gen_random_uuid(), p_by text DEFAULT 'owner') RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id(p_by), NULL, p_req, '[]', public.t50_seen(public.t50_id(p_k || '_pay')), 5000) $f$;
+  SELECT public.issue_5022_till_refund_retry(public.t50_id(p_k || '_pay'), public.t50_id(p_by), NULL, p_req, '[]', public.t50_seen(public.t50_id(p_k || '_pay')), 1) $f$;
 CREATE FUNCTION public.t50_give(p_k text, p_method text DEFAULT 'cash', p_req uuid DEFAULT gen_random_uuid(), p_by text DEFAULT 'owner') RETURNS jsonb LANGUAGE sql AS $f$
   SELECT public.issue_5022_till_refund_give_back(public.t50_id(p_k || '_pay'), p_method, public.t50_id(p_by), NULL, p_req, NULL, public.t50_seen(public.t50_id(p_k || '_pay'))) $f$;
 CREATE FUNCTION public.t50_no(p_sql text, p_code text, p_label text) RETURNS void LANGUAGE plpgsql AS $f$
@@ -103,7 +103,7 @@ BEGIN
 END $f$;
 CREATE FUNCTION public.t50_owes(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT principal_cents || ' ' || recovered_cents || ' ' || status FROM public.organiser_payout_debts WHERE origin_release_id = public.t50_id(p_k || '_rel') $f$;
-SELECT public.t50_card('owed');
+SELECT public.t50_card('owed'); SELECT public.t50_paystack(public.t50_id('owed_car'));
 SELECT public.t50_released('owed');
 SELECT public.t50_refund('owed');
 SELECT public.t50_said('owed', 'processed');
@@ -143,7 +143,7 @@ SELECT public.t50_said('after', 'processed', 'buyer_refund', 'after-1', 'provide
 SELECT public.t50_eq(public.t50_st('after') || '|' || public.t50_moves('after') || '|' || public.t50_order_money('after'), 'refunded|failed:900:19 paid_late:900:19|900 refunded', 'T6 then it counts');
 SELECT public.t50_no($$SELECT public.t50_give('after')$$, 'till_refund_not_failed', 'T6 and no cash on top');
 -- That one came back as well: the next try has a number of its own, not one the provider has already answered.
-SELECT public.t50_failed('num'); SELECT public.t50_retry('num'); SELECT public.t50_said('num', 'failed_terminal');
+SELECT public.t50_card('num'); SELECT public.t50_paystack(public.t50_id('num_car')); SELECT public.t50_refund('num'); SELECT public.t50_said('num', 'failed_terminal'); SELECT public.t50_retry('num'); SELECT public.t50_said('num', 'failed_terminal');
 SELECT public.t50_said('num', 'processed', 'buyer_refund', 'num-1', 'provider_status_confirmed', 1);
 SELECT public.t50_said('num', 'failed_terminal', 'buyer_refund', 'num-2', 'provider_status_confirmed', 1);
 SELECT public.t50_eq(public.t50_st('num') || (public.t50_ref('num')).active_buyer_attempt_no, 'failed1', 'T6 paid late, then it came back');
@@ -233,7 +233,7 @@ SELECT public.t50_ok(public.t50_touched($$SELECT public.t50_give('live')$$), 'T1
 -- 11. Money the provider sent back on the same payment since counts: what is
 -- shown, and what may be given back, is only what is left of it.
 CREATE FUNCTION public.t50_dash(p_k text, p_minor bigint) RETURNS text LANGUAGE sql AS $f$
-  SELECT public.issue_5022_order_outside_refund(COALESCE(o.provider, 'stripe'), o.stripe_payment_intent_id, o.stripe_account_id, 'dash_' || p_k || p_minor, p_minor, NULL, false, clock_timestamp(), true)
+  SELECT public.issue_5022_order_outside_refund(COALESCE(o.provider, 'stripe'), CASE o.provider WHEN 'paystack' THEN o.paystack_reference ELSE o.stripe_payment_intent_id END, o.stripe_account_id, 'dash_' || p_k || p_minor, p_minor, NULL, false, clock_timestamp(), true)
   FROM public.venue_till_payments p JOIN public.venue_orders o ON o.id = p.carrier_order_id WHERE p.id = public.t50_id(p_k || '_pay') $f$;
 CREATE FUNCTION public.t50_shows(p_k text) RETURNS text LANGUAGE sql AS $f$
   SELECT concat_ws(' ', x->>'refundStatus', x->>'refundStatusMinor', x->>'refundCanSort')
@@ -274,7 +274,7 @@ CREATE FUNCTION public.t50_cards(p_k text) RETURNS text LANGUAGE sql AS $f$
   FROM public.source_refunds WHERE source_id = public.t50_id(p_k || '_car') $f$;
 CREATE FUNCTION public.t50_rest(p_k text) RETURNS void LANGUAGE sql AS $f$
   UPDATE t50_ids SET v = (SELECT r.source_refund_id FROM public.venue_till_refunds r WHERE r.payment_id = public.t50_id(p_k || '_pay')) WHERE k = p_k || '_ref' $f$;
-SELECT public.t50_card('rest');
+SELECT public.t50_card('rest'); SELECT public.t50_paystack(public.t50_id('rest_car'));
 SELECT public.t50_refund('rest', 400);
 SELECT public.t50_said('rest', 'failed_terminal');
 SELECT public.t50_dash('rest', 100);
@@ -307,7 +307,7 @@ SELECT public.t50_card('owedback'); SELECT public.t50_refund('owedback', 400); S
 SELECT public.t50_dash('owedback', 100); SELECT public.t50_retry('owedback'); SELECT public.t50_rest('owedback');
 SELECT public.t50_said('owedback', 'provider_pending');
 SELECT public.t50_dash_failed('owedback', 100);
-SELECT public.t50_eq(public.t50_shows('owedback') || ' ' || public.t50_card_can('owedback') || ' ' || public.t50_to_sort('owedback'), 'failed 100 true 100 100', 'T12 $1 is owed again while $3 is on its way');
+SELECT public.t50_eq(public.t50_shows('owedback') || ' ' || public.t50_card_can('owedback') || ' ' || public.t50_to_sort('owedback'), 'failed 100 true - 100', 'T12 $1 is owed again while $3 is on its way, and not to the card: Stripe takes no more of this payment');
 SELECT public.t50_said('owedback', 'processed');
 SELECT public.t50_eq(public.t50_shows('owedback'), 'failed 100 true', 'T12 and still once the $3 was paid');
 SELECT public.t50_give('owedback');

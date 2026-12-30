@@ -11,7 +11,7 @@ import {
   tillSoldOutSentence,
 } from "../stockModel";
 import { STOCK_COPY, stockErrorCopy } from "../stockCopy";
-import { guestSoldOutOf, parseGuestSoldOut } from "../guestSoldOut";
+import { guestSoldOutNote, guestSoldOutOf, parseGuestSoldOut } from "../guestSoldOut";
 import { parseOrderSoldOut } from "../../../../services/venueStockService";
 
 describe("stock pills (spec 08 §2: Sold out, {n} left, warning at Warn me at)", () => {
@@ -91,6 +91,15 @@ describe("the staff and guest reads", () => {
     expect(v.lines[0].refundPreviewMinor).toBe(605000);
     expect(v.lines[0].resolution).toBeNull();
     expect(v.swapOptions[0].station).toBe("kitchen");
+  });
+  it("says that money is on its way to the card only while the card can take it (#5022)", () => {
+    const say = (over: object) => guestSoldOutNote({ itemName: "Soup", quantity: 1, resolution: "refund", swappedToName: null, refundedMinor: 800, ...over }, (m) => `$${m / 100}`);
+    expect(say({})).toBe("$8 is on its way back to your card. Banks can take 5 to 10 working days.");
+    expect(say({ resolution: "swap" })).toBe("$8 is on its way back to your card. Banks can take 5 to 10 working days.");
+    expect([say({ cardClosed: true }), say({ resolution: "swap", cardClosed: true })]).toEqual([null, null]);
+    expect(say({ resolution: "swap", refundedMinor: null, cardClosed: true })).toBe(STOCK_COPY.guestSwappedSame);
+    expect(say({ resolution: null, refundedMinor: null, cardClosed: true })).toBe(STOCK_COPY.guestWaitingBody);
+    expect(parseGuestSoldOut([{ itemName: "Soup", quantity: 1, resolution: "refund", refundedMinor: 800, cardClosed: true }])[0].cardClosed).toBe(true);
   });
   it("reads the guest's sold-out lines and ignores anything malformed", () => {
     const lines = parseGuestSoldOut([

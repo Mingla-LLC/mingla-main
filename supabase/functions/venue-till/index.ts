@@ -182,6 +182,7 @@ export const TILL_SAFE_CODES = [
   "till_refund_already_sorted",
   "till_refund_not_failed",
   "till_refund_too_small_for_card",
+  "till_refund_card_closed",
   "till_settings_invalid",
   "till_receipt_not_paid",
   "till_card_refunded_once",
@@ -1716,7 +1717,8 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           throw caught;
         }
         if (r.error) return tillFailure(r.error);
-        const done = r.data as { sale: unknown; changed?: boolean; amountMinor?: number };
+        const done = r.data as { sale: unknown; changed?: boolean; cardClosed?: boolean; amountMinor?: number };
+        if (done.cardClosed === true) return json(409, { code: "till_refund_card_closed" });
         return done.changed !== true
           ? answer({ sale: done.sale })
           : json(409, {

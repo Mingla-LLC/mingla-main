@@ -52,7 +52,7 @@ const mockRead = () => {
             return (x < y) === o.ascending ? -1 : 1;
           }
           return 0;
-        }).slice(0, most).map(({ refund_failed_minor, refund_checking, ...r }) => asks ? { ...r, refund_failed_minor, refund_checking } : r),
+        }).slice(0, most).map(({ refund_failed_minor, refund_checking, refund_card_closed, ...r }) => asks ? { ...r, refund_failed_minor, refund_checking, refund_card_closed } : r),
         error: null,
       });
     },
@@ -141,7 +141,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   source: "qr", spot_label_at_order: "Table 7", pickup_code: null, zone_at_order: null, buyer_name: "Ada", currency: "USD",
   total_cents: 900, tip_cents: 0, created_at: new Date().toISOString(), acknowledged_at: null, acknowledged_by_user_id: null,
   ready_at: null, delivered_at: null, refund_requested_at: null, refund_decision: null, escalation_level: 0, sold_out: null,
-  venue_order_items: [], refund_failed_minor: 900, refund_checking: false, ...over,
+  venue_order_items: [], refund_failed_minor: 900, refund_checking: false, refund_card_closed: false, ...over,
 });
 
 let client: QueryClient;
@@ -320,6 +320,32 @@ describe("#5022 what Orders says", () => {
     expect(textOf(t.root)).not.toContain(FAILED);
     expect(byId(t, "venue-orders-retry")).toBeUndefined();
     t.unmount();
+  });
+});
+
+describe("#5022 a card that takes no more money back", () => {
+  const LINE = "This can’t go back on the card. Give it to the guest another way, then contact Mingla support to close it.";
+
+  test("there is no button, what is owed stays, and the way forward is there", async () => {
+    mockDb.rows = [row({ provider: "stripe", refund_card_closed: true })];
+    const t = await mount();
+    expect(byId(t, RETRY)).toBeUndefined();
+    expect(sheet(t)).toContain(LINE);
+    expect(byId(t, WORDS)?.props.accessibilityLabel).toBe(`${FAILED}. The guest still needs their $9.00 back. ${LINE}`);
+    t.unmount();
+  });
+
+  test("with nothing owed it says nothing", async () => {
+    mockDb.rows = [row({ provider: "stripe", refund_card_closed: true, refund_failed_minor: 0 })];
+    const t = await mount();
+    expect(textOf(t.root)).not.toContain("go back on the card");
+    t.unmount();
+  });
+
+  test("it is what the server answers to a try from an older app", () => {
+    const { readFileSync } = require("fs") as typeof import("fs");
+    const { join } = require("path") as typeof import("path");
+    expect(readFileSync(join(__dirname, "../../../../../supabase/functions/venue-order-staff/index.ts"), "utf8")).toContain(`"${LINE.replace("’", "'")}"`);
   });
 });
 

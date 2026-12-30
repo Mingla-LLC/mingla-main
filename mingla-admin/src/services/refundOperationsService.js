@@ -79,6 +79,8 @@ export function sourceRefundOperatorActions(summary) {
       ? ["escalate", settle]
       : [];
   }
+  // #5022: asking the provider again changes nothing; a person closes it.
+  if (summary.card_closed === true && summary.buyer_state === "failed_terminal") return ["escalate", settle];
   return ["reconcile_provider", "escalate", settle];
 }
 

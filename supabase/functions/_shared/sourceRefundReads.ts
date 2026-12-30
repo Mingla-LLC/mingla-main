@@ -50,7 +50,16 @@ export interface ProviderRefund {
   state: SourceRefundState;
   /** Which try made it, when the provider's record says so. */
   attemptNo: number | null;
+  /** Stripe called it off, which is not that it failed (see REFUND_CANCELED). */
+  canceled?: boolean;
 }
+
+/**
+ * The event type under which a refund that Stripe called off is written down.
+ * One that failed closes the payment to other refunds; one called off does not
+ * (issue_5022_card_refunds_closed).
+ */
+export const REFUND_CANCELED = "refund.canceled";
 
 export function stripeRefundState(status: string | null | undefined): SourceRefundState {
   switch ((status ?? "").toLowerCase()) {
@@ -92,6 +101,7 @@ async function listProviderRefunds(payment: RefundPayment): Promise<PaymentRefun
       id: String(row.id),
       amount: Number(row.amount ?? 0),
       state: stripeRefundState(row.status),
+      ...(row.status === "canceled" ? { canceled: true } : {}),
       attemptNo: tryNumber(row.metadata?.attempt_no),
       operationId: row.metadata?.source_refund_id ?? null,
       madeAt: timeOf(Number(row.created) * 1000),

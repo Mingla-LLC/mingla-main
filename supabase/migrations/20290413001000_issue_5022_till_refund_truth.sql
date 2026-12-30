@@ -94,7 +94,7 @@ ALTER TABLE public.source_refunds
       AND buyer_refund_processed_cents = 0 AND fee_reversal_processed_cents = 0
       AND provider_refund_id IS NULL AND stripe_application_fee_refund_id IS NULL)),
   ADD CONSTRAINT source_refunds_issue_5022_settled_elsewhere CHECK (
-    settled_elsewhere_at IS NULL OR (public.issue_5022_is_till_refund_kind(refund_kind) AND buyer_state = 'cancelled_no_refund_due'));
+    settled_elsewhere_at IS NULL OR (source_type = 'venue_menu_order' AND buyer_state = 'cancelled_no_refund_due'));
 
 -- I-5022-TILL-REFUND-SETTLED-FOR-GOOD (#5022): once a guest was paid another way, nothing brings the card refund back.
 CREATE FUNCTION public.issue_5022_settled_refund_stays() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $function$
@@ -118,7 +118,8 @@ CREATE TRIGGER issue_5022_settled_refund_stays BEFORE UPDATE ON public.source_re
 -- what was left (issue_5022_till_refund_rest). One that is on its way or paid
 -- does not hide an earlier one that is owed again, because a dashboard refund
 -- that had covered it failed.
--- p_card: how much of it the card can get now: all of it, or 0. The rest of a
+-- p_card: how much of it the card can get now: all of it, or 0, as once the
+-- provider takes no more refunds of it (issue_5022_card_refunds_closed). The rest of a
 -- refund waits while an older one of the same payment is owed, as the ledger
 -- would count it as that one's. p_same: sending this very refund again, or
 -- giving it back, is all of it.
@@ -155,7 +156,7 @@ BEGIN
   WHERE u.n < v_last AND NOT public.issue_5022_is_till_refund_kind(r.refund_kind);
   p_minor := GREATEST(0, LEAST(p_minor, l.p_room - v_older));
   p_can := p_minor > 0;
-  p_card := CASE WHEN v_older = 0 OR (p_same AND p_minor = v_requested) THEN p_minor ELSE 0 END;
+  p_card := CASE WHEN (v_older = 0 OR (p_same AND p_minor = v_requested)) AND NOT public.issue_5022_card_refunds_closed(v_order) THEN p_minor ELSE 0 END;
 END;
 $function$;
 
@@ -816,6 +817,8 @@ BEGIN
     -- #5022: a new try, or the rest of refunds that failed: is it still owed (issue_5022_refund_still_due)?
     'ask_first',v.source_type='venue_menu_order' AND p_leg_type='buyer_refund' AND v_attempt.provider_operation_id IS NULL
       AND (v_attempt_no>1 OR EXISTS (SELECT 1 FROM public.source_refund_events e WHERE e.event_key='order-refund-rest:'||v.id)),
+    -- #5022: Stripe takes no more refunds of this payment: nothing new is sent (issue_5022_card_refunds_closed).
+    'card_closed',v.source_type='venue_menu_order' AND p_leg_type='buyer_refund' AND public.issue_5022_card_refunds_closed(v.source_id),
     'reconcile_only',v_attempt.request_fingerprint LIKE 'legacy_paystack_attempt:%'
   );
 END $function$;
@@ -976,7 +979,7 @@ CREATE OR REPLACE FUNCTION public.admin_request_source_refund_action(p_refund_id
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v public.source_refunds%ROWTYPE; v_before jsonb; v_after jsonb;
+DECLARE v public.source_refunds%ROWTYPE; v_before jsonb; v_after jsonb; v_gone bigint;
 BEGIN
   IF current_user NOT IN ('postgres','service_role') THEN RAISE EXCEPTION 'not_authorized'; END IF;
   IF p_action NOT IN ('reconcile_provider','retry_terminal','escalate','settle_fee','resolve_ops') THEN
@@ -1014,10 +1017,39 @@ BEGIN
       SELECT * INTO v FROM public.source_refunds WHERE id=p_refund_id;
     END IF;
   ELSE
+    IF v.source_type='venue_menu_order' THEN
+      PERFORM 1 FROM public.venue_orders o WHERE o.id=v.source_id FOR UPDATE;
+      v_gone := public.issue_5022_order_refund_owed(v.source_id);
+    END IF;
     -- Pressed twice, it was sorted the first time: what the guest had then counts.
     IF v.source_type<>'venue_menu_order' OR NOT public.issue_5022_refund_sorted_by_ops(v) THEN
       INSERT INTO public.source_refund_events(refund_id,event_key,event_type,to_state,actor_type,safe_reason_code,created_at)
       VALUES(v.id,'ops-resolved:'||v.id||':'||gen_random_uuid(),'ops_resolved',v.buyer_state,'operator','refund_sorted_by_ops',clock_timestamp());
+    END IF;
+    -- I-5022-CARD-CLOSED-IS-FINAL: this money can only have gone back another way, for good. As at
+    -- the Till, Mingla's fee on it still goes back to the venue; the sweep sends it, once: on what is
+    -- owed no more by this, and never more than the order's other refunds leave of it.
+    v_gone := v_gone - public.issue_5022_order_refund_owed(v.source_id);
+    IF v.source_type='venue_menu_order' AND v.buyer_state='failed_terminal' AND NOT public.issue_5022_is_till_refund_kind(v.refund_kind)
+       AND public.issue_5022_card_refunds_closed(v.source_id) AND v_gone>0 THEN
+      IF v.fee_state NOT IN ('processed','not_required','failed_terminal') AND NOT EXISTS (
+        SELECT 1 FROM public.source_refund_attempts a WHERE a.refund_id=v.id AND a.leg_type='application_fee_reversal') THEN
+        UPDATE public.source_refunds r SET fee_reversal_required_cents=x.fee,
+          platform_fee_absorption_cents=x.fee,organizer_refund_liability_cents=r.buyer_refund_requested_cents-x.fee,
+          fee_state=CASE WHEN x.fee=0 THEN 'not_required' ELSE r.fee_state END
+        FROM (SELECT GREATEST(0,LEAST(v.fee_reversal_required_cents,
+            CASE WHEN v_gone<v.buyer_refund_requested_cents
+                 THEN floor(v.original_application_fee_cents::numeric*v_gone/v.original_charge_cents+0.5)::bigint ELSE v.fee_reversal_required_cents END,
+            v.original_application_fee_cents-COALESCE(sum(s.fee_reversal_required_cents),0)::bigint)) AS fee
+          FROM public.source_refunds s WHERE s.source_type=v.source_type AND s.source_id=v.source_id AND s.id<>v.id
+            AND (s.buyer_state NOT IN ('failed_terminal','cancelled_no_refund_due') OR s.settled_elsewhere_at IS NOT NULL OR s.fee_state='processed')) x
+        WHERE r.id=v.id AND r.fee_reversal_required_cents<>x.fee;
+      END IF;
+      UPDATE public.source_refunds SET buyer_state='cancelled_no_refund_due',settled_elsewhere_at=clock_timestamp(),
+        financial_state=CASE WHEN fee_state IN ('processed','not_required') THEN 'reconciled'
+                             WHEN fee_state='failed_terminal' THEN 'failed_terminal' ELSE 'pending' END,
+        next_retry_at=now(),lease_owner=NULL,leased_at=NULL
+      WHERE id=v.id;
     END IF;
     UPDATE public.source_refunds SET ops_status='resolved',ops_note=p_reason,updated_at=now()
     WHERE id=v.id RETURNING * INTO v;
@@ -1174,6 +1206,11 @@ BEGIN
     RAISE EXCEPTION 'till_refund_over_paid' USING ERRCODE = 'PT409';
   END IF;
   IF p_kind = 'retried' THEN
+    -- An answer too: what the provider said, which closed it, is kept.
+    IF public.issue_5022_card_refunds_closed(v.source_id) THEN
+      UPDATE public.venue_till_sales SET updated_at = now() WHERE id = v_sale.id;
+      RETURN jsonb_build_object('cardClosed', true, 'sale', public.issue_4490_till_sale_projection(v_sale.id));
+    END IF;
     IF v_left.p_card = 0 THEN
       RAISE EXCEPTION 'till_refund_over_paid' USING ERRCODE = 'PT409';
     END IF;

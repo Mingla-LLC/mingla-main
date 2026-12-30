@@ -19,7 +19,7 @@
 ALTER TABLE public.source_refunds ADD COLUMN provider_check_due_at timestamptz;
 CREATE INDEX source_refunds_provider_check_idx ON public.source_refunds (provider_check_due_at) WHERE provider_check_due_at IS NOT NULL;
 COMMENT ON COLUMN public.source_refunds.provider_check_due_at IS
-  '#5022: news about this refund disagreed with what was recorded: from then on the sweep asks the provider how it stands.';
+  '#5022: from then on the sweep asks the provider how this refund stands: news disagreed with what was recorded, or it is a paid Stripe refund, which may still come back (issue_5022_refund_checked).';
 
 CREATE OR REPLACE FUNCTION public.record_source_refund_provider_event(p_refund_id uuid, p_leg_type text, p_attempt_no integer, p_event_key text, p_provider_event_type text, p_provider_event_id text, p_next_state text, p_amount_observed_cents integer, p_provider_operation_id text DEFAULT NULL::text, p_safe_reason_code text DEFAULT NULL::text)
  RETURNS jsonb
@@ -205,11 +205,14 @@ CREATE FUNCTION public.issue_5022_refund_fee_look() RETURNS trigger
 BEGIN
   IF NEW.buyer_state = 'failed_terminal' THEN
     IF public.issue_5022_refund_fee_open_since(NEW) IS NOT NULL THEN
-      NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '2 minutes');
+      NEW.provider_check_due_at := LEAST(NEW.provider_check_due_at, clock_timestamp() + interval '2 minutes');
     END IF;
   ELSIF NEW.fee_reversal_required_cents = 0 AND EXISTS (SELECT 1 FROM public.source_refunds s JOIN public.source_refund_attempts a ON a.refund_id = s.id AND a.leg_type = 'application_fee_reversal'
       WHERE s.source_type = NEW.source_type AND s.source_id = NEW.source_id AND s.id <> NEW.id AND s.buyer_state = 'failed_terminal') THEN
     NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp());
+  ELSIF NEW.buyer_state = 'processed' THEN
+    -- It may still come back, and the message about that may get lost.
+    NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '1 hour');
   END IF;
   RETURN NEW;
 END;
@@ -266,6 +269,12 @@ BEGIN
   IF public.issue_5022_refund_stopped_unanswered(NEW) THEN
     NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '10 minutes');
   END IF;
+  -- Stripe says that an earlier refund came back, and we still have them all as paid: ask which.
+  IF NEW.last_error_code = 'card_refunds_closed' THEN
+    UPDATE public.source_refunds s SET provider_check_due_at = clock_timestamp()
+    WHERE s.id IN (SELECT x.id FROM public.source_refunds x WHERE x.source_type = NEW.source_type AND x.source_id = NEW.source_id AND x.id <> NEW.id
+      AND x.buyer_state = 'processed' FOR UPDATE SKIP LOCKED);
+  END IF;
   RETURN NEW;
 END;
 $function$;
@@ -287,9 +296,13 @@ BEGIN
   -- A claim puts the next look half an hour on: this one began half an hour before p_due_at.
   -- One that stopped without an answer is known now: the provider was asked
   -- after that try had ended, and holds none that pays the guest.
-  UPDATE public.source_refunds r SET provider_check_due_at = (SELECT t.since + interval '10 minutes'
+  -- A paid Stripe refund is looked at twice more, an hour and a day after it was paid.
+  UPDATE public.source_refunds r SET provider_check_due_at = CASE WHEN r.buyer_state = 'processed' THEN (SELECT min(r.provider_state_at + t.after)
+      FROM (VALUES (interval '1 hour'), (interval '1 day')) t(after)
+      WHERE r.source_type = 'venue_menu_order' AND r.provider = 'stripe' AND r.provider_state_at + t.after > p_due_at - interval '30 minutes')
+    ELSE (SELECT t.since + interval '10 minutes'
       FROM (SELECT COALESCE(public.issue_5022_refund_fee_open_since(r), CASE WHEN public.issue_5022_refund_stopped_unanswered(r) THEN r.provider_state_at END)) t(since)
-      WHERE p_due_at - interval '30 minutes' < t.since + interval '10 minutes'),
+      WHERE p_due_at - interval '30 minutes' < t.since + interval '10 minutes') END,
     last_error_code = CASE WHEN public.issue_5022_refund_stopped_unanswered(r) AND p_due_at - interval '30 minutes' >= r.provider_state_at + interval '10 minutes'
       THEN 'refund_not_found' ELSE r.last_error_code END
   WHERE r.id = p_refund_id AND r.provider_check_due_at = p_due_at;
@@ -454,6 +467,10 @@ BEGIN
   SELECT * INTO v FROM public.source_refunds WHERE id = p_refund_id FOR UPDATE;
   IF v.settled_elsewhere_at IS NOT NULL AND v.fee_state <> 'failed_terminal' THEN
     RAISE EXCEPTION 'till_refund_already_sorted' USING ERRCODE = 'PT409';
+  END IF;
+  -- I-5022-CARD-CLOSED-IS-FINAL: whoever asks, and however.
+  IF v.source_type = 'venue_menu_order' AND v.buyer_state = 'failed_terminal' AND public.issue_5022_card_refunds_closed(v.source_id) THEN
+    RAISE EXCEPTION 'card_refunds_closed' USING ERRCODE = 'PT409';
   END IF;
   IF NOT public.issue_5022_refund_retryable(v) THEN
     RAISE EXCEPTION 'retry_not_allowed';
@@ -782,16 +799,19 @@ CREATE TRIGGER issue_5022_refund_review_done BEFORE UPDATE OF buyer_state, fee_s
     AND (OLD.buyer_state <> NEW.buyer_state OR OLD.fee_state <> NEW.fee_state))
   EXECUTE FUNCTION public.issue_5022_refund_review_done();
 
--- A new failure is not what Admin had sorted.
+-- A new failure is not what Admin had sorted. A phone order's that only Admin can
+-- close, as the card is closed (I-5022-CARD-CLOSED-IS-FINAL), goes to review too.
 CREATE FUNCTION public.issue_5022_refund_failed_anew() RETURNS trigger
- LANGUAGE plpgsql SET search_path TO '' AS $function$
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
 BEGIN
-  NEW.ops_status := 'needs_review';
+  IF NEW.ops_status = 'resolved' OR (NOT public.issue_5022_is_till_refund_kind(NEW.refund_kind) AND public.issue_5022_card_refunds_closed(NEW.source_id)) THEN
+    NEW.ops_status := 'needs_review';
+  END IF;
   RETURN NEW;
 END;
 $function$;
 CREATE TRIGGER issue_5022_refund_failed_anew BEFORE UPDATE OF buyer_state ON public.source_refunds
-  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.ops_status = 'resolved'
+  FOR EACH ROW WHEN (NEW.source_type = 'venue_menu_order' AND NEW.ops_status IN ('none', 'resolved')
     AND NEW.buyer_state = 'failed_terminal' AND OLD.buyer_state <> 'failed_terminal')
   EXECUTE FUNCTION public.issue_5022_refund_failed_anew();
 REVOKE ALL ON FUNCTION public.issue_5022_refund_failed_anew() FROM PUBLIC, anon, authenticated, service_role;

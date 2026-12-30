@@ -1552,6 +1552,14 @@ function mapQueueRpcError(message: string): Response {
         "This is too small to go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
     }, 409);
   }
+  // Issue #5022 — Stripe takes no more refunds of a payment once one of them came back.
+  if (message.includes("order_refund_card_closed")) {
+    return jsonResponse({
+      error: "order_refund_card_closed",
+      message:
+        "This can't go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
+    }, 409);
+  }
   if (message.includes("no_refund_requested")) {
     return jsonResponse({
       error: "no_refund_requested",

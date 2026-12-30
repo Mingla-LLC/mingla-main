@@ -19,6 +19,8 @@ export const REFUND_COPY = {
   tryAgain: "Try the card again",
   // Orders, under failedBody: word for word what the server answers to a try.
   tooSmall: "This is too small to go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
+  // The same, once Stripe takes no more refunds of the payment.
+  cardClosed: "This can’t go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
   giveBackTitle: (amount: string): string => `Give ${amount} back`,
   giveBackBody: "This stops the card refund for good, so the guest can’t be paid twice.",
   chosen: "Chosen",

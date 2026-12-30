@@ -34,6 +34,10 @@ CREATE INDEX venue_orders_refund_checking_idx ON public.venue_orders (venue_id, 
 COMMENT ON COLUMN public.venue_orders.refund_checking IS
   '#5022: the provider was asked about a card refund of this order and has not said yet what became of it (issue_5022_refund_checking).';
 
+ALTER TABLE public.venue_orders ADD COLUMN refund_card_closed boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.venue_orders.refund_card_closed IS
+  '#5022: Stripe takes no more refunds of this order''s payment, so what is owed can only go back another way (issue_5022_card_refunds_closed).';
+
 -- Refunds of an order that were made at the provider and not by Mingla.
 CREATE TABLE public.venue_order_outside_refunds (
   provider text NOT NULL CHECK (provider IN ('stripe', 'paystack')),
@@ -51,6 +55,25 @@ GRANT SELECT ON public.venue_order_outside_refunds TO service_role;
 COMMENT ON TABLE public.venue_order_outside_refunds IS
   '#5022: refunds of a phone order made in the provider''s own dashboard. Written by issue_5022_order_outside_refund and, for the past, once by issue_5022_order_refund_fill.';
 
+-- MINGLA-INVARIANT: I-5022-CARD-CLOSED-IS-FINAL | issue #5022 | Once a refund that Stripe had made of a payment fails, Stripe refuses every later one of that payment, for any amount. From then on nothing offers, accepts or sends another card refund of it; what is owed stays owed until it was given back another way
+-- True when Stripe made a refund of it that failed, by Mingla or in the
+-- dashboard, or once Stripe refused one for that reason (card_refunds_closed).
+-- Not for a refund that Stripe never made, has not answered about, or that was
+-- called off while it waited for the guest; one called off in the dashboard
+-- counts all the same. Never for Paystack. Every payment has one order.
+CREATE FUNCTION public.issue_5022_card_refunds_closed(p_order_id uuid) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.venue_order_outside_refunds d WHERE d.order_id = p_order_id AND d.provider = 'stripe' AND d.failed)
+    OR EXISTS (SELECT 1 FROM public.source_refunds r JOIN public.source_refund_attempts a ON a.refund_id = r.id AND a.leg_type = 'buyer_refund'
+      WHERE r.source_type = 'venue_menu_order' AND r.source_id = p_order_id AND r.provider = 'stripe'
+        AND a.provider_operation_id IS NOT NULL AND a.provider_status = 'failed_terminal'
+        AND NOT EXISTS (SELECT 1 FROM public.source_refund_events e WHERE e.attempt_id = a.id
+          AND (e.safe_reason_code IN ('attention_expired', 'attention_unreachable') OR e.provider_event_type = 'refund.canceled')))
+    OR EXISTS (SELECT 1 FROM public.source_refunds r JOIN public.source_refund_events e ON e.refund_id = r.id
+      WHERE r.source_type = 'venue_menu_order' AND r.source_id = p_order_id AND r.provider = 'stripe'
+        AND e.safe_reason_code IN ('card_refunds_closed', 'refund_second_try_failed'))
+$function$;
+
 -- Admin marked this refund as sorted. One that left the list because other
 -- refunds took its place is not (issue_5022_order_refund_review_done), and one
 -- that was made at the Till is sorted there.
@@ -64,7 +87,7 @@ CREATE FUNCTION public.issue_5022_refund_sorted_by_ops(r public.source_refunds) 
       ELSE r.ops_status = 'resolved' END
 $function$;
 
--- Sorted is sorted: Admin does not offer to send it again either.
+-- Sorted is sorted: Admin does not offer to send it again either, nor what Stripe refuses for good.
 CREATE OR REPLACE FUNCTION public.issue_5022_refund_retryable(r public.source_refunds) RETURNS boolean
  LANGUAGE sql STABLE SET search_path TO '' AS $function$
   -- A part of it stopped, or Mingla's fee could not be checked and nothing was sent.
@@ -72,6 +95,7 @@ CREATE OR REPLACE FUNCTION public.issue_5022_refund_retryable(r public.source_re
     AND (r.buyer_state = 'failed_terminal' OR r.fee_state = 'failed_terminal'
       OR (r.fee_state = 'needs_attention' AND r.buyer_state = 'queued'))
     AND (r.source_type <> 'venue_menu_order' OR public.issue_5022_is_till_refund_kind(r.refund_kind) OR NOT public.issue_5022_refund_sorted_by_ops(r))
+    AND NOT (r.source_type = 'venue_menu_order' AND r.buyer_state = 'failed_terminal' AND public.issue_5022_card_refunds_closed(r.source_id))
 $function$;
 
 -- MINGLA-INVARIANT: I-5022-ONE-RULE-FOR-WHAT-IS-OWED | issue #5022 | What a guest still needs back on an order is worked out here and nowhere else, from rows of that order only: its refunds, its payment's dashboard refunds and disputes, what Admin decided, and money given back on the Till payment it carries. refund_failed_minor always equals it, and a retry sends exactly it or is refused
@@ -463,6 +487,7 @@ DECLARE
   v_was bigint;
   v_owed bigint;
   v_checking boolean;
+  v_closed boolean;
   v_outside text := NULLIF(current_setting('mingla.issue_5022_outside_failed', true), '');
 BEGIN
   -- Two changes to one order can come at once and cannot see each other: each
@@ -472,12 +497,13 @@ BEGIN
     RETURN 0;
   END IF;
   v_owed := public.issue_5022_order_refund_owed(p_order_id);
+  v_closed := public.issue_5022_card_refunds_closed(p_order_id);
   -- I-5022-NO-ANSWER-IS-SAID. One that stopped is over once nothing is owed.
   v_checking := EXISTS (SELECT 1 FROM public.source_refunds r
     WHERE r.source_type = 'venue_menu_order' AND r.source_id = p_order_id AND NOT public.issue_5022_is_till_refund_kind(r.refund_kind)
       AND public.issue_5022_refund_checking(r) IS NOT NULL AND (r.buyer_state <> 'failed_terminal' OR v_owed > 0));
-  UPDATE public.venue_orders SET refund_failed_minor = v_owed, refund_checking = v_checking
-  WHERE id = p_order_id AND (refund_failed_minor <> v_owed OR refund_checking <> v_checking);
+  UPDATE public.venue_orders SET refund_failed_minor = v_owed, refund_checking = v_checking, refund_card_closed = v_closed
+  WHERE id = p_order_id AND (refund_failed_minor <> v_owed OR refund_checking <> v_checking OR refund_card_closed <> v_closed);
   PERFORM public.issue_5022_order_refund_review_done(p_order_id, v_owed);
   IF v_was = 0 AND v_owed > 0 OR v_outside IS NOT NULL AND v_owed > v_was THEN
     BEGIN
@@ -536,7 +562,11 @@ BEGIN
     WHERE e.refund_id = NEW.id AND e.event_key LIKE 'guest-told:%';
     IF (v.email IS NULL AND v.phone IS NULL) OR (v_told IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM public.source_refund_events e WHERE e.refund_id = NEW.id AND e.id > v_told AND e.leg_type = 'buyer_refund'
-        AND e.to_state IN ('provider_pending', 'needs_attention', 'processed'))) THEN
+        AND e.to_state IN ('provider_pending', 'needs_attention', 'processed')))
+      -- The rest of one they heard about, which Stripe refused: the same money.
+      OR (NEW.last_error_code = 'card_refunds_closed' AND EXISTS (SELECT 1 FROM public.source_refund_events e WHERE e.event_key = 'order-refund-rest:' || NEW.id)
+        AND EXISTS (SELECT 1 FROM public.source_refund_events e JOIN public.source_refunds s ON s.id = e.refund_id
+          WHERE s.source_type = 'venue_menu_order' AND s.source_id = NEW.source_id AND e.event_key LIKE 'guest-told:%')) THEN
       RETURN NULL;
     END IF;
     INSERT INTO public.notification_outbox (category_key, user_id, contact, brand_id, payload, idempotency_key, country_code, status, next_attempt_at)
@@ -955,6 +985,9 @@ BEGIN
   IF v_owed <> p_minor THEN
     RETURN jsonb_build_object('orderId', p_order_id, 'refundFailedMinor', v_owed, 'changed', true);
   END IF;
+  IF public.issue_5022_card_refunds_closed(p_order_id) THEN
+    RETURN jsonb_build_object('orderId', p_order_id, 'refundFailedMinor', v_owed, 'cardClosed', true);
+  END IF;
   IF COALESCE(v_order.provider, 'stripe') = 'paystack' AND v_owed < p_card_min THEN
     RAISE EXCEPTION 'order_refund_too_small_for_card' USING ERRCODE = 'PT409';
   END IF;
@@ -1047,7 +1080,7 @@ BEGIN
   RETURN public.issue_1221_source_refund_summary(v);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.issue_5022_order_refund_owed(uuid), public.issue_5022_order_fee_returned(uuid), public.issue_5022_order_refund_ledger(uuid, uuid),
+REVOKE ALL ON FUNCTION public.issue_5022_card_refunds_closed(uuid), public.issue_5022_order_refund_owed(uuid), public.issue_5022_order_fee_returned(uuid), public.issue_5022_order_refund_ledger(uuid, uuid),
   public.issue_5022_order_disputed(uuid), public.issue_5022_order_outside_note(uuid, text, text, bigint, boolean, timestamptz),
   public.issue_5022_order_provider_said(uuid, jsonb), public.issue_5022_refund_still_due(uuid, jsonb),
   public.issue_5022_refund_sorted_by_ops(public.source_refunds), public.issue_5022_order_refund_store(uuid),

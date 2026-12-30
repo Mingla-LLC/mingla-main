@@ -90,6 +90,7 @@ describe("rule 1: what is offered", () => {
     expect(plain(tillErrorCopy("till_refund_already_sorted"))).toBe("Someone already sorted this refund.");
     expect(tillErrorCopy("till_refund_not_failed")).toBe("This card refund can still go through, so nothing changed.");
     expect(plain(tillErrorCopy("till_refund_amount_changed"))).toBe("The amount to give back has changed. We've refreshed it.");
+    expect(plain(tillErrorCopy("till_refund_card_closed"))).toBe("This can't go back on the card. Give it back another way.");
     expect(plain(tillErrorCopy("till_refund_too_small_for_card"))).toBe("This is too small to go back on the card. Give it back another way.");
   });
 });

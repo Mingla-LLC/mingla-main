@@ -33,6 +33,17 @@ test("Retry is offered on every stopped refund, one the fee check stopped too, n
   assert.ok(!actions({ retryable: false, buyer_state: "provider_pending" }).includes("retry_terminal"));
 });
 
+test("once Stripe takes no more card refunds of a payment, a person closes it; nothing is asked again", () => {
+  const closed = { card_closed: true, retryable: false, buyer_state: "failed_terminal", ops_status: "needs_review" };
+  assert.deepEqual(actions(closed), ["escalate", "resolve_ops"]);
+  assert.deepEqual(actions({ ...closed, fee_question: true }), ["escalate", "settle_fee"]);
+  // A refund of the same payment that is still being paid is looked at as before.
+  assert.ok(actions({ ...closed, buyer_state: "provider_pending" }).includes("reconcile_provider"));
+  const words = "Stripe takes no more card refunds for this payment, because an earlier one came back. Check that the guest got the money another way, then press Resolve Ops.";
+  assert.equal(refundQueueErrorMessage(new Error("card_refunds_closed"), "action"), words, "an old page still has the button");
+  assert.ok(page.includes(`"Card", "${words}"`));
+});
+
 test("a retry the venue got to first says so", () => {
   assert.equal(refundQueueErrorMessage(new Error("till_refund_already_sorted"), "action"), "The venue already gave this money back another way. It can't be refunded again.");
   assert.equal(refundQueueErrorMessage(new Error("paystack_refund_below_minimum"), "action"), "The amount is below Paystack's smallest refund. Give it back another way.");

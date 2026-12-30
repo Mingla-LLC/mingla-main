@@ -104,6 +104,8 @@ export interface VenueOrder {
   refundChecking?: "stripe" | "paystack";
   /** #5022: Paystack doesn't send a refund this small, so the card can't be tried again. */
   refundTooSmallForCard?: boolean;
+  /** #5022: Stripe takes no more refunds of this payment. */
+  refundCardClosed?: boolean;
   /** #5022: older than the queue's window, listed only for a refund that is not over. */
   refundOnly?: boolean;
 }

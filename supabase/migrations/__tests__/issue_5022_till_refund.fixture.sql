@@ -48,6 +48,11 @@ BEGIN
     CASE WHEN o.provider = 'paystack' THEN NULL ELSE 'ch_t5022_' || left(o.id::text, 8) END, NULL, NULL)
   FROM public.venue_orders o WHERE o.id = public.t50_id(p_k || '_car');
 END $f$;
+-- The same payment at Paystack, before any refund of it. Once a refund that Stripe
+-- made comes back, Stripe takes no other of that payment (I-5022-CARD-CLOSED-IS-FINAL);
+-- "came back, sent again, paid" is Paystack's, or of a refund Stripe never made.
+CREATE FUNCTION public.t50_paystack(p_order uuid) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.venue_orders SET provider = 'paystack', paystack_reference = 't5022-ref-' || id, stripe_payment_intent_id = NULL, stripe_charge_id = NULL, stripe_account_id = NULL WHERE id = p_order $f$;
 -- A card refund asked for in the Till. Key made: p_k_ref (its source refund).
 CREATE FUNCTION public.t50_refund(p_k text, p_amount bigint DEFAULT NULL, p_tip bigint DEFAULT NULL, p_by text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $f$
 DECLARE v jsonb; p public.venue_till_payments%ROWTYPE;
@@ -75,7 +80,9 @@ BEGIN
   RETURN public.issue_5022_record_refund_news(p_refund_id => r.id, p_leg_type => p_leg, p_attempt_no => v_try,
     p_event_key => 't5022:' || v_event, p_provider_event_type => 'worker_reconciliation', p_provider_event_id => v_event, p_next_state => p_state,
     p_amount_observed_cents => CASE p_leg WHEN 'buyer_refund' THEN r.buyer_refund_requested_cents ELSE r.fee_reversal_required_cents END,
-    p_provider_operation_id => COALESCE(p_op, 're_t5022_' || left(r.id::text, 8) || '_' || v_try || CASE p_leg WHEN 'buyer_refund' THEN '' ELSE '_fee' END),
+    -- A try that fails before the provider made a refund of it has none: it was refused. One it had made came back.
+    p_provider_operation_id => COALESCE(p_op, CASE WHEN p_leg <> 'buyer_refund' OR p_state <> 'failed_terminal' OR EXISTS (SELECT 1 FROM public.source_refund_attempts a
+      WHERE a.refund_id = r.id AND a.leg_type = p_leg AND a.attempt_no = v_try AND a.provider_operation_id IS NOT NULL) THEN 're_t5022_' || left(r.id::text, 8) || '_' || v_try || CASE p_leg WHEN 'buyer_refund' THEN '' ELSE '_fee' END END),
     p_safe_reason_code => COALESCE(p_code, 'provider_' || p_state));
 END $f$;
 -- The same from a function that is older than all of this: it cannot ask first.

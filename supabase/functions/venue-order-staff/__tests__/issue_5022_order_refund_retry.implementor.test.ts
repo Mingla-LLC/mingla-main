@@ -10,7 +10,7 @@ const REQUEST = "50220000-0000-4000-8000-0000000000f1";
 const AMOUNTS = { p_minor: 1200, p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS };
 const respond = (body: Record<string, unknown>, status = 200) => new Response(JSON.stringify(body), { status });
 
-async function ask(body: Record<string, unknown>, over: { device?: boolean; message?: string; busy?: number; changed?: number; payment?: Record<string, unknown> } = {}) {
+async function ask(body: Record<string, unknown>, over: { device?: boolean; message?: string; busy?: number; changed?: number; closed?: boolean; payment?: Record<string, unknown> } = {}) {
   const sent: unknown[] = [];
   const row = { select: () => row, eq: () => row, order: () => Promise.resolve({ data: over.payment ? [over.payment] : [], error: null }), maybeSingle: () => Promise.resolve({ data: { id: ORDER, venue_id: VENUE }, error: null }) } as Record<string, unknown>;
   let busy = over.busy ?? 0;
@@ -20,7 +20,7 @@ async function ask(body: Record<string, unknown>, over: { device?: boolean; mess
       if (name === "issue_4490_pin_gate") return Promise.resolve({ data: over.device === true, error: null });
       sent.push([name, args]);
       if (busy-- > 0) return Promise.resolve({ data: null, error: { code: "40P01", message: "deadlock detected" } });
-      return Promise.resolve(over.message ? { data: null, error: { message: over.message } } : { data: { orderId: ORDER, refundFailedMinor: over.changed ?? 0, ...(over.changed === undefined ? { replayed: false } : { changed: true }) }, error: null });
+      return Promise.resolve(over.message ? { data: null, error: { message: over.message } } : { data: { orderId: ORDER, refundFailedMinor: over.changed ?? 0, ...(over.closed ? { cardClosed: true } : over.changed === undefined ? { replayed: false } : { changed: true }) }, error: null });
     },
   };
   const res = await refundRetry(client, { userId: WHO, jwt: "", body }, respond, (message) => respond({ error: message }, 409));
@@ -44,6 +44,11 @@ Deno.test("#5022 trying again asks the database once, as the person who pressed"
   assertEquals(done.sent, [["issue_5022_order_refund_retry", { p_order_id: ORDER, p_actor: WHO, p_client_request_id: REQUEST, p_provider: [], ...AMOUNTS }]]);
   const sorted = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { message: "order_refund_not_failed" });
   assertEquals([sorted.status, sorted.body.error], [409, "order_refund_not_failed"]);
+});
+
+Deno.test("#5022 a card that takes no more money back is refused, though the app asked with the right amount", async () => {
+  const no = await ask({ orderId: ORDER, amountMinor: 1200, clientRequestId: REQUEST }, { closed: true, changed: 1200 });
+  assertEquals([no.status, no.body.error], [409, "order_refund_card_closed"]);
 });
 
 Deno.test("#5022 with no request name, or no PIN on a Till device, nothing is sent", async () => {

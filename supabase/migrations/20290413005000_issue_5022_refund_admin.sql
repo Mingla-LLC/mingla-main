@@ -180,6 +180,7 @@ BEGIN
       'venue_name',(SELECT NULLIF(btrim(l.name),'') FROM public.venue_listings l WHERE l.id=sr.venue_id),
       'retryable',public.issue_5022_refund_retryable(sr),
       'sorted',sr.settled_elsewhere_at IS NOT NULL,
+      'card_closed',sr.source_type='venue_menu_order' AND public.issue_5022_card_refunds_closed(sr.source_id),
       'fee_question',public.issue_5022_refund_fee_question(sr),
       'ops_note',sr.ops_note),
     'timeline',COALESCE((

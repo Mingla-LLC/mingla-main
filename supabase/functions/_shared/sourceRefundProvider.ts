@@ -6,7 +6,7 @@
  * what counts. Read only: nothing here sends money.
  */
 import { apiHealthAlertRecipients } from "./secretBundle.ts";
-import { providerRefundsFor, type RefundPayment, type SourceRefundState } from "./sourceRefundReads.ts";
+import { providerRefundsFor, REFUND_CANCELED, type RefundPayment, type SourceRefundState } from "./sourceRefundReads.ts";
 import { type OpsAlertEmailInput, sendOpsAlertEmail } from "./stripeOpsAlertEmail.ts";
 
 export * from "./sourceRefundReads.ts";
@@ -92,7 +92,7 @@ export async function checkSourceRefund(
       p_leg_type: "buyer_refund",
       p_attempt_no: row.attemptNo ?? Math.max(1, Number(refund.active_buyer_attempt_no)),
       p_event_key: `check:${refund.id}:${row.id}:${row.state}:${refund.provider_check_due_at}`,
-      p_provider_event_type: "sweep_reconciliation",
+      p_provider_event_type: row.canceled ? REFUND_CANCELED : "sweep_reconciliation",
       p_provider_event_id: row.id,
       p_next_state: row.state,
       p_amount_observed_cents: row.amount,

@@ -133,6 +133,40 @@ Deno.test("#5022 a guest who was already paid back is not told that it failed", 
   assertEquals([waits.sent, waits.last.status, waits.last.last_error, "attempts" in waits.last, Date.parse(waits.last.next_attempt_at) > Date.now()], [0, "retry_wait", "other_message_open", false, true]);
 });
 
+Deno.test("#5022 what sold out is not said to be on its way back to a card that takes no more money", async () => {
+  const about = { venue_order_id: S, venue_name: "Harmattan Club", item_name: "Suya", refund_minor: 800, currency: "USD", outcome: "refund", swap_name: null as string | null, message_link_display: "usemingla.com/x" };
+  const say = (over: Any) => { const m = renderCategoryMessage("buyer_venue_order_sold_out", { ...about, ...over }); return [m.push?.body, m.email?.body, m.sms]; };
+  assertEquals(say({ card_closed: true }), [
+    "Ask them to give $8.00 back another way.",
+    "Suya sold out after you paid. Ask them to give $8.00 back another way.",
+    "Mingla: Harmattan Club: Suya sold out after you paid. Ask them to give $8.00 back another way. usemingla.com/x",
+  ]);
+  assertEquals(say({ card_closed: true, outcome: "swap", swap_name: "Asun" })[1], "Suya sold out after you paid. The kitchen swapped it for Asun. Ask them to give $8.00 back another way.");
+  for (const over of [{}, { card_closed: false }, { card_closed: true, outcome: "swap", swap_name: "Asun", refund_minor: 0 }]) assertFalse(say(over).join().includes("another way"));
+  // The order is asked when the message leaves; unread, it is tried again.
+  const run = async (order: Any, payload: Any = about) => {
+    const [updates, sent]: Any[][] = [[], []];
+    const from = (name: string) => {
+      const t: Any = { update: (row: Any) => (updates.push(row), t), then: (done: Any) => done({ data: [], error: null }) };
+      for (const m of ["select", "eq", "in", "is", "limit", "order"]) t[m] = () => t;
+      t.maybeSingle = () => Promise.resolve(name === "venue_orders" ? order : { data: null, error: null });
+      return t;
+    };
+    const real = globalThis.fetch;
+    globalThis.fetch = ((_url: string, init: Any) => (sent.push(JSON.parse(init.body).payload.card_closed), Promise.resolve(new Response(JSON.stringify({ ok: true, deliveries: [] }), { status: 200 })))) as Any;
+    try {
+      await processGenericOutcome({ from, rpc: () => Promise.resolve({ data: null, error: null }) } as Any, { id: S, category_key: "buyer_venue_order_sold_out", user_id: null, contact: "+13365550100", idempotency_key: "k", payload }, "http://127.0.0.1:1", "k");
+    } finally {
+      globalThis.fetch = real;
+    }
+    return [sent, updates.at(-1).status];
+  };
+  assertEquals(await run({ data: { refund_card_closed: true }, error: null }), [[true], "done"]);
+  assertEquals(await run({ data: { refund_card_closed: false }, error: null }), [[false], "done"]);
+  assertEquals(await run({ data: null, error: { code: "57014" } }), [[], "retry_wait"]);
+  assertEquals(await run({ data: null, error: { code: "57014" } }, { ...about, outcome: "swap", refund_minor: 0 }), [[undefined], "done"], "no money, nothing to ask");
+});
+
 Deno.test("#5022 Admin is told when the venue already gave the money back", async () => {
   const ask = async (message: string) => {
     const handler = createAdminSourceRefundActionHandler(() => Promise.resolve({ userId: B, userEmail: "a@example.test", isActiveAdmin: true, rpc: () => Promise.resolve({ data: null, error: { message } }) }) as Any);

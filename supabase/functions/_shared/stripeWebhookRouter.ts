@@ -55,7 +55,7 @@ import {
   isInstallmentPaymentIntentEvent,
 } from "./installmentWebhookHandlers.ts";
 import { handleChargeDispute } from "./stripeDisputeHandlers.ts";
-import { noteDashboardRefund } from "./sourceRefundReads.ts";
+import { noteDashboardRefund, REFUND_CANCELED } from "./sourceRefundReads.ts";
 import { planV2SchemaAvailable } from "./installments/planV2Schema.ts";
 import {
   applyOverpaymentRefundEvent,
@@ -1185,7 +1185,8 @@ async function handleRefundEvent(
         ? Number.isSafeInteger(attemptHint) && attemptHint > 0 ? attemptHint : 1
         : Number(operation.active_buyer_attempt_no || 1),
       p_event_key: `stripe:${event.id}:buyer_refund`,
-      p_provider_event_type: event.type,
+      // #5022: called off is not failed (issue_5022_card_refunds_closed).
+      p_provider_event_type: refundStatus === "canceled" ? REFUND_CANCELED : event.type,
       p_provider_event_id: event.id,
       p_next_state: nextState,
       p_amount_observed_cents: amountCents,

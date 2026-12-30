@@ -10,6 +10,8 @@ export interface GuestSoldOutLine {
   resolution: "swap" | "refund" | null;
   swappedToName: string | null;
   refundedMinor: number | null;
+  /** #5022: the card takes no money back any more. */
+  cardClosed?: boolean;
 }
 
 export function parseGuestSoldOut(raw: unknown): GuestSoldOutLine[] {
@@ -24,6 +26,7 @@ export function parseGuestSoldOut(raw: unknown): GuestSoldOutLine[] {
       resolution: r.resolution === "swap" || r.resolution === "refund" ? r.resolution : null,
       swappedToName: typeof r.swappedToName === "string" ? r.swappedToName : null,
       refundedMinor: typeof r.refundedMinor === "number" ? r.refundedMinor : null,
+      ...(r.cardClosed === true ? { cardClosed: true } : {}),
     }];
   });
 }
@@ -32,6 +35,15 @@ export function parseGuestSoldOut(raw: unknown): GuestSoldOutLine[] {
 export function guestSoldOutOf(status: unknown): GuestSoldOutLine[] {
   const lines = (status as { soldOut?: unknown } | null)?.soldOut;
   return Array.isArray(lines) ? (lines as GuestSoldOutLine[]) : [];
+}
+
+/** What the page says under a line that sold out; nothing about money that cannot go back on the card (#5022). */
+export function guestSoldOutNote(line: GuestSoldOutLine, money: (minor: number) => string): string | null {
+  if (line.resolution === null) return GUEST_SOLD_OUT_COPY.guestWaitingBody;
+  const back = line.refundedMinor ?? 0;
+  if (line.resolution === "swap" && back <= 0) return GUEST_SOLD_OUT_COPY.guestSwappedSame;
+  if (line.cardClosed === true) return null;
+  return line.resolution === "swap" ? GUEST_SOLD_OUT_COPY.guestSwappedBack(money(back)) : GUEST_SOLD_OUT_COPY.guestRefundBody(money(back));
 }
 
 /** The guest order page's words for a line that sold out after paying (also in STOCK_COPY). */

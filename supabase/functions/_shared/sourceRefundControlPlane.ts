@@ -18,7 +18,9 @@ import {
   alertRefundReview,
   askBeforeRetry,
   liveProviderRefund,
+  type ProviderRefund,
   recordSourceRefundNews,
+  REFUND_CANCELED,
   type RefundToCheck,
   type SourceRefundState,
   stripeRefundState as stripeState,
@@ -93,6 +95,7 @@ async function record(
   amount: number,
   providerOperationId: string | null,
   reasonCode: string,
+  providerEventType = "worker_reconciliation",
 ): Promise<SourceRefundState> {
   const fingerprint = providerOperationId?.slice(-12) ?? "none";
   // #5022: a refund that waited for the guest may wait, or be on its way, again.
@@ -108,7 +111,7 @@ async function record(
     p_attempt_no: attemptNo,
     p_event_key:
       `runner:${operation.id}:${legType}:${attemptNo}:${nextState}:${fingerprint}${round}`,
-    p_provider_event_type: "worker_reconciliation",
+    p_provider_event_type: providerEventType,
     p_provider_event_id:
       `worker:${operation.id}:${legType}:${attemptNo}:${fingerprint}`,
     p_next_state: nextState,
@@ -253,6 +256,8 @@ async function ensureAttempt(
   firstRun: boolean;
   /** #5022: a new try, or the rest of others: it is sent only if it is still owed. */
   askFirst: boolean;
+  /** #5022: Stripe refuses every new refund of this payment (I-5022-CARD-CLOSED-IS-FINAL). */
+  cardClosed: boolean;
 }> {
   const { data, error } = await client.rpc("ensure_source_refund_attempt", {
     p_refund_id: operation.id,
@@ -275,6 +280,7 @@ async function ensureAttempt(
     reconcileOnly: data.reconcile_only === true,
     firstRun: data.first_run !== false,
     askFirst: data.ask_first === true,
+    cardClosed: data.card_closed === true,
   };
 }
 
@@ -512,6 +518,14 @@ function stripeRefusedRefund(error: unknown): boolean {
     .includes(String(row.type)) &&
     [400, 402, 403, 404].includes(status) &&
     row.code !== "lock_timeout" && row.code !== "idempotency_key_in_use";
+}
+
+/**
+ * #5022: an earlier refund of this payment came back, and Stripe takes no other,
+ * for any amount. It gives no code, only these words.
+ */
+function stripeClosedRefunds(error: unknown): boolean {
+  return /previous attempt to refund\b.*\bfailed/i.test(String((error as { message?: unknown } | null)?.message ?? ""));
 }
 
 /** #5022: has a venue order's refund gone unanswered for a day, however often it was tried? */
@@ -983,6 +997,17 @@ async function sendVenueOrderRefund(
       operation.provider_account_reference
     ? await liveProviderRefund(operation)
     : null;
+  if (attempt.cardClosed && !sent && attempt.providerOperationId === null) {
+    // The database knows what Stripe would say, so it is not asked. A person closes it.
+    await stopVenueOrderRefund(
+      client,
+      operation,
+      "buyer_refund",
+      attempt.attemptNo,
+      "card_refunds_closed",
+    );
+    return "failed_terminal";
+  }
   if (problem && !sent && attempt.providerOperationId === null) {
     await stopVenueOrderRefund(
       client,
@@ -1055,8 +1080,7 @@ async function sendVenueOrderRefund(
 
   const stripe = stripeTicketRefund();
   const account = { stripeAccount: operation.provider_account_reference ?? "" };
-  let refund: { id: string; amount: number; state: SourceRefundState } | null =
-    sent;
+  let refund: Pick<ProviderRefund, "id" | "amount" | "state" | "canceled"> | null = sent;
   let over: string | null = null;
   if (attempt.providerOperationId) {
     // orch-strict-grep-allow stripe-no-idempotency-key — read-only; Stripe retrievals do not accept idempotency keys
@@ -1078,6 +1102,7 @@ async function sendVenueOrderRefund(
       id: String(now.id),
       amount: Number(now.amount ?? 0),
       state: stripeState(now.status),
+      canceled: now.status === "canceled",
     };
   }
   if (over !== null && refund?.state === "failed_terminal") {
@@ -1118,7 +1143,7 @@ async function sendVenueOrderRefund(
         operation,
         "buyer_refund",
         attempt.attemptNo,
-        "stripe_refund_refused",
+        stripeClosedRefunds(error) ? "card_refunds_closed" : "stripe_refund_refused",
       );
       return "failed_terminal";
     }
@@ -1132,6 +1157,7 @@ async function sendVenueOrderRefund(
     refund.amount,
     refund.id,
     "stripe_verified_refund",
+    refund.canceled ? REFUND_CANCELED : undefined,
   );
 }
 

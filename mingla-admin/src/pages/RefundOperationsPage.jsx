@@ -327,6 +327,9 @@ export function RefundOperationsPage() {
       ["Fee state", selected.summary.fee_state],
       ["Financial state", selected.summary.financial_state],
       ["Ops state", selected.summary.ops_status],
+      ...(selected.summary.card_closed === true && selected.summary.buyer_state === "failed_terminal"
+        ? [["Card", "Stripe takes no more card refunds for this payment, because an earlier one came back. Check that the guest got the money another way, then press Resolve Ops."]]
+        : []),
       ...(selected.summary.fee_question === true ? [["To settle", "Mingla's fee only. What the guest is owed stays open."]] : []),
       ["Generation", selected.summary.attention_generation],
       ...(selected.summary.ops_note ? [["Note", selected.summary.ops_note]] : []),
