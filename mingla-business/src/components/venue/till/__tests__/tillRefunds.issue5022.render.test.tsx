@@ -322,7 +322,7 @@ describe("the provider has not answered", () => {
       refundsToSort: over.refundStatus === "failed" ? [toSort({ refundChecking: "stripe" })] : [] };
     tree = await mount();
     expect(within(tree, WORDS)).toEqual([CHECKING]);
-    expect(tree.root.findAll((n) => n.props.testID === WORDS)[0].props.accessibilityLabel.replace(/\u00a0/g, " ")).toBe(CHECKING);
+    expect(String(tree.root.findAll((n) => n.props.testID === WORDS)[0].props.accessibilityLabel).replace(/\u00a0/g, " ")).toBe(CHECKING);
     for (const label of ["Refund", "Refund it", "Give it back another way", "Try the card again"]) expect(labels(tree)).not.toContain(label);
     if (over.refundStatus === "failed") expect(within(tree, `till-refund-to-sort-${PAY}`)).toContain(CHECKING);
     const tabs = tree.root.findAll((n) => n.props.value === "open" && Array.isArray(n.props.options))[0];
