@@ -115,6 +115,9 @@ export interface RsvpSuccessPopupProps {
     credential: RsvpPassCredential,
     recovery: RsvpAnonymousRecovery | null,
   ) => Promise<void>;
+  /** issue #4508 — no account: "Coming with you" and Share the event. */
+  signedOut?: boolean;
+  onShareEvent?: () => void;
   /** issue #4508 1.15 — host copy / share for "Send it yourself too". */
   onCopyText?: (text: string) => void | Promise<void>;
   onShareText?: (text: string) => void | Promise<void>;
@@ -175,6 +178,8 @@ export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (
     renderClaimBody,
     onCopyText,
     onShareText,
+    signedOut = false,
+    onShareEvent,
   } = props;
   const boldFamily = boldFontFamily(theme);
   const boldFace = themeFontFace(boldFamily);
@@ -249,9 +254,19 @@ export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (
           message={details.inviteMessage}
           onCopyText={onCopyText}
           onShareText={onShareText}
+          signedOut={signedOut}
         />
       </Suspense>
     ) : null;
+  // A signed-out guest who brought people: what happens next, who is coming,
+  // then the two things left to do.
+  const signedOutParty = signedOut && invitesCard !== null;
+  const partyLead =
+    details.status === "pending"
+      ? "We'll text and email you when the host says yes."
+      : details.status === "waitlisted"
+        ? "We'll text and email you if a spot opens."
+        : "Your pass is waiting in the Mingla app.";
 
   return (
     <Modal
@@ -331,22 +346,33 @@ export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (
                   style={styles.claimBody}
                   testID="issue-4063-rsvp-claim-body"
                 >
-                  <Text
-                    style={[
-                      styles.claimWaiting,
-                      { color: palette.primaryText, ...boldFace },
-                    ]}
-                  >
-                    Your pass is waiting in the Mingla app.
-                  </Text>
-                  <Text
-                    style={[
-                      styles.claimSignIn,
-                      { color: palette.secondaryText },
-                    ]}
-                  >
-                    {claimSignIn}
-                  </Text>
+                  {signedOutParty ? (
+                    <>
+                      <Text style={[styles.claimSignIn, { color: palette.secondaryText }]}>
+                        {partyLead}
+                      </Text>
+                      {invitesCard}
+                    </>
+                  ) : (
+                    <>
+                      <Text
+                        style={[
+                          styles.claimWaiting,
+                          { color: palette.primaryText, ...boldFace },
+                        ]}
+                      >
+                        Your pass is waiting in the Mingla app.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.claimSignIn,
+                          { color: palette.secondaryText },
+                        ]}
+                      >
+                        {claimSignIn}
+                      </Text>
+                    </>
+                  )}
                   <Pressable
                     onPress={() => claim?.onOpen(claim.shortUrl ?? null)}
                     accessibilityRole="button"
@@ -366,7 +392,25 @@ export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (
                       Get my pass
                     </Text>
                   </Pressable>
-                  {claimStatusLine !== null ? (
+                  {signedOutParty && onShareEvent !== undefined ? (
+                    <Pressable
+                      onPress={onShareEvent}
+                      accessibilityRole="button"
+                      accessibilityLabel="Share the event"
+                      style={[styles.shareEvent, { borderColor: palette.panelBorder }]}
+                      testID="issue-4508-rsvp-share-event"
+                    >
+                      <Text
+                        style={[
+                          styles.claimButtonText,
+                          { color: palette.primaryText, ...boldFace },
+                        ]}
+                      >
+                        Share the event
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {claimStatusLine !== null && !signedOutParty ? (
                     <Text
                       style={[
                         styles.claimStatus,
@@ -381,7 +425,7 @@ export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (
                       <Row label="Add-ons" value={addOnsLine} palette={palette} bold={boldFamily} />
                     </View>
                   ) : null}
-                  {invitesCard}
+                  {signedOutParty ? null : invitesCard}
                 </View>
               )
             ) : (
@@ -678,6 +722,14 @@ const styles = StyleSheet.create({
     minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: 14,
+    paddingHorizontal: 18,
+  },
+  shareEvent: {
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 18,
   },

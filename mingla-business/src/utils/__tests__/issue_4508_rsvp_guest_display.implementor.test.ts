@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-4508-HOST-GUEST-DISPLAY-NULL-SAFE | issue #4508 | Host guest list and scanner render a guest name that is never empty, null or undefined, plus Invited by and Claimed status
+// MINGLA-INVARIANT: I-4508-HOST-SEES-ALREADY-LISTED | issue #4508 | a web plus-one who already has a place reads "Already on your list" with Remove, which frees only that extra seat; they are never checked in on it by hand.
 /**
  * #4508 1.11 / 1.25 / 1.26 (Host side): plus-one guests never render an empty
  * name or "null", show "Invited by", a Claimed pill, and the door scanner names
@@ -8,6 +9,7 @@
  */
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  canCheckInByHand,
   claimStatusLabel,
   emptyCell,
   guestDisplayName,
@@ -120,4 +122,18 @@ Deno.test("P3-H2: the list's checkedInByHand reaches the row, now and after a re
     "2026-11-19T12:14:00Z",
   );
   assertEquals(marked.checkedInByHand, true);
+});
+
+Deno.test("a plus-one already on the list is marked, removable, and not checked in twice", async () => {
+  const [held, normal] = normalisePlusGuests([
+    { id: "g1", phoneLast4: "0117", alreadyListed: true, invitedByName: "Ada O." },
+    { id: "g2", phoneLast4: "0142", invitedByName: "Ada O." },
+  ]);
+  assertEquals([held.alreadyListed, normal.alreadyListed], [true, false]);
+  assertEquals([canCheckInByHand(held), canCheckInByHand(normal)], [false, true]);
+  const read = (file: string) => Deno.readTextFile(new URL(file, import.meta.url));
+  const sheet = await read("../../components/rsvp/RsvpGuestDetailSheet.tsx");
+  assert(/pg\.alreadyListed\s*\?\s*PLUS_GUEST_ALREADY_LISTED/.test(sheet), "the note");
+  assert(/onPress=\{\(\) => onRemoveHeldGuest\(pg\)\}/.test(sheet), "Remove");
+  assert((await read("../../services/rsvpApprovals.ts")).includes('rpc("host_remove_held_rsvp_guest", { p_guest_id: guestId })'));
 });

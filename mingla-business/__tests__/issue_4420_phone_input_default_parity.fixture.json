@@ -111,6 +111,7 @@
       "props": {
        "style": {
         "flex": 1,
+        "minWidth": 0,
         "minHeight": 56,
         "paddingHorizontal": 16,
         "fontSize": 16,
@@ -264,6 +265,7 @@
       "props": {
        "style": {
         "flex": 1,
+        "minWidth": 0,
         "minHeight": 56,
         "paddingHorizontal": 16,
         "fontSize": 16,
@@ -408,6 +410,7 @@
       "props": {
        "style": {
         "flex": 1,
+        "minWidth": 0,
         "minHeight": 56,
         "paddingHorizontal": 16,
         "fontSize": 16,
@@ -571,6 +574,7 @@
       "props": {
        "style": {
         "flex": 1,
+        "minWidth": 0,
         "minHeight": 56,
         "paddingHorizontal": 16,
         "fontSize": 16,
@@ -718,6 +722,7 @@
       "props": {
        "style": {
         "flex": 1,
+        "minWidth": 0,
         "minHeight": 56,
         "paddingHorizontal": 16,
         "fontSize": 16,
@@ -871,6 +876,7 @@
       "props": {
        "style": {
         "flex": 1,
+        "minWidth": 0,
         "minHeight": 56,
         "paddingHorizontal": 16,
         "fontSize": 16,

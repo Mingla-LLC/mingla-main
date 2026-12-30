@@ -17,6 +17,7 @@ import {
   bulkApproveRsvps,
   fetchRsvpApprovalMode,
   listRsvpGuests,
+  removeHeldRsvpGuest,
   setRsvpStatus,
   type BulkApproveResult,
   type RsvpGuest,
@@ -78,6 +79,16 @@ export function useBulkApproveRsvps(eventId: string | null) {
   return useMutation<BulkApproveResult, Error, void>({
     mutationFn: () => bulkApproveRsvps(eventId!),
     onSuccess: () => refreshAfterDecision(queryClient, eventId),
+  });
+}
+
+/** #4508 - frees the extra seat of a plus-one already on the list. Settles once
+ * the refreshed list is in, so the row and the count change together. */
+export function useRemoveHeldRsvpGuest(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<void, Error, { guestId: string }>({
+    mutationFn: ({ guestId }) => removeHeldRsvpGuest(guestId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: rsvpGuestKeys.list(eventId) }),
   });
 }
 

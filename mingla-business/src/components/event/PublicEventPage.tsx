@@ -324,7 +324,7 @@ interface PublicEventPageAdapterProps {
   /**
    * #4764 — a submit refused by the invite gate (or an inactive invite), on a
    * page opened from an invite link. `rsvp_invite_sign_in_required` also opens
-   * the existing Explorer hand-off (onGetApp), where the guest proves their number.
+   * the existing Explorer hand-off (the claim link), where the guest proves their number.
    */
   onInviteRefusal?: (code: string) => void;
 }
@@ -1970,8 +1970,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
             />
           </React.Suspense>
         );
-  // issue #4508 1.2a / 1.8 — the live match under the guest number field. A
-  // signed-out visitor learns only whether the number is on Mingla.
+  // issue #4508 1.2a / 1.8 — the live match under a signed-in viewer's guest
+  // number field. Signed out the body never asks.
   const rsvpGuestLookup = useCallback(
     (phone: string) =>
       import("../../services/rsvpGuestLookup").then((m) =>
@@ -2358,9 +2358,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
           staticMapUrl={staticMapUrl}
           onSubmit={rsvpSubmit}
           guestLookup={rsvpGuestLookup}
-          // issue #4508 T1 — signed out, "Bring someone" points to the app
-          // with this event's own download / deep link (the claim fallback).
-          onGetApp={() => handleOpenRsvpClaim(null)}
+          // issue #4508 — for a friend who can't be added here: the page's Share.
+          onShareEvent={handleShare}
           // issue #4508 1.15 — "Send it yourself too": the same clipboard as
           // Copy address; Share uses navigator.share (clipboard fallback).
           onCopyText={copyAddressForTarget}

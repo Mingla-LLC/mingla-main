@@ -39,6 +39,7 @@ import {
   invitedByLine,
   manualCheckInLabel,
   hostPlusGuestLabel,
+  PLUS_GUEST_ALREADY_LISTED,
   plusGuestCheckedInLine,
   type RsvpPlusGuest,
 } from "../../utils/rsvpGuestDisplay";
@@ -183,6 +184,9 @@ export interface RsvpGuestDetailSheetProps {
   onCheckInGuest?: (guest: RsvpPlusGuest) => void;
   /** #4508 - the plus-one whose check-in call is in flight, if any. */
   checkingInGuestId?: string | null;
+  /** #4508 - free the extra seat of a plus-one already on the list. */
+  onRemoveHeldGuest?: (guest: RsvpPlusGuest) => void;
+  removingHeldGuestId?: string | null;
   contributionId?: string | null;
   refund?: SourceRefundSummary | null;
   onRefundContribution?: (contributionId: string) => void;
@@ -205,6 +209,8 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
   onNoticeDismiss,
   onCheckInGuest,
   checkingInGuestId = null,
+  onRemoveHeldGuest,
+  removingHeldGuestId = null,
   contributionId = null,
   refund = null,
   onRefundContribution,
@@ -283,7 +289,9 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
             <View style={styles.block}>
               <SectionLabel>GUESTS</SectionLabel>
               {guest.plusCheckins.map((pg) => {
-                const invited = invitedByLine(pg.invitedByName);
+                const invited = pg.alreadyListed
+                  ? PLUS_GUEST_ALREADY_LISTED
+                  : invitedByLine(pg.invitedByName);
                 // #4508 - only an unclaimed plus-one who is not in yet can be
                 // admitted by hand; a claimed guest scans their own pass.
                 const byHand =
@@ -297,7 +305,8 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                   <View key={pg.id} style={styles.plusGroup}>
                   <View
                     style={styles.plusRow}
-                    accessible
+                    // The row reads as one line, except when it holds a button.
+                    accessible={!pg.alreadyListed}
                     accessibilityLabel={`${label}, ${claimStatusLabel(pg.claimed).toLowerCase()}${
                       invited !== null ? `. ${invited}` : ""
                     }${checkedInLine !== null ? `. ${checkedInLine}` : ""}`}
@@ -322,6 +331,20 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                         </Text>
                       ) : null}
                     </View>
+                    {pg.alreadyListed ? (
+                      onRemoveHeldGuest !== undefined ? (
+                        <Button
+                          label="Remove"
+                          variant="secondary"
+                          size="md"
+                          loading={removingHeldGuestId === pg.id}
+                          disabled={removingHeldGuestId !== null}
+                          onPress={() => onRemoveHeldGuest(pg)}
+                          accessibilityLabel={`Remove the extra spot for ${label}`}
+                          testID={`rsvp-plus-remove-held-${pg.id}`}
+                        />
+                      ) : null
+                    ) : (
                     <View
                       style={[
                         styles.badge,
@@ -339,6 +362,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                         {claimStatusLabel(pg.claimed)}
                       </Text>
                     </View>
+                    )}
                   </View>
                   {pg.claimed ? renderPlusAnswers?.(pg) : null}
                   {byHand ? (
