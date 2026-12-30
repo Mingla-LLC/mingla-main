@@ -2,7 +2,6 @@ import React, { useRef, useCallback } from 'react';
 import {
   Text,
   Animated,
-  Dimensions,
   Pressable,
   StyleSheet,
 } from 'react-native';
@@ -18,38 +17,25 @@ import {
 } from '../../constants/designSystem';
 
 interface CategoryTileProps {
-  slug: string;
   name: string;
   icon: string; // Ionicon name
   activeColor: string; // hex from category
   selected: boolean;
   onPress: () => void;
-  // Tile height in px. Parent measures the grid's available viewport with
-  // onLayout and passes a per-row height so all categories fit at a glance
-  // without scrolling — even on small Android devices.
-  tileHeight?: number;
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-// OnboardingShell content: spacing.lg (24) × 2 horizontal padding → 48. Gap between 2 columns (10px).
-const ONBOARDING_CONTENT_PADDING_X = 48;
-const CATEGORY_COLUMN_GAP = 10;
-const TILE_WIDTH =
-  (SCREEN_WIDTH - ONBOARDING_CONTENT_PADDING_X - CATEGORY_COLUMN_GAP) / 2;
-// Floor used by parent before grid is measured (first paint), and minimum
-// readable height that still fits a 22px icon + two-line label.
-const TILE_HEIGHT_MIN = 56;
+// Minimum readable height: still fits a 22px icon + two-line label.
+// The tile has no size of its own beyond this; it fills its half of the row
+// (see CategoryGrid, I-4764-CATEGORY-GRID-CANNOT-GROW).
+export const CATEGORY_TILE_MIN_HEIGHT = 56;
 
 export const CategoryTile: React.FC<CategoryTileProps> = ({
-  slug,
   name,
   icon,
   activeColor,
   selected,
   onPress,
-  tileHeight,
 }) => {
-  const resolvedHeight = Math.max(TILE_HEIGHT_MIN, tileHeight ?? TILE_HEIGHT_MIN);
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   const handlePressIn = useCallback(() => {
@@ -77,6 +63,7 @@ export const CategoryTile: React.FC<CategoryTileProps> = ({
 
   return (
     <Pressable
+      style={styles.press}
       onPress={handlePress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
@@ -87,7 +74,6 @@ export const CategoryTile: React.FC<CategoryTileProps> = ({
       <Animated.View
         style={[
           styles.tile,
-          { height: resolvedHeight },
           selected
             ? [
                 styles.tileSelected,
@@ -118,8 +104,11 @@ export const CategoryTile: React.FC<CategoryTileProps> = ({
 };
 
 const styles = StyleSheet.create({
+  press: {
+    flex: 1,
+  },
   tile: {
-    width: TILE_WIDTH,
+    flex: 1,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
