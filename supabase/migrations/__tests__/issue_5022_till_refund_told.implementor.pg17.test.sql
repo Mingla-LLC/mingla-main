@@ -145,6 +145,24 @@ SELECT public.t50_dash('hears', 're_g0', 300, false); SELECT public.t50_eq(publi
 SELECT public.t50_dash('hears', 're_g0', 300, true); SELECT public.t50_eq(public.t50_due('hears'), '$9.00', 'A11 all of it again when that one failed');
 SELECT public.t50_sender('hears', NULL); SELECT public.t50_dash('hears', 're_g1', 900, true); SELECT public.t50_dash('hears', 're_g2', 900, false); SELECT public.t50_dash('hears', 're_g2', 900, true);
 SELECT public.t50_eq(regexp_replace(public.t50_held('hears'), '(email|sms) ', '', 'g'), '$9.00 done, $9.00 done', 'A10 once');
+-- The guest was told of what a dashboard refund had left, and that one fails: once more, with what is owed now.
+CREATE FUNCTION public.t50_leaves(p_k text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r record; s text;
+BEGIN
+  UPDATE public.notification_outbox SET status = 'processing' WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id(p_k || '_pay')::text AND status = 'retry_wait';
+  FOR r IN SELECT payload->>'channel_hint' || ' ' || public.issue_5022_till_refund_notice_amount((payload->>'till_refund_move_id')::uuid) AS said FROM public.notification_outbox
+    WHERE category_key = 'buyer_till_refund_failed' AND payload->>'till_payment_id' = public.t50_id(p_k || '_pay')::text AND status = 'processing' ORDER BY 1
+  LOOP s := concat_ws(', ', s, r.said); END LOOP;
+  PERFORM public.t50_sender(p_k, NULL);
+  RETURN COALESCE(s, 'nothing');
+END $f$;
+SELECT public.t50_card('more', 'Table 9'); UPDATE public.venue_till_payments SET receipt_email = 'guest@t5022.test', receipt_phone_e164 = '+2348012345678' WHERE id = public.t50_id('more_pay');
+SELECT public.t50_refund('more'); SELECT public.t50_said('more', 'failed_terminal');
+SELECT public.t50_dash('more', 're_m1', 600, false); SELECT public.t50_eq(public.t50_leaves('more'), 'email $3.00, sms $3.00', 'A12 told what was left');
+SELECT public.t50_dash('more', 're_m1', 600, true); SELECT public.t50_dash('more', 're_m1', 600, true);
+SELECT public.t50_eq(public.t50_leaves('more'), 'email $9.00, sms $9.00', 'A12 more is owed, and the guest hears it');
+SELECT public.t50_dash('more', 're_m1', 600, true); SELECT public.t50_dash('more', 're_m2', 300, false); SELECT public.t50_dash('more', 're_m2', 300, true);
+SELECT public.t50_eq(public.t50_leaves('more'), 'nothing', 'A12 once, and not when no more is owed than they were told');
 
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ' ORDER BY p.proname || ':' || r.rolname) FROM pg_proc p CROSS JOIN pg_roles r
   WHERE p.proname IN ('issue_5022_exact_money', 'issue_5022_till_refund_people', 'issue_5022_till_refund_notice_amount', 'issue_5022_till_refund_tell', 'issue_5022_till_refund_tell_team')

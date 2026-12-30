@@ -413,6 +413,9 @@ DECLARE
     -- issue_5022_till_refund_told.implementor.pg17 (A1) asserts both.
     'issue_5022_till_refund_tell',
     'issue_5022_order_refund_moved',
+    -- #5022: a message that was held back goes out after all; or one more, a
+    -- copy of the last with its country, when more is owed than it named.
+    'issue_5022_order_guest_hears',
     -- [TEST-MOD-APPROVED #4490] spec 08 O2 scan to pay: "Text them the link"
     -- writes one buyer_door_pay_link SMS row with mingla_e164_country(phone);
     -- issue_4490_ops_till_pay.implementor.pg17 (O2-DB11b) asserts it.
@@ -536,10 +539,11 @@ DECLARE
     'host_moment_told_v1',
     -- #4931: the key of the last-day reminder. It reads whether the person was already reminded and writes nothing.
     'dispute_remind_key_v1',
-    -- #5022: a message that was held back goes out after all, by UPDATE only.
-    'issue_5022_order_guest_hears',
     -- #5022: what a waiting message may name now, kept on its row by UPDATE only.
-    'issue_5022_order_refund_notice_amount'
+    'issue_5022_order_refund_notice_amount',
+    'issue_5022_till_refund_notice_amount',
+    -- #5022: what the messages about one order have named. It writes nothing.
+    'issue_5022_order_told'
   ];
   v_unclassified text;
   v_missing_cc text;

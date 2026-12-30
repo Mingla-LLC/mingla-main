@@ -678,6 +678,45 @@ SELECT public.t50_eq(public.t50_leaves('mp2'), 'wait', 'O52 another worker has t
 UPDATE public.notification_outbox SET payload = jsonb_set(payload, '{named,at}', to_jsonb(extract(epoch FROM clock_timestamp()) - 901)) WHERE payload->>'venue_order_id' = public.t50_id('mp')::text AND payload ? 'named';
 SELECT public.t50_eq(public.t50_leaves('mp2'), '$3.00', 'O52 a worker that never came back holds nobody up for long');
 
+-- More is owed than the guest was told, as a dashboard refund that covered it
+-- fails: they hear once more, with all that is owed now (I-5022-GUEST-HEARS-WHEN-MORE-IS-OWED).
+CREATE FUNCTION public.t50_messages(p_k text) RETURNS bigint LANGUAGE sql AS $f$
+  SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id(p_k)::text AND payload->>'channel_hint' = 'email' $f$;
+CREATE FUNCTION public.t50_oldest(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT COALESCE(public.issue_5022_order_refund_notice_amount((SELECT id FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id(p_k)::text
+    AND payload->>'channel_hint' = 'email' ORDER BY (payload->>'refund_event_id')::bigint LIMIT 1)), 'nothing') $f$;
+-- The first item's $9 failed, $6 of it went back in the dashboard, and the guest was told of the $3 that was left.
+CREATE FUNCTION public.t50_told_less(p_k text, p_how text DEFAULT 'sent') RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_phone(p_k); UPDATE public.venue_orders SET buyer_email = 'guest@t5022.test' WHERE id = public.t50_id(p_k);
+  PERFORM public.t50_sold_out(p_k, 1); PERFORM public.t50_said(p_k || '1', 'failed_terminal');
+  PERFORM public.t50_outside(p_k, 're_' || p_k, 600);
+  RETURN public.t50_leaves(p_k || '1', p_how) || ' ' || public.t50_leaves(p_k || '1', p_how, 'sms');
+END $f$;
+SELECT public.t50_eq(public.t50_told_less('na'), '$3.00 $3.00', 'O53 told what was left');
+SELECT public.t50_outside('na', 're_na', 600, true);
+SELECT public.t50_eq(public.t50_owed('na') || ' ' || public.t50_messages('na') || ' ' || public.t50_leaves('na1') || ' ' || public.t50_leaves('na1', 'sent', 'sms'), '900 2 $9.00 $9.00', 'O53 more is owed now, and the guest hears it');
+SELECT public.t50_outside('na', 're_na', 600, true); SELECT public.t50_outside('na', 're_na2', 300); SELECT public.t50_outside('na', 're_na2', 300, true);
+SELECT public.t50_eq(public.t50_owed('na') || ' ' || public.t50_messages('na'), '900 2', 'O53 not for the same news, nor when no more is owed than they were told');
+SELECT public.t50_told_less('nb'); SELECT public.t50_outside('nb', 're_nb', 600, true); SELECT public.t50_outside('nb', 're_nb2', 400);
+SELECT public.t50_eq(public.t50_owed('nb') || ' ' || public.t50_leaves('nb1'), '500 $5.00', 'O53 never more than is owed when it leaves');
+SELECT public.t50_told_less('nc'); SELECT public.t50_outside('nc', 're_nc', 600, true); SELECT public.t50_outside('nc', 're_nc2', 900);
+SELECT public.t50_eq(public.t50_leaves('nc1'), 'nothing', 'O53 and nothing when nothing is');
+-- Two refunds: what each message said before is replaced by one that says it all.
+SELECT public.t50_told_less('nd'); SELECT public.t50_sold_out('nd', 2); SELECT public.t50_said('nd2', 'failed_terminal');
+SELECT public.t50_eq(public.t50_leaves('nd2'), '$3.00', 'O53 the second item, by itself');
+SELECT public.t50_outside('nd', 're_nd', 600, true);
+SELECT public.t50_eq(public.t50_owed('nd') || ' ' || public.t50_messages('nd') || ' ' || public.t50_leaves('nd2'), '1200 3 $12.00', 'O53 all of it, once');
+SELECT public.t50_told_less('ne'); SELECT public.t50_sold_out('ne', 2); SELECT public.t50_said('ne2', 'failed_terminal'); SELECT public.t50_outside('ne', 're_ne', 600, true);
+SELECT public.t50_eq(public.t50_messages('ne') || ' ' || public.t50_leaves('ne2'), '2 $12.00', 'O53 one that had not left yet says it');
+-- It was just leaving when the news came. Tried again, it says nothing: the new one does.
+SELECT public.t50_told_less('nf', 'crashed'); SELECT public.t50_outside('nf', 're_nf', 600, true);
+SELECT public.t50_eq(public.t50_messages('nf') || ' ' || public.t50_oldest('nf') || ' ' || public.t50_leaves('nf1'), '2 nothing $9.00', 'O53 while the first one leaves');
+-- The next failure is added to it, no more.
+SELECT public.t50_told_less('ng'); SELECT public.t50_outside('ng', 're_ng', 600, true); SELECT public.t50_leaves('ng1');
+SELECT public.t50_sold_out('ng', 2); SELECT public.t50_said('ng2', 'failed_terminal');
+SELECT public.t50_eq(public.t50_owed('ng') || ' ' || public.t50_leaves('ng2'), '1200 $3.00', 'O53 then another refund fails: its own');
+
 -- What a later refund took over is settled on that one. Closing the review of
 -- the old one closes it, and never lowers what the guest is owed.
 CREATE FUNCTION public.t50_taken_over(p_k text) RETURNS void LANGUAGE plpgsql AS $f$

@@ -345,14 +345,25 @@ $function$;
 -- What the guest is still owed at the moment a message leaves, as it says it.
 -- Nothing when they have been paid since.
 CREATE FUNCTION public.issue_5022_till_refund_notice_amount(p_move_id uuid) RETURNS text
- LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $function$
-  SELECT public.issue_5022_exact_money(l.p_minor, s.currency)
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $function$
+DECLARE
+  v record;
+BEGIN
+  -- What it names is kept on the message: news that more is owed waits its turn here.
+  PERFORM 1 FROM public.venue_orders o JOIN public.venue_till_payments p ON p.carrier_order_id = o.id
+  JOIN public.venue_till_refunds r ON r.payment_id = p.id JOIN public.venue_till_refund_moves m ON m.refund_id = r.id
+  WHERE m.id = p_move_id FOR NO KEY UPDATE OF o;
+  SELECT l.p_minor, public.issue_5022_exact_money(l.p_minor, s.currency) AS money INTO v
   FROM public.venue_till_refund_moves m
   JOIN public.venue_till_refunds r ON r.id = m.refund_id
   JOIN public.venue_till_payments p ON p.id = r.payment_id
   JOIN public.venue_till_sales s ON s.id = p.sale_id
   CROSS JOIN LATERAL public.issue_5022_till_refund_still(r.source_refund_id) l
-  WHERE m.id = p_move_id AND m.kind = 'failed' AND l.p_minor > 0
+  WHERE m.id = p_move_id AND m.kind = 'failed' AND l.p_minor > 0;
+  UPDATE public.notification_outbox n SET payload = n.payload || jsonb_build_object('named', jsonb_build_object('minor', v.p_minor))
+  WHERE n.category_key = 'buyer_till_refund_failed' AND n.status = 'processing' AND n.payload->>'till_refund_move_id' = p_move_id::text;
+  RETURN v.money;
+END;
 $function$;
 
 -- One failure, one alert for each of them: p_key names the failure.
