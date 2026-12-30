@@ -189,7 +189,16 @@
         "supabase/functions/_shared/sourceRefundNotifications.ts",
         "supabase/functions/_shared/paystackSourceRefundStop.ts",
         "supabase/functions/source-refund-sweep/index.ts",
-        "supabase/migrations/20281207003645_issue_3645_source_refund_terminal_stop.sql"
+        "supabase/migrations/20281207003645_issue_3645_source_refund_terminal_stop.sql",
+        "packages/offering-rendering/paystackRefundMinimum.ts",
+        "supabase/functions/_shared/paystackRefundRouter.ts",
+        "supabase/functions/_shared/paystackRefunds.ts",
+        "supabase/functions/_shared/stripeWebhookRouter.ts",
+        "supabase/functions/event-cancel-refund-fanout/function-policy.issue-5022.patch.json",
+        "supabase/functions/rsvp-contribution-refund/function-policy.issue-5022.patch.json",
+        "supabase/functions/source-refund-attention/index.ts",
+        "supabase/functions/source-refund-attention/paystackIdentity.ts",
+        "supabase/functions/source-refund-sweep/function-policy.issue-5022.patch.json"
       ]
     },
     {
@@ -2370,7 +2379,9 @@
         "mingla-admin/src/components/refunds/TripCancelRefundPanel.jsx",
         "mingla-admin/src/lib/refundOperationsView.js",
         "mingla-admin/src/pages/RefundOperationsPage.jsx",
-        "mingla-admin/src/services/refundOperationsService.js"
+        "mingla-admin/src/services/refundOperationsService.js",
+        "supabase/functions/admin-source-refund-action/index.ts",
+        "supabase/functions/admin-source-refund-operations/index.ts"
       ]
     },
     {
@@ -8141,7 +8152,15 @@
     {
       "capability_key": "venues-qr-ordering",
       "paths": [
-        "mingla-business/src/hooks/useQrSpots.ts"
+        "mingla-business/src/hooks/useQrSpots.ts",
+        "mingla-business/app/o/venue/[orderId].tsx",
+        "mingla-business/src/components/ui/Pill.tsx",
+        "mingla-business/src/components/venue/VenueSuiteShell.tsx",
+        "mingla-business/src/components/venue/close/DayCloseLine.tsx",
+        "mingla-business/src/components/venue/till/RefundStatus.tsx",
+        "mingla-business/src/components/venue/till/TillRefunds.tsx",
+        "mingla-business/src/components/venue/till/refundCopy.ts",
+        "mingla-business/src/components/venue/till/tillRefundModel.ts"
       ]
     },
     {
@@ -9212,7 +9231,15 @@
         "supabase/migrations/20290325154931_issue_4931_payment_alert_words.sql",
         "supabase/migrations/20290325164931_issue_4931_host_still_open.sql",
         "supabase/migrations/20290325174931_issue_4931_dispute_support_ticket.sql",
-        "supabase/migrations/20290325184931_issue_4931_paystack_real_dispute_deadline.sql"
+        "supabase/migrations/20290325184931_issue_4931_paystack_real_dispute_deadline.sql",
+        "mingla-business/src/services/businessNotificationRouting.ts",
+        "mingla-business/src/services/pushTargets.ts",
+        "supabase/functions/_shared/hostMoments.ts",
+        "supabase/functions/_shared/notifyTemplates.ts",
+        "supabase/functions/_shared/notifyV2.ts",
+        "supabase/functions/_shared/push/kinds/hostMoments.ts",
+        "supabase/functions/_shared/sourceRefundNotifications.ts",
+        "supabase/functions/notify-outbox-drain/index.ts"
       ]
     },
     {
@@ -9288,7 +9315,8 @@
       "paths": [
         "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql",
         "supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql",
-        "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql"
+        "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql",
+        "supabase/functions/venue-reservation-cancel/function-policy.issue-5022.patch.json"
       ]
     },
     {
