@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_5022_till_refund_words.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5022-till-refund-words",
+  "profile": "deno-2-unit"
+}

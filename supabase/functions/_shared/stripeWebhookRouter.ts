@@ -10,6 +10,8 @@ import {
   stripeTicketCheckout,
   stripeTicketRefund,
 } from "./stripe.ts";
+import { providerRefundState, recordSourceRefundNews } from "./sourceRefundProvider.ts";
+import { isStripeChargeId } from "./stripeChargeId.ts";
 import { generateIdempotencyKey } from "./idempotency.ts";
 import { writeAudit } from "./audit.ts";
 import {
@@ -53,6 +55,7 @@ import {
   isInstallmentPaymentIntentEvent,
 } from "./installmentWebhookHandlers.ts";
 import { handleChargeDispute } from "./stripeDisputeHandlers.ts";
+import { noteDashboardRefund, REFUND_CANCELED } from "./sourceRefundReads.ts";
 import { planV2SchemaAvailable } from "./installments/planV2Schema.ts";
 import {
   applyOverpaymentRefundEvent,
@@ -1048,6 +1051,28 @@ async function handleDeauthorized(
 }
 
 /**
+ * #5022: a refund somebody made in the Stripe dashboard. When the payment is a
+ * phone order's, it counts towards what its guest has had back. False when it
+ * is not.
+ */
+async function recordOutsideOrderRefund(
+  supabase: SupabaseClient,
+  refund: Record<string, unknown>,
+  account: string | null,
+): Promise<boolean> {
+  return await noteDashboardRefund(supabase, {
+    provider: "stripe",
+    paymentReference: objectString(refund, "payment_intent") ?? objectString(refund, "charge"),
+    account,
+    refundId: objectString(refund, "id"),
+    amount: Number(refund.amount ?? 0),
+    currency: char3(refund.currency),
+    failed: ["failed", "canceled"].includes(String(refund.status)),
+    madeAt: Number(refund.created) > 0 ? new Date(Number(refund.created) * 1000).toISOString() : null,
+  });
+}
+
+/**
  * ORCH-0787: handle refund event family (charge.refund.updated, charge.refunded,
  * refund.created, refund.updated).
  *
@@ -1126,14 +1151,18 @@ async function handleRefundEvent(
   if (sourceRefundId) {
     const { data: operation, error } = await supabase.from("source_refunds")
       .select(
-        "id,brand_id,provider,currency,buyer_refund_requested_cents,provider_payment_reference,provider_account_reference,active_buyer_attempt_no",
+        "id,source_type,brand_id,provider,currency,buyer_refund_requested_cents,provider_payment_reference,provider_account_reference,active_buyer_attempt_no",
       )
       .eq("id", sourceRefundId).eq("provider", "stripe").maybeSingle();
     if (error || !operation) {
       throw new Error("source_refund_exact_match_missing");
     }
+    // The payment may be held by its charge rather than its payment intent.
+    const paidBy = isStripeChargeId(operation.provider_payment_reference)
+      ? objectString(refund, "charge")
+      : paymentIntentId;
     if (
-      paymentIntentId !== operation.provider_payment_reference ||
+      paidBy !== operation.provider_payment_reference ||
       amountCents !== operation.buyer_refund_requested_cents ||
       currency !== operation.currency ||
       stripeAccountId !== operation.provider_account_reference
@@ -1147,26 +1176,23 @@ async function handleRefundEvent(
       : refundStatus === "failed" || refundStatus === "canceled"
       ? "failed_terminal"
       : "provider_pending";
-    const { error: transitionError } = await supabase.rpc(
-      "record_source_refund_provider_event",
-      {
-        p_refund_id: sourceRefundId,
-        p_leg_type: "buyer_refund",
-        p_attempt_no: Number(operation.active_buyer_attempt_no || 1),
-        p_event_key: `stripe:${event.id}:buyer_refund`,
-        p_provider_event_type: event.type,
-        p_provider_event_id: event.id,
-        p_next_state: nextState,
-        p_amount_observed_cents: amountCents,
-        p_provider_operation_id: refundId,
-        p_safe_reason_code: "stripe_verified_refund_lifecycle",
-      },
-    );
-    if (transitionError) {
-      throw new Error(
-        `source_refund_event_commit_failed:${transitionError.message}`,
-      );
-    }
+    const attemptHint = Number(metadata.attempt_no);
+    await recordSourceRefundNews(supabase, {
+      p_refund_id: sourceRefundId,
+      p_leg_type: "buyer_refund",
+      // #5022: news of an earlier try is about that try.
+      p_attempt_no: operation.source_type === "venue_menu_order"
+        ? Number.isSafeInteger(attemptHint) && attemptHint > 0 ? attemptHint : 1
+        : Number(operation.active_buyer_attempt_no || 1),
+      p_event_key: `stripe:${event.id}:buyer_refund`,
+      // #5022: called off is not failed (issue_5022_card_refunds_closed).
+      p_provider_event_type: refundStatus === "canceled" ? REFUND_CANCELED : event.type,
+      p_provider_event_id: event.id,
+      p_next_state: nextState,
+      p_amount_observed_cents: amountCents,
+      p_provider_operation_id: refundId,
+      p_safe_reason_code: "stripe_verified_refund_lifecycle",
+    }, operation.source_type === "venue_menu_order" ? () => providerRefundState(operation, refundId) : null);
     return String(operation.brand_id);
   }
 
@@ -1266,6 +1292,8 @@ async function handleRefundEvent(
   }
 
   if (refundStatus !== "succeeded") {
+    // #5022: one still on its way counts for a phone order, and one that failed no longer does.
+    await recordOutsideOrderRefund(supabase, { ...refund, status: refundStatus }, stripeAccountId);
     await writeAudit(supabase, {
       user_id: null,
       brand_id: brandId,
@@ -1298,6 +1326,8 @@ async function handleRefundEvent(
       "[stripe-webhook] refund order hint does not match its payment; using the payment's order",
     );
   }
+
+  if (!orderId && await recordOutsideOrderRefund(supabase, refund, stripeAccountId)) return brandId;
 
   if (!orderId) {
     // Truly orphan: no matching order. Audit and let the orphan section surface it.

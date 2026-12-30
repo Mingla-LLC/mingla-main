@@ -14,6 +14,7 @@ import type {
   TillSettings,
   TillSettingsPatch,
 } from "../../../services/venueDayCloseService";
+import { REFUND_COPY } from "../till/refundCopy";
 import { CLOSE_COPY } from "./dayCloseCopy";
 
 export type DifferenceTone = "ok" | "warn";
@@ -66,6 +67,26 @@ export function latePaymentTitle(p: Pick<DayLatePayment, "checkLabel" | "takenBy
   const by = p.takenBy;
   if (by !== null && !(by.kind === "person" && by.name === null)) return CLOSE_COPY.lateTakenBy(personName(by));
   return CLOSE_COPY.latePaymentUntitled;
+}
+
+/**
+ * #5022: the day's refunds, each line signed as it moves the money: card
+ * refunds out, the ones that didn't go through back in, then what the venue
+ * gave back itself. Only the lines that happened; none from a server (or a day
+ * closed) before refunds that didn't go through were counted.
+ */
+export function refundLines(totals: DaySummary["totals"], money: (minor: number) => string): Array<{ key: string; label: string; value: string }> {
+  const returned = totals.refundsReturned;
+  if (returned === undefined) return [];
+  const given = (keep: (method: string) => boolean): number =>
+    totals.refunds.byMethod.filter((m) => keep(m.method)).reduce((sum, m) => sum + m.amountMinor + m.tipMinor, 0);
+  const lines: Array<[string, string, string, number]> = [
+    ["card", REFUND_COPY.cardRefunds, "−", given((m) => m !== "cash" && m !== "own_machine")],
+    ["returned", REFUND_COPY.returned, "+", returned.amountMinor],
+    ["cash", REFUND_COPY.cashRefunds, "−", given((m) => m === "cash")],
+    ["machine", REFUND_COPY.machineRefunds, "−", given((m) => m === "own_machine")],
+  ];
+  return lines.filter(([, , , minor]) => minor > 0).map(([key, label, sign, minor]) => ({ key, label, value: `${sign}${money(minor)}` }));
 }
 
 export function blockingChecks(summary: DaySummary): DayOpenCheck[] {

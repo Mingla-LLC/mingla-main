@@ -452,7 +452,7 @@ SELECT public.t4490f1_reset();
 SELECT public.t4490f1_as('44900400-0000-4000-8000-000000000001');
 SELECT public.t4490f1_expect(
   format($q$SELECT public.biz_venue_order_transition(%L, 'cancelled')$q$, public.t4490f1_id('till_round')),
-  'P0001', 'transition_not_allowed', 'F1-SET8 while the Till runs the queue cannot cancel a round on an open check (void it in the Till)');
+  'P0001', 'transition_not_allowed: order_on_open_check', 'F1-SET8 while the Till runs the queue cannot cancel a round on an open check (void it in the Till)');
 SELECT public.t4490f1_expect(
   format($q$SELECT public.biz_venue_order_refund_decision(%L, 'approved', NULL)$q$, public.t4490f1_id('till_round')),
   'P0001', 'transition_not_allowed', 'F1-SET9 a venue refund decision never applies to a Till round');

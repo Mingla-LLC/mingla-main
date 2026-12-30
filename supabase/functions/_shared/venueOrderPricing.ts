@@ -217,6 +217,13 @@ export const VENUE_ORDER_ERRORS = {
     staff:
       "This round is on the bill already sent to the guest's phone, so it can't be cancelled now. Nothing has changed.",
   },
+  // Issue #5022 — an order on an open Till check is voided in the Till, never
+  // cancelled from the order list.
+  order_on_open_check: {
+    status: 409,
+    guest: null,
+    staff: "This order is on an open check. Void it in the Till.",
+  },
   // Issue #4490 — the tab's card bill failed but its PaymentIntent could still
   // be paid, and it was still open when the cash close ran (a decline landed
   // in between). Nothing was closed; trying again cancels it first.

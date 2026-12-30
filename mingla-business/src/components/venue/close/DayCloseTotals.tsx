@@ -16,7 +16,8 @@ import { GlassCard } from "../../ui/GlassCard";
 import { KpiTile } from "../../ui/KpiTile";
 import { ListRow } from "../../ui/ListRow";
 import { CLOSE_COPY } from "./dayCloseCopy";
-import { methodLabel, personName } from "./dayCloseModel";
+import { DayCloseLine } from "./DayCloseLine";
+import { methodLabel, personName, refundLines } from "./dayCloseModel";
 
 export interface DayCloseTotalsProps {
   summary: DaySummary;
@@ -27,6 +28,7 @@ export interface DayCloseTotalsProps {
 export function DayCloseTotals({ summary, wide }: DayCloseTotalsProps): React.ReactElement {
   const t = summary.totals;
   const money = (minor: number): string => formatCurrency(minor, summary.currency, true);
+  const refunds = refundLines(t, money);
   const sellers = t.people.filter((p) => p.salesCount > 0 || p.refundCount > 0 || p.voidCount > 0);
   return (
     <View style={styles.root} testID="day-close-totals">
@@ -44,6 +46,14 @@ export function DayCloseTotals({ summary, wide }: DayCloseTotalsProps): React.Re
         <KpiTile style={[styles.tile, wide && styles.tileWide]} wrapValue label={CLOSE_COPY.voids} value={money(t.voids.amountMinor)}
           sub={`${t.voids.count} · ${CLOSE_COPY.beforePayment}`} />
       </View>
+
+      {refunds.length > 0 ? (
+        <GlassCard padding={0} testID="day-close-refund-lines">
+          {refunds.map((r, i) => (
+            <DayCloseLine key={r.key} label={r.label} value={r.value} divider={i > 0} testID={`day-close-refunds-${r.key}`} />
+          ))}
+        </GlassCard>
+      ) : null}
 
       <GlassCard padding={0} testID="day-close-by-method">
         <Text style={styles.cardTitle}>{CLOSE_COPY.byPaymentType}</Text>

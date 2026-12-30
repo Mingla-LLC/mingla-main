@@ -120,6 +120,36 @@ export interface TillPayment {
   payCode: TillPayCodeState | null;
   /** 08-O4: the share of a split check this payment pays (null: the whole check). */
   shareId?: string | null;
+  /**
+   * #5022: where this payment's refund stands (null: no refund). Absent from a
+   * server that does not say; the Till then shows what it always showed.
+   */
+  refundStatus?: TillRefundStatus | null;
+  /** The amount that status is about. */
+  refundStatusMinor?: number | null;
+  /** The refund didn't go through, nobody has sorted it, and this person may. */
+  refundCanSort?: boolean;
+  /** And the card can get all that is still owed now. */
+  refundCanRetry?: boolean;
+  refundChecking?: TillRefundChecking | null;
+}
+
+/** #5022: "returned" didn't go through on the card and was given back another way. */
+export type TillRefundStatus = "sent" | "refunded" | "failed" | "returned";
+
+/** #5022: the provider that was asked about the refund and has not said yet what became of it. */
+export type TillRefundChecking = "stripe" | "paystack";
+
+/** #5022: a refund that didn't go through and still has to be sorted, from any day. */
+export interface TillRefundToSort {
+  saleId: string;
+  checkLabel: string | null;
+  spotLabel: string | null;
+  paymentId: string;
+  amountMinor: number;
+  currency: string;
+  failedAt: string | null;
+  refundChecking?: TillRefundChecking | null;
 }
 
 /** 08-O4: one share of a split check (every amount is the server's). */
@@ -294,11 +324,28 @@ export interface TillCheckRow {
   createdAt: string | null;
   paidAt: string | null;
   waitingForPayment: boolean;
+  /** #5022: the refund on this check (absent from a server that does not say). */
+  refundStatus?: TillRefundStatus | null;
+  refundChecking?: TillRefundChecking | null;
 }
 
 export interface TillChecks {
   open: TillCheckRow[];
   paid: TillCheckRow[];
+  /** #5022: refunds still to sort out, from any day, newest first. */
+  refundsToSort?: TillRefundToSort[];
+}
+
+/** #5022: only a server that sends the field gets one; anything unknown reads as no refund. */
+function refundStatusOf(v: Json): { refundStatus?: TillRefundStatus | null } {
+  if (!("refundStatus" in v)) return {};
+  const s = v.refundStatus;
+  return { refundStatus: s === "sent" || s === "refunded" || s === "failed" || s === "returned" ? s : null };
+}
+
+function refundCheckingOf(v: Json): { refundChecking?: TillRefundChecking } {
+  const by = v.refundChecking;
+  return by === "stripe" || by === "paystack" ? { refundChecking: by } : {};
 }
 
 function mapItem(v: unknown): TillItem {
@@ -327,7 +374,7 @@ export function mapTillSale(v: unknown): TillSale {
     spotId: strOrNull(s.spotId),
     spotLabel: strOrNull(s.spotLabel),
     serverUserId: str(s.serverUserId),
-    currency: str(s.currency, "NGN"),
+    currency: str(s.currency),
     subtotalMinor: num(s.subtotalMinor),
     serviceChargeMinor: num(s.serviceChargeMinor),
     totalDueMinor: num(s.totalDueMinor),
@@ -388,6 +435,11 @@ export function mapTillSale(v: unknown): TillSale {
         lateKept: pay.lateKept === true,
         payCode: pay.payCode !== null && typeof pay.payCode === "object" ? mapPayCodeState(pay.payCode) : null,
         shareId: strOrNull(pay.shareId),
+        ...refundStatusOf(pay),
+        ...refundCheckingOf(pay),
+        ...("refundStatus" in pay
+          ? { refundStatusMinor: numOrNull(pay.refundStatusMinor), refundCanSort: pay.refundCanSort === true, refundCanRetry: pay.refundCanRetry === true }
+          : {}),
       };
     }),
     shares: arr(s.shares).map((v2): TillShare => {
@@ -462,7 +514,7 @@ export function mapTillCatalog(v: unknown): TillCatalog {
     venueId: str(c.venueId),
     brandId: str(c.brandId),
     venueName: str(c.venueName),
-    currency: str(c.currency, "NGN"),
+    currency: str(c.currency),
     serviceChargeBps: num(c.serviceChargeBps),
     canManageMoney: c.canManageMoney === true,
     tipsEnabled: settings.tipsEnabled !== false,
@@ -565,12 +617,28 @@ function mapCheckRow(v: unknown): TillCheckRow {
     checkLabel: strOrNull(r.checkLabel),
     spotLabel: strOrNull(r.spotLabel),
     state: str(r.state),
-    currency: str(r.currency, "NGN"),
+    currency: str(r.currency),
     totalDueMinor: num(r.totalDueMinor),
     paidMinor: num(r.paidMinor),
     createdAt: strOrNull(r.createdAt),
     paidAt: strOrNull(r.paidAt),
     waitingForPayment: r.waitingForPayment === true,
+    ...refundStatusOf(r),
+    ...refundCheckingOf(r),
+  };
+}
+
+function mapRefundToSort(v: unknown): TillRefundToSort {
+  const r = obj(v);
+  return {
+    saleId: str(r.saleId),
+    checkLabel: strOrNull(r.checkLabel),
+    spotLabel: strOrNull(r.spotLabel),
+    paymentId: str(r.paymentId),
+    amountMinor: num(r.amountMinor),
+    currency: str(r.currency),
+    failedAt: strOrNull(r.failedAt),
+    ...refundCheckingOf(r),
   };
 }
 
@@ -595,7 +663,8 @@ async function till<T>(body: Record<string, unknown>): Promise<T> {
       clearTillStaffSession(venueId, "server");
       throw err;
     }
-    const purpose = body.action === "refund" ? "refund"
+    // #5022: sorting a refund that didn't go through asks for the same PIN as a refund.
+    const purpose = body.action === "refund" || body.action === "refund_retry" || body.action === "refund_give_back" ? "refund"
       : body.action === "void" ? "void_sent"
       // #4490 O5 part B: reopening a closed day and exporting a day.
       : body.action === "day_reopen" ? "reopen"
@@ -638,7 +707,11 @@ export async function fetchTillCatalog(venueId: string): Promise<TillCatalog> {
 
 export async function fetchTillChecks(venueId: string): Promise<TillChecks> {
   const data = obj(await till<unknown>({ action: "checks", venueId }));
-  return { open: arr(data.open).map(mapCheckRow), paid: arr(data.paid).map(mapCheckRow) };
+  return {
+    open: arr(data.open).map(mapCheckRow),
+    paid: arr(data.paid).map(mapCheckRow),
+    refundsToSort: arr(data.refundsToSort).map(mapRefundToSort).filter((r) => r.saleId.length > 0),
+  };
 }
 
 export async function fetchTillSale(venueId: string, saleId: string): Promise<TillSale> {
@@ -760,6 +833,31 @@ export async function refundTill(input: {
 }): Promise<TillSale> {
   const data = obj(await till<unknown>({ action: "refund", ...input }));
   return mapTillSale(data.sale);
+}
+
+/**
+ * #5022: ask the card provider again for a refund that didn't go through (money
+ * rights). `amountMinor` is what the screen showed: when something else is owed
+ * by now, nothing moves and the answer is `till_refund_amount_changed`.
+ */
+export function retryTillRefund(input: {
+  venueId: string;
+  paymentId: string;
+  amountMinor: number;
+  clientRequestId: string;
+}): Promise<TillSale> {
+  return saleAction({ action: "refund_retry", ...input });
+}
+
+/** #5022: the venue gave that refund back itself; the card refund is stopped for good (money rights). */
+export function giveBackTillRefund(input: {
+  venueId: string;
+  paymentId: string;
+  amountMinor: number;
+  method: "cash" | "own_machine";
+  clientRequestId: string;
+}): Promise<TillSale> {
+  return saleAction({ action: "refund_give_back", ...input });
 }
 
 /**
@@ -1009,6 +1107,11 @@ export function startTillSession(input: {
 /** #4490 08-O4 fix 1 (O4-T2): close a check the deposit fully pays (no money moves). */
 export function closeTillCovered(input: { venueId: string; saleId: string; expectedVersion: number }): Promise<TillSale> {
   return saleAction({ action: "close_covered", ...input });
+}
+
+/** #5022: close a check with nothing left on it (no money moves; the table is free again). */
+export function closeTillEmpty(input: { venueId: string; saleId: string; expectedVersion: number }): Promise<TillSale> {
+  return saleAction({ action: "close_empty", ...input });
 }
 
 export function extendTillSession(input: {

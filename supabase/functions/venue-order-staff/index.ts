@@ -142,6 +142,7 @@ import { venueOrderPaystackReference } from "../_shared/venueOrderWebhook.ts";
 import { venueOrderSplitFields } from "../venue-order-create/ngPaystackSplit.ts";
 import { handleStockAction } from "./stockActions.ts";
 import { refundDecisionStepUp } from "./refundDecisionGate.ts";
+import { refundRetry } from "./refundRetry.ts";
 import { handleStationAction } from "./stationActions.ts";
 import { fireVenueOrderReady } from "../_shared/venueOrderNotify.ts";
 // Issue #3380 — the guest's phone is read WITH the country the waiter chose.
@@ -238,6 +239,13 @@ serve(wrapEdgeHandler("venue-order-staff", async (req) => {
       return await handleTransition(req, body);
     case "refund_decision":
       return await handleRefundDecision(supabase, req, body, userId);
+    case "refund_retry":
+      // #5022: a card refund of this order did not go through; send it again.
+      return await refundRetry(supabase, {
+        userId,
+        jwt: (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim(),
+        body,
+      }, jsonResponse, mapQueueRpcError);
     case "item_availability":
       return await handleItemAvailability(req, body);
     case "pause":
@@ -1500,6 +1508,11 @@ function mapQueueRpcError(message: string): Response {
   if (message.includes("not_authorized")) {
     return jsonResponse({ error: "not_authorized" }, 403);
   }
+  // Issue #5022 — the order is on an open Till check: it is voided there. The
+  // database's message names the older code too, so this one is read first.
+  if (message.includes("order_on_open_check")) {
+    return fail("order_on_open_check");
+  }
   if (message.includes("transition_not_allowed")) {
     return fail("transition_not_allowed");
   }
@@ -1523,6 +1536,28 @@ function mapQueueRpcError(message: string): Response {
       error: "already_refunded",
       message:
         "This order has already been refunded — the guest has their money.",
+    }, 409);
+  }
+  // Issue #5022 — it is already being sent again, or it went through after all.
+  if (message.includes("order_refund_not_failed")) {
+    return jsonResponse({
+      error: "order_refund_not_failed",
+      message: "This refund is already sorted out.",
+    }, 409);
+  }
+  if (message.includes("order_refund_too_small_for_card")) {
+    return jsonResponse({
+      error: "order_refund_too_small_for_card",
+      message:
+        "This is too small to go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
+    }, 409);
+  }
+  // Issue #5022 — Stripe takes no more refunds of a payment once one of them came back.
+  if (message.includes("order_refund_card_closed")) {
+    return jsonResponse({
+      error: "order_refund_card_closed",
+      message:
+        "This can't go back on the card. Give it to the guest another way, then contact Mingla support to close it.",
     }, 409);
   }
   if (message.includes("no_refund_requested")) {

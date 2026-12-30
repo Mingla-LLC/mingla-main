@@ -932,6 +932,16 @@ export function renderCategoryMessage(
         ? fmtAmount({ amount_cents: refund, currency: payload.currency })
         : "";
       const swap = str(payload.swap_name, "");
+      if (payload.card_closed === true && amount) {
+        // #5022: no money goes to this card any more, so it is not promised.
+        const ask = `Ask them to give ${amount} back another way`;
+        const swapped = payload.outcome === "swap" ? `The kitchen swapped it for ${swap}. ` : "";
+        return {
+          push: { title: `${item} sold out`, body: `${swapped}${ask}.` },
+          email: { subject: `${item} sold out at ${venue}`, body: `${item} sold out after you paid. ${swapped}${ask}.` },
+          sms: soldOutSms(venue, item, link, [ask]),
+        };
+      }
       const outcome = payload.outcome === "swap"
         ? (amount
           ? `The kitchen swapped it for ${swap}, and ${amount} is on its way back to your card`
@@ -982,6 +992,17 @@ export function renderCategoryMessage(
             `Thanks for coming to ${venue}.`,
         },
         sms: renderBuyerSms("S15", { title: venue, link, noun: "receipt" }),
+      };
+    }
+
+    // #5022: the guest's card refund stopped and the venue still has their money.
+    case "buyer_till_refund_failed": {
+      const venue = str(payload.venue_name, brand || "the venue");
+      const text = `Your ${str(payload.amount, "card")} refund from ${venue} didn’t go through. Ask them to give it back another way.`;
+      return {
+        push: { title: "Your refund didn’t go through", body: text },
+        email: { subject: `Your refund from ${venue} didn’t go through`, body: text },
+        sms: `Mingla: ${text}`,
       };
     }
 

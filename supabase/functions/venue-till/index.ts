@@ -23,6 +23,11 @@
 //   refund    { paymentId, amountMinor, tipMinor, reason, restock, clientRequestId }
 //             | { lineId, reason, clientRequestId }   (a paid offer line, in full:
 //               the money comes back and its booking is cancelled)
+//   refund_retry     { paymentId, amountMinor, clientRequestId }         → { sale }
+//   refund_give_back { paymentId, amountMinor, method: "cash"|"own_machine", clientRequestId } → { sale }
+//               #5022: a card refund that did not go through is sent to the
+//               card again, or given back another way, which ends the card
+//               refund for good. Rights, PIN and request ids as `refund`.
 //   servers   {}                                            → { servers } (who may take a check over)
 //   checks    {}                                            → { open, paid }
 //   sale      { saleId }                                    → sale
@@ -49,6 +54,10 @@
 //                  by_item shares = [{ items:[{ orderItemId, units } | { lineId, units:1 }] }]
 //   close_covered  { saleId, expectedVersion } — 08-O4 fix 1 (O4-T2): a check the table
 //                  deposit fully pays is closed with no payment (no money moves)
+//   close_empty    { saleId, expectedVersion } — #5022: a check with nothing left on it
+//                  (every item voided, or nothing added; any payment refunded in full)
+//                  is closed and its table freed. A declined card bill of the tab is
+//                  cancelled with Stripe first, as a cash close does
 //   pay_cash / pay_own_machine / pay_tap_start / pay_code_create take an
 //                  optional shareId: the share pays exactly its amount (the
 //                  body's amountMinor must equal it) through the same path.
@@ -104,6 +113,11 @@ import {
   confirmVenueOrderPaystackOnReturn,
   venueOrderPaystackReference,
 } from "../_shared/venueOrderWebhook.ts";
+import {
+  cancelOpenCardBills,
+  type CardBillCancelDeps,
+  closeTabForCash,
+} from "../_shared/venueCardBillCancel.ts";
 import { venueOrderEmailUndeliverable } from "../_shared/venueOrderPricing.ts";
 import { venueOrderSplitFields } from "../venue-order-create/ngPaystackSplit.ts";
 import { sha256Hex } from "../_shared/ticketCheckout.ts";
@@ -120,6 +134,9 @@ import {
   STAFF_PIN_RE,
   staffTokenHash,
 } from "../_shared/venueTillStaffSession.ts";
+import { askTillRefundProvider, stoppedCardRefund } from "../_shared/venueTillRefund.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../_shared/paystackRefunds.ts";
+import { callAgain, RefundRetryUnavailable } from "../_shared/sourceRefundReads.ts";
 import { DAY_CLOSE_ACTIONS, handleDayClose } from "./dayClose.ts";
 import {
   issueTillReceiptTokenHash,
@@ -150,6 +167,8 @@ export const TILL_SAFE_CODES = [
   "till_payment_in_progress",
   "till_nothing_to_pay",
   "till_close_not_covered",
+  // #5022: Close check on a check with something still in its sitting.
+  "till_check_not_empty",
   "till_amount_over_due",
   "till_payment_too_large",
   "till_tip_invalid",
@@ -159,6 +178,11 @@ export const TILL_SAFE_CODES = [
   "till_payment_not_refundable",
   "till_refund_over_paid",
   "till_refund_tip_last",
+  // #5022: a card refund that did not go through.
+  "till_refund_already_sorted",
+  "till_refund_not_failed",
+  "till_refund_too_small_for_card",
+  "till_refund_card_closed",
   "till_settings_invalid",
   "till_receipt_not_paid",
   "till_card_refunded_once",
@@ -253,6 +277,10 @@ export type VenueTillDeps = {
   paystackInit?: typeof paystackInitializeTransaction;
   paystackVerify?: (reference: string) => Promise<Record<string, unknown>>;
   generateCode?: () => string;
+  /** #5022: whether a stopped card refund could still pay the guest (tests inject). */
+  stoppedRefund?: typeof stoppedCardRefund;
+  /** #5022: what the provider holds for a payment, before its refund is sent again. */
+  askProvider?: typeof askTillRefundProvider;
 };
 
 /** Anonymous pay-code reads: per IP per minute, and per code per minute. */
@@ -455,6 +483,21 @@ function ok(data: unknown): Response {
   return json(200, { kind: "success", data });
 }
 
+/** Whether the card can get what is owed now. Paystack takes no refund below its minimum. */
+function cardCanGet(payment: Record<string, unknown>): boolean {
+  const card = payment.refundCard as { minor?: unknown; provider?: unknown } | null | undefined;
+  const minor = Number(card?.minor ?? 0);
+  return minor > 0 && (card?.provider !== "paystack" || minor >= PAYSTACK_MIN_REFUND_SUBUNITS);
+}
+
+/** The payments of the check in an answer whose card refund can be sorted out. */
+function sortablePayments(data: unknown): Array<Record<string, unknown>> {
+  const body = (data ?? {}) as { sale?: unknown; payments?: unknown };
+  const sale = (body.sale ?? body) as { payments?: unknown };
+  return (Array.isArray(sale.payments) ? sale.payments as Array<Record<string, unknown>> : [])
+    .filter((payment) => payment?.refundCanSort === true);
+}
+
 /**
  * #4490 O2 fix 1 (O2-T4): releasing a stale card payment moves the check's
  * version. A caller who sent the version from just before that release is
@@ -584,6 +627,21 @@ function runtimeEnv(name: string): string | undefined {
   }
 }
 
+/** #5022 — the Stripe calls a card bill cancel makes, on the venue's account. */
+// deno-lint-ignore no-explicit-any
+function cardBillCancelDeps(stripe: () => any): CardBillCancelDeps {
+  return {
+    retrievePaymentIntent: async (id, account) =>
+      // orch-strict-grep-allow stripe-no-idempotency-key — read-only retrieve
+      await stripe().paymentIntents.retrieve(id, {}, { stripeAccount: account }) as Record<string, unknown>,
+    cancelPaymentIntent: async (id, account, idempotencyKey) =>
+      await stripe().paymentIntents.cancel(id, {}, {
+        idempotencyKey: idempotencyKey,
+        stripeAccount: account,
+      }) as Record<string, unknown>,
+  };
+}
+
 export function createVenueTillHandler(deps: VenueTillDeps = {}) {
   const env = deps.env ?? runtimeEnv;
   const notifyPlaced = deps.notifyPlaced ?? fireVenueOrderPlacedForOrder;
@@ -594,6 +652,8 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
   const paystackInit = deps.paystackInit ?? paystackInitializeTransaction;
   const paystackVerify = deps.paystackVerify ??
     ((reference: string) => paystackVerifyTransaction(reference));
+  const stoppedRefund = deps.stoppedRefund ?? stoppedCardRefund;
+  const askProvider = deps.askProvider ?? askTillRefundProvider;
   const newCode = deps.generateCode ?? (() => generateTillCode());
   // Pay URL, return and callback origins: env (local loopback on the local
   // stack), never the hard-coded production origin.
@@ -710,6 +770,18 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
       if (error) return { error: error as RpcError, data: null };
       return { error: null, data };
     };
+    // #5022: the database says a refund can be sorted; it is offered only to
+    // someone who may. On a Till device a manager's PIN can approve it there.
+    const answer = async (data: unknown): Promise<Response> => {
+      const payments = sortablePayments(data);
+      if (payments.length > 0 && !tillActor.isDevice) {
+        const may = await rpc("issue_4490_can_manage_money", { p_venue_id: venueId, p_user_id: actor });
+        if (may.data !== true) for (const payment of payments) payment.refundCanSort = false;
+      }
+      // Try the card again is offered only when it can work.
+      for (const payment of payments) payment.refundCanRetry = payment.refundCanSort === true && cardCanGet(payment);
+      return json(200, { kind: "success", data });
+    };
     const firePlaced = async (orderIds: unknown) => {
       if (!Array.isArray(orderIds)) return;
       for (const id of orderIds) {
@@ -779,7 +851,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         // The server half of the tap matrix (spec 08 §3 O2): a Stripe brand
         // paid out in GB or the US, released for this platform. The device,
         // the build and the seller are checked by the app.
-        return ok({
+        return answer({
           ...catalog,
           menus,
           tapAvailable: await tapServerAllows(String(catalog.brandId), venueId, body.platform),
@@ -791,7 +863,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_venue_id: venueId,
           p_actor: actor,
         });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
       }
 
       case "open": {
@@ -814,7 +886,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_spot_id: spotId,
           p_idempotency_key: key,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "sale":
@@ -834,7 +906,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         });
         if (r.error) return tillFailure(r.error);
         // Card totals (fees passed to guests) arrive with tap / scan (O2).
-        return ok({ sale: r.data, cardTotalMinor: null });
+        return answer({ sale: r.data, cardTotalMinor: null });
       }
 
       case "add_menu": {
@@ -1053,9 +1125,9 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           });
           if (sent.error) return tillFailure(sent.error);
           await firePlaced((sent.data as Record<string, unknown>)?.sentOrderIds);
-          return ok({ sale: sent.data, replayed: Boolean(existing) });
+          return answer({ sale: sent.data, replayed: Boolean(existing) });
         }
-        return ok({ sale: attached.data, replayed: Boolean(existing) });
+        return answer({ sale: attached.data, replayed: Boolean(existing) });
       }
 
       case "add_offer": {
@@ -1090,7 +1162,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_guest_list_entry_id: entryId,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "add_balance": {
@@ -1109,7 +1181,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_idempotency_key: key,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "void": {
@@ -1154,7 +1226,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
             p_expected_version: expectedVersion,
             p_stepped_up: steppedUp,
           });
-          return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+          return r.error ? tillFailure(r.error) : answer({ sale: r.data });
         }
         const r = await rpc("issue_4490_till_void", {
           p_sale_id: saleId,
@@ -1165,7 +1237,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_restock: body.restock === true,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "send": {
@@ -1174,7 +1246,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         const r = await rpc("issue_4490_till_send", { p_sale_id: saleId, p_actor: actor });
         if (r.error) return tillFailure(r.error);
         await firePlaced((r.data as Record<string, unknown>)?.sentOrderIds);
-        return ok({ sale: r.data });
+        return answer({ sale: r.data });
       }
 
       case "relabel": {
@@ -1194,7 +1266,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_actor: actor,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "set_server": {
@@ -1209,7 +1281,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_actor: actor,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "pay_cash":
@@ -1260,7 +1332,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
         // numbers. Read from the row when the database answer predates the
         // fix (edge deployed before its migration).
         const facts = await recordedPayment(data);
-        return ok({
+        return answer({
           sale: data.sale,
           paymentId: data.paymentId,
           method: facts.method,
@@ -1353,7 +1425,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_actor: actor,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "close_covered": {
@@ -1366,7 +1438,34 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_actor: actor,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
+      }
+
+      case "close_empty": {
+        if (!UUID.test(saleId) || expectedVersion === null) {
+          return json(400, { code: "till_invalid_payload" });
+        }
+        const sale = await loadSale();
+        if (!sale) return json(404, { code: "till_sale_not_found" });
+        const close = () =>
+          rpc("issue_5022_till_close_empty", {
+            p_sale_id: saleId,
+            p_actor: actor,
+            p_expected_version: expectedVersion,
+          });
+        // A declined card bill the guest's phone could still pay is the last
+        // thing the database checks: it is cancelled with Stripe, then the
+        // check closes, as a cash close does.
+        const r = await closeTabForCash(
+          close,
+          () => cancelOpenCardBills(client, String(sale.session_id), cardBillCancelDeps(stripeClient)),
+        );
+        if ("refusal" in r) {
+          return r.refusal === "tab_bill_paid_by_card"
+            ? json(409, { code: "till_payment_in_progress" })
+            : json(502, { code: "till_failed" });
+        }
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "seat": {
@@ -1395,7 +1494,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_server: server,
           p_idempotency_key: key,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "start_session": {
@@ -1423,7 +1522,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_idempotency_key: key,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "extend_session": {
@@ -1445,7 +1544,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_idempotency_key: key,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok({ sale: r.data });
+        return r.error ? tillFailure(r.error) : answer({ sale: r.data });
       }
 
       case "refund": {
@@ -1496,7 +1595,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
             p_reason: reason,
             p_client_request_id: requestId,
           });
-          return r.error ? tillFailure(r.error) : ok(r.data);
+          return r.error ? tillFailure(r.error) : answer(r.data);
         }
         const paymentId = str(body.paymentId);
         const amount = minor(body.amountMinor ?? 0);
@@ -1544,7 +1643,88 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
             p_device_user: deviceUser,
             p_client_request_id: requestId,
           });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
+      }
+
+      case "refund_retry":
+      case "refund_give_back": {
+        const paymentId = str(body.paymentId);
+        const requestId = str(body.clientRequestId);
+        const method = str(body.method);
+        const givingBack = action === "refund_give_back";
+        // What staff saw. When something else is owed by now, nothing moves.
+        const amount = intOrNull(body.amountMinor);
+        if (
+          !UUID.test(paymentId) || !UUID.test(requestId) ||
+          amount === null || amount <= 0 ||
+          (givingBack && method !== "cash" && method !== "own_machine")
+        ) {
+          return json(400, { code: "till_invalid_payload" });
+        }
+        let refundActor = actor;
+        if (tillActor.isDevice) {
+          const step = await requireStepUp(client, {
+            venueId,
+            actor: tillActor,
+            stepUp: body.stepUp,
+            purpose: "refund",
+            target: paymentId,
+          });
+          if (!step.ok) return json(step.status, step.body);
+          refundActor = step.approverUserId;
+        }
+        const owns = await client.from("venue_till_payments")
+          .select("id, venue_till_sales!inner(venue_id)")
+          .eq("id", paymentId).maybeSingle();
+        if (
+          owns.error || !owns.data ||
+          (owns.data as Record<string, { venue_id?: string }>).venue_till_sales
+              ?.venue_id !== venueId
+        ) {
+          return json(404, { code: "till_payment_not_found" });
+        }
+        const may = await rpc("issue_4490_can_manage_money", { p_venue_id: venueId, p_user_id: refundActor });
+        if (may.error) return tillFailure(may.error);
+        if (may.data !== true) return json(403, { code: "not_authorized" });
+        let provider: Awaited<ReturnType<typeof askProvider>> | null = null;
+        if (givingBack) {
+          const card = await stoppedRefund(client, paymentId);
+          if (card === "alive") return json(409, { code: "till_refund_already_sorted" });
+          if (card === "unknown") return json(503, { code: "till_failed" });
+        }
+        const args = {
+          p_payment_id: paymentId,
+          p_actor: refundActor,
+          p_device_user: deviceUser,
+          p_client_request_id: requestId,
+        };
+        let r: Awaited<ReturnType<typeof rpc>>;
+        try {
+          provider = await askProvider(client, paymentId).catch((caught) => {
+            // Cash can still be given for a refund the provider had clearly refused.
+            if (givingBack && caught instanceof RefundRetryUnavailable) return null;
+            throw caught;
+          });
+          const named = { ...args, p_provider: provider, p_minor: amount };
+          r = await callAgain(() =>
+            givingBack
+              ? rpc("issue_5022_till_refund_give_back", { ...named, p_method: method })
+              : rpc("issue_5022_till_refund_retry", { ...named, p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS })
+          );
+        } catch (caught) {
+          // The provider did not answer, or the check stayed busy: nothing was sent.
+          if (caught instanceof RefundRetryUnavailable) return json(503, { code: "till_failed" });
+          throw caught;
+        }
+        if (r.error) return tillFailure(r.error);
+        const done = r.data as { sale: unknown; changed?: boolean; cardClosed?: boolean; amountMinor?: number };
+        if (done.cardClosed === true) return json(409, { code: "till_refund_card_closed" });
+        return done.changed !== true
+          ? answer({ sale: done.sale })
+          : json(409, {
+            code: done.amountMinor === 0 ? "till_refund_already_sorted" : "till_refund_amount_changed",
+            amountMinor: done.amountMinor,
+          });
       }
 
       case "servers": {
@@ -1552,7 +1732,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_venue_id: venueId,
           p_actor: actor,
         });
-        return r.error ? tillFailure(r.error) : ok({ servers: r.data });
+        return r.error ? tillFailure(r.error) : answer({ servers: r.data });
       }
 
       case "receipt": {
@@ -1583,7 +1763,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_email: emailRaw || null,
           p_token_hash: `\\x${hashHex}`,
         });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
       }
 
       case "pay_tap_start":
@@ -1690,7 +1870,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           out.expiresAt = data.expiresAt;
           out.codeStatus = data.codeStatus;
         }
-        return ok(out);
+        return answer(out);
       }
 
       case "pay_card_cancel": {
@@ -1707,7 +1887,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           return json(409, { code: "till_payment_in_progress" });
         }
         const r = await rpc("issue_4490_till_card_cancel", { p_payment_id: paymentId, p_actor: actor });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
       }
 
       case "pay_code_status": {
@@ -1719,7 +1899,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_actor: actor,
         });
         if (r.error) return tillFailure(r.error);
-        return ok({ ...(r.data as Record<string, unknown>), payUrl: makeTillPayUrl(origin(), code) });
+        return answer({ ...(r.data as Record<string, unknown>), payUrl: makeTillPayUrl(origin(), code) });
       }
 
       case "pay_code_cancel": {
@@ -1761,7 +1941,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_payment_id: String(st.paymentId),
           p_actor: actor,
         });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
       }
 
       case "pay_code_text": {
@@ -1778,7 +1958,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_phone_e164: phone.e164,
           p_pay_url: makeTillPayUrl(origin(), code),
         });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
       }
 
       case "keep_late": {
@@ -1792,7 +1972,7 @@ export function createVenueTillHandler(deps: VenueTillDeps = {}) {
           p_actor: actor,
           p_expected_version: expectedVersion,
         });
-        return r.error ? tillFailure(r.error) : ok(r.data);
+        return r.error ? tillFailure(r.error) : answer(r.data);
       }
 
       default:

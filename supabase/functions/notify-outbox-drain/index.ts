@@ -899,6 +899,40 @@ export async function processGenericOutcome(
     if (isVenueMembershipCategory(String(row.category_key ?? ""))) {
       venueVisitUrl = await resolveVenueMemberDispatch(admin, row);
     }
+    // #5022: a guest who was paid back, or whose refund is on its way again,
+    // is not told that it did not go through. The message names what is owed now.
+    if (row.category_key === "buyer_till_refund_failed") {
+      const owed = payload.refund_event_id === undefined
+        ? await admin.rpc("issue_5022_till_refund_notice_amount", { p_move_id: payload.till_refund_move_id })
+        : await admin.rpc("issue_5022_order_refund_notice_amount", { p_outbox_id: id });
+      if (owed.error) throw new Error("till_refund_notice_unreadable");
+      if (owed.data === "wait") {
+        // Another message about this order is still being sent, and what this one may name depends on it.
+        await admin.from("notification_outbox").update({
+          status: "retry_wait",
+          next_attempt_at: new Date(Date.now() + 60_000).toISOString(),
+          last_error: "other_message_open",
+        }).eq("id", id).eq("status", "processing");
+        return "failed";
+      }
+      if (typeof owed.data === "string" && owed.data !== "") {
+        payload.amount = owed.data;
+      } else {
+        await admin.from("notification_outbox").update({
+          status: "done",
+          processed_at: new Date().toISOString(),
+          next_attempt_at: null,
+          last_error: "refund_sorted",
+        }).eq("id", id);
+        return "done";
+      }
+    }
+    // #5022: money that cannot go back on the card is not said to be on its way there.
+    if (row.category_key === "buyer_venue_order_sold_out" && Number(payload.refund_minor) > 0) {
+      const { data, error } = await admin.from("venue_orders").select("refund_card_closed").eq("id", payload.venue_order_id).maybeSingle();
+      if (error) throw new Error("order_card_unreadable");
+      payload.card_closed = data?.refund_card_closed === true;
+    }
     let tillReceiptUrl: string | null = null;
     if (row.category_key === TILL_RECEIPT_CATEGORY) {
       const till = await resolveTillReceiptDispatch(admin, row);
@@ -1326,6 +1360,20 @@ export async function runNewsLane(
   return { processed, failed };
 }
 
+/**
+ * #5022: the database holds the guest's "your refund didn't go through" until
+ * a version that knows these words asks for it, so an older one cannot send it
+ * without them. A failure here leaves them held for the next run.
+ */
+// deno-lint-ignore no-explicit-any
+export async function releaseHeldRefundMessages(admin: any): Promise<void> {
+  const { error } = await admin.from("notification_outbox")
+    .update({ status: "pending", next_attempt_at: null })
+    .eq("category_key", "buyer_till_refund_failed").eq("status", "retry_wait")
+    .eq("next_attempt_at", "infinity");
+  if (error) console.error("[notify-outbox-drain] refund_messages_still_held", { code: error.code ?? null });
+}
+
 export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1355,6 +1403,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
     return json({ ok: true, started: true }, 202);
   }
 
+  await releaseHeldRefundMessages(admin);
   const [{ data: firstGeneric, error: genericError }, {
     data: firstSource,
     error: sourceError,

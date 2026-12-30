@@ -415,7 +415,8 @@ function selfTest() {
     },
     {
       key: "control",
-      value: valid.control.replace(
+      // Both senders name this reason, so the mutant takes it out of both.
+      value: valid.control.replaceAll(
         '"stripe_fee_identity_permission_denied"',
         '"application_fee_identity_unproven"',
       ),

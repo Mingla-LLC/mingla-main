@@ -70,7 +70,7 @@ const NOT_A_PUSH = new Set([
   "admin.team_mention", "admin.support_staff_ticket", "admin.support_assigned", "admin.support_overdue",
   "admin.product_signal_assigned", "admin.product_signal_progress", "business.community_reply",
   "business.brand_enquiry_nudge", "buyer_event_updated", "buyer_venue_order_receipt", "buyer_door_receipt",
-  "buyer_till_receipt", "buyer_venue_order_sold_out", "buyer_ticket_sent", "venue_waitlist_joined",
+  "buyer_till_receipt", "buyer_till_refund_failed", "buyer_venue_order_sold_out", "buyer_ticket_sent", "venue_waitlist_joined",
   "venue_membership_lapsed", "venue_membership_paid", "venue_membership_ended",
   // The older name some senders keep inside `data`; the push's own type replaces it.
   "friend_request", "pair_request", "pair_accepted", "collaboration_invite_response",

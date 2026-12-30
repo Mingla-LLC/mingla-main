@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#5022",
+  "target": {
+    "kind": "function",
+    "name": "source-refund-sweep"
+  },
+  "basePolicySha256": "e961fa05f6f2df24f71a10b1392a288c9a054fd10b1dbd19fd3d4c1074a98108",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "RESEND_API_KEY",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "9c936503d2a52c80b2575f1b4a69312cd94911ad8faf2c45866a5414884a3802",
+  "reason": "#5022 a venue card refund that needs a person is reported to the Mingla team by email. The existing RESEND_API_KEY is optional: without it the refund still shows in Refund operations."
+}

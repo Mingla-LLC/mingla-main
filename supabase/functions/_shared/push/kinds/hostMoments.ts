@@ -1,7 +1,7 @@
 // #4931: notification kinds hosts used to hear nothing about.
 //
 // The database decides who hears, and says so the moment it happens.
-import { type Data, type PushKind, str, withShort } from "./types.ts";
+import { type Data, idIn, type PushKind, str, withShort } from "./types.ts";
 
 const at = (head: "brand" | "venue", id: "brandId" | "venueId", sub = "") => (data: Data) => {
   const value = str(data, id);
@@ -75,7 +75,16 @@ const rows: Record<string, PushKind> = {
   "business.table_cancelled": table,
   "business.private_hire_request": { ...booking, link: at("venue", "venueId", "/requests") },
   "business.booking_cancelled_by_guest": { ...booking, link: at("venue", "venueId", "/requests") },
-  "business.refund_stuck": money,
+  "business.refund_stuck": {
+    ...money,
+    // #5022: a refund made at the Till opens its check, and one on a phone order
+    // opens the order, where it can be sorted out.
+    link: (data) => {
+      const [venue, sale, order] = [idIn(data, "venueId"), idIn(data, "saleId"), idIn(data, "orderId")];
+      if (venue && sale) return `mingla-business://venue/${venue}/till/${sale}`;
+      return venue && order ? `mingla-business://venue/${venue}/orders/${order}` : at("brand", "brandId", "/payments")(data);
+    },
+  },
   "business.dispute_due_soon": { ...dispute },
   "business.dispute_won": { ...dispute, loud: "quiet" },
   "business.dispute_lost": dispute,

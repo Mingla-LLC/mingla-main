@@ -5,6 +5,9 @@ import {
   readSourceRefundRecipientKeys,
   sourceRefundRecipientFingerprint,
 } from "../_shared/sourceRefundNotificationRecipient.ts";
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../_shared/paystackRefunds.ts";
+import { PAYSTACK_REFUND_BELOW_MINIMUM_CODE } from "../_shared/paystackSourceRefundStop.ts";
+import { askBeforeRetry, callAgain, failedOrderRefund } from "../_shared/sourceRefundReads.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -13,6 +16,7 @@ const ORIGINAL_ACTIONS = new Set([
   "reconcile_provider",
   "retry_terminal",
   "escalate",
+  "settle_fee",
   "resolve_ops",
 ]);
 const RECOVERY_ACTIONS = new Set([
@@ -44,6 +48,9 @@ interface AdminActionContext {
     name: string,
     args: Record<string, unknown>,
   ) => Promise<RpcResult>;
+  /** #5022: to ask a venue order's provider before its refund is sent again. */
+  // deno-lint-ignore no-explicit-any
+  service?: any;
 }
 
 type ResolveAdminActionContext = (
@@ -321,6 +328,7 @@ export async function resolveAdminActionContext(
     // truthful answer and no longer depends on an orphaned admin_users row.
     userEmail: authData.user.email ?? null,
     isActiveAdmin: isAdmin === true,
+    service,
     rpc: async (name, args) => {
       if (name === "admin_request_source_refund_attention_recovery") {
         const recipientHeaders = await recoveryRecipientHmacHeaders(
@@ -442,17 +450,41 @@ export function createAdminSourceRefundActionHandler(
     if (reason.length < 3 || reason.length > 500) {
       return reply({ error: "reason_required" }, 422);
     }
-    const { data, error } = await context.rpc(
-      "admin_request_source_refund_action",
-      {
-        p_refund_id: refundId,
-        p_action: body.action,
-        p_reason: reason,
-        p_actor_user_id: context.userId,
-        p_actor_email: context.userEmail,
-      },
-    );
-    if (error) return reply({ error: "action_failed" }, 409);
+    const who = {
+      p_refund_id: refundId,
+      p_reason: reason,
+      p_actor_user_id: context.userId,
+      p_actor_email: context.userEmail,
+    };
+    const orderId = body.action === "retry_terminal" && context.service
+      ? await failedOrderRefund(context.service, refundId)
+      : null;
+    const rpc = context.rpc;
+    let data: unknown;
+    let error: unknown;
+    try {
+      // #5022: the provider first says what it has already given back.
+      const provider = orderId && await askBeforeRetry(context.service, orderId);
+      ({ data, error } = await callAgain(() =>
+        (provider
+          ? rpc("issue_5022_admin_refund_retry", {
+            ...who,
+            p_provider: provider,
+            p_card_min: PAYSTACK_MIN_REFUND_SUBUNITS,
+          })
+          : rpc("admin_request_source_refund_action", { ...who, p_action: body.action })) as Promise<
+            { data: unknown; error: { code?: string; message?: string } | null }
+          >
+      ));
+    } catch (caught) {
+      error = caught;
+    }
+    if (error) {
+      // #5022: asking again cannot help with these, so the page can say so.
+      const why = String((error as { message?: string }).message);
+      const final = ["till_refund_already_sorted", "fee_question_open", "card_refunds_closed", PAYSTACK_REFUND_BELOW_MINIMUM_CODE].includes(why);
+      return reply({ error: final ? why : "action_failed" }, 409);
+    }
     return reply({ refund: data }, 202);
   };
 }

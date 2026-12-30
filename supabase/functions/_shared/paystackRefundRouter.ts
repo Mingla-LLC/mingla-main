@@ -1,3 +1,5 @@
+import { providerRefundState, recordSourceRefundNews } from "./sourceRefundProvider.ts";
+import { noteDashboardRefund } from "./sourceRefundReads.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { applyAdCreditWithdrawFromPaystackRefund } from "./adCreditWebhook.ts";
 import { planV2SchemaAvailable } from "./installments/planV2Schema.ts";
@@ -101,7 +103,7 @@ export async function handlePaystackRefundEvent(
     const { data: operation, error: operationError } = await supabase
       .from("source_refunds")
       .select(
-        "id,provider,currency,buyer_refund_requested_cents,provider_payment_reference,active_buyer_attempt_no",
+        "id,source_type,provider,currency,buyer_refund_requested_cents,provider_payment_reference,provider_account_reference,active_buyer_attempt_no",
       )
       .eq("id", refundId).eq("provider", "paystack").maybeSingle();
     if (operationError || !operation) {
@@ -112,7 +114,9 @@ export async function handlePaystackRefundEvent(
       transaction !== operation.provider_payment_reference ||
       (observedAmount > 0 &&
         observedAmount !== operation.buyer_refund_requested_cents) ||
-      attemptNo < Number(operation.active_buyer_attempt_no ?? 0)
+      // #5022: a venue order's refund takes late news of an earlier try.
+      (operation.source_type !== "venue_menu_order" &&
+        attemptNo < Number(operation.active_buyer_attempt_no ?? 0))
     ) {
       throw new Error("source_refund_provider_evidence_mismatch");
     }
@@ -126,26 +130,22 @@ export async function handlePaystackRefundEvent(
     const eventId = `paystack-refund:${
       providerRefundId || merchantNote
     }:${eventName}`;
-    const { error } = await supabase.rpc(
-      "record_source_refund_provider_event",
-      {
-        p_refund_id: refundId,
-        p_leg_type: "buyer_refund",
-        p_attempt_no: attemptNo,
-        p_event_key: eventId,
-        p_provider_event_type: eventName,
-        p_provider_event_id: eventId,
-        p_next_state: nextState,
-        p_amount_observed_cents: Math.max(0, Math.trunc(observedAmount)),
-        p_provider_operation_id: providerRefundId || null,
-        p_safe_reason_code: eventName === "refund.failed"
-          ? "paystack_verified_failed"
-          : "paystack_verified_lifecycle",
-      },
-    );
-    if (error) {
-      throw new Error(`source_refund_event_commit_failed:${error.message}`);
-    }
+    await recordSourceRefundNews(supabase, {
+      p_refund_id: refundId,
+      p_leg_type: "buyer_refund",
+      p_attempt_no: attemptNo,
+      p_event_key: eventId,
+      p_provider_event_type: eventName,
+      p_provider_event_id: eventId,
+      p_next_state: nextState,
+      p_amount_observed_cents: Math.max(0, Math.trunc(observedAmount)),
+      p_provider_operation_id: providerRefundId || null,
+      p_safe_reason_code: eventName === "refund.failed"
+        ? "paystack_verified_failed"
+        : "paystack_verified_lifecycle",
+    }, operation.source_type === "venue_menu_order"
+      ? () => providerRefundState(operation, providerRefundId || null, attemptNo)
+      : null);
     return;
   }
 
@@ -214,6 +214,7 @@ export async function handlePaystackRefundEvent(
   } else {
     const providerTime = text(data.updatedAt ?? data.updated_at);
     const time = Date.parse(providerTime);
+    const madeAt = Date.parse(text(data.createdAt ?? data.created_at));
     const nestedTransaction = data.transaction &&
         typeof data.transaction === "object"
       ? data.transaction as Record<string, unknown>
@@ -243,6 +244,20 @@ export async function handlePaystackRefundEvent(
           error?.message ?? "empty_result"
         }`,
       );
+    }
+    // #5022: no ticket order's payment. A phone order's counts towards what its guest has had back.
+    if ((outcome as OrderRefundWebhookOutcome).status === "unmatched") {
+      const ofOrder = await noteDashboardRefund(supabase, {
+        provider: "paystack",
+        paymentReference: transaction,
+        account: null,
+        refundId: providerRefundId,
+        amount: Math.max(0, Math.trunc(amountCents)),
+        currency: text(data.currency ?? nestedTransaction.currency) || null,
+        failed: eventName === "refund.failed",
+        madeAt: Number.isFinite(madeAt) ? new Date(madeAt).toISOString() : null,
+      });
+      if (ofOrder) return { status: "matched" };
     }
     return outcome as OrderRefundWebhookOutcome;
   }

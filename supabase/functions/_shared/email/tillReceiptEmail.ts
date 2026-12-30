@@ -83,11 +83,22 @@ export function renderTillReceiptEmailBody(receiptRaw: unknown): string | null {
   if (change !== null && change > 0) out.push(`Change  ${money(change)}`);
   const total = num(r.totalMinor) ?? 0;
   const left = total - before - paid;
-  if (payment.paidLate !== true && left > 0) {
+  // #5022: a check that is over has nothing left to pay.
+  if (payment.paidLate !== true && r.finished !== true && left > 0) {
     out.push(`Left to pay  ${money(left)}`);
   }
-  const refunded = num(r.refundedMinor) ?? 0;
-  if (refunded > 0) out.push(`Refunded  ${money(refunded)}`);
+  // #5022: a card refund is sent until the bank has paid it back.
+  const sent = num(r.refundSentMinor) ?? 0;
+  const refunded = (num(r.refundedMinor) ?? 0) - sent;
+  if (refunded > 0) out.push(`Refunded, ${money(refunded)}`);
+  if (sent > 0) out.push(`Refund sent, ${money(sent)}`);
+  const failed = num(r.refundFailedMinor) ?? 0;
+  if (failed > 0) {
+    out.push("");
+    out.push(
+      `Your ${money(failed)} refund didn’t go through. Ask ${venue} to give it back another way.`,
+    );
+  }
   const footer = text(r.footer);
   if (footer) {
     out.push("");

@@ -1041,7 +1041,9 @@ export function phase3dContractDigest(manifest) {
 // #4508 web plus-ones: migration 20290410004508_issue_4508_web_plus_ones registered after 20290407024931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it alters a table of 20281119014508, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #4508 plus-ones wait: migration 20290410014508_issue_4508_plus_ones_wait_until_in registered after 20290410004508 in the #1857, #1931 and #2117 inventories (it only replaces a function of 20270204001447, which every replay builds, so no replay skips it); its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #5073 creators push audience: migration 20290411005073_issue_5073_push_creators_audience registered after 20290410014508 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it patches functions of 20290325044931 and 20290325074931, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "cede07c5c7b21b6ced325d7caab12ce330b3bedcef48b5b2001a5fe086f68fc8";
+// #5022 Till checks: migration 20290412000000_issue_5022_till_close_empty registered after 20290411005073 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
+// #5022 Till refunds: migrations 20290413000000 through 20290413008000 registered after 20290412000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 12 pg17 suites and their shared fixture added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "87b89d959a4c110d29168cf4b8cb784866b56c4a5362c2f9e247b9c0bbe83244";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

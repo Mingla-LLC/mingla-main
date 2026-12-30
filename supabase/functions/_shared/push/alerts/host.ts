@@ -274,6 +274,7 @@ export const hostWords = {
       "A refund is stuck",
       "{event intro} {amount} refund didn't go through. Mingla support needs to look at it.",
     ],
+    till_failed: ["At the Till", "A refund didn’t go through", "{check and venue}: the guest still needs {amount} back."],
   },
   "stripe.kyc_stall_reminder": {
     steps: ["When Stripe says what is missing", "Finish Stripe verification", "Stripe still needs you to {missing steps}."],

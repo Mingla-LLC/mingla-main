@@ -1,11 +1,14 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { serviceClient } from "../_shared/ticketCheckout.ts";
 import {
+  checkRefundFee,
+  refundFeeUnanswered,
   runSourceRefundOperation,
   safeSourceRefundSummary,
   type SourceRefundOperation,
   sourceRefundPostsEnabled,
 } from "../_shared/sourceRefundControlPlane.ts";
+import { checkSourceRefund, type RefundToCheck } from "../_shared/sourceRefundProvider.ts";
 import { sourceRefundRetryReasonCode } from "../_shared/paystackSourceRefundStop.ts";
 
 serve(async (req) => {
@@ -53,6 +56,24 @@ serve(async (req) => {
         p_now: new Date().toISOString(),
       });
       results.push({ refundId: operation.id, runner: "retry_scheduled" });
+    }
+  }
+  // #5022: news that disagreed with what was recorded. The provider says how it
+  // is; one that is not answered comes up again in half an hour.
+  const { data: checks, error: checksError } = await client.rpc("issue_5022_refund_checks_claim", { p_limit: 25 });
+  if (checksError) console.error("source_refund_checks_unavailable", { error: checksError.message });
+  for (const refund of (checks ?? []) as (SourceRefundOperation & RefundToCheck)[]) {
+    try {
+      if (await checkSourceRefund(client, refund)) {
+        await checkRefundFee(client, refund);
+        await client.rpc("issue_5022_refund_checked", { p_refund_id: refund.id, p_due_at: refund.provider_check_due_at });
+      }
+    } catch (caught) {
+      console.error("source_refund_check_failed", {
+        refund_id: refund.id,
+        error: caught instanceof Error ? caught.message : String(caught),
+      });
+      await refundFeeUnanswered(client, refund);
     }
   }
   return Response.json({ claimed: results.length, results }, { status: 200 });

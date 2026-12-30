@@ -243,6 +243,7 @@ const SESSION_ACTIONS: Array<[string, Row]> = [
   ["receipt", { paymentId: PAYMENT, email: "guest@example.com" }],
   ["set_split", { saleId: SALE, mode: "even", count: 2, expectedVersion: 3 }],
   ["close_covered", { saleId: SALE, expectedVersion: 3 }],
+  ["close_empty", { saleId: SALE, expectedVersion: 3 }],
   ["seat", { spotId: ITEM, idempotencyKey: "seat-key-0001" }],
   ["start_session", {
     saleId: SALE,

@@ -36,7 +36,12 @@ describe("O1-T2 the queue filter", () => {
 
   it("O1-T2b the brand-wide read uses the same filter", async () => {
     await fetchVenueOrders("brand-1", null);
-    expect(calls.filter(([n]) => n === "or")).toHaveLength(2);
+    // The same two, and #5022's window: the last day, or a refund still owed or not answered.
+    expect(calls.filter(([n]) => n === "or").map(([, a]) => a[0])).toEqual([
+      "metadata->>tab_settlement.is.null,metadata->>tab_settlement.neq.true",
+      "money_path.eq.venue_collected,payment_status.in.(paid,partial_refund,refunded)",
+      expect.stringMatching(/^created_at\.gte\.[^,]+,refund_failed_minor\.gt\.0,refund_checking\.is\.true$/),
+    ]);
     expect(calls.some(([n, a]) => n === "eq" && a[0] === "venue_id")).toBe(false);
   });
 });

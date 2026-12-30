@@ -137,7 +137,8 @@ export function TillSoldOutSheet({ visible, venueId, waiting, onClose }: TillSol
                   <Text style={styles.rowSub} numberOfLines={2}>{row.items.join(", ")}</Text>
                 </Pressable>
                 {open ? (
-                  <OrderSoldOutSection venueId={venueId} orderId={row.orderId} currency={row.currency} />
+                  <OrderSoldOutSection venueId={venueId} orderId={row.orderId} currency={row.currency}
+                    cardClosed={row.cardClosed === true} />
                 ) : null}
               </View>
             );

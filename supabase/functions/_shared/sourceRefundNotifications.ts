@@ -380,7 +380,10 @@ export async function enqueueSourceRefundNotifications(client: any, input: {
     brandName,
   });
 
-  const { data: teamRows, error: teamError } = await client
+  // #5022: only the guest can answer this. The venue hears if it does not go through.
+  const guestOnly = input.sourceType === "venue_menu_order" &&
+    input.state === "needs_attention";
+  const { data: teamRows, error: teamError } = guestOnly ? { data: [], error: null } : await client
     .from("brand_team_members")
     .select("user_id,role")
     .eq("brand_id", input.brandId)
@@ -415,7 +418,7 @@ export async function enqueueSourceRefundNotifications(client: any, input: {
       brandName,
     }));
   }
-  rows.push(...buildSourceRefundRecipientRows({
+  if (!guestOnly) rows.push(...buildSourceRefundRecipientRows({
     categoryKey: "source_refund_brand_state",
     idempotencyPrefix: prefix,
     brandId: input.brandId,

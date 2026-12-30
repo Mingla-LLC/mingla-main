@@ -34,11 +34,11 @@ export function queueRowModel(item) {
       key: `${item.itemKind}:${item.itemId}`,
       kind: "refund",
       id: row.operationId ?? item.itemId,
-      source: row.sourceType ?? "Refund",
+      source: [row.sourceType ?? "Refund", row.venueName].filter(Boolean).join(" · "),
       amountCents: row.amountCents ?? null,
       currency: row.currency ?? null,
       provider: row.provider ?? null,
-      buyer: row.buyerState ?? null,
+      buyer: row.sorted === true ? "given back another way" : row.buyerState ?? null,
       fee: row.feeState ?? null,
       financial: row.financialState ?? null,
       ops: row.opsStatus ?? "Needs review",
@@ -99,6 +99,10 @@ export function refundQueueErrorMessage(error, context = "load") {
   if (message.includes("not_authorized")) return "Your account can't open refund operations.";
   if (context === "more") return "Couldn't load more refund operations. Refresh the queue and try again.";
   if (context === "open") return "Couldn't open this refund. It may have changed; refresh the queue and try again.";
+  if (message.includes("till_refund_already_sorted")) return "The venue already gave this money back another way. It can't be refunded again.";
+  if (message.includes("fee_question_open")) return "Settle the question about Mingla's fee first. Refresh the queue and open this refund again.";
+  if (message.includes("card_refunds_closed")) return "Stripe takes no more card refunds for this payment, because an earlier one came back. Check that the guest got the money another way, then press Resolve Ops.";
+  if (message.includes("paystack_refund_below_minimum")) return "The amount is below Paystack's smallest refund. Give it back another way.";
   if (context === "action") return "That refund action could not be applied. Refresh the queue and try again.";
   return "Couldn’t load refund operations. Try again.";
 }

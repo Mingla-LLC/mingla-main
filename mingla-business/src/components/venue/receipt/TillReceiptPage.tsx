@@ -101,6 +101,8 @@ export function TillReceiptPage({
         <Rows rows={v.totals} />
         <View style={styles.rule} />
         <Rows rows={v.payment} />
+        {v.refunds.map((line) => <Text key={line} style={styles.body} testID="till-receipt-refund">{line}</Text>)}
+        {v.refundFailed !== null ? <Text style={styles.body} testID="till-receipt-refund-failed">{v.refundFailed}</Text> : null}
         {v.paidLate ? <Text style={styles.muted}>{TILL_RECEIPT_PAGE_COPY.paidLate}</Text> : null}
         {v.footer !== null || v.address !== null ? (
           <View style={styles.foot}>

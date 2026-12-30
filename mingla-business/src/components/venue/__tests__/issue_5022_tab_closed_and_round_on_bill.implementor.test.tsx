@@ -240,11 +240,11 @@ const WORDS =
   "This round is on the bill already sent to the guest's phone, so it can't be cancelled now. Nothing has changed.";
 const RETRY = "That didn't go through. Nothing changed. Try it again.";
 
-async function cancelFirstOrder(error: unknown): Promise<Tree> {
+async function cancelFirstOrder(error: unknown, orderEntry?: "till" | "none"): Promise<Tree> {
   mockOrders = [order("order-1"), order("order-2")];
   mockAnswer = { data: null, error };
   const tree = await mount(
-    <VenueOrdersModule brandId="brand-1" venueId="venue-1" initialOrderId="order-1" />,
+    <VenueOrdersModule brandId="brand-1" venueId="venue-1" initialOrderId="order-1" orderEntry={orderEntry} />,
   );
   await fire(tree, "venue-order-action-cancel", "onPress");
   expect(mockInvoke).not.toHaveBeenCalled();
@@ -290,6 +290,38 @@ describe("#5022 cancelling a round that is on a sent bill", () => {
     });
     expect(byId(tree, "venue-order-detail-sheet")).toBeDefined();
     expect(byId(tree, "venue-order-detail-error")).toBeUndefined();
+    tree.unmount();
+  });
+});
+
+describe("#5022 cancelling an order that is on an open Till check", () => {
+  const ON_CHECK = "This order is on an open check. Void it in the Till.";
+  const push = (jest.requireMock("expo-router") as { router: { push: jest.Mock } }).router.push;
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  test("T7 says where to void it, and Open the Till goes to the open checks", async () => {
+    const tree = await cancelFirstOrder(refusal({ error: "order_on_open_check", message: ON_CHECK }), "till");
+    expect(textOf(byId(tree, "venue-order-detail-error") as Node)).toBe(ON_CHECK);
+    expect(byId(tree, "venue-order-detail-open-till")?.props.label).toBe("Open the Till");
+    await fire(tree, "venue-order-detail-open-till", "onPress");
+    expect(push.mock.calls).toEqual([["/venue/venue-1/till?checks=1"]]);
+    expect(byId(tree, "venue-order-detail-sheet")).toBeUndefined();
+    tree.unmount();
+  });
+
+  test("T8 someone who may not sell reads the sentence and gets no button", async () => {
+    const tree = await cancelFirstOrder(refusal({ error: "order_on_open_check", message: ON_CHECK }), "none");
+    expect(textOf(byId(tree, "venue-order-detail-error") as Node)).toBe(ON_CHECK);
+    expect(byId(tree, "venue-order-detail-open-till")).toBeUndefined();
+    tree.unmount();
+  });
+
+  test("T9 any other refusal offers no Till button", async () => {
+    const tree = await cancelFirstOrder(refusal({ error: "round_on_sent_bill", message: WORDS }), "till");
+    expect(byId(tree, "venue-order-detail-error")).toBeDefined();
+    expect(byId(tree, "venue-order-detail-open-till")).toBeUndefined();
     tree.unmount();
   });
 });

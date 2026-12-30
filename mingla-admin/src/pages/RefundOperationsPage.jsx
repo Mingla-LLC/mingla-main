@@ -322,11 +322,17 @@ export function RefundOperationsPage() {
     ? [
       ["Operation", selected.summary.refund_id],
       ["Source", selected.summary.source_type],
-      ["Buyer state", selected.summary.buyer_state],
+      ...(selected.summary.venue_name ? [["Venue", selected.summary.venue_name]] : []),
+      ["Buyer state", selected.summary.sorted === true ? "given back another way" : selected.summary.buyer_state],
       ["Fee state", selected.summary.fee_state],
       ["Financial state", selected.summary.financial_state],
       ["Ops state", selected.summary.ops_status],
+      ...(selected.summary.card_closed === true && selected.summary.buyer_state === "failed_terminal"
+        ? [["Card", "Stripe takes no more card refunds for this payment, because an earlier one came back. Check that the guest got the money another way, then press Resolve Ops."]]
+        : []),
+      ...(selected.summary.fee_question === true ? [["To settle", "Mingla's fee only. What the guest is owed stays open."]] : []),
       ["Generation", selected.summary.attention_generation],
+      ...(selected.summary.ops_note ? [["Note", selected.summary.ops_note]] : []),
       ["Updated", selected.summary.updated_at],
     ]
     : [];
@@ -547,7 +553,7 @@ export function RefundOperationsPage() {
             {summaryFields.map(([label, value]) => (
               <div key={label}>
                 <dt className="text-[var(--color-text-tertiary)]">{label}</dt>
-                <dd className="break-all">{value ?? "—"}</dd>
+                <dd className={label === "To settle" ? "break-words" : "break-all"}>{value ?? "—"}</dd>
               </div>
             ))}
           </dl>
@@ -600,7 +606,7 @@ export function RefundOperationsPage() {
                 {operatorActions.map((action) => (
                   <Button
                     key={action}
-                    variant={action === "resolve_ops" ? "primary" : "secondary"}
+                    variant={["resolve_ops", "settle_fee"].includes(action) ? "primary" : "secondary"}
                     size="sm"
                     disabled={busy}
                     onClick={() => void act(action)}

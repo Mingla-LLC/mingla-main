@@ -39,6 +39,12 @@ BEGIN
     ELSE json_build_object('sub', p_user, 'role', 'authenticated')::text END, true);
   PERFORM set_config('role', CASE WHEN p_user IS NULL THEN 'anon' ELSE 'authenticated' END, true);
 END $f$;
+-- As a caller that has just asked the provider, which holds nothing we do not know.
+CREATE FUNCTION public.t50_requeue(p_ref uuid, p_note text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.issue_5022_order_provider_said((SELECT source_id FROM public.source_refunds WHERE id = p_ref), '[]');
+  PERFORM public.issue_5022_refund_requeue(p_ref, p_note);
+END $f$;
 CREATE FUNCTION public.t50_service() RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM set_config('role', 'none', true);

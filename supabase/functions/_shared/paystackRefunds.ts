@@ -9,6 +9,7 @@
  *
  * API contract: https://paystack.com/docs/api/refund/
  */
+import { PAYSTACK_MIN_REFUND_SUBUNITS } from "../../../packages/offering-rendering/paystackRefundMinimum.ts";
 import {
   PAYSTACK_BASE_URL,
   PaystackApiError,
@@ -22,6 +23,8 @@ export interface PaystackRefundResult {
   currency: string | null;
   integration: string | null;
   transaction: string | null;
+  /** The payment's reference, where Paystack gives it beside its number. */
+  transactionReference?: string | null;
   replayed: boolean;
 }
 
@@ -41,7 +44,7 @@ interface PaystackRefundOutcomeWriteResult {
   error: { message?: string } | null;
 }
 
-export const PAYSTACK_MIN_REFUND_SUBUNITS = 5_000;
+export { PAYSTACK_MIN_REFUND_SUBUNITS };
 
 interface RefundRecord {
   id?: string | number;
@@ -51,6 +54,9 @@ interface RefundRecord {
   currency?: string;
   integration?: unknown;
   transaction?: unknown;
+  transaction_reference?: unknown;
+  createdAt?: string;
+  created_at?: string;
 }
 
 interface VerifiedTransactionIdentity {
@@ -117,6 +123,9 @@ function resultFromRecord(
       : null,
     integration: providerIdentity(row.integration),
     transaction: providerIdentity(row.transaction),
+    transactionReference: providerIdentity(
+      row.transaction_reference ?? asRecord(row.transaction).reference,
+    ),
     replayed,
   };
 }
@@ -313,7 +322,7 @@ export async function listPaystackTransactionRefunds(params: {
   transaction: string;
   currency?: string;
 }): Promise<
-  Array<{ id: string; amount: number; status: string; merchantNote: string }> | null
+  Array<{ id: string; amount: number; status: string; merchantNote: string; createdAt: string }> | null
 > {
   const identity = await resolveTransactionIdentity({ reference: params.transaction, currency: params.currency });
   const { rows } = await findExistingRefund({ transactionId: identity.id, merchantNote: "", amountSubunits: -1 });
@@ -323,6 +332,7 @@ export async function listPaystackTransactionRefunds(params: {
     amount: Number(row.amount ?? NaN),
     status: typeof row.status === "string" ? row.status : "",
     merchantNote: typeof row.merchant_note === "string" ? row.merchant_note : "",
+    createdAt: String(row.createdAt ?? row.created_at ?? ""),
   }));
 }
 

@@ -45,7 +45,7 @@ import {
 import type { VenueOrderLiveStatus } from "@mingla/brand-rendering/venueOrdering";
 import { venueOrderStatusPollDelay } from "@mingla/brand-rendering/venueOrdering/venueOrderingPoll";
 import { BUYER_CLAIM_COPY } from "../../../src/constants/buyerClaimCopy";
-import { GUEST_SOLD_OUT_COPY as STOCK_COPY, guestSoldOutOf, type GuestSoldOutLine } from "../../../src/components/venue/stock/guestSoldOut";
+import { GUEST_SOLD_OUT_COPY as STOCK_COPY, guestSoldOutNote, guestSoldOutOf, type GuestSoldOutLine } from "../../../src/components/venue/stock/guestSoldOut";
 import { formatCurrency } from "../../../src/utils/currency";
 import { venuePublicPath } from "../../../src/constants/publicUrls";
 import { useSignedInHostViewer } from "../../../src/components/venue/guestViewHostSession";
@@ -355,17 +355,11 @@ const GuestSoldOutNotes: React.FC<{
         const title = line.resolution === "swap"
           ? STOCK_COPY.guestSwappedTitle(line.itemName, line.swappedToName ?? "")
           : STOCK_COPY.guestRefundTitle(line.itemName);
-        const note = line.resolution === "swap"
-          ? (line.refundedMinor !== null && line.refundedMinor > 0
-            ? STOCK_COPY.guestSwappedBack(money(line.refundedMinor))
-            : STOCK_COPY.guestSwappedSame)
-          : line.resolution === "refund"
-          ? STOCK_COPY.guestRefundBody(money(line.refundedMinor ?? 0))
-          : STOCK_COPY.guestWaitingBody;
+        const note = guestSoldOutNote(line, money);
         return (
           <View key={`${line.itemName}-${i}`} style={styles.stateCard} accessibilityRole="summary">
             <Text style={[styles.soldOutTitle, { color: palette.primaryText }]}>{title}</Text>
-            <Text style={[styles.stateNote, { color: palette.secondaryText }]}>{note}</Text>
+            {note !== null ? <Text style={[styles.stateNote, { color: palette.secondaryText }]}>{note}</Text> : null}
           </View>
         );
       })}

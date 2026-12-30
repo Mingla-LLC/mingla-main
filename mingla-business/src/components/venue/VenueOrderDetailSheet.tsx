@@ -28,16 +28,22 @@ import {
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
 import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
+import { Button } from "../ui/Button";
 import { FitSheet } from "../ui/FitSheet";
 import { HintInput } from "../ui/HintInput";
 import { Words } from "../ui/Words";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
+import { RefundStatus } from "./till/RefundStatus";
+import { REFUND_COPY } from "./till/refundCopy";
+import { refundView } from "./till/tillRefundModel";
 import {
   VENUE_ORDER_ACTION_LABEL,
   VENUE_ORDER_DESTRUCTIVE_ACTIONS,
   VENUE_ORDER_STATUS_PRESENTATION,
   escalationNotice,
+  hasFailedRefund,
   hasOpenRefundRequest,
+  isPastNew,
   legalActionsFor,
   venueOrderDestinationLabel,
   type VenueOrder,
@@ -63,8 +69,17 @@ export interface VenueOrderDetailSheetProps {
   acting: boolean;
   /** Why the last change to THIS order was refused, in words to show. */
   actionError?: string | null;
+  /** Issue #5022: opens the Till, when that is where this refusal is sorted out. */
+  onOpenTill?: () => void;
   /** event_manager+ gates the money actions; ack is any brand member (OQ-4). */
   canDecideMoney: boolean;
+  /** #5022: may work the queue; false for someone here only to sort out a refund. */
+  canWorkQueue?: boolean;
+  /** #5022: sends a refund that didn't go through again. Given only to someone who may refund here. */
+  onRefundRetry?: (order: VenueOrder) => void;
+  retryingRefund?: boolean;
+  /** #5022: what "Try the card again" just sent for this order. */
+  refundSentMinor?: number | null;
   testID?: string;
 }
 
@@ -77,7 +92,12 @@ export function VenueOrderDetailSheet({
   onRefundDecision,
   acting,
   actionError = null,
+  onOpenTill,
   canDecideMoney,
+  canWorkQueue = true,
+  onRefundRetry,
+  retryingRefund = false,
+  refundSentMinor = null,
   testID,
 }: VenueOrderDetailSheetProps): React.ReactElement | null {
   const [armedAction, setArmedAction] = useState<VenueOrderAction | null>(null);
@@ -105,10 +125,26 @@ export function VenueOrderDetailSheet({
   const presentation = VENUE_ORDER_STATUS_PRESENTATION[order.fulfillmentStatus];
   const destination = venueOrderDestinationLabel(order);
   const notice = escalationNotice(order);
-  const refundOpen = hasOpenRefundRequest(order);
-  const allActions = legalActionsFor(order.fulfillmentStatus);
+  // #5022: nothing that sends money until the provider says what became of the last refund.
+  const checking = order.refundChecking ?? null;
+  const refundOpen = hasOpenRefundRequest(order) && checking === null;
+  const failedMinor = hasFailedRefund(order) ? order.refundFailedMinor ?? null : null;
+  const refundMinor = failedMinor ?? refundSentMinor ?? (checking === null ? null : 0);
+  const refund = refundMinor === null ? null : refundView(
+    {
+      refundStatus: failedMinor === null ? "sent" : "failed",
+      refundStatusMinor: refundMinor,
+      refundedMinor: 0,
+      refundCanSort: onRefundRetry !== undefined,
+      refundCanRetry: order.refundTooSmallForCard !== true && order.refundCardClosed !== true,
+      refundChecking: checking,
+    },
+    (minor) => formatCurrency(minor, order.currency, true),
+  );
+  if (refund?.canSort === true && !refund.canRetry) refund.body = `${refund.body} ${order.refundCardClosed === true ? REFUND_COPY.cardClosed : REFUND_COPY.tooSmall}`;
+  const allActions = canWorkQueue ? legalActionsFor(order.fulfillmentStatus) : [];
   // Cancelling a paid order is the front half of a refund — event_manager+.
-  const actions = canDecideMoney
+  const actions = canDecideMoney && checking === null
     ? allActions
     : allActions.filter((a) => a !== "cancel");
   const safe = actions.filter(
@@ -164,6 +200,17 @@ export function VenueOrderDetailSheet({
               {actionError}
             </Words>
           ) : null}
+          {actionError !== null && onOpenTill !== undefined ? (
+            <Button
+              label="Open the Till"
+              onPress={onOpenTill}
+              variant="primary"
+              size="md"
+              fullWidth
+              wrapLabel
+              testID="venue-order-detail-open-till"
+            />
+          ) : null}
         </View>
       )}
     >
@@ -172,20 +219,27 @@ export function VenueOrderDetailSheet({
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
         ) : null}
-        <View style={styles.statusRow}>
-          <Text style={styles.statusLabel}>Status:</Text>
-          <Text style={styles.statusValue}>{presentation.label}</Text>
-          {order.acknowledgedAt !== null ? (
-            <Words style={styles.statusMeta}>
-              · picked up by a member of your team
-            </Words>
-          ) : null}
-        </View>
+        {isPastNew(order) ? null : (
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Status:</Text>
+            <Text style={styles.statusValue}>{presentation.label}</Text>
+            {order.acknowledgedAt !== null ? (
+              <Words style={styles.statusMeta}>
+                · picked up by a member of your team
+              </Words>
+            ) : null}
+          </View>
+        )}
 
         {notice !== null ? (
           <Words style={styles.escalation} testID="venue-order-detail-escalation">
             {notice}
           </Words>
+        ) : null}
+
+        {refund !== null ? (
+          <RefundStatus paymentId={order.id} view={refund} busy={acting} retrying={retryingRefund}
+            onRetry={() => onRefundRetry?.(order)} />
         ) : null}
 
         <View style={styles.lines}>
@@ -210,7 +264,7 @@ export function VenueOrderDetailSheet({
         <LazyHostOrderMoney
           kind="venue_order"
           id={order.id}
-          version={`${order.paymentStatus}:${order.fulfillmentStatus}:${order.totalCents}:${order.lines.length}`}
+          version={`${order.paymentStatus}:${order.fulfillmentStatus}:${order.totalCents}:${order.lines.length}:${order.refundFailedMinor ?? 0}`}
         >
         <WordRow style={styles.moneyRow}>
           <Text style={styles.moneyLabel}>Total</Text>
@@ -232,7 +286,8 @@ export function VenueOrderDetailSheet({
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.
-          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} />
+          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null}
+            cardClosed={order.refundCardClosed === true} />
         ) : null}
 
         {refundOpen ? (
@@ -241,8 +296,9 @@ export function VenueOrderDetailSheet({
               The guest asked for a refund
             </Words>
             <Words style={styles.refundBody}>
-              You decide. Approve it and we return their money on the card they
-              paid with, or tell them why not — they read what you write.
+              {order.refundCardClosed === true
+                ? `You decide. ${REFUND_COPY.cardClosed}`
+                : "You decide. Approve it and we return their money on the card they paid with, or tell them why not — they read what you write."}
             </Words>
             {canDecideMoney ? (
               <>
@@ -303,7 +359,7 @@ export function VenueOrderDetailSheet({
           </View>
         ) : null}
 
-        {actions.length === 0 ? (
+        {allActions.length === 0 && canWorkQueue && failedMinor === null && checking === null ? (
           <Words style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
           </Words>
