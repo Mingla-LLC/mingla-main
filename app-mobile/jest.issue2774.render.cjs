@@ -330,5 +330,7 @@ module.exports = {
     // order, no currency chips, the no-bank notice, reprice rows, the refusal
     // words, and a gig the bank can't receive (M2).
     "**/__tests__/issue_4842_bank_first_currency.implementor.render.test.tsx",
+    // issue #4508 — an approved RSVP ticket opens its address in Maps.
+    "**/__tests__/issue_4508_ticket_open_maps.implementor.render.test.tsx",
   ],
 };

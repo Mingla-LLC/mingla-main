@@ -481,7 +481,9 @@ export const RsvpMomentumDecision: React.FC<RsvpMomentumDecisionProps> = ({
       ? "Get the next spot"
       : ctaState === "full" && !waitlistEnabled
         ? "This one is full"
-        : "Hold my spot";
+        : plusCount > 0
+          ? "Hold our spots"
+          : "Hold my spot";
   const reduceMotion = useReduceMotionPreference();
   const tickIn = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
   useEffect(() => {

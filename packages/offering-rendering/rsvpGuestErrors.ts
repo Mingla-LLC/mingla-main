@@ -18,7 +18,13 @@ export const RSVP_GUEST_HAS_PASS_COPY =
  * rsvp_guest_keys_invalid). A current client never sends anything else. */
 export const RSVP_GUEST_NOT_AVAILABLE_COPY = "Bringing someone isn't available yet. Try again soon.";
 
+/** A signed-out inviter's guest in a country Mingla cannot text (the page
+ * refuses it first with the same words). */
+export const RSVP_GUEST_REGION_COPY =
+  "We can't text this country yet. Share the event with them and they can RSVP themselves.";
+
 export const rsvpGuestErrorMessage = (code: string): string | null => {
+  if (code.includes("rsvp_guest_region_unsupported")) return RSVP_GUEST_REGION_COPY;
   if (code.includes("rsvp_guest_sign_in_required")) return RSVP_GUEST_SIGN_IN_COPY;
   if (code.includes("rsvp_guest_has_pass")) return RSVP_GUEST_HAS_PASS_COPY;
   if (code.includes("rsvp_plus_ones_exceeded")) return "That's the most this host allows.";
