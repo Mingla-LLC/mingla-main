@@ -91,6 +91,7 @@ DECLARE
   t record;
   v_minor bigint;
   v_part bigint;
+  v_over uuid[] := '{}';
   i integer;
 BEGIN
   p_room := 0;
@@ -165,8 +166,17 @@ BEGIN
       p_lefts := p_lefts || t.minor;
     ELSIF t.n = 4 THEN
       i := array_position(p_ids, t.id);
-      p_room := p_room - p_lefts[i];
+      v_part := p_lefts[i];
       p_lefts[i] := 0;
+      -- What a later refund took over is settled on that one: here only what no
+      -- other refund that failed, or was to stop later, asks for.
+      IF t.id = ANY (v_over) THEN
+        v_part := LEAST(v_part, GREATEST(0, p_room - (SELECT COALESCE(sum(u.minor), 0) FROM unnest(p_lefts) u(minor)) - COALESCE((
+          SELECT sum(s.buyer_refund_requested_cents) FROM public.source_refunds s
+          WHERE s.source_type = 'venue_menu_order' AND s.source_id = p_order_id AND s.id <> ALL (p_ids) AND s.requested_at <= t.at
+            AND (s.buyer_state = 'failed_terminal' OR s.id = p_as_failed)), 0)));
+      END IF;
+      p_room := p_room - v_part;
     ELSE
       IF t.n = 3 THEN
         p_room := p_room - t.minor;
@@ -181,6 +191,9 @@ BEGIN
             AND e.id < COALESCE((SELECT min(a.id) FROM public.source_refund_events a
               WHERE a.refund_id = t.id AND a.event_key IN ('requested:' || t.id, 'order-refund-rest:' || t.id)), 0)
           ORDER BY e.id DESC LIMIT 1));
+        IF t.n = 2 THEN
+          v_over := v_over || p_ids[i];
+        END IF;
         v_part := LEAST(p_lefts[i], COALESCE(v_minor, p_lefts[i]));
         p_lefts[i] := p_lefts[i] - v_part;
         v_minor := v_minor - v_part;

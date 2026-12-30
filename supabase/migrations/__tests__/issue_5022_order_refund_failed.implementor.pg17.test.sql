@@ -677,4 +677,22 @@ SELECT public.t50_two('mp', 400); SELECT public.t50_leaves('mp1', 'crashed');
 SELECT public.t50_eq(public.t50_leaves('mp2'), 'wait', 'O52 another worker has the first one now');
 UPDATE public.notification_outbox SET payload = jsonb_set(payload, '{named,at}', to_jsonb(extract(epoch FROM clock_timestamp()) - 901)) WHERE payload->>'venue_order_id' = public.t50_id('mp')::text AND payload ? 'named';
 SELECT public.t50_eq(public.t50_leaves('mp2'), '$3.00', 'O52 a worker that never came back holds nobody up for long');
+
+-- What a later refund took over is settled on that one. Closing the review of
+-- the old one closes it, and never lowers what the guest is owed.
+CREATE FUNCTION public.t50_taken_over(p_k text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_phone(p_k); PERFORM public.t50_cancel(p_k);
+  PERFORM public.t50_outside(p_k, 're_' || p_k, 400); PERFORM public.t50_said(p_k, 'failed_terminal');
+  PERFORM public.t50_again(p_k);
+  INSERT INTO t50_ids SELECT p_k || 'rest_ref', id FROM public.source_refunds WHERE source_id = public.t50_id(p_k) AND id <> public.t50_id(p_k || '_ref');
+END $f$;
+SELECT public.t50_taken_over('oa'); SELECT public.t50_said('oarest', 'failed_terminal');
+SELECT public.t50_eq(public.t50_owed('oa') || ' ' || public.t50_ops('oa') || ' ' || public.t50_owed('oa') || ' ' || public.t50_review('oa'), '800 done 800 resolved', 'O54 the old one is closed, and all of it is still owed');
+SELECT public.t50_eq(public.t50_ops('oa', 'escalate') || ' ' || public.t50_owed('oa') || ' ' || public.t50_ops('oa') || ' ' || public.t50_owed('oa'), 'done 800 done 800', 'O54 opened and closed again');
+SELECT public.t50_eq(public.t50_ops('oarest') || ' ' || public.t50_owed('oa'), 'done 0', 'O54 the later one settles it');
+SELECT public.t50_taken_over('ob'); SELECT public.t50_said('obrest', 'provider_pending'); SELECT public.t50_ops('ob'); SELECT public.t50_said('obrest', 'failed_terminal');
+SELECT public.t50_eq(public.t50_owed('ob') || ' ' || public.t50_sends('ob'), '800 800 sent, 0 left', 'O54 closed while the later one was on its way');
+SELECT public.t50_taken_over('oc'); SELECT public.t50_said('ocrest', 'failed_terminal'); SELECT public.t50_outside('oc', 're_oc', 400, true);
+SELECT public.t50_eq(public.t50_owed('oc') || ' ' || public.t50_ops('oc') || ' ' || public.t50_owed('oc'), '1200 done 800', 'O54 what no later refund took over is settled on the old one');
 ROLLBACK;
