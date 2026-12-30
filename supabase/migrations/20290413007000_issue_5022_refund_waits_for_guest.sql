@@ -212,7 +212,7 @@ BEGIN
     NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp());
   ELSIF NEW.buyer_state = 'processed' THEN
     -- It may still come back, and the message about that may get lost.
-    NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, clock_timestamp() + interval '1 hour');
+    NEW.provider_check_due_at := COALESCE(NEW.provider_check_due_at, now() + interval '1 hour');
   END IF;
   RETURN NEW;
 END;
