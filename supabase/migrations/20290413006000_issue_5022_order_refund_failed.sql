@@ -296,15 +296,24 @@ CREATE FUNCTION public.issue_5022_venue_refund_people(p_venue_id uuid) RETURNS S
     AND NOT public.issue_4490_is_till_device(v.id, m.user_id)
 $function$;
 
--- Still true at the moment a message leaves: that failure is the last thing
--- that happened, and the guest is still owed the money.
-CREATE FUNCTION public.issue_5022_order_refund_notice_due(p_event_id bigint) RETURNS boolean
+-- What the guest is still owed at the moment a message leaves, as it says it:
+-- what is left of that refund. Nothing when it is on its way, or when none of it
+-- is left and the guest hears about the rest of the order in its own message.
+-- p_all: this message speaks for the whole order (issue_5022_order_guest_hears).
+CREATE FUNCTION public.issue_5022_order_refund_notice_amount(p_event_id bigint, p_all boolean) RETURNS text
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $function$
-  SELECT EXISTS (
-    SELECT 1 FROM public.source_refund_events e
-    JOIN public.source_refunds r ON r.id = e.refund_id
-    JOIN public.venue_orders o ON o.id = r.source_id
-    WHERE e.id = p_event_id AND r.source_type = 'venue_menu_order' AND r.buyer_state = 'failed_terminal' AND o.refund_failed_minor > 0)
+  SELECT public.issue_5022_exact_money(CASE WHEN x.mine > 0 AND p_all IS NOT TRUE THEN LEAST(x.mine, o.refund_failed_minor) ELSE o.refund_failed_minor END, o.currency)
+  FROM public.source_refund_events e
+  JOIN public.source_refunds r ON r.id = e.refund_id
+  JOIN public.venue_orders o ON o.id = r.source_id
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(u.minor) FILTER (WHERE u.id = r.id), 0)::bigint AS mine,
+      COALESCE(bool_or(u.id <> r.id AND u.minor > 0 AND EXISTS (SELECT 1 FROM public.source_refund_events g
+        WHERE g.refund_id = u.id AND g.event_key LIKE 'guest-told:%')), false) AS others
+    FROM public.issue_5022_order_refund_ledger(o.id, NULL) l CROSS JOIN LATERAL unnest(l.p_ids, l.p_lefts) u(id, minor)
+  ) x
+  WHERE e.id = p_event_id AND r.source_type = 'venue_menu_order' AND r.buyer_state = 'failed_terminal' AND o.refund_failed_minor > 0
+    AND (x.mine > 0 OR p_all IS TRUE OR NOT x.others)
 $function$;
 
 -- One failure, one alert for each person who may refund there: p_key names it.
@@ -534,7 +543,7 @@ BEGIN
     RETURN;
   END IF;
   UPDATE public.notification_outbox n SET status = 'retry_wait', next_attempt_at = 'infinity', processed_at = NULL, last_error = NULL,
-    payload = n.payload || jsonb_build_object('amount', (SELECT public.issue_5022_exact_money(p_minor, o.currency) FROM public.venue_orders o WHERE o.id = p_order_id))
+    payload = n.payload || jsonb_build_object('all_owed', true, 'amount', (SELECT public.issue_5022_exact_money(p_minor, o.currency) FROM public.venue_orders o WHERE o.id = p_order_id))
   WHERE n.status = 'done' AND n.last_error = 'refund_sorted' AND n.id IN (
     SELECT DISTINCT ON (m.payload->>'channel_hint') m.id FROM public.notification_outbox m
     WHERE m.category_key = 'buyer_till_refund_failed'
@@ -881,11 +890,11 @@ REVOKE ALL ON FUNCTION public.issue_5022_order_refund_owed(uuid), public.issue_5
   public.issue_5022_order_provider_said(uuid, jsonb), public.issue_5022_refund_still_due(uuid, jsonb),
   public.issue_5022_refund_sorted_by_ops(public.source_refunds), public.issue_5022_order_refund_store(uuid),
   public.issue_5022_order_owed_changed(), public.issue_5022_order_outside_refund(text, text, text, text, bigint, text, boolean, timestamptz, boolean),
-  public.issue_5022_venue_refund_people(uuid), public.issue_5022_order_refund_notice_due(bigint), public.issue_5022_order_refund_moved(),
+  public.issue_5022_venue_refund_people(uuid), public.issue_5022_order_refund_notice_amount(bigint, boolean), public.issue_5022_order_refund_moved(),
   public.issue_5022_order_refund_tell_team(uuid, text, bigint), public.issue_5022_order_refund_review_done(uuid, bigint),
   public.issue_5022_order_refund_fill(), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.issue_5022_order_refund_notice_due(bigint), public.issue_5022_order_fee_returned(uuid), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint),
+GRANT EXECUTE ON FUNCTION public.issue_5022_order_refund_notice_amount(bigint, boolean), public.issue_5022_order_fee_returned(uuid), public.issue_5022_order_refund_retry(uuid, uuid, uuid, jsonb, bigint, bigint),
   public.issue_5022_order_outside_refund(text, text, text, text, bigint, text, boolean, timestamptz, boolean), public.issue_5022_refund_still_due(uuid, jsonb) TO service_role;
 
 SELECT public.issue_5022_order_refund_fill();

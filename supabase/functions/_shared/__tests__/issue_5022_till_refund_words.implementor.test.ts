@@ -97,7 +97,7 @@ Deno.test("#5022 a card refund is sent until the bank has paid it, on the emaile
 });
 
 Deno.test("#5022 a guest who was already paid back is not told that it failed", async () => {
-  const run = async (due: boolean, about: Any = { till_refund_move_id: B }) => {
+  const run = async (due: string | null, about: Any = { till_refund_move_id: B }) => {
     const updates: Any[] = [];
     const asked: Any[] = [];
     const table: Any = {};
@@ -108,21 +108,26 @@ Deno.test("#5022 a guest who was already paid back is not told that it failed", 
     const admin = { from: () => table, rpc: (name: string, args: Any) => (asked.push([name, args]), Promise.resolve({ data: due, error: null })) };
     const real = globalThis.fetch;
     let sent = 0;
-    globalThis.fetch = (() => (sent++, Promise.resolve(new Response(JSON.stringify({ ok: true, deliveries: [] }), { status: 200 })))) as Any;
+    let said = "";
+    globalThis.fetch = ((_url: string, init: Any) => (sent++, said = JSON.parse(init.body).payload.amount, Promise.resolve(new Response(JSON.stringify({ ok: true, deliveries: [] }), { status: 200 })))) as Any;
     try {
       await processGenericOutcome(admin, { id: S, category_key: "buyer_till_refund_failed", user_id: null, contact: { email: "guest@example.test" }, idempotency_key: "k", attempt_count: 1, payload: { ...notice, ...about } }, "http://127.0.0.1:1", "k");
     } finally {
       globalThis.fetch = real;
     }
-    return { sent, asked: asked[0], last: updates.at(-1) };
+    return { sent, said, asked: asked[0], last: updates.at(-1) };
   };
-  const sorted = await run(false);
+  const sorted = await run(null);
   assertEquals([sorted.sent, sorted.last.status, sorted.last.last_error], [0, "done", "refund_sorted"]);
-  assertEquals(sorted.asked, ["issue_5022_till_refund_notice_due", { p_move_id: B }]);
-  assertEquals((await run(true)).sent, 1);
+  assertEquals(sorted.asked, ["issue_5022_till_refund_notice_amount", { p_move_id: B }]);
+  // It names what is owed when it leaves, not when it was written.
+  const part = await run("$40.08");
+  assertEquals([part.sent, part.said, notice.amount === part.said], [1, "$40.08", false]);
   // A phone order's is asked about its own refund.
-  const order = await run(false, { refund_event_id: 42 });
-  assertEquals([order.sent, order.last.last_error, order.asked], [0, "refund_sorted", ["issue_5022_order_refund_notice_due", { p_event_id: 42 }]]);
+  const order = await run(null, { refund_event_id: 42 });
+  assertEquals([order.sent, order.last.last_error, order.asked], [0, "refund_sorted", ["issue_5022_order_refund_notice_amount", { p_event_id: 42, p_all: false }]]);
+  const all = await run("$9.00", { refund_event_id: 42, all_owed: true });
+  assertEquals([all.said, all.asked], ["$9.00", ["issue_5022_order_refund_notice_amount", { p_event_id: 42, p_all: true }]]);
 });
 
 Deno.test("#5022 Admin is told when the venue already gave the money back", async () => {

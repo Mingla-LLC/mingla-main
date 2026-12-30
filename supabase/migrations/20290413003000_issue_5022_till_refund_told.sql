@@ -342,12 +342,17 @@ CREATE FUNCTION public.issue_5022_till_refund_people(p_refund_id uuid) RETURNS S
     AND NOT public.issue_4490_is_till_device(s.venue_id, m.user_id)
 $function$;
 
--- Still true at the moment a message leaves: the guest has not been paid since.
-CREATE FUNCTION public.issue_5022_till_refund_notice_due(p_move_id uuid) RETURNS boolean
+-- What the guest is still owed at the moment a message leaves, as it says it.
+-- Nothing when they have been paid since.
+CREATE FUNCTION public.issue_5022_till_refund_notice_amount(p_move_id uuid) RETURNS text
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $function$
-  SELECT EXISTS (
-    SELECT 1 FROM public.venue_till_refund_moves m JOIN public.venue_till_refunds r ON r.id = m.refund_id
-    WHERE m.id = p_move_id AND m.kind = 'failed' AND public.issue_5022_till_refund_status(r.source_refund_id) = 'failed')
+  SELECT public.issue_5022_exact_money(l.p_minor, s.currency)
+  FROM public.venue_till_refund_moves m
+  JOIN public.venue_till_refunds r ON r.id = m.refund_id
+  JOIN public.venue_till_payments p ON p.id = r.payment_id
+  JOIN public.venue_till_sales s ON s.id = p.sale_id
+  CROSS JOIN LATERAL public.issue_5022_till_refund_still(r.source_refund_id) l
+  WHERE m.id = p_move_id AND m.kind = 'failed' AND l.p_minor > 0
 $function$;
 
 -- One failure, one alert for each of them: p_key names the failure.
@@ -423,6 +428,6 @@ CREATE TRIGGER issue_5022_till_refund_tell AFTER INSERT ON public.venue_till_ref
   FOR EACH ROW WHEN (NEW.kind = 'failed') EXECUTE FUNCTION public.issue_5022_till_refund_tell();
 
 REVOKE ALL ON FUNCTION public.issue_5022_exact_money(bigint, text), public.issue_5022_till_refund_people(uuid),
-  public.issue_5022_till_refund_notice_due(uuid), public.issue_5022_till_refund_tell(), public.issue_5022_till_refund_tell_team(uuid, text, bigint, timestamptz)
+  public.issue_5022_till_refund_notice_amount(uuid), public.issue_5022_till_refund_tell(), public.issue_5022_till_refund_tell_team(uuid, text, bigint, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.issue_5022_till_refund_notice_due(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.issue_5022_till_refund_notice_amount(uuid) TO service_role;

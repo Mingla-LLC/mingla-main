@@ -101,10 +101,14 @@ SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE cate
 SELECT public.t50_again('one');
 SELECT public.t50_said('one', 'provider_pending');
 SELECT public.t50_said('one', 'failed_terminal');
+-- What the sender gets for each message of the order, the oldest first.
+CREATE FUNCTION public.t50_names(p_k text) RETURNS text LANGUAGE sql AS $f$
+  SELECT string_agg(COALESCE(public.issue_5022_order_refund_notice_amount((n.payload->>'refund_event_id')::bigint, COALESCE((n.payload->>'all_owed')::boolean, false)), 'nothing'), ' ' ORDER BY (n.payload->>'refund_event_id')::bigint)
+  FROM public.notification_outbox n WHERE n.category_key = 'buyer_till_refund_failed' AND n.payload->>'venue_order_id' = public.t50_id(p_k)::text AND n.payload->>'channel_hint' = 'email' $f$;
 SELECT public.t50_eq((SELECT count(*) FROM public.notification_outbox WHERE category_key = 'buyer_till_refund_failed' AND payload->>'venue_order_id' = public.t50_id('one')::text), 4::bigint, 'O6 the guest hears again after a try that was on its way');
-SELECT public.t50_ok(public.issue_5022_order_refund_notice_due((SELECT max((payload->>'refund_event_id')::bigint) FROM public.notification_outbox WHERE payload->>'venue_order_id' = public.t50_id('one')::text)), 'O7 the message may leave while the guest still needs it');
+SELECT public.t50_eq(public.t50_names('one'), '$12.00 $12.00', 'O7 the message may leave while the guest still needs it');
 SELECT public.t50_again('one');
-SELECT public.t50_eq(public.issue_5022_order_refund_notice_due((SELECT max((payload->>'refund_event_id')::bigint) FROM public.notification_outbox WHERE payload->>'venue_order_id' = public.t50_id('one')::text)), false, 'O7 not once it is being sent again');
+SELECT public.t50_eq(public.t50_names('one'), 'nothing nothing', 'O7 not once it is being sent again');
 SELECT public.t50_said('one', 'processed');
 SELECT public.t50_eq((SELECT payment_status || ':' || refunded_amount_cents || ':' || refund_failed_minor FROM public.venue_orders WHERE id = public.t50_id('one')), 'refunded:1200:0', 'O8 paid at last, once');
 SELECT public.t50_raises('SELECT public.t50_again(''one'')', 'order_refund_not_failed', 'O8 nothing more to try');
@@ -524,10 +528,10 @@ SELECT public.t50_eq(public.t50_owed('till'), 1200::bigint, 'O40 and not when th
 
 SELECT public.t50_eq((SELECT string_agg(DISTINCT p.proname || ':' || r.rolname, ' ' ORDER BY p.proname || ':' || r.rolname) FROM pg_proc p CROSS JOIN pg_roles r
   WHERE p.proname IN ('issue_5022_order_refund_owed', 'issue_5022_order_refund_ledger', 'issue_5022_order_disputed', 'issue_5022_order_outside_note', 'issue_5022_order_provider_said', 'issue_5022_refund_still_due', 'issue_5022_admin_refund_retry', 'issue_5022_refund_requeue', 'issue_5022_refund_sorted_by_ops', 'issue_5022_order_refund_store', 'issue_5022_order_owed_changed',
-    'issue_5022_order_outside_refund', 'issue_5022_record_refund_news', 'issue_5022_refund_checks_claim', 'issue_5022_refund_checked', 'issue_5022_refund_failed_anew', 'issue_5022_venue_refund_people', 'issue_5022_order_refund_notice_due', 'issue_5022_order_refund_moved', 'issue_5022_order_refund_retry',
+    'issue_5022_order_outside_refund', 'issue_5022_record_refund_news', 'issue_5022_refund_checks_claim', 'issue_5022_refund_checked', 'issue_5022_refund_fee_unanswered', 'issue_5022_refund_fee_open_since', 'issue_5022_refund_failed_anew', 'issue_5022_venue_refund_people', 'issue_5022_order_refund_notice_amount', 'issue_5022_order_refund_moved', 'issue_5022_order_refund_retry',
     'issue_5022_order_refund_fill', 'issue_5022_order_refund_tell_team', 'issue_5022_order_refund_review_done')
     AND r.rolname IN ('anon', 'authenticated', 'service_role') AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')),
-  'issue_5022_admin_refund_retry:service_role issue_5022_order_outside_refund:service_role issue_5022_order_refund_notice_due:service_role issue_5022_order_refund_retry:service_role issue_5022_record_refund_news:service_role issue_5022_refund_checked:service_role issue_5022_refund_checks_claim:service_role issue_5022_refund_still_due:service_role', 'O26 only the server may ask');
+  'issue_5022_admin_refund_retry:service_role issue_5022_order_outside_refund:service_role issue_5022_order_refund_notice_amount:service_role issue_5022_order_refund_retry:service_role issue_5022_record_refund_news:service_role issue_5022_refund_checked:service_role issue_5022_refund_checks_claim:service_role issue_5022_refund_fee_unanswered:service_role issue_5022_refund_still_due:service_role', 'O26 only the server may ask');
 
 -- An item's refund is on its way again when the rest of the order is cancelled:
 -- the cancelled part is not that item's money. All three stop: all of it is owed.
@@ -592,4 +596,21 @@ SELECT public.t50_debt('hears2');
 SELECT public.t50_outside('hears2', 're_h3', 800); SELECT public.t50_outside('hears2', 're_h4', 400); SELECT public.t50_sender('hears2', 'refund_sorted');
 SELECT public.t50_outside('hears2', 're_h4', 400, true);
 SELECT public.t50_eq(public.t50_held('hears2'), 'email $4.00 waits, sms $4.00 waits', 'O49 with what is owed now');
+SELECT public.t50_eq(public.t50_names('hears2'), '$4.00', 'O50 and the sender gets the same');
+-- Part of it went back in the dashboard before the message left: it names what is left, and nothing leaves when nothing is.
+SELECT public.t50_debt('hears3');
+SELECT public.t50_outside('hears3', 're_h5', 400);
+SELECT public.t50_eq(public.t50_held('hears3') || ' ' || public.t50_names('hears3'), 'email $12.00 waits, sms $12.00 waits $8.00', 'O50 what is owed when it leaves, not when it was written');
+SELECT public.t50_outside('hears3', 're_h6', 800);
+SELECT public.t50_eq(public.t50_names('hears3'), 'nothing', 'O50 nothing owed: it does not leave');
+-- Two refunds of one order, a message for each: together they name what is owed, once.
+SELECT public.t50_phone('hears4');
+UPDATE public.venue_orders SET buyer_email = 'guest@t5022.test' WHERE id = public.t50_id('hears4');
+SELECT public.t50_sold_out('hears4', 1); SELECT public.t50_sold_out('hears4', 2);
+SELECT public.t50_said('hears41', 'failed_terminal'); SELECT public.t50_said('hears42', 'failed_terminal');
+SELECT public.t50_eq(public.t50_names('hears4'), '$9.00 $3.00', 'O51 each its own');
+SELECT public.t50_outside('hears4', 're_h7', 400);
+SELECT public.t50_eq(public.t50_names('hears4'), '$5.00 $3.00', 'O51 the first is covered in part');
+SELECT public.t50_outside('hears4', 're_h8', 600);
+SELECT public.t50_eq(public.t50_names('hears4'), 'nothing $2.00', 'O51 the first is covered, and the other says what is left');
 ROLLBACK;

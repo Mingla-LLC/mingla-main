@@ -900,13 +900,15 @@ export async function processGenericOutcome(
       venueVisitUrl = await resolveVenueMemberDispatch(admin, row);
     }
     // #5022: a guest who was paid back, or whose refund is on its way again,
-    // is not told that it did not go through.
+    // is not told that it did not go through. The message names what is owed now.
     if (row.category_key === "buyer_till_refund_failed") {
-      const due = payload.refund_event_id === undefined
-        ? await admin.rpc("issue_5022_till_refund_notice_due", { p_move_id: payload.till_refund_move_id })
-        : await admin.rpc("issue_5022_order_refund_notice_due", { p_event_id: payload.refund_event_id });
-      if (due.error) throw new Error("till_refund_notice_unreadable");
-      if (due.data !== true) {
+      const owed = payload.refund_event_id === undefined
+        ? await admin.rpc("issue_5022_till_refund_notice_amount", { p_move_id: payload.till_refund_move_id })
+        : await admin.rpc("issue_5022_order_refund_notice_amount", { p_event_id: payload.refund_event_id, p_all: payload.all_owed === true });
+      if (owed.error) throw new Error("till_refund_notice_unreadable");
+      if (typeof owed.data === "string" && owed.data !== "") {
+        payload.amount = owed.data;
+      } else {
         await admin.from("notification_outbox").update({
           status: "done",
           processed_at: new Date().toISOString(),
