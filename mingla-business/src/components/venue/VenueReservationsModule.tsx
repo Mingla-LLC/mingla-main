@@ -392,6 +392,11 @@ export function VenueReservationsModule({
     else setTimeout(restore, 0);
   }, []);
 
+  const tellRefusal = useCallback(
+    (message: string): void =>
+      setLateRefusals((waiting) => (waiting.includes(message) ? waiting : [...waiting, message])),
+    [],
+  );
   const { mutateAsync: sendTransition } = transition;
   const handleAction = useCallback(
     async (reservation: Reservation, action: ReservationAction): Promise<void> => {
@@ -436,7 +441,7 @@ export function VenueReservationsModule({
             reservation.guestName,
             `${day}, ${formatReservationTime(at, resolvedZone.timeZone)}`,
           );
-          setLateRefusals((waiting) => [...waiting, late]);
+          tellRefusal(late);
           return;
         }
         if (!refundsGuest) {
@@ -451,7 +456,7 @@ export function VenueReservationsModule({
         markSending(false);
       }
     },
-    [closeDetail, resolvedZone.timeZone, sendTransition],
+    [closeDetail, resolvedZone.timeZone, sendTransition, tellRefusal],
   );
 
   const dismissLateRefusal = useCallback(
@@ -924,6 +929,7 @@ export function VenueReservationsModule({
               const found = reservations.find((r) => r.id === id);
               if (found !== undefined) selectReservation(found);
             }}
+            onRefusal={tellRefusal}
             onEditLayout={onEditFloor}
           />
           </React.Suspense>

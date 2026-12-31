@@ -48,7 +48,12 @@ jest.mock("../../../hooks/useVenueTables", () => ({ useVenueTables: () => ({ dat
 jest.mock("../../../hooks/useVenueAvailability", () => ({
   useVenueAvailabilityConfig: () => ({ data: { ianaTimezone: "Africa/Lagos" }, isLoading: false, isError: false }),
 }));
-jest.mock("../host/venueHostOwner", () => ({ loadVenueHostScreens: jest.fn() }));
+jest.mock("../host/venueHostOwner", () => ({
+  loadVenueHostScreens: async () => ({
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    VenueFloorLive: (p: Record<string, unknown>) => (require("react") as typeof import("react")).createElement("FloorProbe", p),
+  }),
+}));
 jest.mock("../../money/LazyOrderMoney", () => ({ LazyHostOrderMoney: (): null => null }));
 jest.mock("../../ui/Button", () => ({ Button: "Button" }));
 jest.mock("../../ui/GlassCard", () => ({ GlassCard: (p: { children?: React.ReactNode }) => p.children ?? null }));
@@ -111,7 +116,7 @@ const mount = async (rows: Record<string, unknown>[]): Promise<void> => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: 0 } } });
   await settle(() => {
     tree = TestRenderer.create(
-      <QueryClientProvider client={client}><VenueReservationsModule brandId="b1" venueId="v1" /></QueryClientProvider>,
+      <QueryClientProvider client={client}><VenueReservationsModule brandId="b1" venueId="v1" floorPlanOn /></QueryClientProvider>,
     );
   });
 };
@@ -301,6 +306,19 @@ describe("#5022 an answer that comes back late", () => {
     const cached = client.getQueryData<{ status: string; refund: unknown }[]>(["venueReservations", "b1", "v1"])!;
     expect(cached[0]).toMatchObject({ status: "cancelled_by_venue", refund: { refundId: "r1" } });
   });
+});
+
+test("#5022 a refusal from the live floor waits in the same line, once each", async () => {
+  await mount([row("A")]);
+  await settle(() => (tree!.root.findAll((n) => n.props.showFloor === true)[0]!.props.onChange as (v: string) => void)("floor"));
+  const floor = tree!.root.findAll((n) => n.type === "FloorProbe")[0]!;
+  await settle(() => { for (const words of ["T4: one", "T4: one", "T5: two"]) (floor.props.onRefusal as (m: string) => void)(words); });
+  const dismiss = (): Promise<void> => settle(() => (tree!.root.findAll((n) => n.type === "ToastProbe")[0]!.props.onDismiss as () => void)());
+  expect(toasts()).toEqual(["T4: one"]);
+  await dismiss();
+  expect(toasts()).toEqual(["T5: two"]);
+  await dismiss();
+  expect(toasts()).toEqual([]);
 });
 
 describe("#5022 one booking's change never holds another", () => {

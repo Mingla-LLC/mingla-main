@@ -1,9 +1,9 @@
-// MINGLA-INVARIANT: I-5022-FLOOR-REFUSAL-IS-SEEN | issue #5022 | A refused seat or clear on the live floor is said where the person is looking: on its own table's open card, otherwise on the page with the table's name; never on another table's card, and never twice.
+// MINGLA-INVARIANT: I-5022-FLOOR-REFUSAL-IS-SEEN | issue #5022 | A refused seat or clear on the live floor is said where the person is looking: on its own table's open card, otherwise in a message over everything that names the table; never on another table's card, and never twice. One continued double tap never does two different things.
 /**
  * The real live floor with the real hooks, driven by taps on a phone and on a
  * wide screen, against a server whose answers are held until let go.
- * FAILS ON REVERT: write the refusal on the page under the phone's sheet, hold
- * every table while one is sent, or re-read the floor only after a yes.
+ * FAILS ON REVERT: write a refusal on the page, hold every table while one is
+ * sent, or let the button go before the floor has re-read and a second passed.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -14,6 +14,9 @@ const mockHeld: { id: string; to: string; answer: (a: Answer) => void }[] = [];
 let mockWidth = 390;
 let mockPlan: Record<string, unknown> | null = null;
 let mockReads = 0;
+let mockAssign: Answer = { data: {}, error: null };
+/** While set, each floor read waits in this list until the test lets it go. */
+let mockWaiting: (() => void)[] | null = null;
 
 jest.mock("react-native", () => ({
   ...(jest.requireActual("react-native") as Record<string, unknown>),
@@ -21,12 +24,19 @@ jest.mock("react-native", () => ({
 }));
 jest.mock("../../../services/supabase", () => ({
   supabase: {
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { version: 1 }, error: null }) }) }) }),
     rpc: (name: string, args: Record<string, string>) => {
       if (name === "biz_reservation_transition") {
         return new Promise((answer) => { mockHeld.push({ id: args.p_reservation_id!, to: args.p_to_status!, answer }); });
       }
+      if (name === "issue_4490_assign_table") return Promise.resolve(mockAssign);
+      if (name === "issue_4490_suggest_tables") return Promise.resolve({ data: { bestFit: { tableIds: ["T9"], names: ["T9"], capacity: 4 } }, error: null });
       if (name !== "issue_4490_floor_plan") return Promise.resolve({ data: {}, error: null });
       mockReads += 1;
+      if (mockWaiting !== null) {
+        const waiting = mockWaiting;
+        return new Promise((done) => { waiting.push(() => done({ data: mockPlan, error: null })); });
+      }
       return Promise.resolve(mockPlan === null ? { data: null, error: { message: "Failed to fetch" } } : { data: mockPlan, error: null });
     },
   },
@@ -70,11 +80,12 @@ const refused = (message: string): Answer => ({ data: null, error: { message } }
 
 let tree: Tree | null = null;
 let client: QueryClient;
+let said: string[] = [];
+const wait = (ms: number): Promise<void> => TestRenderer.act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+/** Less than a tenth of a second, so the end of a double tap still counts as one. */
 const settle = async (work: () => void = () => undefined): Promise<void> => {
   await TestRenderer.act(async () => work());
-  for (let i = 0; i < 6; i += 1) {
-    await TestRenderer.act(async () => { await new Promise<void>((next) => { setTimeout(next, 0); }); });
-  }
+  for (let i = 0; i < 6; i += 1) await wait(1);
 };
 const mount = async (width: number, first = plan(ADA)): Promise<void> => {
   mockWidth = width;
@@ -83,16 +94,17 @@ const mount = async (width: number, first = plan(ADA)): Promise<void> => {
   await settle(() => {
     tree = TestRenderer.create(
       <QueryClientProvider client={client}>
-        <VenueFloorLive brandId="b1" venueId="v1" dayKey="2026-12-31" isToday={false} timeZone="Africa/Lagos" onOpenReservation={() => undefined} />
+        <VenueFloorLive brandId="b1" venueId="v1" dayKey="2026-12-31" isToday={false} timeZone="Africa/Lagos" onOpenReservation={() => undefined} onRefusal={(m) => said.push(m)} />
       </QueryClientProvider>,
     );
   });
 };
-beforeEach(() => { mockHeld.length = 0; mockReads = 0; });
+beforeEach(() => { jest.useFakeTimers(); mockHeld.length = 0; mockReads = 0; mockWaiting = null; said = []; });
 afterEach(async () => {
   await TestRenderer.act(() => tree?.unmount());
   tree = null;
   client.clear();
+  jest.useRealTimers();
 });
 
 const textOf = (n: Node | string): string => (typeof n === "string" ? n : n.children.map(textOf).join(" "));
@@ -108,7 +120,7 @@ const close = (): Promise<void> => settle(() => (all("OpenSheet")[0]!.props.onCl
 const answer = (id: string, a: Answer): Promise<void> => settle(() => {
   mockHeld.splice(mockHeld.findIndex((h) => h.id === id), 1)[0]!.answer(a);
 });
-/** Every red line, wherever it is drawn. */
+/** Every red line on the floor itself. */
 const alerts = (): string[] => tree!.root.findAll((n) => n.type === "Text" && n.props.accessibilityRole === "alert").map(textOf);
 
 const PHONE = 390;
@@ -128,7 +140,9 @@ describe.each([["a phone", PHONE], ["a wide screen", 1280]])("#5022 a refused ch
     const inside = byId("floor-live-card")!.children as Node[];
     const at = inside.findIndex((n) => n.props.testID === id);
     expect(textOf(inside[at - 1]!)).toBe(TRY_AGAIN);
+    expect(said).toEqual([]);
     // It works again, and the words go once it is tried again.
+    await wait(1000);
     await press(id);
     expect(mockHeld).toHaveLength(1);
     expect(alerts()).toEqual([]);
@@ -147,7 +161,7 @@ describe.each([["a phone", PHONE], ["a wide screen", 1280]])("#5022 a refused ch
     expect(alerts()).toEqual([MOVED]);
   });
 
-  test("another table open: its card stays clean, its button works, and the page names the refused one", async () => {
+  test("another table open: its card stays clean, its button works, and the message names the refused one", async () => {
     await mount(width);
     await open("T4");
     await press("floor-live-seat");
@@ -158,11 +172,12 @@ describe.each([["a phone", PHONE], ["a wide screen", 1280]])("#5022 a refused ch
     expect(mockHeld.map((h) => h.id)).toEqual(["rA", "rB"]);
     await answer("rA", refused("x"));
     expect(card()).not.toContain(TRY_AGAIN);
-    expect(alerts()).toEqual([`T4: ${TRY_AGAIN}`]);
+    expect(alerts()).toEqual([]);
+    expect(said).toEqual([`T4: ${TRY_AGAIN}`]);
     expect(byId("floor-live-seat")!.props.loading).toBe(true);
     await answer("rB", refused("x"));
-    expect(card()).toContain(TRY_AGAIN);
-    expect(alerts().sort()).toEqual([`T4: ${TRY_AGAIN}`, TRY_AGAIN]);
+    expect(alerts()).toEqual([TRY_AGAIN]);
+    expect(said).toHaveLength(1);
   });
 
   test("opening another table clears old words", async () => {
@@ -192,25 +207,110 @@ describe.each([["a phone", PHONE], ["a wide screen", 1280]])("#5022 a refused ch
     mockPlan = null;
     await answer("rA", refused("Failed to fetch"));
     expect(byId("floor-live-error")).toBeDefined();
-    expect(alerts()).toEqual([`T4: ${TRY_AGAIN}`]);
+    expect(said).toEqual([`T4: ${TRY_AGAIN}`]);
+  });
+
+  test("after a yes, the button is held until the floor has re-read and a second has passed", async () => {
+    await mount(width);
+    await open("T4");
+    mockWaiting = [];
+    await press("floor-live-seat");
+    await answer("rA", DONE);
+    await wait(5000);
+    // The floor still says confirmed: a second tap would be refused.
+    expect(byId("floor-live-seat")!.props.loading).toBe(true);
+    await press("floor-live-seat");
+    mockPlan = plan(booking("rA", "Ada Obi", "seated"));
+    await settle(() => mockWaiting!.forEach((go) => go()));
+    // "Clear table" is now where "Seat them" was.
+    expect(byId("floor-live-clear")!.props.loading).toBe(true);
+    await wait(400);
+    await press("floor-live-clear");
+    expect(mockHeld).toEqual([]);
+    await wait(600);
+    expect(byId("floor-live-clear")!.props.loading).toBe(false);
+    await press("floor-live-clear");
+    expect(mockHeld.map((h) => h.to)).toEqual(["completed"]);
+  });
+
+  test("a re-read that fails lets the button go too", async () => {
+    await mount(width);
+    await open("T4");
+    await press("floor-live-seat");
+    mockPlan = null;
+    await answer("rA", DONE);
+    mockPlan = plan(booking("rA", "Ada Obi", "seated"));
+    await settle(() => (all("Button").find((n) => n.props.label === "Try again")!.props.onPress as () => void)());
+    await wait(1000);
+    expect(byId("floor-live-clear")!.props.loading).toBe(false);
+  });
+
+  test("a table cleared for the next booking: the same double tap doesn't seat that one", async () => {
+    await mount(width, plan(booking("rA", "Ada Obi", "seated")));
+    await open("T4");
+    await press("floor-live-clear");
+    mockPlan = plan(booking("rC", "Chi Eze"));
+    await answer("rA", DONE);
+    expect(card()).toContain("Chi Eze");
+    await press("floor-live-seat");
+    expect(mockHeld).toEqual([]);
+    await wait(1000);
+    await press("floor-live-seat");
+    expect(mockHeld.map((h) => h.id)).toEqual(["rC"]);
+  });
+
+  test("a refused table for a guest, and one that doesn't fit, are said over everything", async () => {
+    mockAssign = { data: null, error: { message: "table_taken" } };
+    await mount(width);
+    await open("T4");
+    await press("floor-live-move");
+    await open("T5");
+    expect(said).toEqual(["That table doesn't fit this party or is taken then. Pick an outlined one."]);
+    await press("floor-live-best-fit");
+    expect(said[1]).toBe("That table is taken at that time. Pick another.");
+    expect(alerts()).toEqual([]);
   });
 });
 
+test("#5022 two tables changed together: the first stays held when the second's re-read takes over", async () => {
+  await mount(1280);
+  await open("T4");
+  await press("floor-live-seat");
+  await open("T5");
+  await press("floor-live-seat");
+  mockWaiting = [];
+  await answer("rA", DONE);
+  await answer("rB", DONE);
+  await wait(3000);
+  await open("T4");
+  expect(byId("floor-live-seat")!.props.loading).toBe(true);
+  mockPlan = plan(booking("rA", "Ada Obi", "seated"), booking("rB", "Bola Ade", "seated"));
+  await settle(() => mockWaiting!.forEach((go) => go()));
+  await wait(1000);
+  expect(byId("floor-live-clear")!.props.loading).toBe(false);
+});
+
 describe("#5022 a phone's table sheet", () => {
-  test("closed before the answer: the page says it, with the table's name; closed after: the words go", async () => {
+  test("closed before the answer: said over everything, with the table's name, and not again on the card", async () => {
     await mount(PHONE);
     await open("T4");
     await press("floor-live-seat");
     await close();
     await answer("rA", refused("x"));
-    expect(card()).toBeNull();
-    expect(alerts()).toEqual([`T4: ${TRY_AGAIN}`]);
+    expect(said).toEqual([`T4: ${TRY_AGAIN}`]);
     await open("T4");
     expect(alerts()).toEqual([]);
+  });
+
+  test("closed after it was read: the words are gone when it is opened again", async () => {
+    await mount(PHONE);
+    await open("T4");
     await press("floor-live-seat");
     await answer("rA", refused("x"));
     await close();
+    await open("T4");
     expect(alerts()).toEqual([]);
+    expect(said).toEqual([]);
   });
 
   test("closed and opened again before the answer: the card says it", async () => {
@@ -221,29 +321,25 @@ describe("#5022 a phone's table sheet", () => {
     await open("T4");
     expect(byId("floor-live-seat")!.props.loading).toBe(true);
     await answer("rA", refused("x"));
-    expect(card()).toContain(TRY_AGAIN);
     expect(alerts()).toEqual([TRY_AGAIN]);
-  });
-
-  test("a refusal that came in under another table's sheet is still there once that sheet is used and closed", async () => {
-    await mount(PHONE);
-    await open("T4");
-    await press("floor-live-seat");
-    await open("T5");
-    await answer("rA", refused("x"));
-    await press("floor-live-seat");
-    await answer("rB", DONE);
-    await close();
-    expect(alerts()).toEqual([`T4: ${TRY_AGAIN}`]);
+    expect(said).toEqual([]);
   });
 });
 
-test("#5022 wide: a refusal is not said about another moment's booking", async () => {
+test("#5022 wide: a refusal is not said about another day's booking, before or after the answer", async () => {
+  const other = plan(booking("rZ", "Zed"));
   await mount(1280);
   await open("T4");
   await press("floor-live-seat");
+  mockPlan = other;
   await press("floor-live-next-day");
   await answer("rA", refused("x"));
-  expect(card()).not.toContain(TRY_AGAIN);
-  expect(alerts()).toEqual([`T4: ${TRY_AGAIN}`]);
+  expect(alerts()).toEqual([]);
+  expect(said).toEqual([`T4: ${TRY_AGAIN}`]);
+  await wait(1000);
+  await press("floor-live-seat");
+  await answer("rZ", refused("x"));
+  expect(alerts()).toEqual([TRY_AGAIN]);
+  await press("floor-live-prev-day");
+  expect(alerts()).toEqual([]);
 });
