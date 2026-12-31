@@ -78,10 +78,10 @@ export type ContactImportSource = "file" | "phone_contacts";
 export const PHONE_CONTACTS_ATTESTATION_VERSION =
   "contact-import-attestation-v2";
 export const PHONE_CONTACTS_MAX_ROWS = 2_000;
-// [TRANSITIONAL] Seth approves the words. Placeholder only: it must not ship
-// to hosts until Seth signs off the consent wording on #4764.
+// The words the host agrees to, once per import (approved 2026-12-31, #4764).
+// The same words are the app's fallback in phoneContactsCopy.ts.
 export const PHONE_CONTACTS_ATTESTATION_TEMPLATE =
-  "[TRANSITIONAL] Seth approves the words. I know the people I picked from my phone and I am inviting them to {brandName}'s events.";
+  "I know these people, and they're OK with {brandName} contacting them by email and text, including invites and Blasts. I'm responsible for adding them. Mingla records this with my name, today's date and this wording.";
 
 export function contactImportSource(value: unknown): ContactImportSource {
   if (value === undefined || value === null || value === "" || value === "file") {

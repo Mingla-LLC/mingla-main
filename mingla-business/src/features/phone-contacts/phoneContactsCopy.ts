@@ -2,8 +2,7 @@
  * #4764 — every word of the phone-contacts flow and the text-everyone kit.
  *
  * [TRANSITIONAL] Exit condition: Seth approves the words on #4764. These are placeholders from the
- * #4764 design handoff; the consent line and the iOS purpose string are legal
- * wording and must be signed off before hosts see them.
+ * #4764 design handoff, except the consent line, which is approved.
  */
 
 /** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. Mirrors NSContactsUsageDescription in app.json. */
@@ -53,11 +52,11 @@ export const importProgressLabel = (done: number, total: number): string =>
   `Adding ${done.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}…`;
 
 /**
- * [TRANSITIONAL] Exit condition: Seth approves the words on #4764. Shown only when the server's preview
- * did not return its own v2 consent text (the server's text always wins).
+ * Approved 2026-12-31 (#4764). The same words as PHONE_CONTACTS_ATTESTATION_TEMPLATE
+ * on the server; shown only when the server's preview did not return its own text.
  */
 export const CONSENT_V2_FALLBACK =
-  "I know these people and I'm inviting them to {brand} events. They get invites and messages about events I invite them to, never general marketing. Mingla records this with my name, today's date and this wording.";
+  "I know these people, and they're OK with {brand} contacting them by email and text, including invites and Blasts. I'm responsible for adding them. Mingla records this with my name, today's date and this wording.";
 
 export const consentFallback = (brand: string): string =>
   CONSENT_V2_FALLBACK.replaceAll("{brand}", brand);

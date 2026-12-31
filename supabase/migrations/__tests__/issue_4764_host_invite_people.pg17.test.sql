@@ -9,8 +9,7 @@
 --   -> biz_guest_roster_store_preview -> biz_execute_guest_roster_invitation_group
 --   -> biz_execute_offering_send_group), is idempotent per client_request_id, and is
 --   refused whole (no group, no invite, no attempt) when the invite-text cap
---   would be exceeded. A removed invite's link is inactive. Phone-contacts-only
---   people reach a Blast only through that event's 'invitees:<eventId>' source.
+--   would be exceeded. A removed invite's link is inactive.
 --
 --   H-01 resolver returns the internal selection shape for the owner
 --   H-02 a person from another brand's Book is refused (invite_people_invalid)
@@ -26,8 +25,8 @@
 --   H-07f remove cancels that person's still-queued texts (suppressed,
 --        'invite_removed'); another guest's queued texts are untouched
 --   H-08 remove is refused when the guest is going
---   H-09 C6: 'invitees:<event>' reaches a phone-contacts-only invitee; a general
---        Book Blast still refuses them (invite_only_contact)
+--   H-09 C6: 'invitees:<event>' reaches a phone-contacts invitee, and so does a
+--        general Your Book Blast (20290414004764)
 --   H-10 C6 picker: biz_marketing_event_invitee_audiences_v1 lists the event as
 --        "Invited to {event}" with its invitee count; a stranger is refused
 --
@@ -36,7 +35,7 @@
 -- stubbed to echo the hash so the REAL execute bodies run.
 --
 -- FAILS-ON-REVERT: drop biz_execute_guest_roster_invitation_group -> H-05 fails; drop
--- the decided_people patch -> H-09a fails.
+-- the C6 source patches -> H-09a fails.
 \set ON_ERROR_STOP on
 BEGIN;
 -- The hosted auth.users has banned_until (the roster resolver reads it); the bare
@@ -286,21 +285,15 @@ BEGIN
   PERFORM pg_temp.ok(n = 1, 'H-09b the phone-contacts invitee is in the invitees source');
   SELECT a.reason INTO v_reason FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'),
     (SELECT v FROM fx WHERE k = 'p4'), 'sms', 'marketing_blast') a;
-  PERFORM pg_temp.ok(v_reason = 'invite_only_contact', 'H-09c a general Blast still refuses them (invite_only_contact)');
-  PERFORM pg_temp.ok(public.issue_4764_invitee_blast_allows((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p4'),
-      'invitees:' || (SELECT v FROM fx WHERE k = 'event'))
-    AND NOT public.issue_4764_invitee_blast_allows((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p4'), 'book')
-    AND NOT public.issue_4764_invitee_blast_allows((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p4'),
-      'invitees:' || gen_random_uuid()),
-    'H-09d the exception holds only for that event''s invitees source');
+  PERFORM pg_temp.ok(v_reason = 'allowed', 'H-09c a general Blast allows them (' || v_reason || ')');
   SELECT count(*) INTO n FROM public.issue_4273_decided_people((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'brand'),
     jsonb_build_array('invitees:' || (SELECT v FROM fx WHERE k = 'event')), 'sms') d
    WHERE d.brand_person_id = (SELECT v FROM fx WHERE k = 'p4') AND d.normalized_contact IS NOT NULL;
-  PERFORM pg_temp.ok(n = 1, 'H-09e the invitees Blast judges their number (not refused as invite-only)');
+  PERFORM pg_temp.ok(n = 1, 'H-09e the invitees Blast judges their number');
   SELECT count(*) INTO n FROM public.issue_4273_decided_people((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'brand'),
     jsonb_build_array('book'), 'sms') d
-   WHERE d.brand_person_id = (SELECT v FROM fx WHERE k = 'p4') AND d.allowed;
-  PERFORM pg_temp.ok(n = 0, 'H-09f a Your Book Blast does not reach them');
+   WHERE d.brand_person_id = (SELECT v FROM fx WHERE k = 'p4') AND d.normalized_contact IS NOT NULL;
+  PERFORM pg_temp.ok(n = 1, 'H-09f a Your Book Blast judges their number too');
 END $h9$;
 
 -- H-10 C6 picker row.

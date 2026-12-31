@@ -19,9 +19,29 @@ Deno.test("PC-01 source defaults to file; only known sources pass", () => {
 Deno.test("PC-02 phone contacts carry the v2 consent, files keep v1", () => {
   const phone = contactImportAttestationFor("phone_contacts", "Harmattan Club");
   assertEquals(phone.version, PHONE_CONTACTS_ATTESTATION_VERSION);
-  assertEquals(phone.text.startsWith("[TRANSITIONAL] Seth approves the words."), true);
-  assertEquals(phone.text.includes("Harmattan Club"), true);
+  assertEquals(
+    phone.text,
+    "I know these people, and they're OK with Harmattan Club contacting them by email and text, including invites and Blasts. I'm responsible for adding them. Mingla records this with my name, today's date and this wording.",
+  );
   assertEquals(contactImportAttestationFor("file", "Harmattan Club").version, CONTACT_IMPORT_ATTESTATION_VERSION);
+});
+
+Deno.test("PC-02b no consent text a host agrees to carries a developer note", () => {
+  for (const source of ["file", "phone_contacts"] as const) {
+    const { text } = contactImportAttestationFor(source, "Harmattan Club");
+    assertEquals(/transitional|placeholder|todo|approves the words|[[\]{}]/i.test(text), false, text);
+  }
+});
+
+Deno.test("PC-02c the app's fallback is word for word the server's text", async () => {
+  const copy = await Deno.readTextFile(
+    new URL("../../../mingla-business/src/features/phone-contacts/phoneContactsCopy.ts", import.meta.url),
+  );
+  const fallback = /CONSENT_V2_FALLBACK =\s*"([^"]+)"/.exec(copy)?.[1];
+  assertEquals(
+    fallback?.replaceAll("{brand}", "Harmattan Club"),
+    contactImportAttestationFor("phone_contacts", "Harmattan Club").text,
+  );
 });
 
 Deno.test("PC-03 contacts with no number or email are skipped and counted", () => {
