@@ -233,10 +233,15 @@ describe("#5022 an answer that comes back late", () => {
     const at = new Date(booked.reserved_for as string);
     const part = (options: Intl.DateTimeFormatOptions): string =>
       new Intl.DateTimeFormat(undefined, { timeZone: "Africa/Lagos", ...options }).format(at);
-    const when = `${part({ month: "short", day: "numeric" })}, ${part({ hour: "numeric", minute: "2-digit" })}`;
+    const when = `${part({ month: "short", day: "numeric" })}, ${part({ hour: "numeric", minute: "2-digit" })}`.replace(/[\u00A0\u202F]/g, " ");
     const whose = named ? `${name!.trim()}'s` : `The ${when}`;
     expect(toasts()).toEqual([`${whose} booking may not have changed.`]);
     expect(toasts()[0]).not.toMatch(/\.\.\.|…/);
+  });
+
+  test.each([["U+00A0", "\u00A0"], ["U+202F", "\u202F"]])("no non-breaking space (%s) is left in the sentence", (_code, space) => {
+    expect(lateRefusalMessage(null, `May 30, 10:58${space}PM`)).toBe("The May 30, 10:58 PM booking may not have changed.");
+    expect(lateRefusalMessage(`Ada${space}Obi`, "")).toBe("Ada Obi's booking may not have changed.");
   });
 
   test("every sheet closed: two failures are both told, one after the other", async () => {

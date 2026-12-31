@@ -119,7 +119,8 @@ const LATE_NAME_MAX = 9;
 export function lateRefusalMessage(guestName: string | null, when: string): string {
   const name = guestName?.trim() ?? "";
   const whose = name === "" || name.length > LATE_NAME_MAX ? `The ${when}` : `${name}'s`;
-  return `${whose} booking may not have changed.`;
+  // The non-breaking space before AM/PM would push this onto a fourth line.
+  return `${whose} booking may not have changed.`.replace(/[\u00A0\u202F]/g, " ");
 }
 
 /** A sentence for each refusal the host-cancel edge action can return. */
