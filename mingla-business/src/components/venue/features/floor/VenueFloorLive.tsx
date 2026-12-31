@@ -10,7 +10,8 @@
  * card (a sheet on a phone): Seat, Clear table, Move, Open booking. Phones get
  * a list of every table under the map, so nothing is map-only.
  */
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { onlineManager } from "@tanstack/react-query";
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { color, radius, space, type } from "../../../../constants/designSystem";
@@ -19,7 +20,7 @@ import { useBrandCurrency } from "../../../../hooks/useBrandCurrency";
 import { useTouchFloor } from "../../../../hooks/useTouchFloor";
 import { useVenueEditAccess } from "../../../../hooks/useVenueEditAccess";
 import { useAssignTable, useTableSuggestions, useVenueFloorPlan } from "../../../../hooks/useVenueTables";
-import type { FloorUnassigned, VenueFloorTable } from "../../../../services/venueFloorService";
+import type { FloorUnassigned, VenueFloorError, VenueFloorTable } from "../../../../services/venueFloorService";
 import { localWallClockToUtcInstant } from "../../../../utils/eventDateMath";
 import { ScrollView } from "../../../../wrappers/SmartScrollView";
 import { Banner } from "../../../ui/Banner";
@@ -27,7 +28,10 @@ import { Button } from "../../../ui/Button";
 import { Chip } from "../../../ui/Pill";
 import { PickerSheetHead } from "../../../ui/PickerSheetHead";
 import { Sheet } from "../../../ui/Sheet";
+import { useSheetHandoff } from "../../../ui/useSheetHandoff";
 import { formatCurrency } from "../../../../utils/currency";
+import { transitionErrorMessage } from "../../reservationPaidCancelNote";
+import { refusalTeller } from "../../sayRefusal";
 import { FloorLegend, FloorMap, groupLineFor, type FloorMapTable, type FloorTableTone } from "./FloorMap";
 import {
   defaultTableSize,
@@ -92,6 +96,12 @@ const TONE: Readonly<Record<LiveTableState, FloorTableTone>> = {
   not_confirmed: "pending",
 };
 
+/** A tap this soon after the button changed is the end of a double tap, not a new choice. */
+const AFTER_CHANGE_MS = 1000;
+/** The longest a re-read that never answers may hold the button. */
+const READ_LIMIT_MS = 10_000;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
 export function VenueFloorLive({
   brandId,
   venueId,
@@ -120,12 +130,16 @@ export function VenueFloorLive({
   const plan = floor.data ?? null;
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [seating, setSeating] = useState<FloorUnassigned | null>(null);
+  const [seatingPick, setSeating] = useState<FloorUnassigned | null>(null);
   const [moving, setMoving] = useState<{ reservationId: string; guestName: string | null; partySize: number; reservedFor: string } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [cardRefusal, setCardRefusal] = useState<{ tableName: string; text: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // #5022: the tables and bookings being changed. The ref stops a second tap in the same moment.
+  const sendingRef = useRef<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const assign = useAssignTable(brandId, venueId);
   const transition = useTransitionReservation(brandId, venueId);
+  const card = useSheetHandoff();
 
   const spaces = plan?.spaces.filter((s) => s.tables.length > 0) ?? [];
   // Start on the first space with tables drawn on its floor.
@@ -135,6 +149,8 @@ export function VenueFloorLive({
     spaces[0] ??
     null;
   const allTables = useMemo(() => (plan?.spaces ?? []).flatMap((s) => s.tables), [plan?.spaces]);
+  // As the floor has it now, so a refused try can go again with the booking's new version.
+  const seating = plan?.unassigned.find((u) => u.reservationId === seatingPick?.reservationId) ?? seatingPick;
   const target = seating ?? moving;
   const suggestions = useTableSuggestions(
     brandId,
@@ -213,44 +229,86 @@ export function VenueFloorLive({
 
   const give = (tableIds: string[]): void => {
     if (target === null) return;
-    setActionError(null);
-    assign.mutate(
-      { reservationId: target.reservationId, tableIds, expectedVersion: seating !== null ? seating.version : null },
-      {
-        onSuccess: () => {
-          const names = tableIds.map((id) => allTables.find((t) => t.id === id)?.name ?? "").filter(Boolean);
-          setNotice(`${target.guestName ?? "Guest"} is on ${pairName(names)}`);
-          setSeating(null);
-          setMoving(null);
-        },
-        onError: (e) => setActionError(floorErrorCopy(e.code)),
+    const tell = refusalTeller();
+    // Its own promise: callbacks given to `mutate` are dropped once the floor has gone.
+    assign.mutateAsync({ reservationId: target.reservationId, tableIds, expectedVersion: seating !== null ? seating.version : null }).then(
+      () => {
+        const names = tableIds.map((id) => allTables.find((t) => t.id === id)?.name ?? "").filter(Boolean);
+        setNotice(`${target.guestName ?? "Guest"} is on ${pairName(names)}`);
+        // Only this guest: the host may have cancelled and picked another since.
+        setSeating((at) => (at?.reservationId === target.reservationId ? null : at));
+        setMoving((at) => (at?.reservationId === target.reservationId ? null : at));
       },
+      (e: VenueFloorError) => tell(floorErrorCopy(e.code)),
     );
   };
 
   const onSelectTable = (id: string): void => {
     if (target !== null) {
       if (fitIds.has(id)) give([id]);
-      else setActionError("That table doesn't fit this party or is taken then. Pick an outlined one.");
+      else refusalTeller()("That table doesn't fit this party or is taken then. Pick an outlined one.");
       return;
     }
+    card.open();
     setSelectedId(id);
-    setActionError(null);
   };
 
-  const runTransition = (reservationId: string, toStatus: "seated" | "completed", done: string): void => {
-    setActionError(null);
-    transition.mutate(
-      { reservationId, toStatus },
-      {
-        onSuccess: () => {
-          setNotice(done);
-          void floor.refetch();
-        },
-        onError: () => setActionError("That didn't go through. Check the booking and try again."),
-      },
-    );
+  // A phone shows one native window at a time: the booking opens once the table's sheet has gone.
+  const openBooking = (id: string): void => {
+    if (wide) return onOpenReservation(id);
+    card.closeThen(() => onOpenReservation(id));
+    setSelectedId(null);
   };
+
+  // The table and booking on the card now, for an answer that comes back later.
+  const cardRef = useRef("");
+  cardRef.current = target === null && !floor.isError ? `${selected?.id} ${selected?.now?.reservationId}` : "";
+  useEffect(() => () => { cardRef.current = ""; }, []);
+  useEffect(() => setCardRefusal(null), [day, minute, selectedId, target]);
+  // The re-read took the card away under its words.
+  const cardLost = selectedId !== null && (selected === null || floor.isError);
+  useEffect(() => {
+    if (!cardLost || cardRefusal === null) return;
+    setCardRefusal(null);
+    refusalTeller()(`${cardRefusal.tableName}: ${cardRefusal.text}`);
+  }, [cardLost, cardRefusal]);
+
+  const runTransition = async (table: VenueFloorTable, toStatus: "seated" | "completed", done: string): Promise<void> => {
+    const reservationId = table.now?.reservationId ?? "";
+    // The table too: once cleared, its button may be for the next booking.
+    const keys = [table.id, reservationId];
+    if (keys.some((key) => sendingRef.current.has(key))) return;
+    const hold = (on: boolean): void => {
+      const rest = [...sendingRef.current].filter((key) => !keys.includes(key));
+      sendingRef.current = new Set(on ? [...rest, ...keys] : rest);
+      setSending(sendingRef.current);
+    };
+    const tell = refusalTeller();
+    setCardRefusal(null);
+    hold(true);
+    try {
+      // Its own promise: callbacks given to `mutate` are dropped when another
+      // table's change starts before this one is answered.
+      await transition.mutateAsync({ reservationId, toStatus });
+      setNotice(done);
+    } catch (error) {
+      const text = transitionErrorMessage(error);
+      if (cardRef.current === keys.join(" ")) setCardRefusal({ tableName: table.name, text });
+      else tell(`${table.name}: ${text}`);
+    }
+    // Held until the floor shows what became of it. Offline that read would wait
+    // for the connection, so there it doesn't.
+    if (onlineManager.isOnline()) {
+      await Promise.race([floor.refetch(), wait(READ_LIMIT_MS)]);
+      await wait(AFTER_CHANGE_MS);
+    }
+    hold(false);
+  };
+  const held = selected !== null && (sending.has(selected.id) || sending.has(selected.now?.reservationId ?? ""));
+  const cardRefusalLine =
+    cardRefusal !== null ? (
+      <Text style={styles.error} accessibilityRole="alert" testID="floor-live-card-refusal">{cardRefusal.text}</Text>
+    ) : null;
 
   const tableCard =
     selected !== null ? (
@@ -268,7 +326,7 @@ export function VenueFloorLive({
             {selected.now.freeAround !== null ? <Text style={styles.meta}>{`Free around ${clockIn(selected.now.freeAround, timeZone)}`}</Text> : null}
             {selected.now.minSpendMinor > 0 ? <Text style={styles.meta}>{`They spend at least ${money(selected.now.minSpendMinor)}`}</Text> : null}
             <View style={styles.actions}>
-              <Button label="Open booking" variant="secondary" size="sm" onPress={() => onOpenReservation(selected.now?.reservationId ?? "")} testID="floor-live-open" />
+              <Button label="Open booking" variant="secondary" size="sm" onPress={() => openBooking(selected.now?.reservationId ?? "")} testID="floor-live-open" />
               {access.canManageTables ? (
                 <Button
                   label="Move"
@@ -283,21 +341,25 @@ export function VenueFloorLive({
                 />
               ) : null}
             </View>
+            {cardRefusalLine}
             {access.canManageTables ? (
               selected.now.status === "seated" ? (
-                <Button label="Clear table" variant="primary" size="md" onPress={() => runTransition(selected.now?.reservationId ?? "", "completed", `${selected.name} is free`)} loading={transition.isPending} testID="floor-live-clear" />
+                <Button label="Clear table" variant="primary" size="md" onPress={() => void runTransition(selected, "completed", `${selected.name} is free`)} loading={held} testID="floor-live-clear" />
               ) : selected.now.status === "confirmed" ? (
-                <Button label="Seat them" variant="primary" size="md" onPress={() => runTransition(selected.now?.reservationId ?? "", "seated", `${selected.now?.guestName ?? "Guest"} seated`)} loading={transition.isPending} testID="floor-live-seat" />
+                <Button label="Seat them" variant="primary" size="md" onPress={() => void runTransition(selected, "seated", `${selected.now?.guestName ?? "Guest"} seated`)} loading={held} testID="floor-live-seat" />
               ) : null
             ) : null}
           </>
         ) : (
-          <Text style={styles.stateWord}>Free</Text>
+          <>
+            <Text style={styles.stateWord}>Free</Text>
+            {cardRefusalLine}
+          </>
         )}
         {selected.next !== null ? (
           <View style={styles.nextRow}>
             <Text style={styles.meta}>{`Next: ${clockIn(selected.next.reservedFor, timeZone)} · ${selected.next.guestName ?? "Guest"} · ${selected.next.partySize}`}</Text>
-            <Button label="Open" variant="ghost" size="sm" onPress={() => onOpenReservation(selected.next?.reservationId ?? "")} accessibilityLabel="Open the next booking" testID="floor-live-open-next" />
+            <Button label="Open" variant="ghost" size="sm" onPress={() => openBooking(selected.next?.reservationId ?? "")} accessibilityLabel="Open the next booking" testID="floor-live-open-next" />
           </View>
         ) : null}
       </View>
@@ -450,7 +512,6 @@ export function VenueFloorLive({
         />
       ) : null}
       {notice !== null ? <Text style={styles.notice} accessibilityLiveRegion="polite" testID="floor-live-notice">{notice}</Text> : null}
-      {actionError !== null ? <Text style={styles.error} accessibilityRole="alert">{actionError}</Text> : null}
       {unplacedHere.length > 0 ? (
         <Text style={styles.meta}>{`Not on the floor yet: ${unplacedHere.map((t) => t.name).join(", ")}. Place them in Edit layout.`}</Text>
       ) : null}
@@ -488,6 +549,7 @@ export function VenueFloorLive({
           <Sheet
             visible={selected !== null && target === null}
             onClose={() => setSelectedId(null)}
+            onDismissed={card.sheetProps.onDismissed}
             snapPoint={0.5}
             testID="floor-live-sheet"
           >

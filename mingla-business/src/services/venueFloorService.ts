@@ -25,7 +25,7 @@ export function toVenueFloorError(error: unknown): VenueFloorError {
   if (error instanceof VenueFloorError) return error;
   const obj = error !== null && typeof error === "object" ? (error as Record<string, unknown>) : {};
   const raw = typeof obj.message === "string" ? obj.message : String(error ?? "");
-  if (/failed to fetch|network/i.test(raw)) return new VenueFloorError("network");
+  if (/failed to fetch|load failed|network/i.test(raw)) return new VenueFloorError("network");
   const code = (raw.includes(":") ? raw.slice(0, raw.indexOf(":")) : raw).trim();
   return new VenueFloorError(code.length > 0 && code.length < 64 ? code : "unknown");
 }
@@ -371,7 +371,8 @@ export async function assignTable(input: {
 
 /** The reservation's current version (the floor read has it only for bookings with no table). */
 export async function fetchReservationVersion(reservationId: string): Promise<number> {
-  const { data, error } = await supabase.from("reservations").select("version").eq("id", reservationId).maybeSingle();
+  // No quiet retries: a move the host has given up on must not go once the connection is back.
+  const { data, error } = await supabase.from("reservations").select("version").eq("id", reservationId).retry(false).maybeSingle();
   if (error !== null) throw toVenueFloorError(error);
   return num(obj(data).version, 1);
 }

@@ -64,8 +64,10 @@ import { ReservationCard } from "./ReservationCard";
 import type { FocusableReservationEntry } from "./ReservationCard";
 import { ReservationCreateSheet } from "./ReservationCreateSheet";
 import { ReservationDetailSheet } from "./ReservationDetailSheet";
+import { refusalTeller } from "./sayRefusal";
 import {
   cancelRefundsGuest,
+  lateRefusalMessage,
   paidCancelErrorMessage,
   transitionErrorMessage,
 } from "./reservationPaidCancelNote";
@@ -79,11 +81,13 @@ import {
   calendarWeek,
   formatCalendarDay,
   formatCalendarPeriod,
+  formatReservationTime,
   groupReservationsByVenueDay,
   moveCalendarPeriod,
   projectReservations,
   reservationScopeCounts,
   resolveVenueTimeZone,
+  venueDayKeyForInstant,
   venueTodayKey,
 } from "./reservationCalendarModel";
 import type {
@@ -223,6 +227,13 @@ export function VenueReservationsModule({
   const [selected, setSelected] = useState<Reservation | null>(null);
   // #3391 — why the last lifecycle action was refused, shown in the sheet.
   const [actionError, setActionError] = useState<string | null>(null);
+  // #5022: which opening of which booking is on screen, so an answer that comes
+  // back late can tell whether it still belongs there.
+  const openRef = useRef<{ id: string } | null>(null);
+  // Bookings with a change on its way. Each is held by itself: one slow answer
+  // never locks another booking, and reopening the same one stays locked.
+  const sendingRef = useRef<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [retrying, setRetrying] = useState(false);
   const [agendaNavigationVersion, setAgendaNavigationVersion] = useState(0);
   const retryInFlightRef = useRef(false);
@@ -363,6 +374,7 @@ export function VenueReservationsModule({
 
   const closeDetail = useCallback((): void => {
     const invokingId = selectedInvokerIdRef.current;
+    openRef.current = null;
     setSelected(null);
     setActionError(null);
     if (invokingId === null) return;
@@ -374,47 +386,69 @@ export function VenueReservationsModule({
     else setTimeout(restore, 0);
   }, []);
 
+  // Once the screen has gone, no sheet can show the answer.
+  useEffect(() => () => { openRef.current = null; }, []);
+  const { mutateAsync: sendTransition } = transition;
   const handleAction = useCallback(
-    (reservation: Reservation, action: ReservationAction): void => {
+    async (reservation: Reservation, action: ReservationAction): Promise<void> => {
+      const { id } = reservation;
+      if (sendingRef.current.has(id)) return;
+      const markSending = (on: boolean): void => {
+        const next = new Set(sendingRef.current);
+        if (on) next.add(id);
+        else next.delete(id);
+        sendingRef.current = next;
+        setSending(next);
+      };
       // #3391 — cancelling a paid, unseated booking refunds the guest in full.
       const refundsGuest =
         action === "cancel" && cancelRefundsGuest(reservation);
+      const toStatus = ACTION_TARGET[action];
+      const opening = openRef.current;
+      const tellRefusal = refusalTeller();
       setActionError(null);
-      transition.mutate(
-        {
-          reservationId: reservation.id,
-          toStatus: ACTION_TARGET[action],
+      markSending(true);
+      try {
+        // Its own promise: callbacks given to `mutate` are dropped when another
+        // booking's change starts before this one is answered.
+        const { refund } = await sendTransition({
+          reservationId: id,
+          toStatus,
           refundsGuest,
-        },
-        {
-          onSuccess: (result) => {
-            if (refundsGuest && result?.refund) {
-              // Stay open on the cancelled booking so the host sees the refund.
-              setSelected({
-                ...reservation,
-                status: "cancelled_by_venue",
-                refund: result.refund,
-              });
-              return;
-            }
-            closeDetail();
-          },
-          onError: (error) => {
-            if (!refundsGuest) {
-              const refused = transitionErrorMessage(error);
-              if (refused !== null) setActionError(refused);
-              return;
-            }
-            const code =
-              (error as { code?: unknown } | null)?.code ?? null;
-            setActionError(
-              paidCancelErrorMessage(typeof code === "string" ? code : null),
-            );
-          },
-        },
-      );
+        });
+        if (openRef.current?.id !== id) return;
+        if (openRef.current !== opening || (refundsGuest && refund !== null)) {
+          // Stay open: on a paid cancel so the host sees the refund, and on a
+          // booking closed and opened again so it shows what became of it.
+          setSelected({ ...reservation, status: toStatus, refund: refund ?? reservation.refund });
+          return;
+        }
+        closeDetail();
+      } catch (error) {
+        if (openRef.current?.id !== id) {
+          // The short date the week view uses.
+          const at = reservation.reservedFor;
+          const day = formatCalendarDay(venueDayKeyForInstant(at, resolvedZone.timeZone), { month: "short", day: "numeric" });
+          const late = lateRefusalMessage(
+            reservation.guestName,
+            `${day}, ${formatReservationTime(at, resolvedZone.timeZone)}`,
+          );
+          tellRefusal(late);
+          return;
+        }
+        if (!refundsGuest) {
+          setActionError(transitionErrorMessage(error));
+          return;
+        }
+        const code = (error as { code?: unknown } | null)?.code ?? null;
+        setActionError(
+          paidCancelErrorMessage(typeof code === "string" ? code : null),
+        );
+      } finally {
+        markSending(false);
+      }
     },
-    [closeDetail, transition],
+    [closeDetail, resolvedZone.timeZone, sendTransition],
   );
 
   const handleRetry = useCallback(async (): Promise<void> => {
@@ -498,6 +532,7 @@ export function VenueReservationsModule({
 
   const selectReservation = useCallback((reservation: Reservation): void => {
     selectedInvokerIdRef.current = reservation.id;
+    openRef.current = { id: reservation.id };
     setSelected(reservation);
     setActionError(null);
   }, []);
@@ -879,7 +914,9 @@ export function VenueReservationsModule({
             timeZone={resolvedZone.timeZone}
             onOpenReservation={(id) => {
               const found = reservations.find((r) => r.id === id);
-              if (found !== undefined) selectReservation(found);
+              if (found !== undefined) return selectReservation(found);
+              void reservationsQuery.refetch();
+              refusalTeller()("That booking isn't loaded yet. Try again in a moment.");
             }}
             onEditLayout={onEditFloor}
           />
@@ -1062,7 +1099,7 @@ export function VenueReservationsModule({
         tableNames={selectedTableNames}
         timeZone={resolvedZone.timeZone}
         onAction={handleAction}
-        acting={transition.isPending}
+        acting={selected !== null && sending.has(selected.id)}
         actionError={actionError}
       />
     </View>

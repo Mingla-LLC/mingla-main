@@ -247,6 +247,8 @@ export function useTransitionReservation(
     Error,
     ReservationTransitionVars
   >({
+    // Offline, fail now with words; never hold the change and send it later.
+    networkMode: "always",
     mutationFn: async (
       vars: ReservationTransitionVars,
     ): Promise<ReservationTransitionResult> => {
@@ -268,6 +270,20 @@ export function useTransitionReservation(
       });
       if (error !== null) throw error as unknown as Error;
       return { refund: null };
+    },
+    // #5022: the server has said yes, so a booking opened from the list before
+    // it re-reads already shows the new status, not a live Cancel.
+    onSuccess: ({ refund }, vars) => {
+      if (brandId === null || venueId === null) return;
+      queryClient.setQueryData<Reservation[]>(
+        venueReservationsKeys.list(brandId, venueId),
+        (rows) =>
+          rows?.map((row) =>
+            row.id === vars.reservationId
+              ? { ...row, status: vars.toStatus, refund: refund ?? row.refund }
+              : row,
+          ),
+      );
     },
     // Settled, not success: a refused or timed-out cancel may still have
     // committed server-side, so the list re-reads either way.
