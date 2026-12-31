@@ -19,8 +19,9 @@
 -- Invariant I-4764-PHONE-CONTACTS-BLAST-LIKE-FILES (declared in
 -- __tests__/issue_4764_phone_contacts_import.pg17.test.sql).
 
--- Edits a live function body in place (the #4764 / #4820 pg_temp patcher shape):
--- the text must be there exactly once, or the migration stops.
+-- Edits a live function body in place (the #4764 / #4820 pg_temp patcher shape).
+-- Safe to re-run: text that is already gone is left alone, and the check at the
+-- end stops the migration unless every body reached the intended state.
 CREATE OR REPLACE FUNCTION pg_temp.issue_4764_replace_once(p_fn regprocedure, p_old text, p_new text)
 RETURNS void
 LANGUAGE plpgsql
@@ -29,8 +30,11 @@ DECLARE
   v_def text := pg_get_functiondef(p_fn);
   v_count integer := (length(v_def) - length(replace(v_def, p_old, ''))) / length(p_old);
 BEGIN
-  IF v_count <> 1 THEN
+  IF v_count > 1 THEN
     RAISE EXCEPTION 'issue_4764_anchor_count:%:%', p_fn, v_count;
+  END IF;
+  IF v_count = 0 THEN
+    RETURN;
   END IF;
   EXECUTE replace(v_def, p_old, p_new);
 END
@@ -60,5 +64,28 @@ $old$,
   '');
 
 -- 3. Nothing calls these any more.
-DROP FUNCTION public.issue_4764_invitee_blast_allows(uuid, uuid, text);
-DROP FUNCTION public.issue_4764_is_invite_only_person(uuid);
+DROP FUNCTION IF EXISTS public.issue_4764_invitee_blast_allows(uuid, uuid, text);
+DROP FUNCTION IF EXISTS public.issue_4764_is_invite_only_person(uuid);
+
+-- 4. The end state, or nothing: no function refuses phone contacts or still calls
+--    a dropped helper, and Book people in a Blast are judged as a Blast.
+CREATE OR REPLACE FUNCTION pg_temp.issue_4764_verify()
+RETURNS void
+LANGUAGE plpgsql
+AS $verify$
+DECLARE v_left text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_left
+    FROM pg_proc p
+   WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
+     AND p.prosrc ~ 'invite_only_contact|issue_4764_is_invite_only_person|issue_4764_invitee_blast_allows';
+  IF v_left IS NOT NULL THEN
+    RAISE EXCEPTION 'issue_4764_invite_only_rule_left_in:%', v_left;
+  END IF;
+  IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.issue_4273_decided_people(uuid,uuid,jsonb,text)'::regprocedure)
+     !~ 'biz_brand_person_authorized_contact_v2\(p_brand_id, i\.brand_person_id, p_channel,\s+''marketing_blast''\) a' THEN
+    RAISE EXCEPTION 'issue_4764_book_people_not_judged_as_blast';
+  END IF;
+END
+$verify$;
+SELECT pg_temp.issue_4764_verify();

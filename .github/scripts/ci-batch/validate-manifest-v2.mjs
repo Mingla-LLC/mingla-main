@@ -1043,7 +1043,8 @@ export function phase3dContractDigest(manifest) {
 // #5073 creators push audience: migration 20290411005073_issue_5073_push_creators_audience registered after 20290410014508 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it patches functions of 20290325044931 and 20290325074931, which they skip); its pg17 suite and sidecar added to both suite lists; re-sealed.
 // #5022 Till checks: migration 20290412000000_issue_5022_till_close_empty registered after 20290411005073 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
 // #5022 Till refunds: migrations 20290413000000 through 20290413008000 registered after 20290412000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 12 pg17 suites and their shared fixture added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "87b89d959a4c110d29168cf4b8cb784866b56c4a5362c2f9e247b9c0bbe83244";
+// #4764 phone contacts get Blasts: migration 20290414004764_issue_4764_phone_contacts_get_blasts registered after 20290413008000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits functions the #4764 and #4962 migrations those replays skip had changed).
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "658b6dc9055b7c008a8754b2939e3a12f569fad6c6d0de9af8aa6d4c8e3c7684";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
