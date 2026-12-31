@@ -346,7 +346,40 @@ test("#5022 two tables changed together: the first stays held when the second's 
   expect(byId("floor-live-clear")!.props.loading).toBe(false);
 });
 
+test("#5022 wide: a booking opens at once, beside the card", async () => {
+  await mount(1280);
+  await open("T4");
+  await press("floor-live-open");
+  expect(opened).toEqual(["rA"]);
+  expect(card()).not.toBeNull();
+});
+
 describe("#5022 a phone's table sheet", () => {
+  // iOS drops a window presented while another is still up, and the screen is dead.
+  test("a booking opens only once the table's sheet has gone", async () => {
+    const at = booking("rA", "Ada Obi");
+    const both = { spaces: [{ id: "s1", name: "Main", tables: [{ ...table("T4", at), next: booking("rN", "Nia") }] }] };
+    for (const [button, id] of [["floor-live-open", "rA"], ["floor-live-open-next", "rN"]] as const) {
+      await mount(PHONE, both);
+      await open("T4");
+      await press(button);
+      expect(all("OpenSheet").length).toBe(0);
+      expect(opened).toEqual([]);
+      await settle(() => mockSheetGone?.());
+      expect(opened).toEqual([id]);
+      opened.length = 0;
+      await TestRenderer.act(() => tree!.unmount());
+    }
+  });
+
+  test("the sheet closed without that opens nothing", async () => {
+    await mount(PHONE);
+    await open("T4");
+    await close();
+    await settle(() => mockSheetGone?.());
+    expect(opened).toEqual([]);
+  });
+
   test("closed before the answer: said over everything, with the table's name, and not again on the card", async () => {
     await mount(PHONE);
     await open("T4");

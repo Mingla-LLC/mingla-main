@@ -28,6 +28,7 @@ import { Button } from "../../../ui/Button";
 import { Chip } from "../../../ui/Pill";
 import { PickerSheetHead } from "../../../ui/PickerSheetHead";
 import { Sheet } from "../../../ui/Sheet";
+import { useSheetHandoff } from "../../../ui/useSheetHandoff";
 import { formatCurrency } from "../../../../utils/currency";
 import { transitionErrorMessage } from "../../reservationPaidCancelNote";
 import { refusalTeller } from "../../sayRefusal";
@@ -138,6 +139,7 @@ export function VenueFloorLive({
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const assign = useAssignTable(brandId, venueId);
   const transition = useTransitionReservation(brandId, venueId);
+  const card = useSheetHandoff();
 
   const spaces = plan?.spaces.filter((s) => s.tables.length > 0) ?? [];
   // Start on the first space with tables drawn on its floor.
@@ -244,7 +246,15 @@ export function VenueFloorLive({
       else refusalTeller()("That table doesn't fit this party or is taken then. Pick an outlined one.");
       return;
     }
+    card.open();
     setSelectedId(id);
+  };
+
+  // A phone shows one native window at a time: the booking opens once the table's sheet has gone.
+  const openBooking = (id: string): void => {
+    if (wide) return onOpenReservation(id);
+    card.closeThen(() => onOpenReservation(id));
+    setSelectedId(null);
   };
 
   // The table and booking on the card now, for an answer that comes back later.
@@ -313,7 +323,7 @@ export function VenueFloorLive({
             {selected.now.freeAround !== null ? <Text style={styles.meta}>{`Free around ${clockIn(selected.now.freeAround, timeZone)}`}</Text> : null}
             {selected.now.minSpendMinor > 0 ? <Text style={styles.meta}>{`They spend at least ${money(selected.now.minSpendMinor)}`}</Text> : null}
             <View style={styles.actions}>
-              <Button label="Open booking" variant="secondary" size="sm" onPress={() => onOpenReservation(selected.now?.reservationId ?? "")} testID="floor-live-open" />
+              <Button label="Open booking" variant="secondary" size="sm" onPress={() => openBooking(selected.now?.reservationId ?? "")} testID="floor-live-open" />
               {access.canManageTables ? (
                 <Button
                   label="Move"
@@ -346,7 +356,7 @@ export function VenueFloorLive({
         {selected.next !== null ? (
           <View style={styles.nextRow}>
             <Text style={styles.meta}>{`Next: ${clockIn(selected.next.reservedFor, timeZone)} · ${selected.next.guestName ?? "Guest"} · ${selected.next.partySize}`}</Text>
-            <Button label="Open" variant="ghost" size="sm" onPress={() => onOpenReservation(selected.next?.reservationId ?? "")} accessibilityLabel="Open the next booking" testID="floor-live-open-next" />
+            <Button label="Open" variant="ghost" size="sm" onPress={() => openBooking(selected.next?.reservationId ?? "")} accessibilityLabel="Open the next booking" testID="floor-live-open-next" />
           </View>
         ) : null}
       </View>
@@ -536,6 +546,7 @@ export function VenueFloorLive({
           <Sheet
             visible={selected !== null && target === null}
             onClose={() => setSelectedId(null)}
+            onDismissed={card.sheetProps.onDismissed}
             snapPoint={0.5}
             testID="floor-live-sheet"
           >

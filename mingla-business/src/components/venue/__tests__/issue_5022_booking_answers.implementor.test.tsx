@@ -359,6 +359,19 @@ describe("#5022 an answer that comes back late", () => {
   });
 });
 
+test("#5022 the live floor opens a booking from the list, and says so when it isn't loaded yet", async () => {
+  await mount([row("A")]);
+  await settle(() => (tree!.root.findAll((n) => n.props.showFloor === true)[0]!.props.onChange as (v: string) => void)("floor"));
+  const from = (id: string): Promise<void> => settle(() =>
+    (tree!.root.findAll((n) => n.type === "FloorProbe")[0]!.props.onOpenReservation as (id: string) => void)(id));
+  mockRows = [row("A"), row("B")];
+  await from("B");
+  expect(sheet()).toBeNull();
+  expect(toasts()).toEqual(["That booking isn't loaded yet. Try again in a moment."]);
+  await from("B");
+  expect(sheet()).toContain("Bola Ade");
+});
+
 describe("#5022 one booking's change never holds another", () => {
   test("B can be changed while A is on its way, and both answers count", async () => {
     await mount([row("A"), row("B")]);

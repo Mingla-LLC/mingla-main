@@ -914,7 +914,9 @@ export function VenueReservationsModule({
             timeZone={resolvedZone.timeZone}
             onOpenReservation={(id) => {
               const found = reservations.find((r) => r.id === id);
-              if (found !== undefined) selectReservation(found);
+              if (found !== undefined) return selectReservation(found);
+              void reservationsQuery.refetch();
+              refusalTeller()("That booking isn't loaded yet. Try again in a moment.");
             }}
             onEditLayout={onEditFloor}
           />
