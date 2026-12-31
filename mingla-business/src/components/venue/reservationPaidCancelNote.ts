@@ -105,8 +105,12 @@ export function transitionErrorMessage(error: unknown): string {
   }
 }
 
-/** #5022: a longer name gives way to the booking's time; it is never shortened. */
-const LATE_NAME_MAX = 24;
+/**
+ * #5022: the longest name that keeps the sentence inside the toast's three lines
+ * in the widest letters, on a 320pt phone at the largest ordinary text size.
+ * A longer one gives way to the booking's time; it is never shortened.
+ */
+const LATE_NAME_MAX = 9;
 
 /**
  * #5022: no yes came back for a change whose sheet was closed. The server may
@@ -114,8 +118,8 @@ const LATE_NAME_MAX = 24;
  */
 export function lateRefusalMessage(guestName: string | null, when: string): string {
   const name = guestName?.trim() ?? "";
-  const whose = name === "" || name.length > LATE_NAME_MAX ? `the ${when} booking` : `${name}'s booking`;
-  return `We couldn't confirm the change to ${whose}. Check it in Reservations.`;
+  const whose = name === "" || name.length > LATE_NAME_MAX ? `The ${when}` : `${name}'s`;
+  return `${whose} booking may not have changed.`;
 }
 
 /** A sentence for each refusal the host-cancel edge action can return. */

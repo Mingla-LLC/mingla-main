@@ -203,10 +203,10 @@ describe("#5022 an answer that comes back late", () => {
     const before = sheet();
     await answer("A", reply);
     expect(sheet()).toBe(before);
-    expect(toasts()).toEqual(["We couldn't confirm the change to Ada Obi's booking. Check it in Reservations."]);
+    expect(toasts()).toEqual(["Ada Obi's booking may not have changed."]);
   });
 
-  test("the change was made but its answer was lost: nothing says it failed, or to open a booking that has left the list", async () => {
+  test("the change was made but its answer was lost: it only says it may not have changed", async () => {
     await mount([row("A")]);
     await open("A");
     await cancel();
@@ -214,13 +214,13 @@ describe("#5022 an answer that comes back late", () => {
     mockRows = [row("A", { status: "cancelled_by_venue" })];
     await answer("A", refused("TypeError: Network request failed", ""));
     expect(node("reservation-week-entry-A")).toBeUndefined();
-    expect(toasts()).toEqual(["We couldn't confirm the change to Ada Obi's booking. Check it in Reservations."]);
+    expect(toasts()).toEqual(["Ada Obi's booking may not have changed."]);
   });
 
   test.each([
-    ["24 characters: named", "A".repeat(24), true],
-    ["24 characters with spaces around: named", ` ${"A".repeat(24)} `, true],
-    ["25 characters: by its time", "A".repeat(25), false],
+    ["9 characters: named", "A".repeat(9), true],
+    ["9 characters with spaces around: named", ` ${"A".repeat(9)} `, true],
+    ["10 characters: by its time", "A".repeat(10), false],
     ["blank: by its time", "  ", false],
     ["none: by its time", null, false],
   ])("a guest name of %s", async (_what, name, named) => {
@@ -234,8 +234,8 @@ describe("#5022 an answer that comes back late", () => {
     const part = (options: Intl.DateTimeFormatOptions): string =>
       new Intl.DateTimeFormat(undefined, { timeZone: "Africa/Lagos", ...options }).format(at);
     const when = `${part({ month: "short", day: "numeric" })}, ${part({ hour: "numeric", minute: "2-digit" })}`;
-    const whose = named ? `${name!.trim()}'s` : `the ${when}`;
-    expect(toasts()).toEqual([`We couldn't confirm the change to ${whose} booking. Check it in Reservations.`]);
+    const whose = named ? `${name!.trim()}'s` : `The ${when}`;
+    expect(toasts()).toEqual([`${whose} booking may not have changed.`]);
     expect(toasts()[0]).not.toMatch(/\.\.\.|…/);
   });
 
