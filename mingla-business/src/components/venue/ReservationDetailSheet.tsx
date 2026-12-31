@@ -8,7 +8,7 @@
  * hides illegal buttons). a11y label on every Pressable. Android glass via Sheet.
  */
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -32,6 +32,7 @@ import type {
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { reservationTablesLabel } from "./features/floor/floorModel";
 import { paidCancelNote } from "./reservationPaidCancelNote";
+import { useStateFor } from "./useStateFor";
 import { formatCurrency } from "../../utils/currency";
 
 export interface ReservationDetailSheetProps {
@@ -59,8 +60,10 @@ export function ReservationDetailSheet({
   actionError = null,
   testID,
 }: ReservationDetailSheetProps): React.ReactElement | null {
+  // #5022: this sheet stays mounted while the booking in it changes. What was
+  // armed for one booking is never there for the next, or after closing.
   const [confirmingAction, setConfirmingAction] =
-    useState<ReservationAction | null>(null);
+    useStateFor<ReservationAction | null>(visible ? reservation?.id ?? null : null, null);
 
   const handlePress = useCallback(
     (action: ReservationAction): void => {
@@ -73,12 +76,14 @@ export function ReservationDetailSheet({
       setConfirmingAction(null);
       onAction(reservation, action);
     },
-    [reservation, confirmingAction, onAction],
+    [reservation, confirmingAction, setConfirmingAction, onAction],
   );
 
   if (reservation === null) return null;
   const pres = STATUS_PRESENTATION[reservation.status];
   const actions = legalActionsFor(reservation.status);
+  // An action that stops being offered is disarmed, so it can't come back armed.
+  if (confirmingAction !== null && !actions.includes(confirmingAction)) setConfirmingAction(null);
   const safe = actions.filter((a) => !DESTRUCTIVE_ACTIONS.includes(a));
   const destructive = actions.filter((a) => DESTRUCTIVE_ACTIONS.includes(a));
 
