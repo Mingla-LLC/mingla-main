@@ -81,6 +81,14 @@ import {
 import { momentEnd } from "../_shared/push/momentEnds.ts";
 import { moneyAlertTheirs } from "../_shared/push/moneyAlerts.ts";
 import { runDisputeTickets } from "../_shared/hostMoments.ts";
+import {
+  isLoyaltyCategory,
+  LOYALTY_CATEGORIES,
+  LOYALTY_TRIES,
+  loyaltyMessageCheck,
+  loyaltyUnsubscribeToken,
+  queueLoyaltyMessages,
+} from "../_shared/loyaltyMessages.ts";
 import { TILL_RECEIPT_CATEGORY } from "../_shared/email/tillReceiptEmail.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
@@ -201,6 +209,8 @@ const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   ...ISSUE_4382_SUPPORT_CATEGORIES,
   // #4931: staff moments, the same way.
   ...STAFF_MOMENT_CATEGORIES,
+  // #5022: loyalty messages, the same way.
+  ...LOYALTY_CATEGORIES,
 ]);
 const TERMINAL_DELIVERY_STATUSES = new Set([
   "sent",
@@ -222,7 +232,7 @@ export async function resolveIssue3720Contact(
   const existing = typeof row.contact === "string" ? row.contact.trim() : "";
   if (existing) return existing;
   // #4931: a push the team wrote is emailed only when they said so.
-  const alsoEmail = category === "business.mingla_update" &&
+  const alsoEmail = (category === "business.mingla_update" || isLoyaltyCategory(category)) &&
     (row.payload as { also_email?: unknown } | null)?.also_email === true;
   if (!(alsoEmail || ISSUE_3720_CONTACT_CATEGORIES.has(category)) || !row.user_id) return null;
   const { data, error } = await admin.rpc("issue_3720_notification_email", {
@@ -728,14 +738,14 @@ function reader(admin: any, name: string, args: Record<string, unknown>): () => 
   };
 }
 
-/** They were taken off the brand, or off its money, while this waited: nothing goes. */
+/** They were taken off the brand, or off its money, while this waited, or it is no longer true: nothing goes. */
 // deno-lint-ignore no-explicit-any
-async function notTheirs(admin: any, id: string): Promise<GenericOutcome> {
+async function notTheirs(admin: any, id: string, why = "not_theirs"): Promise<GenericOutcome> {
   await admin.from("notification_outbox").update({
     status: "done",
     processed_at: new Date().toISOString(),
     next_attempt_at: null,
-    last_error: "not_theirs",
+    last_error: why,
   }).eq("id", id).eq("status", "processing");
   return "done";
 }
@@ -865,6 +875,10 @@ export async function processGenericOutcome(
   let reservationManageUrl: string | null = null;
   try {
     if (!(await moneyAlertTheirs(admin, row))) return await notTheirs(admin, id);
+    // #5022: blocked, gone or switched off since it was written: say nothing.
+    const loyalty = await loyaltyMessageCheck(admin, row);
+    if (loyalty === "no") return await notTheirs(admin, id, "no_longer_true");
+    if (loyalty === "private") payload.hide_host_name = true;
     contact = await resolveIssue3720Contact(admin, row);
     // #4255 W4: names and excerpts for a team push, resolved from the ids
     // (the outbox row itself keeps ids only). A failed read retries the row.
@@ -942,6 +956,7 @@ export async function processGenericOutcome(
     // #4490 Explorer W1: the app link leads the email and rides in the text.
     const venueApp = await resolveVenueAppLink(admin, row);
     if (venueApp !== null) payload.venue_app_link_display = venueApp.display;
+    const unsubscribeToken = await loyaltyUnsubscribeToken(row, contact);
     const deepLink = typeof payload.deep_link === "string"
       ? payload.deep_link
       : purchaseReminderDeepLink(row);
@@ -970,6 +985,8 @@ export async function processGenericOutcome(
         ...(venueApp ? { venue_app_url: venueApp.url } : {}),
         // #4490 spec 08 O1 — in transit only; see resolveTillReceiptDispatch.
         ...(tillReceiptUrl ? { till_receipt_url: tillReceiptUrl } : {}),
+        // #5022 — in transit only: signs a promotion's unsubscribe link.
+        ...(unsubscribeToken ? { unsubscribe_token: unsubscribeToken } : {}),
       }),
     });
     const envelope = await readBoundedSuccessEnvelope(res);
@@ -992,7 +1009,7 @@ export async function processGenericOutcome(
   } catch (err) {
     if (await waitForSettings(admin, row, err)) return "failed";
     const attempts = ((row.attempts as number) ?? 0) + 1;
-    const terminal = attempts >= 3;
+    const terminal = attempts >= (isLoyaltyCategory(String(row.category_key)) ? LOYALTY_TRIES : 3);
     await admin.from("notification_outbox").update({
       status: terminal ? "failed" : "retry_wait",
       attempts,
@@ -1404,6 +1421,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   }
 
   await releaseHeldRefundMessages(admin);
+  await queueLoyaltyMessages(admin);
   const [{ data: firstGeneric, error: genericError }, {
     data: firstSource,
     error: sourceError,

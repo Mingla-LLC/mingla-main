@@ -528,7 +528,9 @@
         "packages/loyalty-contract/src/examples.json",
         "packages/loyalty-contract/src/examples.ts",
         "packages/loyalty-contract/src/index.ts",
+        "supabase/functions/_shared/loyaltyMessages.ts",
         "supabase/functions/discount-maintenance-sweep/loyaltyRound.ts",
+        "supabase/functions/notify-outbox-drain/function-policy.issue-5022.patch.json",
         "supabase/migrations/20290402000000_issue_5022_loyalty_records.sql",
         "supabase/migrations/20290402001000_issue_5022_loyalty_sums.sql",
         "supabase/migrations/20290402002000_issue_5022_loyalty_programs.sql",
@@ -536,7 +538,8 @@
         "supabase/migrations/20290402004000_issue_5022_loyalty_rewards.sql",
         "supabase/migrations/20290402005000_issue_5022_loyalty_calls.sql",
         "supabase/migrations/20290402006000_issue_5022_loyalty_care.sql",
-        "supabase/migrations/20290402007000_issue_5022_loyalty_feature_guide.sql"
+        "supabase/migrations/20290402007000_issue_5022_loyalty_feature_guide.sql",
+        "supabase/migrations/20290415000000_issue_5022_loyalty_messages_sent.sql"
       ]
     },
     {

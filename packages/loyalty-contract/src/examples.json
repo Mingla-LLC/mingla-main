@@ -2,6 +2,7 @@
  "answers": {
   "my_loyalty_cards": {
    "ok": true,
+   "on": true,
    "rewardsReady": 1,
    "cards": [
     {
@@ -883,6 +884,7 @@
     "closesOn": "2026-12-21",
     "closesAt": "2026-12-22T04:59:59.999Z",
     "added": 0,
+    "paused": false,
     "guests": [
      {
       "ref": "rsvp:50220000-0000-4000-8000-000000000011",
@@ -1277,7 +1279,8 @@
   "payment_not_counted",
   "refund_not_taken_back",
   "care_failed",
-  "nightly_failed"
+  "nightly_failed",
+  "message_failed"
  ],
  "holdEnds": [
   {

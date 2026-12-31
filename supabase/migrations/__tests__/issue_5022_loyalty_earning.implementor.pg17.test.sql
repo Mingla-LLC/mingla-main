@@ -374,7 +374,7 @@ BEGIN
   FOREACH v_step IN ARRAY ARRAY['stamp','again','block','again','unblock','sent','again','warn','block','again','unblock','sent','again','block','warn 2','again','unblock','again','sent','again','block','again'] LOOP
     IF v_step = 'block' THEN INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES (pg_temp.u('vmo'), pg_temp.u('vm_owner'));
     ELSIF v_step = 'unblock' THEN DELETE FROM public.blocked_users WHERE blocker_id = pg_temp.u('vmo');
-    ELSIF v_step = 'sent' THEN PERFORM public.loyalty_messages_next(ARRAY(SELECT m.id FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('vmo') AND m.sent_at IS NULL));
+    ELSIF v_step = 'sent' THEN UPDATE public.loyalty_messages SET sent_at = now() WHERE account_id = pg_temp.u('vmo') AND sent_at IS NULL;
     ELSE
       IF v_step <> 'again' THEN v_kind := v_step; END IF;
       PERFORM public.loyalty_say(pg_temp.u('vmo'), pg_temp.card('vm'), CASE WHEN v_kind = 'stamp' THEN 'stamp_added' ELSE 'quiet_warning' END, 'm ' || v_kind, 'Hi', v_step, 'Hi',

@@ -474,7 +474,10 @@ DECLARE
     'dispute_ticket_make_v1', 'dispute_support_alert_v1', 'dispute_host_alert_v1', 'money_ticket_reply_v1',
     -- #4931: the one writer behind the host moments (business.*, in-app and push only);
     -- issue_4931_host_moments.implementor.pg17 proves it.
-    'host_moment_tell_v1'
+    'host_moment_tell_v1',
+    -- #5022: the one writer behind the loyalty messages (in-app, push and email to an account, no contact,
+    -- never a text); issue_5022_loyalty_messages.implementor.pg17 (Q-ONCE) proves it.
+    'loyalty_messages_queue'
   ];
   -- Bucket 2: producers exempt because their rows belong to the source-refund
   -- pool, which by #1221's privacy design carries contact NULL and resolves the

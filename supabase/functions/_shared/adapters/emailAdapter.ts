@@ -37,6 +37,8 @@ export interface EmailSendInput {
   };
   /** Issue #3827 — Reply-To header. Absent, none is set (as before). */
   replyTo?: string;
+  /** #5022: the mail headers a promotion needs (one-click unsubscribe). */
+  headers?: Record<string, string>;
 }
 
 const RESEND_EMAILS_URL = "https://api.resend.com/emails";
@@ -147,6 +149,7 @@ export const emailAdapter = {
           ...(input.replyTo && input.replyTo.trim().length > 0
             ? { reply_to: input.replyTo.trim() }
             : {}),
+          ...(input.headers ? { headers: input.headers } : {}),
           ...(input.attachments && input.attachments.length > 0
             ? { attachments: input.attachments }
             : {}),
