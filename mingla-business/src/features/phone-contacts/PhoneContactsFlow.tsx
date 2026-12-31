@@ -242,10 +242,17 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
             accessibilityRole="checkbox"
             accessibilityLabel={consentText}
             accessibilityState={{ checked: consentTicked }}
+            aria-checked={consentTicked}
             style={[s.consent, { borderColor: consentTicked ? t.text1 : t.line }]}
             testID="phone-contacts-consent"
           >
-            <Text style={[s.body, textStyle]}>{consentText}</Text>
+            <View
+              style={[s.tick, { borderColor: consentTicked ? t.text1 : t.text2, backgroundColor: consentTicked ? t.text1 : "transparent" }]}
+              testID="phone-contacts-consent-tick"
+            >
+              {consentTicked ? <Text style={[s.tickMark, { color: t.canvas }]} maxFontSizeMultiplier={1}>✓</Text> : null}
+            </View>
+            <Text style={[s.body, s.consentText, textStyle]}>{consentText}</Text>
           </Pressable>,
         "phone-contacts-consent-sheet",
         <>
@@ -292,7 +299,10 @@ const s = StyleSheet.create({
   foot: { paddingHorizontal: space[5], gap: space[3] },
   title: { fontSize: 20, fontWeight: "600" },
   body: { fontSize: 15, lineHeight: 21 },
-  consent: { borderWidth: 1, borderRadius: radius.md, padding: space[3] },
+  consent: { flexDirection: "row", alignItems: "flex-start", gap: space[3], borderWidth: 1, borderRadius: radius.md, padding: space[3] },
+  consentText: { flex: 1, minWidth: 0 },
+  tick: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  tickMark: { fontSize: 14, lineHeight: 18, fontWeight: "700" },
   track: { height: 6, borderRadius: 3, overflow: "hidden" },
   fill: { height: 6, borderRadius: 3 },
 });
