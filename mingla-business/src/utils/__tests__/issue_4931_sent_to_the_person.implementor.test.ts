@@ -26,7 +26,9 @@ const ONLY_THE_BRANDS_PEOPLE = `
   business.gig.post_due_soon business.gig.post_missed business.gig.posts_live business.gig.posts_submitted
   business.gig.rate business.gig.script_ready business.gig.shoot_confirmed business.gig.video_ready
   business.installment_at_risk business.installment_failed business.invite_declined business.listing_removed
-  business.local.review_posted business.low_inventory business.meeting_point_due business.morning_after
+  business.local.review_posted business.low_inventory business.loyalty_brand_delete_waits
+  business.loyalty_owed_nothing_on business.loyalty_question business.loyalty_stopped_for_refusals
+  business.meeting_point_due business.morning_after
   business.new_review business.order_paid business.payout_debt_withheld business.payout_failed
   business.payout_late business.payout_paid business.payout_waiting_for_bank business.payouts_paused
   business.payouts_resumed business.private_hire_request business.referral.budget_80
