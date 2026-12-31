@@ -253,6 +253,18 @@ describe.each([["a phone", PHONE], ["a wide screen", 1280]])("#5022 a refused ch
     expect(byId("floor-live-clear")!.props.loading).toBe(false);
   });
 
+  test("a re-read that never answers holds the button about ten seconds, not for good", async () => {
+    await mount(width);
+    await open("T4");
+    mockWaiting = [];
+    await press("floor-live-seat");
+    await answer("rA", DONE);
+    await wait(9000);
+    expect(byId("floor-live-seat")!.props.loading).toBe(true);
+    await wait(2100);
+    expect(byId("floor-live-seat")!.props.loading).toBe(false);
+  });
+
   test("the floor was left with the card open: the refusal is said over everything", async () => {
     await mount(width);
     await open("T4");

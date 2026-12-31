@@ -97,6 +97,9 @@ const TONE: Readonly<Record<LiveTableState, FloorTableTone>> = {
 
 /** A tap this soon after the button changed is the end of a double tap, not a new choice. */
 const AFTER_CHANGE_MS = 1000;
+/** The longest a re-read that never answers may hold the button. */
+const READ_LIMIT_MS = 10_000;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export function VenueFloorLive({
   brandId,
@@ -283,8 +286,8 @@ export function VenueFloorLive({
     // Held until the floor shows what became of it. Offline that read would wait
     // for the connection, so there it doesn't.
     if (onlineManager.isOnline()) {
-      await floor.refetch();
-      await new Promise((resolve) => setTimeout(resolve, AFTER_CHANGE_MS));
+      await Promise.race([floor.refetch(), wait(READ_LIMIT_MS)]);
+      await wait(AFTER_CHANGE_MS);
     }
     hold(false);
   };
