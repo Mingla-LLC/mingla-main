@@ -48,6 +48,7 @@ jest.mock("../../../services/phoneContactsImportService", () => ({
 
 /* eslint-disable import/first */
 import { PhoneContactsFlow } from "../PhoneContactsFlow";
+import { PRE_PERMISSION_BODY } from "../phoneContactsCopy";
 /* eslint-enable import/first */
 
 interface Node { type: unknown; props: Record<string, unknown>; findAll(p: (n: Node) => boolean): Node[] }
@@ -73,5 +74,27 @@ describe("#4764 phone contacts", () => {
     expect(one("FitFooter").findAll((n) => n.type === "ButtonProbe")).toHaveLength(2);
     await TestRenderer.act(async () => { (one("LayoutProbe").props.onNaturalHeight as (h: number) => void)(300); });
     expect(one("SheetProbe").props.snapPoint).toBe(24 + 300 + 24 + 34);
+  });
+
+  test("the statement has a tick box that fills when the host agrees, and only then can they add", async () => {
+    let tree!: { root: Node };
+    await TestRenderer.act(async () => {
+      tree = TestRenderer.create(<PhoneContactsFlow visible brandId="b" brandName="Harmattan Club" mode="book" onClose={jest.fn()} onAdded={jest.fn()} />);
+    });
+    const one = (p: (n: Node) => boolean): Node => tree.root.findAll(p)[0]!;
+    await TestRenderer.act(async () => {
+      (one((n) => n.type === "PickerProbe").props.onSubmit as (l: unknown[], now: boolean) => void)([], false);
+    });
+    const box = (): Node => one((n) => n.props.testID === "phone-contacts-consent" && typeof n.props.onPress === "function");
+    const tick = (): Node => one((n) => n.props.testID === "phone-contacts-consent-tick");
+    const add = (): Node => one((n) => n.type === "ButtonProbe" && n.props.testID === "phone-contacts-consent-confirm");
+    const marked = (): boolean => tick().findAll((n) => n.props.children === "✓").length > 0;
+    expect([marked(), box().props["aria-checked"], add().props.disabled]).toEqual([false, false, true]);
+    await TestRenderer.act(async () => { (box().props.onPress as () => void)(); });
+    expect([marked(), box().props["aria-checked"], add().props.disabled]).toEqual([true, true, false]);
+  });
+
+  test("the access step says what really happens: the list is shown on the phone, only picks are added", () => {
+    expect(PRE_PERMISSION_BODY).toBe("Your contacts stay on your phone. Only the people you pick are added to Mingla.");
   });
 });

@@ -2,7 +2,7 @@
  * #4764 — every word of the phone-contacts flow and the text-everyone kit.
  *
  * [TRANSITIONAL] Exit condition: Seth approves the words on #4764. These are placeholders from the
- * #4764 design handoff, except the consent line, which is approved.
+ * #4764 design handoff, except the lines marked approved.
  */
 
 /** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. Mirrors NSContactsUsageDescription in app.json. */
@@ -11,9 +11,9 @@ export const CONTACTS_USAGE_DESCRIPTION =
 
 /** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. */
 export const PRE_PERMISSION_TITLE = "Pick who to invite from your contacts.";
-/** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. */
+/** Approved 2026-12-31 (#4764). The list is read on the phone to show it; only picked people are uploaded. */
 export const PRE_PERMISSION_BODY =
-  "Mingla Host only reads the people you pick. Nothing is uploaded in the background.";
+  "Your contacts stay on your phone. Only the people you pick are added to Mingla.";
 export const ALLOW_CONTACTS = "Allow contacts";
 export const NOT_NOW = "Not now";
 

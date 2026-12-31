@@ -62,7 +62,8 @@ import {
   PeopleRow,
 } from "./PeoplePrimitives";
 import { useMarketingBrandSwitcher } from "./MarketingBrandSwitcherContext";
-import { EmptyBookContactsTile } from "./EmptyBookContactsTile";
+import { EmptyBookContactsTile, emptyBookTileVariant } from "./EmptyBookContactsTile";
+import { useHomeSetupPromptStore } from "../../store/homeSetupPromptStore";
 import { LazyPhoneContactsFlow } from "../../features/phone-contacts/LazyPhoneContactsFlow";
 import { useCanUsePhoneContacts } from "../../features/phone-contacts/canUsePhoneContacts";
 
@@ -232,6 +233,12 @@ export function PeoplePage(): React.ReactElement {
   // #4764 — "Add from my contacts" (phone only), mode "book".
   const [contactsOpen, setContactsOpen] = React.useState(false);
   const phoneContacts = useCanUsePhoneContacts();
+  const bookCount = book.kind === "success" || book.kind === "refreshing" ? book.bookTotal : null;
+  const contactsTileHidden = useHomeSetupPromptStore((s) => user !== null && s.contactsTileHidden[user.id] === true);
+  const promptsHydrated = useHomeSetupPromptStore((s) => s.hasHydrated);
+  const contactsTileShown = emptyBookTileVariant({
+    surface: "people", bookCount, hidden: contactsTileHidden, hydrated: promptsHydrated, phoneContacts,
+  }) === "phone";
   const manualFlag = useFeatureFlag("manual_contact_groups_v1");
   const manualEnabled = authorized && manualFlag.data === true;
   const [manualGroupsState, setManualGroupsState] = React.useState<{
@@ -514,7 +521,7 @@ export function PeoplePage(): React.ReactElement {
               <EmptyBookContactsTile
                 surface="people"
                 userId={user?.id ?? null}
-                bookCount={book.kind === "success" || book.kind === "refreshing" ? book.bookTotal : null}
+                bookCount={bookCount}
                 onAddFromContacts={() => setContactsOpen(true)}
                 onImportFile={importEnabled && authorized ? () => router.push(
                   `/(tabs)/people/import?returnTo=marketingPeople&brandId=${brand.id}` as never,
@@ -542,6 +549,20 @@ export function PeoplePage(): React.ReactElement {
                     setConflictOpen(true);
                   }}
                 />
+                {/* #4764: its own full-width row above the list. Half a row cuts the label, and
+                    lower down the floating Blast action covers it. The empty-Book tile has the
+                    same button, so the two never show together. */}
+                {phoneContacts && !contactsTileShown ? (
+                  <Button
+                    label="Add from my contacts"
+                    leadingIcon="plus"
+                    variant="secondary"
+                    fullWidth
+                    disabled={!authorized || !online}
+                    testID="people-add-from-contacts"
+                    onPress={() => setContactsOpen(true)}
+                  />
+                ) : null}
                 {book.kind==="authLoading"||book.kind==="roleLoading"||book.kind==="loading" ? (
                   <View accessibilityLiveRegion="polite" style={styles.skeletons}>
                     {[0, 1, 2].map((row) => (
@@ -616,19 +637,6 @@ export function PeoplePage(): React.ReactElement {
                       }}
                     />
                   </View>
-                  {phoneContacts ? (
-                    <View style={regularActionCell}>
-                      <Button
-                        label="Add from my contacts"
-                        leadingIcon="plus"
-                        variant="secondary"
-                        fullWidth
-                        disabled={!authorized || !online}
-                        testID="people-add-from-contacts"
-                        onPress={() => setContactsOpen(true)}
-                      />
-                    </View>
-                  ) : null}
                   <View style={regularActionCell}>
                     {importEnabled ? (
                       <Button
