@@ -106,21 +106,12 @@ export function transitionErrorMessage(error: unknown): string {
 }
 
 /**
- * #5022: the longest name that keeps the sentence inside the toast's three lines
- * in the widest letters, on a 320pt phone at the largest ordinary text size.
- * A longer one gives way to the booking's time; it is never shortened.
- */
-const LATE_NAME_MAX = 9;
-
-/**
  * #5022: no yes came back for a change whose sheet was closed. The server may
  * still have made it (only the answer was lost), so this never says it failed.
  */
 export function lateRefusalMessage(guestName: string | null, when: string): string {
   const name = guestName?.trim() ?? "";
-  const whose = name === "" || name.length > LATE_NAME_MAX ? `The ${when}` : `${name}'s`;
-  // The non-breaking space before AM/PM would push this onto a fourth line.
-  return `${whose} booking may not have changed.`.replace(/[\u00A0\u202F]/g, " ");
+  return `${name === "" ? `The ${when}` : `${name}'s`} booking may not have changed.`;
 }
 
 /** A sentence for each refusal the host-cancel edge action can return. */

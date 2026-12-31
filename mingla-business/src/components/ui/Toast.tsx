@@ -317,7 +317,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ entry, onPressIn, onPressOut, onH
           <View style={[styles.iconBadge, { backgroundColor: tokens.iconBg }]}>
             <Icon name={tokens.icon} size={16} color={tokens.iconFg} />
           </View>
-          <Text style={styles.message} numberOfLines={3}>
+          <Text style={styles.message}>
             {entry.message}
           </Text>
           {action !== undefined ? (
@@ -390,8 +390,10 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
+  // #5022: no line limit, the card grows. On web a long word wraps only at minWidth 0.
   message: {
     flex: 1,
+    minWidth: 0,
     color: color.text1,
     fontSize: type.small.fontSize,
     lineHeight: type.small.lineHeight,

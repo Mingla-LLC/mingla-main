@@ -434,7 +434,7 @@ export function VenueReservationsModule({
         closeDetail();
       } catch (error) {
         if (openRef.current?.id !== id) {
-          // The short date the week view uses: the long one is too long here.
+          // The short date the week view uses.
           const at = reservation.reservedFor;
           const day = formatCalendarDay(venueDayKeyForInstant(at, resolvedZone.timeZone), { month: "short", day: "numeric" });
           const late = lateRefusalMessage(
