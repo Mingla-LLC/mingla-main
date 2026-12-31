@@ -28,8 +28,6 @@ CREATE FUNCTION pg_temp.issue_4972_old_decided_people(p_actor_id uuid, p_brand_i
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
--- #4764 C6 invitee consent
-
   WITH identities AS MATERIALIZED (
     SELECT DISTINCT ON (i.node) i.* FROM public.issue_4273_combined_identities(p_brand_id, p_sources) i
      ORDER BY i.node, i.source_key
@@ -46,8 +44,7 @@ AS $function$
     LEFT JOIN LATERAL (
       SELECT a.contact_method_id, a.normalized_contact, a.allowed, a.reason
         FROM public.biz_brand_person_authorized_contact_v2(p_brand_id, i.brand_person_id, p_channel,
-          CASE WHEN public.issue_4764_invitee_blast_allows(p_brand_id, i.brand_person_id, i.source_key)
-               THEN 'offering_invitation' ELSE 'marketing_blast' END) a
+          'marketing_blast') a
        WHERE i.subject = 'book'
       UNION ALL
       SELECT NULL::uuid, c.normalized_contact, c.allowed, c.reason
@@ -204,7 +201,7 @@ INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope, account
 INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope, brand_id) VALUES
   ('buyer3-v@mingla-fixture.org', 'email', 'brand', '4972e000-0000-4000-8000-000000000010'),
   ('acct5@mingla-fixture.org', 'all', 'global', NULL);
--- p08 is an invitee of Supper 4972v who came from phone contacts (the invitee consent path).
+-- p08 is an invitee of Supper 4972v who came from phone contacts (judged like any other Book person).
 INSERT INTO public.brand_contact_import_batches(id, brand_id, actor_user_id, state, file_sha256, file_name,
     file_size_bytes, row_count, original_headers, detected_provider, dialect, inspection_token_hash, inspection_expires_at)
   VALUES ('4972e400-0000-4000-8000-000000000001', '4972e000-0000-4000-8000-000000000010', '4972e100-0000-4000-8000-000000000001',
