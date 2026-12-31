@@ -351,6 +351,8 @@ export function useAssignTable(
 ): UseMutationResult<{ version: number }, VenueFloorError, { reservationId: string; tableIds: string[]; expectedVersion: number | null }> {
   const queryClient = useQueryClient();
   return useMutation({
+    // Offline, fail now with words; never hold the change and send it later.
+    networkMode: "always",
     mutationFn: async (input) => {
       try {
         const expectedVersion = input.expectedVersion ?? (await fetchReservationVersion(input.reservationId));
