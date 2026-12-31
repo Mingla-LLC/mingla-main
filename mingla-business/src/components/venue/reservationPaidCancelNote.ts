@@ -75,13 +75,41 @@ export function paidCancelNote(
 }
 
 /**
- * #4490 08-O4 fix 1 (O4-T1): a plain move (seat, no-show, cancel of a seated
- * booking) refused because the booking's deposit is on a bill at the Till.
- * Any other refusal keeps the module's existing behaviour (null).
+ * #5022: a sentence for every refused plain move (confirm, seat, no-show,
+ * complete, cancel). `biz_reservation_transition` raises its code as the error
+ * message. A cancel the server found to be a paid one answers with the paid
+ * path's codes. Anything unknown, a lost connection included, is the last line.
  */
-export function transitionErrorMessage(error: unknown): string | null {
-  const message = (error as { message?: unknown } | null)?.message;
-  return message === "reservation_deposit_used" ? paidCancelErrorMessage("reservation_deposit_used") : null;
+export function transitionErrorMessage(error: unknown): string {
+  const raw = (error as { message?: unknown } | null)?.message;
+  const code = typeof raw === "string" ? raw : "";
+  if (code.startsWith("illegal_transition_") || code === "cancel_not_allowed") {
+    return "That booking has already moved on. Close it and open it again.";
+  }
+  switch (code) {
+    case "not_authorized":
+      // Managers can, and so can staff given that job at this venue.
+      return "You don't have access to change bookings here. Ask a manager or owner.";
+    case "reservation_not_found":
+      return "This booking isn't here any more.";
+    case "reservation_deposit_used":
+    case "already_refunded":
+    case "seated_no_auto_refund":
+    case "payout_in_flight":
+    case "payment_reference_missing":
+    case "application_fee_unrecorded":
+    case "not_a_paid_reservation":
+      return paidCancelErrorMessage(code);
+    default:
+      return "We couldn't update this booking. Try again.";
+  }
+}
+
+/** #5022: a change failed after its sheet was closed. Names the booking. */
+export function lateRefusalMessage(guestName: string | null, when: string): string {
+  const name = guestName?.trim() ?? "";
+  const whose = name === "" ? `the ${when} booking` : `${name}'s booking`;
+  return `We couldn't update ${whose}. Open it to check and try again.`;
 }
 
 /** A sentence for each refusal the host-cancel edge action can return. */

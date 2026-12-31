@@ -82,11 +82,12 @@ describe("O4-T3 the part of a bill the table deposit paid reads as such on the b
 });
 
 describe("O4-T1 a refused move of a seated booking whose deposit is on a bill", () => {
-  test("has words; any other refusal keeps today's behaviour", () => {
+  test("has its own words; any other refusal has words too", () => {
     expect(transitionErrorMessage({ code: "P0001", message: "reservation_deposit_used" })).toBe(
       "This deposit was used on the bill at the venue.",
     );
-    expect(transitionErrorMessage({ code: "P0001", message: "something_else" })).toBeNull();
-    expect(transitionErrorMessage(null)).toBeNull();
+    const TRY_AGAIN = "We couldn't update this booking. Try again.";
+    expect(transitionErrorMessage({ code: "P0001", message: "something_else" })).toBe(TRY_AGAIN);
+    expect(transitionErrorMessage(null)).toBe(TRY_AGAIN);
   });
 });
