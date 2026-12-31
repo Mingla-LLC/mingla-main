@@ -51,6 +51,9 @@ export function localToday(now: Date = new Date()): string {
 export function count(n: number, one: string, many: string): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 }
+
+export const PAUSED_VISITS = "Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.";
+export const PAUSED_CARD = "Your loyalty card is paused, so nothing can be earned or used right now. Everyone keeps what they have.";
 export const people = (n: number): string => count(n, "person", "people");
 
 /** 486 → "4.9%", 1000 → "10%". */

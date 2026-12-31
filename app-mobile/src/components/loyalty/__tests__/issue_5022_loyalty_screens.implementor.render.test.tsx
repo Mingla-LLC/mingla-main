@@ -41,12 +41,13 @@ jest.mock("../../../store/appStore", () => ({
   useAppStore: (pick: (state: unknown) => unknown) => pick(mockState),
 }));
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockDismissAll = jest.fn();
 const mockHold = jest.fn(async (_path: string) => undefined);
 jest.mock("../../forms/formsStartup", () => ({ setPendingFormRoute: (path: string) => mockHold(path) }));
 const mockParams: { cardId: string; program?: string } = { cardId: "50220000-0000-4000-8000-000000000002" };
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), canGoBack: () => true, dismissAll: mockDismissAll }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace, back: jest.fn(), canGoBack: () => true, dismissAll: mockDismissAll }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("react-native-safe-area-context", () => ({
@@ -99,6 +100,7 @@ beforeEach(() => {
   (answers.loyalty_card as any).card.now = new Date().toISOString();
   mockState.user = { id: USER };
   mockPush.mockReset();
+  mockReplace.mockReset();
   mockDismissAll.mockReset();
   mockHold.mockClear();
   mockRpc.mockReset().mockImplementation(async (name: string, args: unknown) => {
@@ -325,6 +327,21 @@ describe("the list", () => {
     answers.my_loyalty_cards = copy((examples as any).answers.my_loyalty_cards);
     await press(byLabel(failed, "Try again")[0]);
     expect(text(failed)).toContain((examples as any).answers.my_loyalty_cards.cards[0].brandName);
+  });
+  // FAILS ON REVERT: drop `on` from the service or the screen -> a saved link opens on "Nothing here."
+  it.each<[string, Answer, boolean]>([
+    ["switched off", { ok: true, on: false, cards: [], rewardsReady: 0 }, true],
+    ["a database without the call", missingCall(), true],
+    ["no card yet", { ok: true, on: true, cards: [], rewardsReady: 0 }, false],
+    ["an older server", { ok: true, cards: [], rewardsReady: 0 }, false],
+  ])("a saved link with %s", async (_why, answer, off) => {
+    answers.my_loyalty_cards = answer;
+    const screen = await show(<LoyaltyCardsScreen />);
+    expect(text(screen).includes("Loyalty cards aren't available right now")).toBe(off);
+    expect(text(screen).includes("Nothing here. Go out more.")).toBe(!off);
+    if (!off) return;
+    await press(byLabel(screen, "Explore")[0]);
+    expect(mockReplace).toHaveBeenCalledWith("/");
   });
   it("with no signal and nothing saved says so plainly", async () => {
     onlineManager.setOnline(false);

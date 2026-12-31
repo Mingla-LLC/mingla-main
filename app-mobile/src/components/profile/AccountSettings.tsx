@@ -42,6 +42,9 @@ import { useTranslation } from 'react-i18next';
 import { useRouter } from 'expo-router';
 // META-ORCH-1161 Sub-A — consumer notification-preferences matrix.
 import { useNotificationPrefs } from "../../hooks/useNotificationPrefs";
+import { useLoyaltyCards } from "../../hooks/useLoyalty";
+import { PROFILE_SERVER_DRIVEN_STALE_MS } from "./profileFreshness";
+import { visiblePrefSections } from "./notificationPrefsMatrix";
 import type {
   ChannelCellState,
   MatrixCategoryRow,
@@ -109,25 +112,6 @@ const FLAT_PUSH_SWITCHES = [
   { column: 'reminders', label: 'settings:notifications.prefs.cat.reminders', hint: 'settings:notifications.prefs.cat.reminders_hint' },
   { column: 'marketing', label: 'settings:notifications.tips_reengagement', hint: 'settings:notifications.tips_hint' },
 ] as const;
-
-/**
- * #4931 — the matrix rows that only wrote a preference no sender reads are
- * replaced by the switches above; the tips row keeps its email and text chips.
- */
-const REPLACED_BY_FLAT_SWITCH = new Set(['messages', 'friend_requests', 'collaboration_invites', 'reminders']);
-
-function visiblePrefSections<S extends { rows: MatrixCategoryRow[] }>(sections: readonly S[]): S[] {
-  return sections
-    .map((section) => ({
-      ...section,
-      rows: section.rows
-        .filter((row) => !REPLACED_BY_FLAT_SWITCH.has(row.key))
-        .map((row) => row.key === 'marketing'
-          ? { ...row, channels: row.channels.filter((cell) => cell.channel !== 'push') }
-          : row),
-    }))
-    .filter((section) => section.rows.length > 0);
-}
 
 export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle, initialSection = "basics" }: AccountSettingsProps) {
   const router = useRouter();
@@ -257,6 +241,8 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     onError: (message) => showPrefSaveError(message),
   });
   const pushMasterOn = notifPrefs.push_enabled ?? true;
+  const loyaltyCards = useLoyaltyCards(visible ? authUserId : null, { staleTime: PROFILE_SERVER_DRIVEN_STALE_MS });
+  const hasLoyaltyCard = (loyaltyCards.data?.cards.length ?? 0) > 0;
 
   // Channel glyphs (SVG via Icon set — never emoji). DESIGN §S1.2.
   const CHANNEL_GLYPH: Record<NotificationChannel, string> = {
@@ -388,6 +374,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
             reminders: (data as { reminders?: boolean | null }).reminders ?? true,
             // #4508 2.3 — absent on a server without the column: on (the default).
             friends_going: (data as { friends_going?: boolean | null }).friends_going ?? true,
+            hide_host_names: (data as { hide_host_names?: boolean | null }).hide_host_names === true,
           });
         }
       })
@@ -1038,7 +1025,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   ))}
                 </View>
               ) : (
-                visiblePrefSections(prefSections).map((sec) => (
+                visiblePrefSections(prefSections, hasLoyaltyCard).map((sec) => (
                   <View key={sec.section}>
                     <View style={styles.prefSectionHeader}>
                       <Text
@@ -1051,6 +1038,18 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       </Text>
                     </View>
                     {sec.rows.map((row) => renderCategoryRow(row))}
+                    {sec.section === "Loyalty" ? (
+                      <View style={[styles.row, styles.rowMultiline]} testID="issue-5022-hide-host-names-row">
+                        <View style={styles.rowLabelWrap}>
+                          <Text style={styles.rowLabel}>{t('settings:notifications.hide_host_names')}</Text>
+                        </View>
+                        <Toggle
+                          label={t('settings:notifications.hide_host_names')}
+                          value={notifPrefs.hide_host_names === true}
+                          onToggle={() => updateNotifPref('hide_host_names', notifPrefs.hide_host_names !== true)}
+                        />
+                      </View>
+                    ) : null}
                     {sec.section === "Marketing" ? (
                       <TouchableOpacity
                         style={[styles.row, styles.rowMultiline, { backgroundColor: "#fffaf6" }]}

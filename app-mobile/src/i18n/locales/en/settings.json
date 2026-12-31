@@ -53,7 +53,8 @@
         "Social": "Social",
         "RSVP": "RSVPs",
         "Venue bookings": "Venue bookings",
-        "Messages": "Messages"
+        "Messages": "Messages",
+        "Loyalty": "Loyalty cards"
       },
       "channel": {
         "inapp": "In-app",
@@ -69,6 +70,7 @@
       "chip_state_off": "off",
       "chip_locked_suffix": ", always on",
       "cat": {
+        "loyalty_updates": "Stamps, points and rewards",
         "buyer_purchase_confirmation": "Purchase confirmations",
         "buyer_purchase_confirmation_hint": "When your ticket or order is confirmed.",
         "buyer_order_cancelled": "Order cancelled",
@@ -143,6 +145,7 @@
         }
       }
     },
+    "hide_host_names": "Hide host names on the lock screen",
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },

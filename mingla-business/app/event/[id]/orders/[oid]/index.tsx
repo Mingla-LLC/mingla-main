@@ -20,7 +20,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
-import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
+import { ROW_STACKS_ABOVE, RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   radius as radiusTokens,
@@ -631,12 +631,12 @@ export default function OrderDetailRoute(): React.ReactElement {
               <Text style={styles.avatarText}>{initials}</Text>
             </View>
             {/* #5022 — with large text the name drops under the picture and gets the full width. */}
-            <View style={[styles.heroCol, { flexBasis: 160 * fontScale }]}>
-              <Text style={styles.heroName}>
+            <View style={[styles.heroCol, { flexBasis: fontScale > ROW_STACKS_ABOVE ? "100%" : 160 * fontScale }]}>
+              <RowText style={styles.heroName}>
                 {order.buyer.name.trim().length > 0
                   ? order.buyer.name
                   : "Anonymous"}
-              </Text>
+              </RowText>
               <Text style={styles.heroEmail}>
                 {order.buyer.email}
               </Text>

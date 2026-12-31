@@ -112,7 +112,12 @@ export const CONSUMER_SECTION_ORDER: readonly string[] = [
   'RSVP',
   'Venue bookings',
   'Messages',
+  // #5022: one row for every loyalty message.
+  'Loyalty',
 ] as const;
+
+/** #5022: news about a card, no receipt: its email can be switched off too. */
+const EMAIL_CAN_BE_OFF: readonly string[] = ['loyalty_updates'];
 
 /** #4931 — Host-side categories that sit in a section buyers also use. */
 const HOST_ONLY_CATEGORY_KEYS: readonly string[] = [
@@ -244,7 +249,8 @@ export function buildNotificationMatrix(
       .sort((a, b) => channelSortIndex(a) - channelSortIndex(b));
 
     const channels: ChannelCellState[] = supported.map((channel) => {
-      const locked = isChannelLocked(channel, cat.is_transactional);
+      const locked = isChannelLocked(channel, cat.is_transactional)
+        && !(channel === 'email' && EMAIL_CAN_BE_OFF.includes(cat.key));
       // META-ORCH-1161 go-live-prep — for a MARKETING email/sms cell the opt-out
       // lives in channel_suppressions (single source of truth), NOT a prefs row.
       // A suppression → OFF; absence → the DEC-191 default-ON. The prefs row is
@@ -370,4 +376,25 @@ export function resolveToggleAction(args: {
       enabled: args.nextEnabled,
     },
   };
+}
+
+/**
+ * #4931 — the matrix rows that only wrote a preference no sender reads are
+ * replaced by the switches above; the tips row keeps its email and text chips.
+ */
+const REPLACED_BY_FLAT_SWITCH = new Set(['messages', 'friend_requests', 'collaboration_invites', 'reminders']);
+
+export function visiblePrefSections<S extends { section: string; rows: MatrixCategoryRow[] }>(sections: readonly S[], hasLoyaltyCard: boolean): S[] {
+  return sections
+    // #5022: only for someone who has a loyalty card.
+    .filter((section) => section.section !== 'Loyalty' || hasLoyaltyCard)
+    .map((section) => ({
+      ...section,
+      rows: section.rows
+        .filter((row) => !REPLACED_BY_FLAT_SWITCH.has(row.key))
+        .map((row) => row.key === 'marketing'
+          ? { ...row, channels: row.channels.filter((cell) => cell.channel !== 'push') }
+          : row),
+    }))
+    .filter((section) => section.rows.length > 0);
 }

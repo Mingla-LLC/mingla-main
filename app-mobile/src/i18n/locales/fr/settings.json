@@ -43,7 +43,11 @@
     "tips_hint": "Rappels occasionnels, résumé hebdomadaire et recommandations",
     "error_update": "Échec de la mise à jour du paramètre de notification.",
     "prefs": {
+      "section": {
+        "Loyalty": "Cartes de fidélité"
+      },
       "cat": {
+        "loyalty_updates": "Tampons, points et récompenses",
         "mingla_updates": "Actualités Mingla",
         "mingla_updates_hint": "Nouvelles et mises à jour de l’équipe Mingla.",
         "brand_campaign_push": "Messages des lieux que vous suivez",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Quand un organisateur vous demande de répondre à ses questions. L'e-mail reste activé pour celles-ci, car il contient votre lien personnel. Les SMS suivent vos réglages SMS."
       }
     },
+    "hide_host_names": "Masquer le nom des organisateurs sur l'écran de verrouillage",
     "friends_going": "Sorties des amis",
     "friends_going_hint": "Quand un ami proche va à un événement"
   },

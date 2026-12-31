@@ -43,7 +43,11 @@
     "tips_hint": "Tunatarwa, labarai na mako-mako, da shawarwari",
     "error_update": "An kasa sabunta saitin sanarwa.",
     "prefs": {
+      "section": {
+        "Loyalty": "Katunan aminci"
+      },
       "cat": {
+        "loyalty_updates": "Hatimi, maki da lada",
         "mingla_updates": "Sabuntawar Mingla",
         "mingla_updates_hint": "Labarai da sabuntawa daga ƙungiyar Mingla.",
         "brand_campaign_push": "Saƙonni daga wuraren da kake bi",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Lokacin da mai shiryawa ya nemi ka amsa tambayoyinsa. Imel yana kunne koyaushe don waɗannan, saboda yana ɗauke da hanyar haɗinka ta musamman. Saƙonnin tes suna bin saitunan saƙonninka."
       }
     },
+    "hide_host_names": "Ɓoye sunayen masu shiryawa a allon kulle",
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },

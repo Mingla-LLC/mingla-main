@@ -56,8 +56,10 @@ import {
   useNotificationChannelPrefs,
   useNotificationTypePrefs,
 } from "../../src/hooks/useNotificationTypePrefs";
-import { HOST_CHANNEL_GROUPS, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
+import { HOST_CHANNEL_GROUPS, LOYALTY_ROW, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
+import { loyaltyHostKeys } from "../../src/hooks/loyaltyHostKeys";
+import { useCurrentBrandStore } from "../../src/store/currentBrandStore";
 import { useCommunityEmailPref } from "../../src/hooks/useCommunityEmailPref";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
@@ -95,6 +97,20 @@ function useMinglaStaff(userId: string | null): boolean {
     staleTime: 30 * 1000,
   });
   return userId !== null && badge.data?.staff === true;
+}
+
+/** #5022: whether the brand they are in has its loyalty card on; false until the server says so. */
+function useLoyaltyIsOn(): boolean {
+  const { isAuthReady } = useAuth();
+  const brandId = useCurrentBrandStore((s) => s.currentBrandId);
+  const card = useQuery({
+    queryKey: loyaltyHostKeys.card(brandId ?? "none"),
+    // The loyalty screens' own service, loaded only here.
+    queryFn: async () => (await import("../../src/services/loyaltyHostService")).fetchLoyaltyHostCard(brandId as string),
+    enabled: isAuthReady && brandId !== null,
+    retry: false,
+  });
+  return card.data?.on === true;
 }
 
 export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
@@ -172,6 +188,7 @@ export default function NotificationsRoute(): React.ReactElement {
   const typePrefs = useNotificationTypePrefs(userId);
   const channelPrefs = useNotificationChannelPrefs(userId);
   const staff = useMinglaStaff(userId);
+  const loyaltyIsOn = useLoyaltyIsOn();
 
   // META-ORCH-1187 — analytics opt-out. Toggle ON = sharing usage data
   // (analyticsOptOut=false). Flipping OFF calls postHogService.optOut() so
@@ -450,7 +467,10 @@ export default function NotificationsRoute(): React.ReactElement {
         />
 
         {/* #4931 — a switch for every other kind the sender checks. */}
-        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((group) => (
+        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((all) => ({
+          ...all,
+          rows: all.rows.filter((row) => row !== LOYALTY_ROW || loyaltyIsOn),
+        })).map((group) => (
           <MasterCard
             key={group.id}
             label={group.label}

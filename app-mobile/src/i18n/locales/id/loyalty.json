@@ -7,6 +7,8 @@
   "loading": "Memuat kartu loyalitasmu",
   "emptyTitle": "Belum ada apa-apa. Lebih sering keluar, yuk.",
   "emptyBody": "Datang ke tempat yang punya kartu dan stempel pertamamu masuk sendiri.",
+  "offTitle": "Kartu loyalitas sedang tidak tersedia",
+  "offAction": "Jelajahi",
   "errorTitle": "Ini gagal dimuat",
   "errorBody": "Stempelmu aman. Ini salah kami, bukan kamu.",
   "retry": "Coba lagi",

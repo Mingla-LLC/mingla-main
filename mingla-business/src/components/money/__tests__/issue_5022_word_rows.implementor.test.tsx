@@ -9,6 +9,8 @@
  * FAILS ON REVERT: change the ordinary row, keep two things side by side in large
  * text, hold a line limit there, or let a word outgrow the line.
  */
+import { readFileSync } from "fs";
+import { join } from "path";
 import React from "react";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import * as native from "react-native";
@@ -71,6 +73,23 @@ describe("WordRow on a phone", () => {
     }
     expect(ROW_STACKS_ABOVE).toBeGreaterThan(Math.max(...ORDINARY));
     expect(ROW_STACKS_ABOVE).toBeLessThan(Math.min(...LARGE));
+  });
+
+  // FAILS ON REVERT: draw the guest's name on the order page as plain words, or keep it beside the picture in large text.
+  it("a long first name on the order page has the whole line, and is never wider than it", () => {
+    const page = readFileSync(join(__dirname, "../../../../app/event/[id]/orders/[oid]/index.tsx"), "utf8");
+    expect(page).toMatch(/flexBasis: fontScale > ROW_STACKS_ABOVE \? "100%" : 160 \* fontScale \}\]\}>\s*<RowText style=\{styles\.heroName\}>\s*\{order\.buyer\.name/);
+    for (const width of PHONES) {
+      for (const fontScale of LARGE) {
+        for (const name of ["Oluwafunmilayo Adebayo-Ogunlesi", "Oluwadamilolaoluwa Ade"]) {
+          const drawn = words(draw(<RowText style={{ fontSize: 18 }}>{name}</RowText>, width, fontScale), name);
+          const size = 18 * Math.min(fontScale, drawn.props.maxFontSizeMultiplier as number);
+          // 88: the page's edges and the card's.
+          expect([name, width, fontScale, longestWord(name) * size <= Math.min(width, 430) - 88]).toEqual([name, width, fontScale, true]);
+          expect(size).toBeGreaterThanOrEqual(18);
+        }
+      }
+    }
   });
 
   it.each(["on its own", "between an icon and an arrow"])("in larger text the words get the whole line and the amount goes under them: %s", (kind) => {

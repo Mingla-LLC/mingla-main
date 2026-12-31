@@ -73,7 +73,12 @@ export function LoyaltyCardsScreen(): React.ReactElement {
     body = (
       <>
         <LoyaltyFreshness online={online} failed={query.isError} updatedAt={query.dataUpdatedAt} />
-        {query.data.cards.length === 0 ? (
+        {query.data.cards.length === 0 && query.data.on === false ? (
+          <LoyaltyMessage
+            title={t("offTitle")}
+            action={{ label: t("offAction"), onPress: () => router.replace("/" as never) }}
+          />
+        ) : query.data.cards.length === 0 ? (
           <LoyaltyMessage title={t("emptyTitle")} body={t("emptyBody")} />
         ) : (
           query.data.cards.map((row) => (

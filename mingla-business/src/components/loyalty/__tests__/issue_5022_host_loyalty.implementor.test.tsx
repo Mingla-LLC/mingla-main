@@ -992,6 +992,44 @@ describe("people", () => {
     for (const button of byId("loyalty-came-save")) expect(button.props.disabled).toBe(false);
   });
 
+  // FAILS ON REVERT: offer the ticks while the host is paused, or leave the pause unsaid.
+  it("while paused, Who came shows who was there, says why nobody can be ticked, and offers nothing to press", async () => {
+    answers.loyalty_attendance = () => { const answer = example("loyalty_attendance"); answer.attendance.paused = true; return answer; };
+    await open("Came", { eventId: ids.event });
+    const guest = example("loyalty_attendance").attendance.guests.find((one: any) => one.canStamp && !one.stamped);
+    expect(words()).toContain("Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.");
+    expect(words()).toContain(guest.name);
+    expect(words()).not.toContain("Tick who came");
+    for (const id of ["loyalty-came-save", "loyalty-came-all", "loyalty-came-done", `loyalty-came-${guest.ref}`]) expect(byId(id)).toHaveLength(0);
+  });
+
+  it("a pause that starts while ticking is said, whether or not the server's list can say it", async () => {
+    let over = false;
+    answers.loyalty_attendance = (args: any) => {
+      if (args.p_refs) { over = true; return refusal("clock_stopped"); }
+      const answer = example("loyalty_attendance");
+      if (over) delete answer.attendance.paused;
+      return answer;
+    };
+    await open("Came", { eventId: ids.event });
+    await press(`loyalty-came-${example("loyalty_attendance").attendance.guests.find((one: any) => one.canStamp && !one.stamped).ref}`);
+    await press("loyalty-came-save");
+    expect(words()).toContain("Your loyalty card is paused, so visits can’t be added or taken off right now.");
+    expect(byId("loyalty-came-save")).toHaveLength(0);
+    expect(words()).not.toContain((examples as any).refusals.clock_stopped);
+  });
+
+  it.each([[true, true, true, false], [true, false, true, false], [false, false, false, true], [false, true, false, false]])(
+    "the loyalty page with paused %s and on %s",
+    async (paused, on, saysPaused, saysOff) => {
+      answers.loyalty_host_card = () => { const card = example("loyalty_host_card"); Object.assign(card.card, { paused, on }); return card; };
+      await open("Card");
+      expect(words().includes("Your loyalty card is paused, so nothing can be earned or used right now. Everyone keeps what they have.")).toBe(saysPaused);
+      // "Guests can still use what they've earned" isn't true while it's paused.
+      expect(words().includes("Loyalty is switched off for this brand.")).toBe(saysOff);
+    },
+  );
+
   it("ticks who came, and only who was picked", async () => {
     answers.loyalty_attendance = (args: any) => {
       const answer = example("loyalty_attendance");

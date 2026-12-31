@@ -52,6 +52,7 @@ const PLACES: readonly (readonly [RegExp, string])[] = [
   [/^\/brand\/[^/]+\/discounts/, "Open discounts"],
   [/^\/brand\/[^/]+\/website/, "Open website"],
   [/^\/brand\/[^/]+\/referrals/, "Open referrals"],
+  [/^\/brand\/[^/]+\/loyalty/, "Open loyalty"],
   [/^\/brand\/[^/]+\/creators\/profile/, "Open creator"],
   [/^\/brand\/[^/]+\/creators\/./, "Open gig"],
   [/^\/brand\/[^/]+\/creators/, "Open creators"],

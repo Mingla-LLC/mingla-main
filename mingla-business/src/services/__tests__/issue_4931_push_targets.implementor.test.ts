@@ -13,6 +13,7 @@ jest.mock("../supabase", () => ({ supabase: {} }));
 jest.mock("../mixpanelService", () => ({ mixpanelService: { track: jest.fn() } }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 
+import { buttonFor } from "../../components/notifications/hostActions";
 import { openPushData, PUSH_NOTICES, type PushOpenDeps } from "../pushOpen";
 import { OUTSIDE_BRANDS, resolvePushOpen } from "../pushTargets";
 
@@ -59,6 +60,10 @@ const rows: [string, Record<string, unknown>, string][] = [
   ["business.gig.script_ready", { brandId: BRAND, contract_id: ITEM }, `/brand/${BRAND}/creators/contract/${ITEM}`],
   ["business.local.review_posted", { brandId: BRAND, creatorId: ITEM }, `/brand/${BRAND}/creators/profile/${ITEM}`],
   ["business.referral.sale", { brandId: BRAND }, `/brand/${BRAND}/referrals`],
+  // #5022: every loyalty message, from its ids or from its link alone.
+  ["business.loyalty_question", { brandId: BRAND, cardId: ITEM }, `/brand/${BRAND}/loyalty`],
+  ["business.loyalty_stopped_for_refusals", { deepLink: `mingla-business://brand/${BRAND}/loyalty` }, `/brand/${BRAND}/loyalty`],
+  ["business.loyalty_brand_delete_waits", { brand_id: BRAND }, `/brand/${BRAND}/loyalty`],
   ["business.brand_invite_pending", { invitationId: ITEM }, `/pending-brand-invite?invitationId=${ITEM}`],
   ["business.new_review", { venueId: VENUE }, `/venue/${VENUE}?module=reviews`],
   ["business.partner_transfer_completed", {}, "/partner/earnings"],
@@ -96,7 +101,13 @@ describe("resolvePushOpen", () => {
   test("old link shapes keep working, including the new creator and referral links", () => {
     expect(resolvePushOpen({ deepLink: `mingla-business://brand/${BRAND}/referrals` }).target).toBe(`/brand/${BRAND}/referrals`);
     expect(resolvePushOpen({ deepLink: `mingla-business://brand/${BRAND}/creators/contract/${ITEM}` }).target).toBe(`/brand/${BRAND}/creators/contract/${ITEM}`);
+    expect(resolvePushOpen({ deepLink: `mingla-business://brand/${BRAND}/loyalty` }).target).toBe(`/brand/${BRAND}/loyalty`);
     expect(resolvePushOpen({ deepLink: `mingla-business://support/${ITEM}` }).target).toBe(`/support/${ITEM}`);
+  });
+
+  test("in the bell, a loyalty row's button opens the loyalty page (#5022)", () => {
+    const row = { id: ITEM, type: "business.loyalty_question", brand_id: BRAND, data: { brandId: BRAND }, deep_link: `mingla-business://brand/${BRAND}/loyalty` };
+    expect(buttonFor(row as never)).toBe("Open loyalty");
   });
 
   test("an item push asks for that item to be checked first", () => {

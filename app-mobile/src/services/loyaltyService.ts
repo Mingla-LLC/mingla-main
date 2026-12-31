@@ -81,10 +81,11 @@ const known = <T extends { kind: string }>(programs: T[]): T[] =>
 
 export async function getMyLoyaltyCards(): Promise<MyLoyaltyCards> {
   try {
-    const { cards, rewardsReady } = await call("my_loyalty_cards", {});
-    return { cards, rewardsReady };
+    const { cards, rewardsReady, on } = await call("my_loyalty_cards", {});
+    // An older server doesn't say; only a plain "no" is a no.
+    return { on: on !== false, cards, rewardsReady };
   } catch (error) {
-    if (error instanceof LoyaltyMissingError) return { cards: [], rewardsReady: 0 };
+    if (error instanceof LoyaltyMissingError) return { on: false, cards: [], rewardsReady: 0 };
     throw error;
   }
 }

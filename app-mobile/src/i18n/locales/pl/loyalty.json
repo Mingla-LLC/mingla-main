@@ -7,6 +7,8 @@
   "loading": "Ładowanie kart lojalnościowych",
   "emptyTitle": "Pusto tutaj. Wychodź częściej.",
   "emptyBody": "Przyjdź do miejsca, które ma kartę, a pierwsza pieczątka pojawi się sama.",
+  "offTitle": "Karty lojalnościowe są teraz niedostępne",
+  "offAction": "Eksploruj",
   "errorTitle": "Nie udało się tego wczytać",
   "errorBody": "Twoje pieczątki są bezpieczne. To nasza wina, nie Twoja.",
   "retry": "Spróbuj ponownie",

@@ -43,7 +43,11 @@
     "tips_hint": "Gelegentliche Hinweise, wöchentliche Zusammenfassung und Empfehlungen",
     "error_update": "Benachrichtigungseinstellung konnte nicht aktualisiert werden.",
     "prefs": {
+      "section": {
+        "Loyalty": "Treuekarten"
+      },
       "cat": {
+        "loyalty_updates": "Stempel, Punkte und Prämien",
         "mingla_updates": "Mingla-Neuigkeiten",
         "mingla_updates_hint": "Neuigkeiten und Updates vom Mingla-Team.",
         "brand_campaign_push": "Nachrichten von Orten, denen du folgst",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Wenn ein Veranstalter dich bittet, seine Fragen zu beantworten. E-Mail bleibt dafür aktiv, weil sie deinen persönlichen Link enthält. SMS folgen deinen SMS-Einstellungen."
       }
     },
+    "hide_host_names": "Namen der Gastgeber auf dem Sperrbildschirm ausblenden",
     "friends_going": "Freunde unterwegs",
     "friends_going_hint": "Wenn ein enger Freund zu einem Event geht"
   },

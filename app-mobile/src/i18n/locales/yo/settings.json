@@ -43,7 +43,11 @@
     "tips_hint": "Ìránnilétí, àkójọ ọ̀sẹ̀, àti àwọn ìṣedúró",
     "error_update": "Kò lè ṣe ìmúdójúìwọ̀n ètò ìfitónilétí.",
     "prefs": {
+      "section": {
+        "Loyalty": "Àwọn káàdì ìdúróṣinṣin"
+      },
       "cat": {
+        "loyalty_updates": "Òǹtẹ̀, àmì àti èrè",
         "mingla_updates": "Ìròyìn Mingla",
         "mingla_updates_hint": "Ìròyìn àti àfikún láti ọ̀dọ̀ ẹgbẹ́ Mingla.",
         "brand_campaign_push": "Ìfiránṣẹ́ láti àwọn ibi tí o ń tẹ̀lé",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Nígbà tí olùṣètò bá ní kí o dáhùn àwọn ìbéèrè rẹ̀. Ímeèlì máa ń wà ní títàn fún àwọn wọ̀nyí, nítorí ó gbé ìjápọ̀ tìrẹ. Àtẹ̀jíṣẹ́ ń tẹ̀lé ètò àtẹ̀jíṣẹ́ rẹ."
       }
     },
+    "hide_host_names": "Fi orúkọ àwọn olùṣètò pamọ́ lójú ìbòjú títìpa",
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },
