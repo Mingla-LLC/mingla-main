@@ -88,6 +88,8 @@ export interface TillSheetsOpen extends BasketLaunched {
   offer: boolean;
   checks: boolean;
   leave: boolean;
+  /** #5022: Give it back another way, and the PIN for Try the card again (paid list, screen only). */
+  sortRefund?: boolean;
 }
 
 /**
@@ -124,6 +126,7 @@ export function presenterStacks(
     ["offer", open.offer],
     ["checks", open.checks],
     ["leave", open.leave],
+    ["sortRefund", open.sortRefund === true],
   ];
   for (const [key, on] of screenOnly) if (on) stacks.screen.push(key);
   return stacks;

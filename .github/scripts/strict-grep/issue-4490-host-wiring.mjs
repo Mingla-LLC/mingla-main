@@ -606,7 +606,7 @@ const PINS = [
   {
     id: "till-sold-out-one-sheet",
     file: `${BIZ}/src/components/venue/till/TillSoldOut.tsx`,
-    contains: ['testID="till-sold-out-sheet"', "<OrderSoldOutSection venueId={venueId} orderId={row.orderId} currency={row.currency} />"],
+    contains: ['testID="till-sold-out-sheet"', "<OrderSoldOutSection venueId={venueId} orderId={row.orderId} currency={row.currency}"],
     absent: ["<Modal", "ConfirmDialog"],
     absentMatches: [/<Sheet[\s\S]*<Sheet /],
     why: "the sold-out list is one native sheet; the swap list, refund confirm and PIN pad render inside it (iOS: one modal per presenter)",

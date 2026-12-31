@@ -207,6 +207,8 @@ export interface SegmentedProps<K extends string = string> {
   onChange: (key: K) => void;
   /** Stretch the options across the row (kit `.seg.full`). Default true. */
   full?: boolean;
+  /** #5022: size each option by its words, not equally, so larger text is not cut. */
+  fit?: boolean;
   accessibilityLabel?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -221,6 +223,7 @@ export function Segmented<K extends string = string>({
   value,
   onChange,
   full = true,
+  fit = false,
   accessibilityLabel,
   testID,
   style,
@@ -250,7 +253,7 @@ export function Segmented<K extends string = string>({
               accessibilityState={{ selected: on, disabled: option.disabled === true }}
               accessibilityLabel={option.count !== undefined ? `${option.label}, ${option.count}` : option.label}
               testID={option.testID}
-              style={[chipStyles.seg, touchFloor > 0 ? { minHeight: touchFloor } : null, full ? chipStyles.segFull : null, on ? chipStyles.segOn : null, option.disabled ? chipStyles.disabled : null]}
+              style={[chipStyles.seg, touchFloor > 0 ? { minHeight: touchFloor } : null, full ? chipStyles.segFull : null, fit ? chipStyles.segFit : null, on ? chipStyles.segOn : null, option.disabled ? chipStyles.disabled : null]}
             >
               <Text style={[chipStyles.segLabel, full ? chipStyles.segLabelFull : null, on ? chipStyles.labelOn : null]} numberOfLines={1} ellipsizeMode="tail" adjustsFontSizeToFit={!full} minimumFontScale={0.85}>
                 {option.label}
@@ -290,6 +293,7 @@ const chipStyles = StyleSheet.create({
     borderRadius: radiusTokens.full,
   },
   segFull: { flex: 1, minWidth: 0 },
+  segFit: { flexBasis: "auto" },
   segOn: {
     backgroundColor: materials.selected.solidFill,
     borderTopWidth: 1,

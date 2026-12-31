@@ -38,6 +38,7 @@ export const CLOSE_COPY = {
   notInDrawer: "not in the drawer",
   guestFees: "Guest-paid card fees",
   minglaFees: "Mingla fees",
+  minglaFeesBack: "Mingla fees given back",
   toBank: "Card money to your bank",
   depositsUsed: "Deposits used", // S (T12)
   depositsUsedHint: "Paid when the table was booked, so not in today's takings.",
@@ -83,9 +84,13 @@ export const CLOSE_COPY = {
   export: "Export",
   exported: "Exported. One row per payment.",
   exportShared: "Shared. One row per payment.",
+  // #5022: the file also lists what refunds did, so it is not one row per payment.
+  exportedWithRefunds: "Exported.",
+  exportSharedWithRefunds: "Shared.",
   print: "Print",
   reopen: "Reopen this day", // S
   reopenHint: "Export is one row per payment. Reopen needs money rights and your PIN again, within 7 days.",
+  reopenHintWithRefunds: "Reopen needs money rights and your PIN again, within\u00a07\u00a0days.",
   reopenTitle: "Reopen this day",
   reopenReason: "Reason",
   reopenReasonPlaceholder: "Like: miscounted the float",

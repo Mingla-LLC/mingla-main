@@ -80,6 +80,11 @@ export interface DayTotals {
   };
   paidInToday: { paidInMinor: number; atVenueMinor: number; onlineMinor: number } | null;
   reconciles: boolean;
+  /**
+   * #5022: card refunds that didn't go through, on the day we learned it. Absent
+   * from a server, or a day closed, before it was counted.
+   */
+  refundsReturned?: DayCountAmount;
 }
 
 export interface DayOpenCheck {
@@ -137,12 +142,18 @@ export interface DaySummary {
   state: DayState;
   close: DayClose | null;
   totals: DayTotals;
-  late: { count: number; amountMinor: number; tipMinor: number; payments: DayLatePayment[]; refundCount: number; refundMinor: number };
+  late: { count: number; amountMinor: number; tipMinor: number; payments: DayLatePayment[]; refundCount: number; refundMinor: number;
+    /** #5022: refunds that failed after this day was closed. Absent from a server before it. */
+    refundsReturned?: DayCountAmount;
+    /** #5022: Mingla's fees that came back after this day was closed. Absent from a server before it. */
+    minglaFeesReturnedMinor?: number };
   openChecks: DayOpenCheck[];
   blockingCount: number;
   canClose: boolean;
   history: DayHistoryEntry[];
   replayed: boolean;
+  /** #5022: refunds still to sort out at the venue, live; never blocks the close. */
+  refundsToSort?: number;
 }
 
 function mapPerson(v: unknown): DayPerson {
@@ -179,6 +190,11 @@ function mapMethod(v: unknown): DayMethodRow {
 function mapCountAmount(v: unknown): DayCountAmount {
   const r = obj(v);
   return { count: num(r.count), amountMinor: num(r.amountMinor) };
+}
+
+/** #5022: left out when the server left it out, so an older one shows what it showed. */
+function mapReturned(v: unknown): { refundsReturned?: DayCountAmount } {
+  return v === null || v === undefined ? {} : { refundsReturned: mapCountAmount(v) };
 }
 
 export function mapDayTotals(v: unknown): DayTotals {
@@ -246,6 +262,7 @@ export function mapDayTotals(v: unknown): DayTotals {
     },
     reconciles: reconcile.byMethodMatches === true && reconcile.byPersonMatches === true
       && reconcile.atVenueMatches === true && reconcile.onlineMatches === true,
+    ...mapReturned(t.refundsReturned),
   };
 }
 
@@ -290,6 +307,8 @@ export function mapDaySummary(v: unknown): DaySummary {
       }),
       refundCount: num(late.refundCount),
       refundMinor: num(late.refundMinor),
+      ...mapReturned(late.refundsReturned),
+      ...(numOrNull(late.minglaFeesReturnedMinor) === null ? {} : { minglaFeesReturnedMinor: num(late.minglaFeesReturnedMinor) }),
     },
     openChecks: arr(r.openChecks).map((c) => {
       const x = obj(c);
@@ -320,6 +339,7 @@ export function mapDaySummary(v: unknown): DaySummary {
       };
     }),
     replayed: r.replayed === true,
+    refundsToSort: num(r.refundsToSort),
   };
 }
 
@@ -382,11 +402,32 @@ export interface DayExportRow {
   late: boolean;
 }
 
+export type DayRefundKind = "refund" | "failed" | "retried" | "paid_late" | "given_back" | "paid_after";
+
+/** #5022: one refund movement of the day. Money out is minus; a card refund that failed comes back plus. */
+export interface DayExportRefundRow {
+  paymentId: string;
+  /** The payment's own reference; the payment may be from an earlier day. */
+  reference: string;
+  atLocal: string;
+  check: string | null;
+  kind: DayRefundKind | null;
+  method: string;
+  amountMinor: number;
+  tipMinor: number;
+  by: DayPerson;
+  late: boolean;
+}
+
+const REFUND_KINDS: readonly DayRefundKind[] = ["refund", "failed", "retried", "paid_late", "given_back", "paid_after"];
+
 export interface DayExport {
   venueName: string;
   businessDate: string;
   currency: string;
   rows: DayExportRow[];
+  /** Absent from a server before #5022. */
+  refundRows?: DayExportRefundRow[];
 }
 
 export function mapDayExport(v: unknown): DayExport {
@@ -414,6 +455,23 @@ export function mapDayExport(v: unknown): DayExport {
         late: x.late === true,
       };
     }),
+    ...(Array.isArray(r.refundRows) ? {
+      refundRows: r.refundRows.map((row) => {
+        const x = obj(row);
+        return {
+          paymentId: str(x.paymentId),
+          reference: str(x.reference),
+          atLocal: str(x.atLocal),
+          check: strOrNull(x.check),
+          kind: REFUND_KINDS.find((k) => k === x.kind) ?? null,
+          method: str(x.method),
+          amountMinor: num(x.amountMinor),
+          tipMinor: num(x.tipMinor),
+          by: mapPerson(x.by),
+          late: x.late === true,
+        };
+      }),
+    } : {}),
   };
 }
 

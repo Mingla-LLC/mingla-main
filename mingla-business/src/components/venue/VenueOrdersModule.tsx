@@ -37,7 +37,7 @@
  * member, exactly like the ack.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ClipboardList } from "lucide-react-native";
 import { router } from "expo-router";
@@ -52,7 +52,9 @@ import { useCurrentBrandRole } from "../../hooks/useCurrentBrandRole";
 import { useQrSpotVenues, useQrSpots } from "../../hooks/useQrSpots";
 import {
   useDecideVenueOrderRefund,
+  useRetryVenueOrderRefund,
   useTransitionVenueOrder,
+  useVenueOrder,
   useVenueOrders,
 } from "../../hooks/useVenueOrders";
 import { useVenueListing } from "../../hooks/useVenueListings";
@@ -63,6 +65,7 @@ import {
   useVenueOrderingSettings,
 } from "../../hooks/useVenueOrderingSettings";
 import { BRAND_ROLE_RANK } from "../../utils/brandRole";
+import { staffRefusalWords } from "../../utils/venueStaffRefusal";
 import { BrandSwitch } from "../ui/BrandSwitch";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
@@ -74,6 +77,7 @@ import {
   orderingSwitchErrorCopy,
   orderingSwitchState,
 } from "./venueOrderingSwitch";
+import { TILL_ERROR_COPY } from "./till/tillErrorCopy";
 import type { OrderPadTab } from "./orderPad/venueOrderPad";
 import { tillHref } from "./till/tillRoute";
 import { stationHref } from "./station/stationRoute";
@@ -106,6 +110,8 @@ export interface VenueOrdersModuleProps {
   brandId: string | null;
   /** The venue this module was opened from — its immutable operational scope. */
   venueId?: string | null;
+  /** #4931 — the order a tapped push names. Opens on its details. */
+  initialOrderId?: string | null;
   /**
    * #4490 spec 08 O1 — the shells' one switch (`venueOrderEntry`): "pad"
    * (default; the Till is not running here) keeps the order pad and tabs card
@@ -113,6 +119,8 @@ export interface VenueOrdersModuleProps {
    * "none" (the Till runs here, this person may not sell) offers neither.
    */
   orderEntry?: VenueOrderEntry;
+  /** #5022: may refund at this venue, as the server decides it (finance managers included). */
+  canManageMoney?: boolean;
   testID?: string;
 }
 
@@ -121,12 +129,15 @@ export function VenueOrdersModule({
   venueId = null,
   orderEntry = "pad",
   testID,
+  initialOrderId = null,
+  canManageMoney,
 }: VenueOrdersModuleProps): React.ReactElement {
   const usesPad = orderEntry === "pad";
   const { rank } = useCurrentBrandRole(brandId);
   // OQ-4: acknowledging is not a money act, so ANY active member may do it.
   const canWorkQueue = rank > 0;
   const canDecideMoney = rank >= MANAGER_PLUS_RANK;
+  const canRefund = canManageMoney ?? rank >= BRAND_ROLE_RANK.finance_manager;
   const scopedBrandId = venueId === null ? null : brandId;
 
   const ordersQuery = useVenueOrders(scopedBrandId, venueId);
@@ -140,6 +151,7 @@ export function VenueOrdersModule({
   const settingsQuery = useVenueOrderingSettings(venueId);
   const transition = useTransitionVenueOrder(scopedBrandId);
   const refundDecision = useDecideVenueOrderRefund(scopedBrandId);
+  const refundRetry = useRetryVenueOrderRefund(scopedBrandId);
   const setPaused = useSetVenueOrderingPaused(venueId);
   const stationsEntry = useStationsEntry(scopedBrandId, venueId);
   const setEnabled = useSetVenueOrderingEnabled(venueId);
@@ -161,6 +173,34 @@ export function VenueOrdersModule({
   const [billTab, setBillTab] = useState<OrderPadTab | null>(null);
 
   const allOrders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
+  // #4931 — a tapped push names one order: open it once the list has loaded.
+  // #5022 — however old: one the list no longer holds is read by its own id.
+  const [toOpen, setToOpen] = useState<string | null>(initialOrderId);
+  const lastInitial = useRef(initialOrderId);
+  useEffect(() => {
+    if (lastInitial.current === initialOrderId) return;
+    lastInitial.current = initialOrderId;
+    setToOpen(initialOrderId);
+  }, [initialOrderId]);
+  const wantedId = toOpen ?? selected?.id ?? null;
+  const listed = allOrders.find((o) => o.id === wantedId && o.venueId === venueId);
+  const listAnswered = ordersQuery.data !== undefined || ordersQuery.isError;
+  const exactQuery = useVenueOrder(
+    scopedBrandId,
+    venueId,
+    listAnswered && listed === undefined ? wantedId : null,
+  );
+  const wanted = listed ?? (exactQuery.data?.id === wantedId ? exactQuery.data : undefined);
+  useEffect(() => {
+    if (toOpen === null) return;
+    if (wanted !== undefined && wanted !== null) setSelected(wanted);
+    else if (listAnswered && exactQuery.data === null) {
+      setScopeError("That order isn't in this list any more.");
+    } else return;
+    setToOpen(null);
+  }, [toOpen, wanted, listAnswered, exactQuery.data]);
+  // The open order follows the list as it refreshes.
+  const shown = selected === null ? null : wanted?.id === selected.id ? wanted : selected;
   const scoped = useMemo(
     () => filterVenueOrdersForVenue(allOrders, venueId, zoneFilter),
     [allOrders, venueId, zoneFilter],
@@ -195,12 +235,14 @@ export function VenueOrdersModule({
         return;
       }
       setScopeError(null);
+      refundDecision.reset();
+      refundRetry.reset();
       transition.mutate(
         { orderId: order.id, action },
         { onSuccess: () => setSelected(null) },
       );
     },
-    [transition, venueId],
+    [transition, refundDecision, refundRetry, venueId],
   );
 
   const handleRefundDecision = useCallback(
@@ -215,13 +257,45 @@ export function VenueOrdersModule({
         return;
       }
       setScopeError(null);
+      transition.reset();
+      refundRetry.reset();
       refundDecision.mutate(
         { orderId: order.id, decision, note },
         { onSuccess: () => setSelected(null) },
       );
     },
-    [refundDecision, venueId],
+    [refundDecision, refundRetry, transition, venueId],
   );
+
+  const handleRefundRetry = (order: VenueOrder): void => {
+    setScopeError(null);
+    transition.reset();
+    refundDecision.reset();
+    refundRetry.mutate({ orderId: order.id, amountMinor: order.refundFailedMinor ?? 0 });
+  };
+
+  // #5022: no answer came back, but the order says nothing is owed any more: it was sent.
+  const retried = refundRetry.variables?.orderId === shown?.id ? refundRetry : null;
+  const sentUnheard = retried?.isError === true && staffRefusalWords(retried.error, "") === "" &&
+    shown?.refundFailedMinor === 0;
+
+  // The server's own reason for refusing, or a plain retry line when it sent none.
+  const failed = transition.isError
+    ? transition
+    : refundDecision.isError ? refundDecision : refundRetry.isError && !sentUnheard ? refundRetry : null;
+  const actionError = failed === null ? null : staffRefusalWords(
+    failed.error,
+    // With no answer nobody knows if a refund was sent, so the Till's own words.
+    failed === refundRetry ? TILL_ERROR_COPY.till_failed : "That didn't go through. Nothing changed. Try it again.",
+  );
+  const failedOrderId = failed?.variables?.orderId ?? null;
+  // Issue #5022: the order is on an open check, which only the Till can change.
+  const openTill = venueId !== null && orderEntry === "till" && failed?.error?.name === "order_on_open_check"
+    ? (): void => {
+      setSelected(null);
+      router.push(`${tillHref(venueId)}?checks=1` as never);
+    }
+    : undefined;
 
   const settings = settingsQuery.data ?? null;
   const orderingEnabled = settings?.orderingEnabled === true;
@@ -490,7 +564,7 @@ export function VenueOrdersModule({
         </View>
       )}
 
-      {ordersQuery.isError ? (
+      {ordersQuery.isError || exactQuery.isError ? (
         // A busy-service error is LOUD, and it says what to do. The
         // Reservations module's one-line "Pull to refresh" is not an error
         // pattern for a surface holding somebody's money.
@@ -502,7 +576,10 @@ export function VenueOrdersModule({
           </Text>
           <Button
             label="Try now"
-            onPress={() => void ordersQuery.refetch()}
+            onPress={() => {
+              void ordersQuery.refetch();
+              if (exactQuery.isError) void exactQuery.refetch();
+            }}
             variant="secondary"
             size="md"
             testID="venue-orders-retry"
@@ -516,21 +593,27 @@ export function VenueOrdersModule({
         </Text>
       ) : null}
 
-      {transition.isError || refundDecision.isError ? (
+      {actionError !== null && selected === null ? (
         <Text style={styles.errorNote} testID="venue-orders-mutation-error">
-          That didn&apos;t go through. Nothing changed — try it again.
+          {actionError}
         </Text>
       ) : null}
 
       <VenueOrderDetailSheet
-        visible={selected !== null && canWorkQueue}
+        visible={shown !== null && (canWorkQueue || canRefund)}
         onClose={() => setSelected(null)}
-        order={selected}
+        order={shown}
         venueName={null}
         onAction={handleAction}
         onRefundDecision={handleRefundDecision}
-        acting={transition.isPending || refundDecision.isPending}
+        acting={transition.isPending || refundDecision.isPending || refundRetry.isPending}
+        actionError={failedOrderId === selected?.id ? actionError : null}
+        onOpenTill={openTill}
         canDecideMoney={canDecideMoney}
+        canWorkQueue={canWorkQueue}
+        onRefundRetry={canRefund ? handleRefundRetry : undefined}
+        retryingRefund={refundRetry.isPending}
+        refundSentMinor={retried !== null && (retried.isSuccess || sentUnheard) ? retried.variables?.amountMinor ?? null : null}
       />
 
       {/* Issue #1792 — the order pad. Keyed on the tab it is resuming so the

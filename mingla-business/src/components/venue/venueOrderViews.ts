@@ -98,6 +98,16 @@ export interface VenueOrder {
   escalationLevel: number;
   /** #4490 O5 part C (T16): a line sold out after the guest paid (flag on the order). */
   soldOutAfterPayment?: boolean;
+  /** #5022: what the guest still needs back because a card refund didn't go through; absent from an older server. */
+  refundFailedMinor?: number;
+  /** #5022: the provider that was asked about a card refund of this order and has not answered yet. */
+  refundChecking?: "stripe" | "paystack";
+  /** #5022: Paystack doesn't send a refund this small, so the card can't be tried again. */
+  refundTooSmallForCard?: boolean;
+  /** #5022: Stripe takes no more refunds of this payment. */
+  refundCardClosed?: boolean;
+  /** #5022: older than the queue's window, listed only for a refund that is not over. */
+  refundOnly?: boolean;
 }
 
 /** The 5 segmented views in display order — a control INSIDE the module. */
@@ -223,9 +233,17 @@ export function venueOrderDestinationLabel(order: {
   return name.length > 0 ? name : "Counter";
 }
 
+/** Past this an order is no longer today's. */
+export const VENUE_ORDER_DAY_MINUTES = 24 * 60;
+
 /** A refund the guest asked for and the venue has not answered yet. */
 export function hasOpenRefundRequest(order: VenueOrder): boolean {
   return order.refundRequestedAt !== null && order.refundDecision === null;
+}
+
+/** #5022: a card refund of this order didn't go through and the guest is still owed it. */
+export function hasFailedRefund(order: VenueOrder): boolean {
+  return (order.refundFailedMinor ?? 0) > 0;
 }
 
 /**
@@ -235,11 +253,15 @@ export function hasOpenRefundRequest(order: VenueOrder): boolean {
  * from them: a guest asking for their money back does not stop the kitchen
  * holding the food, and hiding the ticket from the pass while a manager decides
  * is how an order gets lost.
+ *
+ * #5022: an old order kept only for its refund is in `refunds` alone, so it
+ * never reads as one that has just arrived.
  */
 export function filterVenueOrdersForView(
-  orders: readonly VenueOrder[],
+  listed: readonly VenueOrder[],
   view: VenueOrderView,
 ): VenueOrder[] {
+  const orders = view === "refunds" ? listed : listed.filter((o) => o.refundOnly !== true);
   switch (view) {
     case "new":
       return orders.filter((o) => o.fulfillmentStatus === "placed");
@@ -252,7 +274,7 @@ export function filterVenueOrdersForView(
     case "ready":
       return orders.filter((o) => o.fulfillmentStatus === "ready");
     case "refunds":
-      return orders.filter(hasOpenRefundRequest);
+      return orders.filter((o) => hasOpenRefundRequest(o) || hasFailedRefund(o) || o.refundChecking !== undefined);
     case "done":
       return orders.filter(
         (o) =>
@@ -314,10 +336,11 @@ export function availableZones(orders: readonly VenueOrder[]): string[] {
 export function liveOrderCount(orders: readonly VenueOrder[]): number {
   return orders.filter(
     (o) =>
-      o.fulfillmentStatus === "placed" ||
-      o.fulfillmentStatus === "acknowledged" ||
-      o.fulfillmentStatus === "in_progress" ||
-      o.fulfillmentStatus === "ready",
+      o.refundOnly !== true && (
+        o.fulfillmentStatus === "placed" ||
+        o.fulfillmentStatus === "acknowledged" ||
+        o.fulfillmentStatus === "in_progress" ||
+        o.fulfillmentStatus === "ready"),
   ).length;
 }
 
@@ -351,6 +374,11 @@ export function waitingMinutes(placedAtIso: string, now: number = Date.now()): n
   const placed = new Date(placedAtIso).getTime();
   if (!Number.isFinite(placed)) return 0;
   return Math.max(0, Math.floor((now - placed) / 60000));
+}
+
+/** #5022: placed over a day ago and never picked up, so its status must not say "New". */
+export function isPastNew(order: VenueOrder): boolean {
+  return order.fulfillmentStatus === "placed" && waitingMinutes(order.placedAt) >= VENUE_ORDER_DAY_MINUTES;
 }
 
 export function waitingLabel(minutes: number): string {

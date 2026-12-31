@@ -26,7 +26,10 @@ export const TILL_RECEIPT_PAGE_COPY = {
   tip: "Tip",
   change: "Change",
   leftToPay: "Left to pay",
-  refunded: "Refunded",
+  refunded: (amount: string): string => `Refunded, ${amount}`,
+  refundSent: (amount: string): string => `Refund sent, ${amount}`,
+  refundFailed: (amount: string, venue: string): string =>
+    `Your ${amount} refund didn’t go through. Ask ${venue} to give it back another way.`,
   paidLate: "This payment came in after the bill was closed. The venue will refund it or keep it as payment.",
   notFoundTitle: "We couldn't find this receipt",
   notFoundBody: "The link may be incomplete. Ask the venue to send your receipt again.",
@@ -71,6 +74,10 @@ export interface TillReceiptView {
   totals: TillReceiptRow[];
   payment: TillReceiptRow[];
   paidLate: boolean;
+  /** #5022: what went back to the guest, and what is still on its way. */
+  refunds: string[];
+  /** #5022: a card refund that did not go through and is not given back yet. */
+  refundFailed: string | null;
   footer: string | null;
   address: string | null;
 }
@@ -141,9 +148,15 @@ export function tillReceiptView(raw: unknown): TillReceiptView | null {
   const change = num(payment.changeMinor);
   if (change !== null && change > 0) rows.push({ key: "change", label: TILL_RECEIPT_PAGE_COPY.change, detail: null, amount: money(change) });
   const left = total - before - paid;
-  if (!paidLate && left > 0) rows.push({ key: "left", label: TILL_RECEIPT_PAGE_COPY.leftToPay, detail: null, amount: money(left) });
-  const refunded = num(r.refundedMinor) ?? 0;
-  if (refunded > 0) rows.push({ key: "refunded", label: TILL_RECEIPT_PAGE_COPY.refunded, detail: null, amount: money(refunded) });
+  // #5022: a check that is over has nothing left to pay.
+  if (!paidLate && r.finished !== true && left > 0) rows.push({ key: "left", label: TILL_RECEIPT_PAGE_COPY.leftToPay, detail: null, amount: money(left) });
+  // #5022: a card refund is sent until the bank has paid it back.
+  const refundSent = num(r.refundSentMinor) ?? 0;
+  const refunded = (num(r.refundedMinor) ?? 0) - refundSent;
+  const refunds: string[] = [];
+  if (refunded > 0) refunds.push(TILL_RECEIPT_PAGE_COPY.refunded(money(refunded)));
+  if (refundSent > 0) refunds.push(TILL_RECEIPT_PAGE_COPY.refundSent(money(refundSent)));
+  const refundFailed = num(r.refundFailedMinor) ?? 0;
 
   return {
     venueName,
@@ -158,6 +171,8 @@ export function tillReceiptView(raw: unknown): TillReceiptView | null {
     totals,
     payment: rows,
     paidLate,
+    refunds,
+    refundFailed: refundFailed > 0 ? TILL_RECEIPT_PAGE_COPY.refundFailed(money(refundFailed), venueName) : null,
     footer: text(r.footer) || null,
     address: text(r.venueAddress) || null,
   };

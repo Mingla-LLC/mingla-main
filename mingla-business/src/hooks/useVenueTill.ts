@@ -15,16 +15,19 @@ import {
   addTillMenu,
   addTillOffer,
   closeTillCovered,
+  closeTillEmpty,
   extendTillSession,
   fetchTillCatalog,
   fetchTillChecks,
   fetchTillSale,
   fetchTillServers,
+  giveBackTillRefund,
   openTillCheck,
   payTill,
   refundTill,
   refundTillLine,
   relabelTill,
+  retryTillRefund,
   seatTillTable,
   sendTill,
   sendTillReceipt,
@@ -84,6 +87,8 @@ export function useTillSale(venueId: string | null, saleId: string | null): UseQ
         (payload: unknown) => {
           if (!tillSaleChangeMatches(payload, saleId as string)) return;
           void queryClient.invalidateQueries({ queryKey: venueTillKeys.sale(venueId as string, saleId as string) });
+          // #5022: Checks says where this check's refund stands, so it hears the change too.
+          void queryClient.invalidateQueries({ queryKey: venueTillKeys.checks(venueId as string) });
         },
       )
       // #4490 spec 08 §11 T6: every station change bumps venue_orders.station_rev,
@@ -134,6 +139,9 @@ export function useTillActions(venueId: string | null) {
   };
   const refreshSale = (saleId: string): void => {
     if (venueId !== null) void queryClient.invalidateQueries({ queryKey: venueTillKeys.sale(venueId, saleId) });
+  };
+  const refreshChecks = (): void => {
+    if (venueId !== null) void queryClient.invalidateQueries({ queryKey: venueTillKeys.checks(venueId) });
   };
   // #4490 08-O5 fix 2 (O5-B2): every write that can change a count marks the
   // Till's tiles and the Menu's counts stale, so they come back from the
@@ -190,12 +198,30 @@ export function useTillActions(venueId: string | null) {
         put(await stockWrite(() => refundTill({ venueId: venueId as string, ...i }), i.restock)),
     }),
     refundLine: useMutation({ mutationFn: async (i: Omit<Parameters<typeof refundTillLine>[0], "venueId">) => put(await refundTillLine({ venueId: venueId as string, ...i })) }),
+    // #5022: sort a refund that didn't go through. A refusal means it moved on
+    // elsewhere, so Checks is read again as well.
+    refundRetry: useMutation({
+      mutationFn: async (i: Omit<Parameters<typeof retryTillRefund>[0], "venueId">) => put(await retryTillRefund({ venueId: venueId as string, ...i })),
+      onError: refreshChecks,
+    }),
+    refundGiveBack: useMutation({
+      mutationFn: async (i: Omit<Parameters<typeof giveBackTillRefund>[0], "venueId">) => put(await giveBackTillRefund({ venueId: venueId as string, ...i })),
+      onError: refreshChecks,
+    }),
     relabel: useMutation({ mutationFn: async (i: Omit<Parameters<typeof relabelTill>[0], "venueId">) => put(await relabelTill({ venueId: venueId as string, ...i })) }),
     // 08-O4: split, seat a table, start / extend a by-the-hour session.
     setSplit: useMutation({ mutationFn: async (i: Omit<Parameters<typeof setTillSplit>[0], "venueId">) => put(await setTillSplit({ venueId: venueId as string, ...i })) }),
     seat: useMutation({ mutationFn: async (i: Omit<Parameters<typeof seatTillTable>[0], "venueId">) => put(await seatTillTable({ venueId: venueId as string, ...i })) }),
     startSession: useMutation({ mutationFn: async (i: Omit<Parameters<typeof startTillSession>[0], "venueId">) => put(await startTillSession({ venueId: venueId as string, ...i })) }),
     closeCovered: useMutation({ mutationFn: async (i: Omit<Parameters<typeof closeTillCovered>[0], "venueId">) => put(await closeTillCovered({ venueId: venueId as string, ...i })) }),
+    // #5022: the table is free again, which the Till's Tables tab reads from the catalog.
+    closeEmpty: useMutation({
+      mutationFn: async (i: Omit<Parameters<typeof closeTillEmpty>[0], "venueId">) => {
+        const sale = put(await closeTillEmpty({ venueId: venueId as string, ...i }));
+        if (venueId !== null) void queryClient.invalidateQueries({ queryKey: venueTillKeys.catalog(venueId) });
+        return sale;
+      },
+    }),
     extendSession: useMutation({ mutationFn: async (i: Omit<Parameters<typeof extendTillSession>[0], "venueId">) => put(await extendTillSession({ venueId: venueId as string, ...i })) }),
     setServer: useMutation({
       mutationFn: async (i: Omit<Parameters<typeof setTillServer>[0], "venueId">) => {

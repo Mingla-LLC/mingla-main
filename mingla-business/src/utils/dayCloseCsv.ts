@@ -7,9 +7,16 @@
  * Money columns are plain decimal amounts in the day's currency (a currency
  * column says which), so a spreadsheet can add them up. Names only; the
  * server never sends an email.
+ *
+ * #5022: a server that also sends the day's refund movements adds columns at
+ * the end and one row for each movement. Those rows leave the payment columns
+ * empty, and payment rows leave the refund columns empty, so adding up any
+ * column counts nothing twice ("Refunded" on a payment row already holds that
+ * money). Without them the file is exactly what it was.
  */
 
-import type { DayExport, DayExportRow, DayPerson } from "../services/venueDayCloseService";
+import { REFUND_COPY } from "../components/venue/till/refundCopy";
+import type { DayExport, DayExportRefundRow, DayExportRow, DayPerson } from "../services/venueDayCloseService";
 import { csvCell, csvTextCell } from "./csvCell";
 import { exportCsvText, type ExportResult } from "./guestCsvExport";
 
@@ -35,6 +42,20 @@ export const DAY_CLOSE_CSV_HEADER = [
   "Paid after cancel",
 ] as const;
 
+/** #5022: after the payment columns, only when the server sends refund movements. */
+export const DAY_CLOSE_CSV_REFUND_HEADER = [
+  "Refund time",
+  "Refund",
+  "Refund reference",
+  "Refund check",
+  "Refund type",
+  "Refund currency",
+  "Refund amount",
+  "Refund tip",
+  "Refund by",
+  "Refund late (after close)",
+] as const;
+
 const METHOD: Record<string, string> = {
   cash: "Cash",
   own_machine: "Card machine (yours)",
@@ -49,8 +70,9 @@ const METHOD: Record<string, string> = {
 // negative amount is still a number); every other column may hold text a
 // person typed (a check name, a staff name), so it is written through the
 // shared formula-safe cell (utils/csvCell.csvTextCell).
-const AMOUNT_COLUMNS = new Set(["Amount", "Service charge", "Tip", "Guest-paid fee", "Refunded"]);
-const NUMERIC_AT = new Set(DAY_CLOSE_CSV_HEADER.flatMap((name, i) => (AMOUNT_COLUMNS.has(name) ? [i] : [])));
+const AMOUNT_COLUMNS = new Set(["Amount", "Service charge", "Tip", "Guest-paid fee", "Refunded", "Refund amount", "Refund tip"]);
+const NUMERIC_AT = new Set([...DAY_CLOSE_CSV_HEADER, ...DAY_CLOSE_CSV_REFUND_HEADER]
+  .flatMap((name, i) => (AMOUNT_COLUMNS.has(name) ? [i] : [])));
 
 function rowCells(values: readonly string[]): string {
   return values.map((value, i) => (NUMERIC_AT.has(i) ? csvCell(value) : csvTextCell(value))).join(",");
@@ -96,9 +118,56 @@ export function dayCloseCsvRow(row: DayExportRow, currency: string): string[] {
   ];
 }
 
+/**
+ * What happened to the refund, in the Till's own words. The apostrophe is the
+ * plain one: some spreadsheets misread a curly one in a CSV.
+ */
+function refundWords(row: DayExportRefundRow): string {
+  switch (row.kind) {
+    case "refund":
+      // Cash and the venue's own machine are done at once; card money is on its way.
+      return row.method === "cash" || row.method === "own_machine" ? REFUND_COPY.doneShort : REFUND_COPY.sentShort;
+    case "retried":
+      return REFUND_COPY.sentShort;
+    case "failed":
+      return REFUND_COPY.failed.replace("’", "'");
+    case "given_back":
+    case "paid_late":
+      return REFUND_COPY.doneShort;
+    case "paid_after":
+      return REFUND_COPY.paidAfter;
+    case null:
+      return "Other";
+    default: {
+      const never: never = row.kind;
+      return never;
+    }
+  }
+}
+
+export function dayCloseCsvRefundRow(row: DayExportRefundRow, currency: string): string[] {
+  return [
+    row.atLocal,
+    refundWords(row),
+    row.reference,
+    row.check ?? "",
+    METHOD[row.method] ?? "Other",
+    currency,
+    csvAmount(row.amountMinor, currency),
+    csvAmount(row.tipMinor, currency),
+    who(row.by),
+    row.late ? "Yes" : "No",
+  ];
+}
+
 export function serializeDayCloseCsv(data: DayExport): string {
-  const lines = [DAY_CLOSE_CSV_HEADER.map((name) => csvTextCell(name)).join(",")];
-  for (const row of data.rows) lines.push(rowCells(dayCloseCsvRow(row, data.currency)));
+  const refunds = data.refundRows;
+  const header = refunds === undefined ? DAY_CLOSE_CSV_HEADER : [...DAY_CLOSE_CSV_HEADER, ...DAY_CLOSE_CSV_REFUND_HEADER];
+  const noRefund = refunds === undefined ? [] : DAY_CLOSE_CSV_REFUND_HEADER.map(() => "");
+  const noPayment = DAY_CLOSE_CSV_HEADER.map(() => "");
+  const lines = [header.map((name) => csvTextCell(name)).join(",")];
+  for (const row of data.rows) lines.push(rowCells([...dayCloseCsvRow(row, data.currency), ...noRefund]));
+  for (const row of refunds ?? []) lines.push(rowCells([...noPayment, ...dayCloseCsvRefundRow(row, data.currency)]));
   return `${lines.join("\r\n")}\r\n`;
 }
 

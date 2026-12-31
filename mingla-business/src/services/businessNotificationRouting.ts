@@ -277,7 +277,10 @@ export function parseBusinessDeepLink(
     case "venue": {
       const venueId = rest[0];
       if (!venueId) return null;
-      if (rest[1] === "orders") return `/venue/${venueId}?module=orders`;
+      if (rest[1] === "orders") {
+        // #5022: a link that names one order opens that order.
+        return UUID_RE.test(rest[2] ?? "") ? `/venue/${venueId}?module=orders&item=${rest[2]}` : `/venue/${venueId}?module=orders`;
+      }
       // Issue #3386: Mingla's answer to a venue details change request lands
       // on Settings, where the Venue details card shows the new details or the
       // reason it was not approved.

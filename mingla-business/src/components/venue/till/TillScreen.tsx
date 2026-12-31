@@ -35,14 +35,17 @@ import { isSoldOutRefusal } from "../../../hooks/stockRefresh";
 import { useTillActions, useTillCatalog, useTillChecks, useTillSale, useTillServers } from "../../../hooks/useVenueTill";
 import type {
   TillCatalog,
+  TillChecks,
   TillHourOffer,
   TillMenuItem,
+  TillPayment,
   TillSale,
   TillServer,
   TillTable,
 } from "../../../services/venueTillService";
 import {
   cancelTillPayCode,
+  fetchTillChecks,
   fetchTillPayCode,
   keepTillLatePayment,
   startTillScan,
@@ -87,6 +90,20 @@ import { ReceiptStep } from "./ReceiptStep";
 import { TillStepUpHost, useStepUpSheet } from "./TillStepUp";
 import type { TillPinPerson } from "../../../services/venueTillService";
 import { TILL_COPY, tillErrorCopy } from "./tillCopy";
+import { REFUND_COPY } from "./refundCopy";
+import { RefundStatus } from "./RefundStatus";
+import { CheckRefundRow, GiveBackSheet, RefundsToSort, RetryPinSheet, type GiveBackMethod } from "./TillRefunds";
+import {
+  checkMoney,
+  lastFailedAt,
+  paidWithoutToSort,
+  refundAnswerWords,
+  refundButtonShown,
+  refundMinorOf,
+  refundView,
+  sortAttemptFor,
+  type SortAttempt,
+} from "./tillRefundModel";
 import { checkTitle } from "./checkLabel";
 import { stockPill, tillSoldOutSentence } from "../stock/stockModel";
 import {
@@ -119,6 +136,7 @@ import {
   serverName,
   setDraftQuantity,
   coveredByCredit,
+  nothingLeftOnCheck,
   payActionShown,
   saveCheckEnabled,
   saleTakesItems,
@@ -137,6 +155,8 @@ export interface TillScreenProps {
   prefill?: TillPrefill | null;
   /** Open on the Open checks list (from Orders › Open checks). */
   openChecksOnStart?: boolean;
+  /** #4931: the check a tapped push is about. */
+  initialCheckId?: string | null;
   /** #4490 O5: on a Till device, "{name} is selling · Switch" (TillGate). */
   sellerSlot?: React.ReactNode;
   /** #4490 O5: who may approve a refund or a sent void on the spot (TillGate). */
@@ -160,6 +180,7 @@ export function TillScreen({
   venueId,
   prefill = null,
   openChecksOnStart = false,
+  initialCheckId = null,
   sellerSlot = null,
   stepUpApprovers = NO_APPROVERS,
   soldOutSlot = null,
@@ -180,6 +201,30 @@ export function TillScreen({
   const [checksOpen, setChecksOpen] = useState(openChecksOnStart);
 
   const checksQuery = useTillChecks(venueId, true);
+  // #4931 — open the named check once it is known; otherwise the list stays up.
+  const openedCheck = useRef<string | null>(null);
+  // #5022: a check no list holds (an older day's, its refund already sorted) is
+  // read on its own; the list stays up until it is here, and if it never comes.
+  const [seekingCheck, setSeekingCheck] = useState<string | null>(null);
+  useEffect(() => {
+    const checks = checksQuery.data;
+    if (initialCheckId === null || openedCheck.current === initialCheckId || checks === undefined || checks === null) return;
+    openedCheck.current = initialCheckId;
+    setSaleId(initialCheckId);
+    const listed = [...checks.open, ...checks.paid].some((c) => c.id === initialCheckId) ||
+      (checks.refundsToSort ?? []).some((r) => r.saleId === initialCheckId);
+    if (listed) setChecksOpen(false);
+    else setSeekingCheck(initialCheckId);
+  }, [checksQuery.data, initialCheckId]);
+  useEffect(() => {
+    if (seekingCheck === null) return;
+    if (saleId === seekingCheck && sale === null && !saleQuery.isError) return;
+    if (saleId === seekingCheck) {
+      if (sale !== null) setChecksOpen(false);
+      else setSaleId(null);
+    }
+    setSeekingCheck(null);
+  }, [sale, saleId, saleQuery.isError, seekingCheck]);
   const actions = useTillActions(venueId);
 
   const [tab, setTab] = useState<"menu" | "entry" | "hour" | "tables">(prefill?.tab ?? "menu");
@@ -221,10 +266,15 @@ export function TillScreen({
   // amount and tip): an unclear failure keeps it so "Try again" refunds once;
   // a server answer (done or refused) ends the attempt.
   const refundAttempt = useRef<TillAttempt | null>(null);
+  // #5022: sorting a refund that didn't go through: one id for each way of
+  // sorting it, kept while that try's outcome is unknown.
+  const sortAttempts = useRef(new Map<string, SortAttempt>());
+  const [giveBackFor, setGiveBackFor] = useState<string | null>(null);
+  const [retryingRefund, setRetryingRefund] = useState<string | null>(null);
   const serversQuery = useTillServers(venueId, checkSheet === "actions" || checkSheet === "handover");
 
-  const currency = sale?.currency ?? catalog?.currency ?? "NGN";
-  const money = useCallback((minor: number): string => formatCurrency(minor, currency, true), [currency]);
+  const currency = (sale?.currency || catalog?.currency) ?? "";
+  const money = useCallback((minor: number): string => checkMoney(minor, currency), [currency]);
   const entryOffers = useMemo(
     () => (offersQuery.data?.offers ?? []).filter((o) => o.status === "live" && (o.kind === "entry" || o.kind === "group_package")),
     [offersQuery.data?.offers],
@@ -250,7 +300,8 @@ export function TillScreen({
       const code = err instanceof TillError ? err.code : "till_failed";
       const item = err instanceof TillError ? err.item : null;
       const refresh = ["till_check_changed", "till_hold_lapsed", "till_tab_settled_on_pad", "till_round_settled_elsewhere",
-        "till_line_not_paid", "till_refund_line_invalid", "till_share_paid", "till_share_paying", "till_close_not_covered"];
+        "till_line_not_paid", "till_refund_line_invalid", "till_share_paid", "till_share_paying", "till_close_not_covered",
+        "till_check_not_empty", "till_refund_already_sorted", "till_refund_not_failed", "till_refund_amount_changed", "till_refund_too_small_for_card", "till_refund_card_closed"];
       if (refresh.includes(code) && saleId !== null) actions.refreshSale(saleId);
       // T13: "The next booking for {unit} is at {time}."
       if (code === "offer_space_taken" && err instanceof TillError && err.nextAt !== null && err.unitName !== null) {
@@ -308,12 +359,17 @@ export function TillScreen({
     [actions.addMenu, actions.send, draft, ensureSale, fail],
   );
 
+  // #5022: held outside the render, so a second tap before the screen redraws
+  // does nothing either.
+  const running = useRef(false);
   const run = async (work: () => Promise<unknown>): Promise<void> => {
-    if (busy) return;
+    if (busy || running.current) return;
+    running.current = true;
     setBusy(true);
     try {
       await work();
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
@@ -411,6 +467,21 @@ export function TillScreen({
     ? TILL_COPY.closeCheck
     : ready && sale !== null ? TILL_COPY.pay(money(sale.remainingMinor)) : TILL_COPY.payPending;
   const nothingOnCheck = rows.length === 0 && draft.length === 0;
+  // #5022: nothing to sell or pay here, so the primary action closes the check.
+  const canCloseEmpty = nothingLeftOnCheck(sale, draft);
+  const closeEmpty = (): void =>
+    void run(async () => {
+      if (sale === null) return;
+      try {
+        await actions.closeEmpty.mutateAsync({ saleId: sale.id, expectedVersion: sale.version });
+      } catch (err) {
+        fail(err);
+        return;
+      }
+      setToast({ kind: "success", message: TILL_COPY.checkClosedEmpty });
+      setBasketSheet(false);
+      newSale();
+    });
   // #4490 O5: on a Till device a manager with money rights can approve on the spot.
   const canManageMoney = catalog?.canManageMoney === true || stepUpApprovers.length > 0;
   // #4490 O2: Tap to pay where this phone, this build, the brand and the
@@ -448,6 +519,8 @@ export function TillScreen({
   const overpaid = overpaidToRefund(sale);
   // O2 late money: refund it, or keep it towards what is still due.
   const late = latePayments(sale);
+  // #5022: a line is refunded on whichever payment covers it, so it waits too.
+  const refundUnanswered = (sale?.payments ?? []).some((p) => p.refundChecking);
   const [keeping, setKeeping] = useState<string | null>(null);
   const keepLate = async (paymentId: string): Promise<void> => {
     if (sale === null || keeping !== null) return;
@@ -773,7 +846,7 @@ export function TillScreen({
             onPress={
               rowCanVoid(sale, row)
                 ? () => setVoidRow(row)
-                : rowRefundable(row, canManageMoney)
+                : !refundUnanswered && rowRefundable(row, canManageMoney)
                   ? () => setLineRefund(row)
                   : undefined
             }
@@ -871,6 +944,10 @@ export function TillScreen({
         }
         testID="till-pay"
       /> : null}
+      {canCloseEmpty ? (
+        <Button label={TILL_COPY.closeCheck} variant="primary" size="lg" fullWidth loading={busy} onPress={closeEmpty}
+          testID="till-close-empty" />
+      ) : null}
     </View>
   );
 
@@ -1076,10 +1153,10 @@ export function TillScreen({
             const current = tillAttemptFor(refundAttempt.current, tillAttemptKey({ kind: "line", lineId: lineRefund.lineId }));
             refundAttempt.current = current;
             try {
-              await actions.refundLine.mutateAsync({ lineId: lineRefund.lineId, reason, clientRequestId: current.id });
+              const after = await actions.refundLine.mutateAsync({ lineId: lineRefund.lineId, reason, clientRequestId: current.id });
               refundAttempt.current = null;
               setLineRefund(null);
-              setToast({ kind: "success", message: TILL_COPY.refunded });
+              setToast(refundAnswerWords(sale, after));
             } catch (err) {
               if (!tillAttemptKeepsId(err instanceof TillError ? err.code : "till_failed")) refundAttempt.current = null;
               fail(err);
@@ -1111,7 +1188,7 @@ export function TillScreen({
           );
           refundAttempt.current = current;
           try {
-            await actions.refund.mutateAsync({
+            const after = await actions.refund.mutateAsync({
               paymentId: payment.id,
               amountMinor: refundMinor,
               tipMinor: refundTipMinor,
@@ -1121,7 +1198,7 @@ export function TillScreen({
             });
             refundAttempt.current = null;
             setRefundFor(null);
-            setToast({ kind: "success", message: TILL_COPY.refunded });
+            setToast(refundAnswerWords(sale, after));
           } catch (err) {
             if (!tillAttemptKeepsId(err instanceof TillError ? err.code : "till_failed")) refundAttempt.current = null;
             fail(err);
@@ -1130,6 +1207,86 @@ export function TillScreen({
       }
     />
   );
+
+  // #5022: the refund being sorted. Gone from the screen once the server says it
+  // is sorted (here or by someone else), and its request ids with it.
+  const toGiveBack = paidPayments.find((p) => p.id === giveBackFor && p.refundCanSort === true) ?? null;
+  const anyToSort = paidPayments.some((p) => p.refundCanSort === true);
+  useEffect(() => {
+    if (giveBackFor !== null && toGiveBack === null) setGiveBackFor(null);
+    if (!anyToSort) sortAttempts.current.clear();
+  }, [anyToSort, giveBackFor, toGiveBack]);
+  const sortRefund = async (payment: TillPayment, how: GiveBackMethod | "card"): Promise<void> => {
+    // The amount on the screen as it was tapped: the server moves that, or nothing.
+    const [paymentId, amountMinor] = [payment.id, refundMinorOf(payment)];
+    const key = tillAttemptKey({ kind: "sort", paymentId, how });
+    // Asked fresh, not from the list on screen: a try whose answer was lost may
+    // have been refused by the card since. Unknown keeps the same id.
+    const failedAt = lastFailedAt(await fetchTillChecks(venueId).catch(() => null), paymentId);
+    const current = sortAttemptFor(sortAttempts.current.get(key), key, failedAt);
+    sortAttempts.current.set(key, current);
+    try {
+      if (how === "card") {
+        const after = await actions.refundRetry.mutateAsync({ paymentId, amountMinor, clientRequestId: current.id });
+        const failed = after?.payments.find((p) => p.id === paymentId)?.refundStatus === "failed";
+        setToast(failed ? { kind: "error", message: REFUND_COPY.failed } : { kind: "success", message: REFUND_COPY.sentToast });
+      } else {
+        await actions.refundGiveBack.mutateAsync({ paymentId, amountMinor, method: how, clientRequestId: current.id });
+        setToast({ kind: "success", message: REFUND_COPY.gaveBackToast });
+      }
+      sortAttempts.current.delete(key);
+      setGiveBackFor(null);
+    } catch (err) {
+      const code = err instanceof TillError ? err.code : "till_failed";
+      if (!tillAttemptKeepsId(code)) sortAttempts.current.delete(key);
+      if (code === "till_refund_already_sorted" || code === "till_refund_not_failed") setGiveBackFor(null);
+      fail(err);
+    }
+  };
+  const retryRefund = (payment: TillPayment): void =>
+    void run(async () => {
+      setRetryingRefund(payment.id);
+      try {
+        await sortRefund(payment, "card");
+      } finally {
+        setRetryingRefund(null);
+      }
+    });
+
+  const refundFirst = paidPayments.some((p) => p.refundStatus === "failed");
+  const paidList = paidPayments.length > 0 ? (
+    <View style={styles.paidList}>
+      {/* #4490 08-O5 fix 6: the amount has its own unshrinkable text
+          beside the method, so a long method ("Card machine (yours)")
+          is what gets shortened, never the amount ("₦4,0…"); Send
+          receipt and Refund sit underneath. */}
+      {paidPayments.map((p) => {
+        const method = p.method === "cash" ? TILL_COPY.cash : p.method === "own_machine" ? TILL_COPY.ownMachine : paidLabel(p);
+        const amount = money(p.amountMinor + p.tipMinor);
+        const refund = refundView(p, money);
+        return (
+          <View key={p.id} style={styles.paidRow} testID={`till-paid-row-${p.id}`}>
+            <View style={[styles.paidLine, refund !== null && styles.paidLineWraps]} accessible accessibilityLabel={`${method}, ${amount}, ${p.reference}`}>
+              <Text style={styles.paidMethod} numberOfLines={refund === null ? 1 : undefined} testID={`till-paid-method-${p.id}`}>{method}</Text>
+              <Text style={styles.paidAmount} numberOfLines={1} testID={`till-paid-amount-${p.id}`}>{amount}</Text>
+            </View>
+            <Text style={styles.paidRef} numberOfLines={1}>{p.reference}</Text>
+            {refund !== null ? (
+              <RefundStatus paymentId={p.id} view={refund} busy={busy} retrying={retryingRefund === p.id}
+                onGiveBack={() => setGiveBackFor(p.id)} onRetry={() => retryRefund(p)} />
+            ) : null}
+            <View style={styles.paidActions}>
+              <Button label={TILL_COPY.sendReceipt} variant="secondary" size="sm" onPress={() => setReceiptFor(p.id)}
+                testID={`till-receipt-open-${p.id}`} />
+              {refundButtonShown(p, canManageMoney) ? (
+                <Button label={TILL_COPY.refund} variant="secondary" size="sm" onPress={() => setRefundFor(p.id)} />
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  ) : null;
 
   const phoneHeader = tillHeaderStacked(layout);
   const headerActions = (
@@ -1185,35 +1342,10 @@ export function TillScreen({
       ) : null}
       <View style={[styles.main, layout !== "phone" && styles.mainWide]}>
         <ScrollView style={styles.grow} contentContainerStyle={styles.catalogScroll}>
+          {/* #5022: a refund that needs someone is the first thing on the screen, not under the menu. */}
+          {refundFirst ? paidList : null}
           {catalogBody}
-          {paidPayments.length > 0 ? (
-            <View style={styles.paidList}>
-              {/* #4490 08-O5 fix 6: the amount has its own unshrinkable text
-                  beside the method, so a long method ("Card machine (yours)")
-                  is what gets shortened, never the amount ("₦4,0…"); Send
-                  receipt and Refund sit underneath. */}
-              {paidPayments.map((p) => {
-                const method = p.method === "cash" ? TILL_COPY.cash : p.method === "own_machine" ? TILL_COPY.ownMachine : paidLabel(p);
-                const amount = money(p.amountMinor + p.tipMinor);
-                return (
-                  <View key={p.id} style={styles.paidRow} testID={`till-paid-row-${p.id}`}>
-                    <View style={styles.paidLine} accessible accessibilityLabel={`${method}, ${amount}, ${p.reference}`}>
-                      <Text style={styles.paidMethod} numberOfLines={1} testID={`till-paid-method-${p.id}`}>{method}</Text>
-                      <Text style={styles.paidAmount} numberOfLines={1} testID={`till-paid-amount-${p.id}`}>{amount}</Text>
-                    </View>
-                    <Text style={styles.paidRef} numberOfLines={1}>{p.reference}</Text>
-                    <View style={styles.paidActions}>
-                      <Button label={TILL_COPY.sendReceipt} variant="secondary" size="sm" onPress={() => setReceiptFor(p.id)}
-                        testID={`till-receipt-open-${p.id}`} />
-                      {canManageMoney && p.state !== "refunded" ? (
-                        <Button label={TILL_COPY.refund} variant="secondary" size="sm" onPress={() => setRefundFor(p.id)} />
-                      ) : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
+          {refundFirst ? null : paidList}
         </ScrollView>
         {layout !== "phone" ? <View style={styles.side}>{basket}</View> : null}
       </View>
@@ -1223,7 +1355,8 @@ export function TillScreen({
             <Text style={styles.h3}>{`${itemCount} · ${ready && sale !== null ? money(sale.remainingMinor) : "--"}`}</Text>
           </Pressable>
           {/* #4490 08-O5 fix 4: a paid check opens as "View check", never "Pay 0.00". */}
-          <Button label={payActionShown(sale, draft) ? payLabel : TILL_COPY.viewCheck} variant="primary" size="md" disabled={nothingOnCheck || busy}
+          <Button label={payActionShown(sale, draft) ? payLabel : TILL_COPY.viewCheck} variant="primary" size="md"
+            disabled={(nothingOnCheck && !canCloseEmpty) || busy}
             onPress={() => setBasketSheet(true)} testID="till-bar-pay" />
         </View>
       ) : null}
@@ -1241,6 +1374,18 @@ export function TillScreen({
       ) : null}
       {nestInBasket ? null : basketLaunchedSheets}
       {refundIn === "screen" ? refundSheet : null}
+      {/* #5022: both open from the paid list, which is on the screen, never in the basket. */}
+      <GiveBackSheet
+        stepUp={stepUpProps}
+        paymentId={toGiveBack?.id ?? null}
+        amount={money(toGiveBack === null ? 0 : refundMinorOf(toGiveBack))}
+        busy={busy}
+        onClose={() => setGiveBackFor(null)}
+        onGiveBack={(method) => void run(async () => {
+          if (toGiveBack !== null) await sortRefund(toGiveBack, method);
+        })}
+      />
+      <RetryPinSheet active={retryingRefund !== null} stepUp={stepUpProps} />
 
       <ChoicesSheet item={choicesFor} currency={currency} onClose={() => setChoicesFor(null)}
         onAdd={(line) => {
@@ -1332,7 +1477,6 @@ export function TillScreen({
         visible={checksOpen}
         checks={checksQuery.data ?? null}
         loading={checksQuery.isLoading}
-        currency={currency}
         onClose={() => setChecksOpen(false)}
         onPick={(id) => {
           setSaleId(id);
@@ -1718,21 +1862,22 @@ function ChecksSheet({
   visible,
   checks,
   loading,
-  currency,
   onClose,
   onPick,
   onNew,
 }: {
   visible: boolean;
-  checks: { open: Array<{ id: string; checkLabel: string | null; spotLabel: string | null; totalDueMinor: number; paidMinor: number; waitingForPayment: boolean }>; paid: Array<{ id: string; checkLabel: string | null; spotLabel: string | null; totalDueMinor: number }> } | null;
+  checks: TillChecks | null;
   loading: boolean;
-  currency: string;
   onClose: () => void;
   onPick: (id: string) => void;
   onNew: () => void;
 }): React.ReactElement {
   const [view, setView] = useState<"open" | "paid">("open");
-  const list = view === "open" ? checks?.open ?? [] : checks?.paid ?? [];
+  const { fontScale } = useWindowDimensions();
+  // #5022: a refund to sort is on top of both lists, from any day, until it is sorted.
+  const toSort = checks?.refundsToSort ?? [];
+  const list = view === "open" ? checks?.open ?? [] : paidWithoutToSort(checks?.paid ?? [], toSort);
   return (
     <Sheet visible={visible} onClose={onClose} snapPoint={0.85} testID="till-checks">
       <View style={styles.grow}>
@@ -1744,17 +1889,29 @@ function ChecksSheet({
           ]}
           value={view}
           onChange={setView}
+          fit={fontScale > 1}
           style={styles.tabs}
         />
         <SheetScrollLayout contentStyle={styles.sheetScroll}
           footer={<Button label={TILL_COPY.newCheck} variant="secondary" size="md" fullWidth onPress={onNew} testID="till-new-check" />}>
           {loading ? <Skeleton height={56} /> : null}
-          {list.map((c) => (
+          <RefundsToSort refunds={toSort} onPick={onPick} />
+          {list.map((c) => view === "paid" && c.refundStatus ? (
+            <CheckRefundRow
+              key={c.id}
+              title={checkTitle({ id: c.id, label: c.checkLabel, spotLabel: c.spotLabel })}
+              amount={checkMoney(c.totalDueMinor, c.currency)}
+              status={c.refundStatus}
+              checking={c.refundChecking}
+              onPress={() => onPick(c.id)}
+              testID={`till-check-${c.id}`}
+            />
+          ) : (
             <ListRow
               key={c.id}
               title={checkTitle({ id: c.id, label: c.checkLabel, spotLabel: c.spotLabel })}
-              value={formatCurrency(c.totalDueMinor, currency, true)}
-              trailing={"waitingForPayment" in c && c.waitingForPayment ? <Pill variant="warn">{TILL_COPY.waitingForPayment}</Pill> : undefined}
+              value={checkMoney(c.totalDueMinor, c.currency)}
+              trailing={c.waitingForPayment ? <Pill variant="warn">{TILL_COPY.waitingForPayment}</Pill> : undefined}
               onPress={() => onPick(c.id)}
               testID={`till-check-${c.id}`}
             />
@@ -2165,6 +2322,8 @@ const styles = StyleSheet.create({
   paidList: { gap: space[1] },
   paidRow: { gap: space[1], paddingHorizontal: space[4], paddingVertical: space[2] },
   paidLine: { flexDirection: "row", alignItems: "baseline", gap: space[2] },
+  // #5022: beside a refund's words nothing is shortened; the amount drops under the method instead.
+  paidLineWraps: { flexWrap: "wrap" },
   paidMethod: { ...type.row, color: color.text1, flexShrink: 1, minWidth: 0 },
   paidAmount: { ...type.row, fontWeight: "600", color: color.text1, flexShrink: 0 },
   paidRef: { ...type.caption, color: color.text3 },

@@ -16,8 +16,8 @@
  *     reason; "no" on its own is what makes someone feel robbed.
  */
 
-import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useCallback, useContext, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 
 import {
   radius,
@@ -26,14 +26,22 @@ import {
   type,
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
+import { Button } from "../ui/Button";
 import { Sheet } from "../ui/Sheet";
+import { ScrollRevealContext, SheetScrollLayout } from "../ui/SheetScrollLayout";
+import { Words } from "../ui/Words";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
+import { RefundStatus } from "./till/RefundStatus";
+import { REFUND_COPY } from "./till/refundCopy";
+import { refundView } from "./till/tillRefundModel";
 import {
   VENUE_ORDER_ACTION_LABEL,
   VENUE_ORDER_DESTRUCTIVE_ACTIONS,
   VENUE_ORDER_STATUS_PRESENTATION,
   escalationNotice,
+  hasFailedRefund,
   hasOpenRefundRequest,
+  isPastNew,
   legalActionsFor,
   venueOrderDestinationLabel,
   type VenueOrder,
@@ -57,8 +65,19 @@ export interface VenueOrderDetailSheetProps {
   ) => void;
   /** True while a mutation is in flight — disables every control. */
   acting: boolean;
+  /** Why the last change to THIS order was refused, in words to show. */
+  actionError?: string | null;
+  /** Issue #5022: opens the Till, when that is where this refusal is sorted out. */
+  onOpenTill?: () => void;
   /** event_manager+ gates the money actions; ack is any brand member (OQ-4). */
   canDecideMoney: boolean;
+  /** #5022: may work the queue; false for someone here only to sort out a refund. */
+  canWorkQueue?: boolean;
+  /** #5022: sends a refund that didn't go through again. Given only to someone who may refund here. */
+  onRefundRetry?: (order: VenueOrder) => void;
+  retryingRefund?: boolean;
+  /** #5022: what "Try the card again" just sent for this order. */
+  refundSentMinor?: number | null;
   testID?: string;
 }
 
@@ -70,11 +89,18 @@ export function VenueOrderDetailSheet({
   onAction,
   onRefundDecision,
   acting,
+  actionError = null,
+  onOpenTill,
   canDecideMoney,
+  canWorkQueue = true,
+  onRefundRetry,
+  retryingRefund = false,
+  refundSentMinor = null,
   testID,
 }: VenueOrderDetailSheetProps): React.ReactElement | null {
   const [armedAction, setArmedAction] = useState<VenueOrderAction | null>(null);
   const [declineNote, setDeclineNote] = useState<string>("");
+  const largeText = useWindowDimensions().fontScale > 1.3;
 
   const handlePress = useCallback(
     (action: VenueOrderAction): void => {
@@ -98,10 +124,26 @@ export function VenueOrderDetailSheet({
   const presentation = VENUE_ORDER_STATUS_PRESENTATION[order.fulfillmentStatus];
   const destination = venueOrderDestinationLabel(order);
   const notice = escalationNotice(order);
-  const refundOpen = hasOpenRefundRequest(order);
-  const allActions = legalActionsFor(order.fulfillmentStatus);
+  // #5022: nothing that sends money until the provider says what became of the last refund.
+  const checking = order.refundChecking ?? null;
+  const refundOpen = hasOpenRefundRequest(order) && checking === null;
+  const failedMinor = hasFailedRefund(order) ? order.refundFailedMinor ?? null : null;
+  const refundMinor = failedMinor ?? refundSentMinor ?? (checking === null ? null : 0);
+  const refund = refundMinor === null ? null : refundView(
+    {
+      refundStatus: failedMinor === null ? "sent" : "failed",
+      refundStatusMinor: refundMinor,
+      refundedMinor: 0,
+      refundCanSort: onRefundRetry !== undefined,
+      refundCanRetry: order.refundTooSmallForCard !== true && order.refundCardClosed !== true,
+      refundChecking: checking,
+    },
+    (minor) => formatCurrency(minor, order.currency, true),
+  );
+  if (refund?.canSort === true && !refund.canRetry) refund.body = `${refund.body} ${order.refundCardClosed === true ? REFUND_COPY.cardClosed : REFUND_COPY.tooSmall}`;
+  const allActions = canWorkQueue ? legalActionsFor(order.fulfillmentStatus) : [];
   // Cancelling a paid order is the front half of a refund — event_manager+.
-  const actions = canDecideMoney
+  const actions = canDecideMoney && checking === null
     ? allActions
     : allActions.filter((a) => a !== "cancel");
   const safe = actions.filter(
@@ -110,7 +152,74 @@ export function VenueOrderDetailSheet({
   const destructive = actions.filter((a) =>
     VENUE_ORDER_DESTRUCTIVE_ACTIONS.includes(a)
   );
+  const hasFoot = actions.length > 0 || actionError !== null;
   const declineReady = declineNote.trim().length >= DECLINE_MIN_CHARS;
+
+  const controls = (
+    <>
+      {safe.length > 0 ? (
+        <View style={styles.actionRow}>
+          {safe.map((a) => (
+            <ActionButton
+              key={a}
+              action={a}
+              armed={false}
+              onPress={handlePress}
+              disabled={acting}
+            />
+          ))}
+        </View>
+      ) : null}
+      {destructive.length > 0 ? (
+        <View style={styles.actionRow}>
+          {destructive.map((a) => (
+            <ActionButton
+              key={a}
+              action={a}
+              armed={armedAction === a}
+              onPress={handlePress}
+              disabled={acting}
+            />
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+  const refusal = (
+    <>
+      {actionError !== null ? (
+        <Words
+          style={styles.escalation}
+          accessibilityLiveRegion="polite"
+          testID="venue-order-detail-error"
+        >
+          {actionError}
+        </Words>
+      ) : null}
+      {actionError !== null && onOpenTill !== undefined ? (
+        <Button
+          label="Open the Till"
+          onPress={onOpenTill}
+          variant="primary"
+          size="md"
+          fullWidth
+          wrapLabel
+          testID="venue-order-detail-open-till"
+        />
+      ) : null}
+    </>
+  );
+  const foot = !hasFoot ? null : largeText ? (
+    <View style={styles.foot}>
+      {actionError !== null ? <ComesIntoView key={actionError}>{refusal}</ComesIntoView> : null}
+      {controls}
+    </View>
+  ) : (
+    <View style={styles.foot}>
+      {controls}
+      {refusal}
+    </View>
+  );
 
   return (
     <Sheet
@@ -119,25 +228,36 @@ export function VenueOrderDetailSheet({
       snapPoint={0.85}
       testID={testID ?? "venue-order-detail-sheet"}
     >
-      <View style={styles.body}>
+      {/* #5022: the sheet scrolls with its buttons pinned under it, so a refund's
+          words never push them out of reach. Large text would leave no room to
+          scroll above them, so there they come last inside the scroll. */}
+      <SheetScrollLayout keyboardAware footer={largeText ? null : foot}>
+      <View style={[styles.body, hasFoot ? styles.bodyAboveFoot : null]}>
         <Text style={styles.destination}>{destination}</Text>
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
         ) : null}
-        <View style={styles.statusRow}>
-          <Text style={styles.statusLabel}>Status:</Text>
-          <Text style={styles.statusValue}>{presentation.label}</Text>
-          {order.acknowledgedAt !== null ? (
-            <Text style={styles.statusMeta}>
-              · picked up by a member of your team
-            </Text>
-          ) : null}
-        </View>
+        {isPastNew(order) ? null : (
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Status:</Text>
+            <Text style={styles.statusValue}>{presentation.label}</Text>
+            {order.acknowledgedAt !== null ? (
+              <Text style={styles.statusMeta}>
+                · picked up by a member of your team
+              </Text>
+            ) : null}
+          </View>
+        )}
 
         {notice !== null ? (
           <Text style={styles.escalation} testID="venue-order-detail-escalation">
             {notice}
           </Text>
+        ) : null}
+
+        {refund !== null ? (
+          <RefundStatus paymentId={order.id} view={refund} busy={acting} retrying={retryingRefund}
+            onRetry={() => onRefundRetry?.(order)} />
         ) : null}
 
         <View style={styles.lines}>
@@ -178,7 +298,8 @@ export function VenueOrderDetailSheet({
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.
-          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} />
+          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null}
+            cardClosed={order.refundCardClosed === true} />
         ) : null}
 
         {refundOpen ? (
@@ -187,8 +308,9 @@ export function VenueOrderDetailSheet({
               The guest asked for a refund
             </Text>
             <Text style={styles.refundBody}>
-              You decide. Approve it and we return their money on the card they
-              paid with, or tell them why not — they read what you write.
+              {order.refundCardClosed === true
+                ? `You decide. ${REFUND_COPY.cardClosed}`
+                : "You decide. Approve it and we return their money on the card they paid with, or tell them why not — they read what you write."}
             </Text>
             {canDecideMoney ? (
               <>
@@ -249,42 +371,28 @@ export function VenueOrderDetailSheet({
           </View>
         ) : null}
 
-        {actions.length === 0 ? (
+        {allActions.length === 0 && canWorkQueue && failedMinor === null && checking === null ? (
           <Text style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
           </Text>
-        ) : (
-          <>
-            {safe.length > 0 ? (
-              <View style={styles.actionRow}>
-                {safe.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={false}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {destructive.length > 0 ? (
-              <View style={styles.actionRow}>
-                {destructive.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={armedAction === a}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-          </>
-        )}
+        ) : null}
       </View>
+      {largeText ? foot : null}
+      </SheetScrollLayout>
     </Sheet>
+  );
+}
+
+/** Scrolls what it holds into view as it appears: a refusal is never below the fold. */
+function ComesIntoView({ children }: { children: React.ReactNode }): React.ReactElement {
+  const box = useRef<View>(null);
+  const reveal = useContext(ScrollRevealContext);
+  return (
+    <View ref={box} collapsable={false} style={styles.refusal} onLayout={() => {
+      if (box.current !== null) reveal?.(box.current);
+    }}>
+      {children}
+    </View>
   );
 }
 
@@ -329,6 +437,17 @@ function ActionButton({
 const styles = StyleSheet.create({
   body: {
     padding: space[4],
+    gap: space[2],
+  },
+  bodyAboveFoot: {
+    paddingBottom: space[2],
+  },
+  foot: {
+    paddingHorizontal: space[4],
+    paddingBottom: space[4],
+    gap: space[2],
+  },
+  refusal: {
     gap: space[2],
   },
   destination: {
@@ -392,8 +511,11 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: color.accent,
   },
+  // Wraps rather than cuts: with large text the amount drops under its label.
   moneyRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: space[2],
     justifyContent: "space-between",
     alignItems: "center",
   },
@@ -402,6 +524,7 @@ const styles = StyleSheet.create({
     color: color.text2,
   },
   moneyValue: {
+    marginLeft: "auto",
     ...type.small,
     color: color.text1,
     fontWeight: "700",
@@ -410,7 +533,10 @@ const styles = StyleSheet.create({
     gap: space[1],
     padding: space[2],
     borderRadius: radius.md,
-    backgroundColor: color.accentText,
+    // A tint, never a text token, so the light text on it can be read.
+    backgroundColor: color.accentTint,
+    borderWidth: 1,
+    borderColor: color.accentLine,
   },
   refundTitle: {
     ...type.body,

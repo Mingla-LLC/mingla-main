@@ -22,6 +22,7 @@ export const TILL_ERROR_COPY = {
   till_payment_in_progress: "A guest is paying right now. Try again in a few minutes.",
   till_nothing_to_pay: "There's nothing left to pay on this check.",
   till_close_not_covered: "Only a check the deposit fully pays can be closed. Take a payment instead.",
+  till_check_not_empty: "Something is still on it. Look in Orders too.",
   till_amount_over_due: "That's more than they still owe. Lower the amount.",
   till_tip_invalid: "That tip can't be taken. Pick another tip or No tip.",
   till_payment_too_large:
@@ -59,6 +60,12 @@ export const TILL_ERROR_COPY = {
   till_refund_tip_last: "Refund the rest of the payment first. Any tip is refunded last.",
   till_refund_line_invalid: "Only an entry or package can be refunded on its own. Refund food and drink from the payment.",
   till_line_not_paid: "This line isn't paid yet, so there's nothing to refund. Void it instead.",
+  // #5022: a refund that didn't go through, being sorted.
+  till_refund_already_sorted: "Someone already sorted this\u00a0refund.",
+  till_refund_not_failed: "This card refund can still go through, so nothing changed.",
+  till_refund_amount_changed: "The amount to give back has changed. We've refreshed\u00a0it.",
+  till_refund_too_small_for_card: "This is too small to go back on the card. Give it back another\u00a0way.",
+  till_refund_card_closed: "This can't go back on the card. Give it back another\u00a0way.",
   till_card_refunded_once: "This card payment was already refunded once. Pay the rest back in cash.",
   // Tap to pay and scan to pay (O2)
   till_card_not_ready: "Card payments aren't ready for this brand yet. Take cash or the card machine.",
