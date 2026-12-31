@@ -20,7 +20,6 @@ import {
   inviteesComposeRoute,
 } from "../../features/marketing/inviteesBlastsCopy";
 import {
-  blastReasonLabel,
   inviteesRowDetail,
   inviteesRowName,
   inviteesSourceKey,
@@ -93,13 +92,11 @@ describe("invitee rows (#4764)", () => {
 });
 
 describe("Blast invitees audience (#4764 C6)", () => {
-  it("source key, names and reason label", () => {
+  it("source key and names", () => {
     expect(inviteesSourceKey(EVENT)).toBe(`invitees:${EVENT}`);
     expect(inviteesRowName("Lantern Room Supper")).toBe("Invited to Lantern Room Supper");
     expect(inviteesRowDetail(12)).toBe("12 people · This event only");
     expect(inviteesRowDetail(1)).toBe("1 person · This event only");
-    expect(blastReasonLabel("invite_only_contact")).toBe("Phone contacts get event messages only");
-    expect(blastReasonLabel("suppressed")).toBeNull();
   });
   it("empty state, toast and banner words", () => {
     expect(BLAST_EMPTY_TITLE).toBe("No guests yet.");
@@ -107,7 +104,7 @@ describe("Blast invitees audience (#4764 C6)", () => {
       "Invite people to Harmattan Club Night. Once they're on the guest list, you can blast them here.",
     );
     expect(invitedToast(3)).toBe("3 people invited.");
-    expect(INVITEES_ONLY_BANNER).toBe("Only about this event. Phone contacts never get your general Blasts.");
+    expect(INVITEES_ONLY_BANNER).toBe("Only about this event.");
   });
   it("the composer link opens with the invitees preselected, on the combined lane", () => {
     const param = inviteesComposeRoute(EVENT).split("audience=")[1];

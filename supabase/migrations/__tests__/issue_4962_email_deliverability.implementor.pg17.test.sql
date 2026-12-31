@@ -27,7 +27,12 @@
 -- Suites that run earlier in the migrations lane (#4422) re-apply their own older migration, which
 -- re-creates mkt_ingest_email_event and mkt_reconcile_email_event without the deliverability
 -- steps. Re-apply this issue's functions (idempotent) so the suite tests the shipped bodies.
+-- That file's issue_4273_decided_people calls a helper 20290414004764 dropped (#4764), so its body
+-- is not checked on the way in, and 20290414004764 then puts the current body back.
+SET check_function_bodies = off;
 \ir ../20290315124962_issue_4962_email_deliverability_functions.sql
+RESET check_function_bodies;
+\ir ../20290414004764_issue_4764_phone_contacts_get_blasts.sql
 
 BEGIN;
 

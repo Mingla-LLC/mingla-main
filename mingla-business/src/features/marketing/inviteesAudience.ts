@@ -1,7 +1,7 @@
 /**
  * #4764 C6 — the Blast audience of one event's invitees (`invitees:<eventId>`),
- * and the words around it. Phone-contacts-only people are reached only here:
- * general Blasts refuse them with reason `invite_only_contact`.
+ * and the words around it. People added from phone contacts are reached here and
+ * by general Blasts alike.
  */
 
 export const INVITEES_PREFIX = "invitees:";
@@ -53,12 +53,5 @@ export function inviteeAudienceOptions(rows: readonly EventInviteeAudience[]): A
     .sort((a, b) => b.buyer_count - a.buyer_count || a.name.localeCompare(b.name));
 }
 
-export const INVITE_ONLY_CONTACT_REASON = "invite_only_contact";
-export const INVITE_ONLY_CONTACT_LABEL = "Phone contacts get event messages only";
-
-/** A Blast skip/refusal reason in plain words (null = not ours to label). */
-export const blastReasonLabel = (reason: string | null | undefined): string | null =>
-  reason === INVITE_ONLY_CONTACT_REASON ? INVITE_ONLY_CONTACT_LABEL : null;
-
 /** Banner on the composer opened for invitees. */
-export const INVITEES_ONLY_BANNER = "Only about this event. Phone contacts never get your general Blasts.";
+export const INVITEES_ONLY_BANNER = "Only about this event.";

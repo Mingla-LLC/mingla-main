@@ -1,25 +1,20 @@
--- MINGLA-INVARIANT: I-4764-PHONE-CONTACTS-INVITE-ONLY | issue #4764 | A Book person whose every live source is a phone-contacts import is refused by the Blast authority with reason invite_only_contact and still allowed for offering_invitation; any other live source lifts it.
--- #4764 contacts track S5 + C1: phone contacts come in through the #1775 import
--- rail as source 'phone_contacts' (v2 consent only) and are for invites only.
---
--- Invariant declared here:
---   I-4764-PHONE-CONTACTS-INVITE-ONLY | issue #4764 | a Book person whose every
---   live source is a phone-contacts import is refused by the Blast authority
---   (biz_brand_person_authorized_contact_v2, 'marketing_blast') with reason
---   'invite_only_contact', and is still allowed for 'offering_invitation'. Any
---   other live source (RSVP, order, ticket, booking, manual, file import) lifts it.
+-- MINGLA-INVARIANT: I-4764-PHONE-CONTACTS-BLAST-LIKE-FILES | issue #4764 | A Book person added from phone contacts is judged by the Blast authority exactly like a file-imported person: allowed for marketing_blast and offering_invitation, and refused only by the same opt-out rules.
+-- #4764 contacts track S5: phone contacts come in through the #1775 import rail
+-- as source 'phone_contacts' (v2 consent only). They get Blasts like people from
+-- a file (20290414004764 retired the earlier invites-only rule C1).
 --
 --   P-01 existing batches default to source 'file'; a file batch can never
 --        carry the v2 consent, a phone batch only the v2 consent
 --   P-02 issue_4764_mark_import_source marks only an inspected batch of the
 --        same brand and actor; service_role only
---   P-03 a phone-contacts-only person: Blast refused (invite_only_contact),
---        invite allowed
---   P-04 the same person after an RSVP link: Blast allowed again
---   P-05 a file-imported person is unaffected
+--   P-03 a phone-contacts person: Blast allowed, invite allowed, and the Blast
+--        answer is the same as a file-imported person's
+--   P-04 once that person opts out, Blast refuses them (suppressed); lifting the
+--        opt-out allows them again
+--   P-05 the invites-only helpers are gone and the authority no longer has them
 --   P-06 the phone-contacts entry switch (phone_contacts_invites_v1) is seeded OFF
 --
--- FAILS-ON-REVERT: drop the authority patch -> P-03a fails.
+-- FAILS-ON-REVERT: remove 20290414004764 -> P-03a, P-03c and P-05 fail.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -104,30 +99,36 @@ END $p2$;
 
 -- P-03
 DO $p3$
-DECLARE b record; i record;
+DECLARE b record; i record; f record;
 BEGIN
   SELECT * INTO b FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p1'), 'sms', 'marketing_blast');
-  PERFORM pg_temp.ok(NOT b.allowed AND b.reason = 'invite_only_contact', 'P-03a a phone-contacts-only person is not in Blasts');
+  PERFORM pg_temp.ok(b.allowed AND b.normalized_contact = '+14155550201', 'P-03a a phone-contacts person gets Blasts (' || b.reason || ')');
   SELECT * INTO i FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p1'), 'sms', 'offering_invitation');
-  PERFORM pg_temp.ok(i.reason IS DISTINCT FROM 'invite_only_contact', 'P-03b the same person can still be invited (' || i.reason || ')');
+  PERFORM pg_temp.ok(i.allowed, 'P-03b the same person can be invited (' || i.reason || ')');
+  SELECT * INTO f FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p2'), 'sms', 'marketing_blast');
+  PERFORM pg_temp.ok((b.allowed, b.reason) IS NOT DISTINCT FROM (f.allowed, f.reason), 'P-03c phone and file people get the same Blast answer');
 END $p3$;
 
--- P-04: the person RSVPs (any non-import live source lifts the restriction).
+-- P-04 the host's word never beats an opt-out.
 DO $p4$
 DECLARE b record;
 BEGIN
-  INSERT INTO public.brand_person_source_links(brand_id, brand_person_id, source_kind, source_id, link_method, source_occurred_at)
-    VALUES ((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p1'), 'manual', gen_random_uuid(), 'manual_resolution', now());
+  INSERT INTO public.brand_person_channel_suppressions(brand_id, brand_person_id, channel, scope, reason, origin_table)
+    VALUES ((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p1'), 'sms', 'marketing', 'unsubscribe', 'issue_4764_test');
   SELECT * INTO b FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p1'), 'sms', 'marketing_blast');
-  PERFORM pg_temp.ok(b.reason IS DISTINCT FROM 'invite_only_contact', 'P-04 another source lifts the invite-only rule (' || b.reason || ')');
+  PERFORM pg_temp.ok(NOT b.allowed AND b.reason = 'suppressed', 'P-04a an opted-out phone contact gets no Blast (' || b.reason || ')');
+  UPDATE public.brand_person_channel_suppressions SET lifted_at = now() WHERE brand_person_id = (SELECT v FROM fx WHERE k = 'p1');
+  SELECT * INTO b FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p1'), 'sms', 'marketing_blast');
+  PERFORM pg_temp.ok(b.allowed, 'P-04b only the opt-out was holding them back (' || b.reason || ')');
 END $p4$;
 
 -- P-05
 DO $p5$
-DECLARE b record;
 BEGIN
-  SELECT * INTO b FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p2'), 'sms', 'marketing_blast');
-  PERFORM pg_temp.ok(b.reason IS DISTINCT FROM 'invite_only_contact', 'P-05 a file-imported person is unaffected (' || b.reason || ')');
+  PERFORM pg_temp.ok(to_regprocedure('public.issue_4764_is_invite_only_person(uuid)') IS NULL
+    AND to_regprocedure('public.issue_4764_invitee_blast_allows(uuid,uuid,text)') IS NULL, 'P-05a the invites-only helpers are gone');
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+    AND prosrc ~ 'invite_only_contact|issue_4764_is_invite_only_person|issue_4764_invitee_blast_allows'), 'P-05b no function still refers to them');
 END $p5$;
 
 -- P-06 the contacts entry ships dark: the switch row exists and is OFF.
