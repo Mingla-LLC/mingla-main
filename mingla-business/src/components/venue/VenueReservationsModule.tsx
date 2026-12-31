@@ -64,6 +64,7 @@ import { ReservationCard } from "./ReservationCard";
 import type { FocusableReservationEntry } from "./ReservationCard";
 import { ReservationCreateSheet } from "./ReservationCreateSheet";
 import { ReservationDetailSheet } from "./ReservationDetailSheet";
+import { refusalTeller } from "./sayRefusal";
 import {
   cancelRefundsGuest,
   lateRefusalMessage,
@@ -154,11 +155,6 @@ const LazyVenueFloorLive = React.lazy(async () => {
   return { default: (await loadVenueHostScreens()).VenueFloorLive };
 });
 
-const LazyToast = React.lazy(async () => {
-  const mod = await import("../ui/Toast");
-  return { default: mod.Toast };
-});
-
 export interface VenueReservationsModuleProps {
   brandId: string | null;
   venueId?: string | null;
@@ -238,8 +234,6 @@ export function VenueReservationsModule({
   // never locks another booking, and reopening the same one stays locked.
   const sendingRef = useRef<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
-  // Changes that failed after their sheet was closed, told one at a time.
-  const [lateRefusals, setLateRefusals] = useState<readonly string[]>([]);
   const [retrying, setRetrying] = useState(false);
   const [agendaNavigationVersion, setAgendaNavigationVersion] = useState(0);
   const retryInFlightRef = useRef(false);
@@ -392,11 +386,8 @@ export function VenueReservationsModule({
     else setTimeout(restore, 0);
   }, []);
 
-  const tellRefusal = useCallback(
-    (message: string): void =>
-      setLateRefusals((waiting) => (waiting.includes(message) ? waiting : [...waiting, message])),
-    [],
-  );
+  // Once the screen has gone, no sheet can show the answer.
+  useEffect(() => () => { openRef.current = null; }, []);
   const { mutateAsync: sendTransition } = transition;
   const handleAction = useCallback(
     async (reservation: Reservation, action: ReservationAction): Promise<void> => {
@@ -414,6 +405,7 @@ export function VenueReservationsModule({
         action === "cancel" && cancelRefundsGuest(reservation);
       const toStatus = ACTION_TARGET[action];
       const opening = openRef.current;
+      const tellRefusal = refusalTeller();
       setActionError(null);
       markSending(true);
       try {
@@ -456,12 +448,7 @@ export function VenueReservationsModule({
         markSending(false);
       }
     },
-    [closeDetail, resolvedZone.timeZone, sendTransition, tellRefusal],
-  );
-
-  const dismissLateRefusal = useCallback(
-    (): void => setLateRefusals((waiting) => waiting.slice(1)),
-    [],
+    [closeDetail, resolvedZone.timeZone, sendTransition],
   );
 
   const handleRetry = useCallback(async (): Promise<void> => {
@@ -929,7 +916,6 @@ export function VenueReservationsModule({
               const found = reservations.find((r) => r.id === id);
               if (found !== undefined) selectReservation(found);
             }}
-            onRefusal={tellRefusal}
             onEditLayout={onEditFloor}
           />
           </React.Suspense>
@@ -1114,17 +1100,6 @@ export function VenueReservationsModule({
         acting={selected !== null && sending.has(selected.id)}
         actionError={actionError}
       />
-      {lateRefusals.length > 0 ? (
-        <React.Suspense fallback={null}>
-          <LazyToast
-            visible
-            kind="error"
-            message={lateRefusals[0]}
-            onDismiss={dismissLateRefusal}
-            testID="venue-reservations-late-refusal"
-          />
-        </React.Suspense>
-      ) : null}
     </View>
   );
 }

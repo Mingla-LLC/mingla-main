@@ -57,10 +57,37 @@ jest.mock("../host/venueHostOwner", () => ({
 jest.mock("../../money/LazyOrderMoney", () => ({ LazyHostOrderMoney: (): null => null }));
 jest.mock("../../ui/Button", () => ({ Button: "Button" }));
 jest.mock("../../ui/GlassCard", () => ({ GlassCard: (p: { children?: React.ReactNode }) => p.children ?? null }));
-jest.mock("../../ui/Toast", () => ({
+let mockSwipe: ((event: object) => void)[] = [];
+jest.mock("react-native-gesture-handler", () => {
+  const pan: Record<string, unknown> = {};
+  for (const key of ["onUpdate", "onEnd"]) pan[key] = (run: (event: object) => void) => { mockSwipe.push(run); return pan; };
+  for (const key of ["activeOffsetY", "failOffsetX"]) pan[key] = () => pan;
+  return { Gesture: { Pan: () => pan }, GestureHandlerRootView: "View" };
+});
+jest.mock("react-native-reanimated", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  Toast: (p: Record<string, unknown>) => (require("react") as typeof import("react")).createElement("ToastProbe", p),
-}));
+  const react = require("react") as typeof import("react");
+  return {
+    __esModule: true,
+    default: { View: "AnimatedView" },
+    Easing: { out: () => 0, cubic: 0 },
+    cancelAnimation: () => undefined,
+    runOnJS: (run: unknown) => run,
+    useAnimatedStyle: (style: () => object) => style(),
+    useReducedMotion: () => true,
+    useSharedValue: (value: number) => react.useRef({ value }).current,
+    withSpring: (value: number) => value,
+    withTiming: (value: number) => value,
+  };
+});
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+jest.mock("../../ui/WebSafeGestureDetector", () => ({ WebSafeGestureDetector: (p: { children: React.ReactNode }) => p.children }));
+jest.mock("../../ui/Material", () => ({ Material: (p: { children: React.ReactNode }) => p.children }));
+jest.mock("../../ui/Icon", () => ({ Icon: "Icon" }));
+jest.mock("react-native", () => {
+  const actual = jest.requireActual<Record<string, unknown>>("react-native");
+  return { ...actual, Platform: { ...(actual.Platform as object), OS: "ios", select: (by: Record<string, unknown>) => by.ios ?? by.native ?? by.default } };
+});
 jest.mock("../../ui/FitSheet", () => ({
   FitSheet: (p: { visible: boolean; onClose: () => void; children?: React.ReactNode; footer?: React.ReactNode }) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -74,6 +101,8 @@ jest.mock("../ReservationCreateSheet", () => ({ ReservationCreateSheet: (): null
 /* eslint-disable import/first */
 import { lateRefusalMessage, transitionErrorMessage } from "../reservationPaidCancelNote";
 import { VenueReservationsModule } from "../VenueReservationsModule";
+import { ToastHost } from "../../ui/ToastHost";
+import { resetToastStoreForTest, useToastStore } from "../../ui/toastStore";
 /* eslint-enable import/first */
 
 interface Node { type: unknown; props: Record<string, unknown>; children: (Node | string)[]; findAll(p: (n: Node) => boolean): Node[] }
@@ -116,11 +145,11 @@ const mount = async (rows: Record<string, unknown>[]): Promise<void> => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: 0 } } });
   await settle(() => {
     tree = TestRenderer.create(
-      <QueryClientProvider client={client}><VenueReservationsModule brandId="b1" venueId="v1" floorPlanOn /></QueryClientProvider>,
+      <QueryClientProvider client={client}><VenueReservationsModule brandId="b1" venueId="v1" floorPlanOn /><ToastHost layer="root" /></QueryClientProvider>,
     );
   });
 };
-beforeEach(() => { mockHeld.length = 0; mockListWaits = false; });
+beforeEach(() => { resetToastStoreForTest(); mockSwipe = []; mockHeld.length = 0; mockListWaits = false; });
 afterEach(async () => {
   onlineManager.setOnline(true);
   await TestRenderer.act(() => tree?.unmount());
@@ -145,7 +174,9 @@ const answer = (id: string, a: Answer): Promise<void> => settle(() => {
   const at = mockHeld.findIndex((h) => h.id === id);
   mockHeld.splice(at, 1)[0]!.answer(a);
 });
-const toasts = (): string[] => tree!.root.findAll((n) => n.type === "ToastProbe").map((n) => String(n.props.message));
+/** Every message shown over the app, oldest first. */
+const toasts = (): string[] => useToastStore.getState().toasts.map((toast) => toast.message);
+const dismiss = (): void => useToastStore.getState().toasts.at(-1)!.onDismiss();
 
 const MOVED = "That booking has already moved on. Close it and open it again.";
 const TRY_AGAIN = "We couldn't update this booking. Try again.";
@@ -243,7 +274,33 @@ describe("#5022 an answer that comes back late", () => {
     expect(toasts()[0]).not.toMatch(/\.\.\.|…/);
   });
 
-  test("every sheet closed: two failures are both told, one after the other", async () => {
+  test("one of two messages swiped away: the other sits where it should, not shifted up", async () => {
+    await mount([row("A"), row("B")]);
+    for (const id of ["A", "B"]) {
+      await open(id);
+      await tap("seat");
+      await close();
+    }
+    await answer("A", refused("x"));
+    await answer("B", refused("x"));
+    const [drag, letGo] = mockSwipe.slice(-2) as [(e: object) => void, (e: object) => void];
+    await settle(() => { drag({ translationY: -100 }); letGo({ translationY: -100, velocityY: 0 }); });
+    const left = tree!.root.findAll((n) => n.type === "AnimatedView");
+    expect(left).toHaveLength(1);
+    const style = Object.assign({}, ...(left[0]!.props.style as object[])) as { transform: { translateY: number }[] };
+    expect(style.transform[0]!.translateY).toBeCloseTo(0);
+  });
+
+  test("Reservations left with the sheet still open: a failure is said, naming the guest", async () => {
+    await mount([row("A")]);
+    await open("A");
+    await tap("seat");
+    await TestRenderer.act(() => tree!.unmount());
+    await answer("A", refused("x"));
+    expect(toasts()).toEqual([lateRefusalMessage("Ada Obi", "")]);
+  });
+
+  test("every sheet closed: two failures are both told, and dismissed one by one", async () => {
     await mount([row("A"), row("B")]);
     for (const id of ["A", "B"]) {
       await open(id);
@@ -253,10 +310,10 @@ describe("#5022 an answer that comes back late", () => {
     await answer("A", refused("x"));
     await answer("B", refused("x"));
     expect(sheet()).toBeNull();
+    expect(toasts()).toEqual([lateRefusalMessage("Ada Obi", ""), lateRefusalMessage("Bola Ade", "")]);
+    dismiss();
     expect(toasts()).toEqual([lateRefusalMessage("Ada Obi", "")]);
-    await settle(() => (tree!.root.findAll((n) => n.type === "ToastProbe")[0]!.props.onDismiss as () => void)());
-    expect(toasts()).toEqual([lateRefusalMessage("Bola Ade", "")]);
-    await settle(() => (tree!.root.findAll((n) => n.type === "ToastProbe")[0]!.props.onDismiss as () => void)());
+    dismiss();
     expect(toasts()).toEqual([]);
   });
 
@@ -300,19 +357,6 @@ describe("#5022 an answer that comes back late", () => {
     const cached = client.getQueryData<{ status: string; refund: unknown }[]>(["venueReservations", "b1", "v1"])!;
     expect(cached[0]).toMatchObject({ status: "cancelled_by_venue", refund: { refundId: "r1" } });
   });
-});
-
-test("#5022 a refusal from the live floor waits in the same line, once each", async () => {
-  await mount([row("A")]);
-  await settle(() => (tree!.root.findAll((n) => n.props.showFloor === true)[0]!.props.onChange as (v: string) => void)("floor"));
-  const floor = tree!.root.findAll((n) => n.type === "FloorProbe")[0]!;
-  await settle(() => { for (const words of ["T4: one", "T4: one", "T5: two"]) (floor.props.onRefusal as (m: string) => void)(words); });
-  const dismiss = (): Promise<void> => settle(() => (tree!.root.findAll((n) => n.type === "ToastProbe")[0]!.props.onDismiss as () => void)());
-  expect(toasts()).toEqual(["T4: one"]);
-  await dismiss();
-  expect(toasts()).toEqual(["T5: two"]);
-  await dismiss();
-  expect(toasts()).toEqual([]);
 });
 
 describe("#5022 one booking's change never holds another", () => {

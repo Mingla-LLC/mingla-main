@@ -20,7 +20,7 @@ import { useBrandCurrency } from "../../../../hooks/useBrandCurrency";
 import { useTouchFloor } from "../../../../hooks/useTouchFloor";
 import { useVenueEditAccess } from "../../../../hooks/useVenueEditAccess";
 import { useAssignTable, useTableSuggestions, useVenueFloorPlan } from "../../../../hooks/useVenueTables";
-import type { FloorUnassigned, VenueFloorTable } from "../../../../services/venueFloorService";
+import type { FloorUnassigned, VenueFloorError, VenueFloorTable } from "../../../../services/venueFloorService";
 import { localWallClockToUtcInstant } from "../../../../utils/eventDateMath";
 import { ScrollView } from "../../../../wrappers/SmartScrollView";
 import { Banner } from "../../../ui/Banner";
@@ -30,6 +30,7 @@ import { PickerSheetHead } from "../../../ui/PickerSheetHead";
 import { Sheet } from "../../../ui/Sheet";
 import { formatCurrency } from "../../../../utils/currency";
 import { transitionErrorMessage } from "../../reservationPaidCancelNote";
+import { refusalTeller } from "../../sayRefusal";
 import { FloorLegend, FloorMap, groupLineFor, type FloorMapTable, type FloorTableTone } from "./FloorMap";
 import {
   defaultTableSize,
@@ -54,8 +55,6 @@ export interface VenueFloorLiveProps {
   isToday: boolean;
   timeZone: string;
   onOpenReservation: (reservationId: string) => void;
-  /** #5022: a refusal the open card can't show. Said over everything until dismissed. */
-  onRefusal: (message: string) => void;
   onEditLayout?: (spaceId: string) => void;
 }
 
@@ -106,7 +105,6 @@ export function VenueFloorLive({
   isToday,
   timeZone,
   onOpenReservation,
-  onRefusal,
   onEditLayout,
 }: VenueFloorLiveProps): React.ReactElement {
   // The brand currency is read here, inside the lazily loaded floor, so the
@@ -224,24 +222,23 @@ export function VenueFloorLive({
 
   const give = (tableIds: string[]): void => {
     if (target === null) return;
-    assign.mutate(
-      { reservationId: target.reservationId, tableIds, expectedVersion: seating !== null ? seating.version : null },
-      {
-        onSuccess: () => {
-          const names = tableIds.map((id) => allTables.find((t) => t.id === id)?.name ?? "").filter(Boolean);
-          setNotice(`${target.guestName ?? "Guest"} is on ${pairName(names)}`);
-          setSeating(null);
-          setMoving(null);
-        },
-        onError: (e) => onRefusal(floorErrorCopy(e.code)),
+    const tell = refusalTeller();
+    // Its own promise: callbacks given to `mutate` are dropped once the floor has gone.
+    assign.mutateAsync({ reservationId: target.reservationId, tableIds, expectedVersion: seating !== null ? seating.version : null }).then(
+      () => {
+        const names = tableIds.map((id) => allTables.find((t) => t.id === id)?.name ?? "").filter(Boolean);
+        setNotice(`${target.guestName ?? "Guest"} is on ${pairName(names)}`);
+        setSeating(null);
+        setMoving(null);
       },
+      (e: VenueFloorError) => tell(floorErrorCopy(e.code)),
     );
   };
 
   const onSelectTable = (id: string): void => {
     if (target !== null) {
       if (fitIds.has(id)) give([id]);
-      else onRefusal("That table doesn't fit this party or is taken then. Pick an outlined one.");
+      else refusalTeller()("That table doesn't fit this party or is taken then. Pick an outlined one.");
       return;
     }
     setSelectedId(id);
@@ -250,14 +247,15 @@ export function VenueFloorLive({
   // The table and booking on the card now, for an answer that comes back later.
   const cardRef = useRef("");
   cardRef.current = target === null && !floor.isError ? `${selected?.id} ${selected?.now?.reservationId}` : "";
+  useEffect(() => () => { cardRef.current = ""; }, []);
   useEffect(() => setCardRefusal(null), [day, minute, selectedId, target]);
   // The re-read took the card away under its words.
   const cardLost = selectedId !== null && (selected === null || floor.isError);
   useEffect(() => {
     if (!cardLost || cardRefusal === null) return;
     setCardRefusal(null);
-    onRefusal(`${cardRefusal.tableName}: ${cardRefusal.text}`);
-  }, [cardLost, cardRefusal, onRefusal]);
+    refusalTeller()(`${cardRefusal.tableName}: ${cardRefusal.text}`);
+  }, [cardLost, cardRefusal]);
 
   const runTransition = async (table: VenueFloorTable, toStatus: "seated" | "completed", done: string): Promise<void> => {
     const reservationId = table.now?.reservationId ?? "";
@@ -269,6 +267,7 @@ export function VenueFloorLive({
       sendingRef.current = new Set(on ? [...rest, ...keys] : rest);
       setSending(sendingRef.current);
     };
+    const tell = refusalTeller();
     setCardRefusal(null);
     hold(true);
     try {
@@ -279,7 +278,7 @@ export function VenueFloorLive({
     } catch (error) {
       const text = transitionErrorMessage(error);
       if (cardRef.current === keys.join(" ")) setCardRefusal({ tableName: table.name, text });
-      else onRefusal(`${table.name}: ${text}`);
+      else tell(`${table.name}: ${text}`);
     }
     // Held until the floor shows what became of it. Offline that read would wait
     // for the connection, so there it doesn't.
