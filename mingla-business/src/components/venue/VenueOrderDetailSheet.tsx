@@ -16,7 +16,7 @@
  *     reason; "no" on its own is what makes someone feel robbed.
  */
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { WordRow } from "@mingla/offering-rendering/WordRow";
 
@@ -36,6 +36,7 @@ import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import { RefundStatus } from "./till/RefundStatus";
 import { REFUND_COPY } from "./till/refundCopy";
 import { refundView } from "./till/tillRefundModel";
+import { useStateFor } from "./useStateFor";
 import {
   VENUE_ORDER_ACTION_LABEL,
   VENUE_ORDER_DESTRUCTIVE_ACTIONS,
@@ -100,8 +101,11 @@ export function VenueOrderDetailSheet({
   refundSentMinor = null,
   testID,
 }: VenueOrderDetailSheetProps): React.ReactElement | null {
-  const [armedAction, setArmedAction] = useState<VenueOrderAction | null>(null);
-  const [declineNote, setDeclineNote] = useState<string>("");
+  // #5022: this sheet stays mounted while the order in it changes. What was armed
+  // or typed for one order is never there for the next, or after closing.
+  const openId = visible ? order?.id ?? null : null;
+  const [armedAction, setArmedAction] = useStateFor<VenueOrderAction | null>(openId, null);
+  const [declineNote, setDeclineNote] = useStateFor<string>(openId, "");
 
   const handlePress = useCallback(
     (action: VenueOrderAction): void => {
@@ -117,7 +121,7 @@ export function VenueOrderDetailSheet({
       setArmedAction(null);
       onAction(order, action);
     },
-    [order, armedAction, onAction],
+    [order, armedAction, setArmedAction, onAction],
   );
 
   if (order === null) return null;
@@ -147,6 +151,8 @@ export function VenueOrderDetailSheet({
   const actions = canDecideMoney && checking === null
     ? allActions
     : allActions.filter((a) => a !== "cancel");
+  // An action that stops being offered is disarmed, so it can't come back armed.
+  if (armedAction !== null && !actions.includes(armedAction)) setArmedAction(null);
   const safe = actions.filter(
     (a) => !VENUE_ORDER_DESTRUCTIVE_ACTIONS.includes(a),
   );
@@ -286,7 +292,7 @@ export function VenueOrderDetailSheet({
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.
-          <OrderSoldOutSection venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null}
+          <OrderSoldOutSection key={order.id} venueId={order.venueId} orderId={order.id} currency={order.currency} noRefunds={checking !== null}
             cardClosed={order.refundCardClosed === true} />
         ) : null}
 
