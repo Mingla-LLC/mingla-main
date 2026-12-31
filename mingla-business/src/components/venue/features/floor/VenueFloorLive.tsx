@@ -130,7 +130,7 @@ export function VenueFloorLive({
   const plan = floor.data ?? null;
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [seating, setSeating] = useState<FloorUnassigned | null>(null);
+  const [seatingPick, setSeating] = useState<FloorUnassigned | null>(null);
   const [moving, setMoving] = useState<{ reservationId: string; guestName: string | null; partySize: number; reservedFor: string } | null>(null);
   const [cardRefusal, setCardRefusal] = useState<{ tableName: string; text: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,6 +149,8 @@ export function VenueFloorLive({
     spaces[0] ??
     null;
   const allTables = useMemo(() => (plan?.spaces ?? []).flatMap((s) => s.tables), [plan?.spaces]);
+  // As the floor has it now, so a refused try can go again with the booking's new version.
+  const seating = plan?.unassigned.find((u) => u.reservationId === seatingPick?.reservationId) ?? seatingPick;
   const target = seating ?? moving;
   const suggestions = useTableSuggestions(
     brandId,
@@ -233,8 +235,9 @@ export function VenueFloorLive({
       () => {
         const names = tableIds.map((id) => allTables.find((t) => t.id === id)?.name ?? "").filter(Boolean);
         setNotice(`${target.guestName ?? "Guest"} is on ${pairName(names)}`);
-        setSeating(null);
-        setMoving(null);
+        // Only this guest: the host may have cancelled and picked another since.
+        setSeating((at) => (at?.reservationId === target.reservationId ? null : at));
+        setMoving((at) => (at?.reservationId === target.reservationId ? null : at));
       },
       (e: VenueFloorError) => tell(floorErrorCopy(e.code)),
     );

@@ -15,6 +15,10 @@ let mockWidth = 390;
 let mockPlan: Record<string, unknown> | null = null;
 let mockReads = 0;
 let mockAssign: Answer = { data: {}, error: null };
+/** Each try at giving a table, and the booking version it was sent with. */
+const mockGiven: { id: string; version: number }[] = [];
+/** Not null: a try waits until the test calls it. */
+let mockGiveWaits: (() => void) | null = null;
 /** While set, each floor read waits in this list until the test lets it go. */
 let mockWaiting: (() => void)[] | null = null;
 /** What the phone calls once the sheet's own window has gone. */
@@ -26,12 +30,15 @@ jest.mock("react-native", () => ({
 }));
 jest.mock("../../../services/supabase", () => ({
   supabase: {
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { version: 1 }, error: null }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ retry: () => ({ maybeSingle: () => Promise.resolve({ data: { version: 1 }, error: null }) }), maybeSingle: () => Promise.resolve({ data: { version: 1 }, error: null }) }) }) }),
     rpc: (name: string, args: Record<string, string>) => {
       if (name === "biz_reservation_transition") {
         return new Promise((answer) => { mockHeld.push({ id: args.p_reservation_id!, to: args.p_to_status!, answer }); });
       }
-      if (name === "issue_4490_assign_table") return Promise.resolve(mockAssign);
+      if (name === "issue_4490_assign_table") {
+        mockGiven.push({ id: args.p_reservation_id!, version: Number(args.p_expected_version) });
+        return mockGiveWaits === null ? Promise.resolve(mockAssign) : new Promise((done) => { mockGiveWaits = () => done(mockAssign); });
+      }
       if (name === "issue_4490_suggest_tables") return Promise.resolve({ data: { bestFit: { tableIds: ["T9"], names: ["T9"], capacity: 4 } }, error: null });
       if (name !== "issue_4490_floor_plan") return Promise.resolve({ data: {}, error: null });
       mockReads += 1;
@@ -107,7 +114,7 @@ const mount = async (width: number, first = plan(ADA)): Promise<void> => {
     );
   });
 };
-beforeEach(() => { jest.useFakeTimers(); mockHeld.length = 0; mockReads = 0; mockWaiting = null; mockSheetGone = null; opened.length = 0; resetToastStoreForTest(); });
+beforeEach(() => { jest.useFakeTimers(); mockHeld.length = 0; mockReads = 0; mockWaiting = null; mockSheetGone = null; mockGiven.length = 0; mockGiveWaits = null; mockAssign = DONE; opened.length = 0; resetToastStoreForTest(); });
 afterEach(async () => {
   await TestRenderer.act(() => tree?.unmount());
   tree = null;
@@ -313,6 +320,32 @@ describe.each([["a phone", PHONE], ["a wide screen", 1280]])("#5022 a refused ch
     await wait(1000);
     await press("floor-live-seat");
     expect(mockHeld.map((h) => h.id)).toEqual(["rC"]);
+  });
+
+  test("a refused Give is tried again with what the re-read floor says", async () => {
+    const waitingFor = (version: number): Record<string, unknown> => ({ ...plan(ADA), unassigned: [{ ...booking("rU", "Uma"), version }] });
+    await mount(width, waitingFor(1));
+    await settle(() => (all("Banner")[0]!.props.action as { onPress: () => void }).onPress());
+    mockAssign = refused("stale_write");
+    mockPlan = waitingFor(2);
+    await press("floor-live-best-fit");
+    mockAssign = DONE;
+    await press("floor-live-best-fit");
+    expect(mockGiven).toEqual([{ id: "rU", version: 1 }, { id: "rU", version: 2 }]);
+  });
+
+  test("a Move that lands after it was cancelled leaves the next choice alone", async () => {
+    await mount(width);
+    await open("T4");
+    await press("floor-live-move");
+    mockGiveWaits = () => undefined;
+    await press("floor-live-best-fit");
+    await press("floor-live-seat-cancel");
+    await open("T5");
+    await press("floor-live-move");
+    await settle(() => mockGiveWaits!());
+    expect(textOf(byId("floor-live-notice")!)).toContain("Ada Obi is on");
+    expect(tree!.root.findAll((n) => n.type === "Text").map(textOf)).toContain("Move Bola Ade · party of 2");
   });
 
   test("a refused table for a guest, and one that doesn't fit, are said over everything", async () => {
