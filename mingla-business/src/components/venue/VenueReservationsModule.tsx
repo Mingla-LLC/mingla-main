@@ -80,12 +80,13 @@ import {
   calendarWeek,
   formatCalendarDay,
   formatCalendarPeriod,
-  formatReservationDateTime,
+  formatReservationTime,
   groupReservationsByVenueDay,
   moveCalendarPeriod,
   projectReservations,
   reservationScopeCounts,
   resolveVenueTimeZone,
+  venueDayKeyForInstant,
   venueTodayKey,
 } from "./reservationCalendarModel";
 import type {
@@ -428,9 +429,12 @@ export function VenueReservationsModule({
         closeDetail();
       } catch (error) {
         if (openRef.current?.id !== id) {
+          // The short date the week view uses: the long one is too long here.
+          const at = reservation.reservedFor;
+          const day = formatCalendarDay(venueDayKeyForInstant(at, resolvedZone.timeZone), { month: "short", day: "numeric" });
           const late = lateRefusalMessage(
             reservation.guestName,
-            formatReservationDateTime(reservation.reservedFor, resolvedZone.timeZone),
+            `${day}, ${formatReservationTime(at, resolvedZone.timeZone)}`,
           );
           setLateRefusals((waiting) => [...waiting, late]);
           return;

@@ -105,11 +105,17 @@ export function transitionErrorMessage(error: unknown): string {
   }
 }
 
-/** #5022: a change failed after its sheet was closed. Names the booking. */
+/** #5022: a longer name gives way to the booking's time; it is never shortened. */
+const LATE_NAME_MAX = 24;
+
+/**
+ * #5022: no yes came back for a change whose sheet was closed. The server may
+ * still have made it (only the answer was lost), so this never says it failed.
+ */
 export function lateRefusalMessage(guestName: string | null, when: string): string {
   const name = guestName?.trim() ?? "";
-  const whose = name === "" ? `the ${when} booking` : `${name}'s booking`;
-  return `We couldn't update ${whose}. Open it to check and try again.`;
+  const whose = name === "" || name.length > LATE_NAME_MAX ? `the ${when} booking` : `${name}'s booking`;
+  return `We couldn't confirm the change to ${whose}. Check it in Reservations.`;
 }
 
 /** A sentence for each refusal the host-cancel edge action can return. */

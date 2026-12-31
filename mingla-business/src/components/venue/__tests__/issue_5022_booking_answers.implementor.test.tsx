@@ -203,7 +203,40 @@ describe("#5022 an answer that comes back late", () => {
     const before = sheet();
     await answer("A", reply);
     expect(sheet()).toBe(before);
-    expect(toasts()).toEqual(["We couldn't update Ada Obi's booking. Open it to check and try again."]);
+    expect(toasts()).toEqual(["We couldn't confirm the change to Ada Obi's booking. Check it in Reservations."]);
+  });
+
+  test("the change was made but its answer was lost: nothing says it failed, or to open a booking that has left the list", async () => {
+    await mount([row("A")]);
+    await open("A");
+    await cancel();
+    await close();
+    mockRows = [row("A", { status: "cancelled_by_venue" })];
+    await answer("A", refused("TypeError: Network request failed", ""));
+    expect(node("reservation-week-entry-A")).toBeUndefined();
+    expect(toasts()).toEqual(["We couldn't confirm the change to Ada Obi's booking. Check it in Reservations."]);
+  });
+
+  test.each([
+    ["24 characters: named", "A".repeat(24), true],
+    ["24 characters with spaces around: named", ` ${"A".repeat(24)} `, true],
+    ["25 characters: by its time", "A".repeat(25), false],
+    ["blank: by its time", "  ", false],
+    ["none: by its time", null, false],
+  ])("a guest name of %s", async (_what, name, named) => {
+    const booked = row("A", { guest_name: name });
+    await mount([booked]);
+    await open("A");
+    await tap("seat");
+    await close();
+    await answer("A", refused("x"));
+    const at = new Date(booked.reserved_for as string);
+    const part = (options: Intl.DateTimeFormatOptions): string =>
+      new Intl.DateTimeFormat(undefined, { timeZone: "Africa/Lagos", ...options }).format(at);
+    const when = `${part({ month: "short", day: "numeric" })}, ${part({ hour: "numeric", minute: "2-digit" })}`;
+    const whose = named ? `${name!.trim()}'s` : `the ${when}`;
+    expect(toasts()).toEqual([`We couldn't confirm the change to ${whose} booking. Check it in Reservations.`]);
+    expect(toasts()[0]).not.toMatch(/\.\.\.|…/);
   });
 
   test("every sheet closed: two failures are both told, one after the other", async () => {
@@ -350,6 +383,5 @@ describe("#5022 a refused change always says something", () => {
     for (const error of [null, undefined, "x", {}, new Error("boom"), { message: "illegal_transition_a_to_b" }, { message: "paid_venue_cancel_requires_refund" }]) {
       expect(transitionErrorMessage(error)).not.toMatch(/_|boom|undefined/);
     }
-    expect(lateRefusalMessage(" ", "Friday 2 January at 19:00")).toBe("We couldn't update the Friday 2 January at 19:00 booking. Open it to check and try again.");
   });
 });
