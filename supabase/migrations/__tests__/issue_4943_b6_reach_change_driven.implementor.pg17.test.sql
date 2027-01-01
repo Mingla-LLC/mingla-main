@@ -95,6 +95,8 @@ $r$;
 
 -- C1: first refreshes write a generation (full path).
 SELECT public.issue_4943_drain_brand_reach_queue(5000);
+-- The switches above marked every live brand, those earlier suites left too.
+DELETE FROM public.brand_reach_refresh_state WHERE brand_id NOT IN('49430b6c-1000-4000-8000-00000000000a','49430b6c-1000-4000-8000-00000000000b');
 SELECT public.issue_1777_refresh_brand_reach('49430b6c-1000-4000-8000-00000000000a','follower');
 SELECT public.issue_1777_refresh_brand_reach('49430b6c-1000-4000-8000-00000000000a','extended');
 SELECT public.issue_1777_refresh_brand_reach('49430b6c-1000-4000-8000-00000000000b','follower');

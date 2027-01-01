@@ -83,7 +83,8 @@ BEGIN
 END $x1$;
 -- Keep two brands: a later profile or flag change must not dirty the other 198.
 DELETE FROM public.brand_follows WHERE user_id='49430b6d-0000-4000-8000-000000000002' AND brand_id<>'49430b6d-1000-4000-8000-000000000001';
-UPDATE public.brands SET deleted_at=now() WHERE id NOT IN('49430b6d-1000-4000-8000-000000000001','49430b6d-1000-4000-8000-000000000002');
+-- Only this suite's: an earlier suite's brand with events refuses a delete.
+UPDATE public.brands SET deleted_at=now() WHERE id::text LIKE '49430b6d-1000-%' AND id NOT IN('49430b6d-1000-4000-8000-000000000001','49430b6d-1000-4000-8000-000000000002');
 DELETE FROM public.brand_reach_dirty_queue;
 DELETE FROM public.brand_reach_refresh_state WHERE brand_id NOT IN('49430b6d-1000-4000-8000-000000000001','49430b6d-1000-4000-8000-000000000002');
 
