@@ -39,6 +39,7 @@ import {
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   color,
@@ -56,8 +57,10 @@ import {
   useNotificationChannelPrefs,
   useNotificationTypePrefs,
 } from "../../src/hooks/useNotificationTypePrefs";
-import { HOST_CHANNEL_GROUPS, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
+import { HOST_CHANNEL_GROUPS, LOYALTY_ROW, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
+import { useBrandList } from "../../src/hooks/useBrandListShim";
+import { anyBrandHasLoyalty, loyaltyPresenceKey } from "../../src/services/loyaltyPresence";
 import { useCommunityEmailPref } from "../../src/hooks/useCommunityEmailPref";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
@@ -95,6 +98,19 @@ function useMinglaStaff(userId: string | null): boolean {
     staleTime: 30 * 1000,
   });
   return userId !== null && badge.data?.staff === true;
+}
+
+/** #5022: whether any brand of theirs, not only the one they are in, has a loyalty card; false until the server says so. */
+function useHasLoyalty(): boolean {
+  const { isAuthReady } = useAuth();
+  const brandIds = useBrandList().map((brand) => brand.id).sort();
+  const any = useQuery({
+    queryKey: loyaltyPresenceKey(brandIds),
+    queryFn: () => anyBrandHasLoyalty(brandIds),
+    enabled: isAuthReady && brandIds.length > 0,
+    retry: false,
+  });
+  return any.data === true;
 }
 
 export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
@@ -172,6 +188,7 @@ export default function NotificationsRoute(): React.ReactElement {
   const typePrefs = useNotificationTypePrefs(userId);
   const channelPrefs = useNotificationChannelPrefs(userId);
   const staff = useMinglaStaff(userId);
+  const hasLoyalty = useHasLoyalty();
 
   // META-ORCH-1187 — analytics opt-out. Toggle ON = sharing usage data
   // (analyticsOptOut=false). Flipping OFF calls postHogService.optOut() so
@@ -450,7 +467,10 @@ export default function NotificationsRoute(): React.ReactElement {
         />
 
         {/* #4931 — a switch for every other kind the sender checks. */}
-        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((group) => (
+        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((all) => ({
+          ...all,
+          rows: all.rows.filter((row) => row !== LOYALTY_ROW || hasLoyalty),
+        })).map((group) => (
           <MasterCard
             key={group.id}
             label={group.label}
@@ -590,7 +610,8 @@ function MasterCard<T extends string>({
           </Text>
         ) : null}
         {children_.map((child) => (
-          <View
+          // #5022: with large text the words get the whole line and the switch goes under them.
+          <WordRow
             key={child.type}
             style={[
               styles.childRow,
@@ -598,9 +619,9 @@ function MasterCard<T extends string>({
             ]}
           >
             <View style={styles.childTextCol}>
-              <Text style={styles.childLabel}>{child.label}</Text>
+              <RowText style={styles.childLabel}>{child.label}</RowText>
               {child.description !== undefined ? (
-                <Text style={styles.childDescription}>{child.description}</Text>
+                <RowText style={styles.childDescription}>{child.description}</RowText>
               ) : null}
             </View>
             <View style={styles.childToggles}>
@@ -612,7 +633,7 @@ function MasterCard<T extends string>({
                 a11y={`${child.label} push`}
               />
             </View>
-          </View>
+          </WordRow>
         ))}
       </View>
     ) : null}

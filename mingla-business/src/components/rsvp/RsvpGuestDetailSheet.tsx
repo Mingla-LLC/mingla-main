@@ -51,6 +51,7 @@ import type {
 } from "../../services/rsvpApprovals";
 import type { SourceRefundSummary } from "../../types/venueReservation";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
+import { AvatarLetters } from "../ui/Avatar";
 
 // ORCH-1334 — avatar helpers copied inline (byte-for-byte from
 // app/event/[id]/guests/index.tsx:88-101 per SPEC §4E-10; NOT refactored into a
@@ -137,7 +138,7 @@ const AvatarLarge: React.FC<{ guest: RsvpGuest }> = ({ guest }) => {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Text style={styles.avatarInitialsText}>{getInitials(guest.displayName)}</Text>
+      <AvatarLetters style={styles.avatarInitialsText}>{getInitials(guest.displayName)}</AvatarLetters>
     </View>
   );
 };

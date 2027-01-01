@@ -43,7 +43,11 @@
     "tips_hint": "時々のお知らせ、週間ダイジェスト、おすすめ",
     "error_update": "通知設定の更新に失敗しました。",
     "prefs": {
+      "section": {
+        "Loyalty": "ポイントカード"
+      },
       "cat": {
+        "loyalty_updates": "スタンプ、ポイント、特典",
         "mingla_updates": "Minglaからのお知らせ",
         "mingla_updates_hint": "Minglaチームからのニュースとお知らせ。",
         "brand_campaign_push": "フォロー中のお店からのメッセージ",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "主催者から質問への回答を求められたとき。あなた専用のリンクが含まれるため、メールは常にオンです。SMSはSMSの設定に従います。"
       }
     },
+    "hide_host_names": "ロック画面で主催者名を隠す",
     "friends_going": "友だちのお出かけ",
     "friends_going_hint": "親しい友だちがイベントに行くとき"
   },

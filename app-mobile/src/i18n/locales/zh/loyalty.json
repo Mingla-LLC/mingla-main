@@ -7,6 +7,8 @@
   "loading": "正在加载你的集章卡",
   "emptyTitle": "这里什么都没有。多出去走走。",
   "emptyBody": "去一家有集章卡的地方，第一枚印章会自动到账。",
+  "offTitle": "会员卡目前不可用",
+  "offAction": "探索",
   "errorTitle": "没有加载成功",
   "errorBody": "你的印章很安全。是我们的问题，不是你的。",
   "retry": "重试",

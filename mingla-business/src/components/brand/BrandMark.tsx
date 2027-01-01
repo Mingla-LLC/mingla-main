@@ -7,12 +7,13 @@
  * image fails to load.
  */
 import React, { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
 import {
   color,
 } from "../../constants/designSystem";
 import type { Brand } from "../../store/currentBrandStore";
+import { AvatarLetters } from "../ui/Avatar";
 
 export type BrandMarkBrand = Pick<
   Brand,
@@ -52,12 +53,12 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ brand, size, testID }) => 
       {/* #4420 (native run): the initial always sits underneath, so a logo
           that is still loading (or never paints) shows the brand's initial on
           the surface fill, never an empty grey circle. */}
-      <Text
+      <AvatarLetters
         style={[styles.initial, { fontSize: Math.round(size * 0.42) }]}
         testID={testID !== undefined && !showPhoto ? `${testID}-initial` : undefined}
       >
         {brandMarkInitial(brand)}
-      </Text>
+      </AvatarLetters>
       {showPhoto ? (
         <Image
           source={{ uri: url }}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#5022",
+  "target": {
+    "kind": "function",
+    "name": "notify-outbox-drain"
+  },
+  "basePolicySha256": "f2a54a21c0b991660062c637b0936decbf541e810d66edb265bf86bb9d645d0e",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "UNSUBSCRIBE_TOKEN_SECRET",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "fa34c6699aeebf56e64e5940c5e78570d9ecc0fec2f9b289c62d0797b1a19b43",
+  "reason": "#5022 loyalty: the drain signs the unsubscribe link in a reward reminder's email. Without the secret only that email waits and is retried."
+}

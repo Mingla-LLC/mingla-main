@@ -786,6 +786,10 @@ serve(async (req) => {
           origin: resolveVenueVisitOrigin(visitOriginEnv),
         }),
         till_receipt_url: tillReceiptUrl,
+        // #5022: only the queue's reader signs a promotion's unsubscribe link.
+        ...(typeof payload.unsubscribe_token === "string" && isExactServiceBearer(authHeader, SUPABASE_SERVICE_ROLE_KEY)
+          ? { unsubscribe_token: payload.unsubscribe_token }
+          : {}),
       };
       if (!v2Input.idempotency_key) {
         return jsonResponse({

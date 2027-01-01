@@ -20,7 +20,7 @@ import { OverThirtyNote, OverThirtySheet } from "../LoyaltyGiveBack";
 import { LoyaltyStageSheet } from "../LoyaltyStageSheet";
 import { CardFace, LoyaltySheet, Note, Problem, PROGRAM_ICON, Row, StatGrid } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
-import { count, kindName, kindsToAdd, localToday, loyaltyDay, people, programLine, stageTag } from "../loyaltyWords";
+import { count, kindName, kindsToAdd, localToday, loyaltyDay, PAUSED_CARD, people, programLine, stageTag } from "../loyaltyWords";
 import { useHeadStartWatch } from "../useHeadStartWatch";
 
 /** On a button that has been pressed, until its answer is in. */
@@ -205,7 +205,10 @@ function CardBody({
           {OUT_OF_DATE}
         </Note>
       ) : null}
-      {!card.on ? (
+      {/* A paused card is the bigger news: with it, what they've earned can't be used either. */}
+      {card.paused ? (
+        <Note testID="loyalty-paused-note">{PAUSED_CARD}</Note>
+      ) : !card.on ? (
         <Note testID="loyalty-off-note">
           Loyalty is switched off for this brand. Guests can still use what they’ve earned.
         </Note>
@@ -240,7 +243,7 @@ function CardBody({
                 icon={PROGRAM_ICON[program.kind]}
                 title={kindName(program.kind)}
                 detail={programLine(program)}
-                tag={stageTag(program.stage)}
+                tag={stageTag(program.stage, card.paused)}
                 onPress={() => go(loyaltyHref.program(card.brandId, program.programId))}
                 testID={`loyalty-program-${program.kind}-${program.stage}`}
               />

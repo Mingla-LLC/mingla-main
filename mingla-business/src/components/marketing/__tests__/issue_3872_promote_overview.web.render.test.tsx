@@ -211,6 +211,11 @@ async function press(node: TestNode): Promise<void> {
   await flush();
 }
 
+// The fixtures are dated 2026, and a date in another year is shown with its year: the clock stays in October.
+const REAL_TIMERS = ["hrtime", "nextTick", "performance", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] as const;
+beforeAll(() => void jest.useFakeTimers({ now: new Date("2026-10-25T12:00:00Z"), doNotFake: [...REAL_TIMERS] }));
+afterAll(() => void jest.useRealTimers());
+
 beforeEach(() => {
   mockReplace.mockReset();
   mockFetch.mockReset();

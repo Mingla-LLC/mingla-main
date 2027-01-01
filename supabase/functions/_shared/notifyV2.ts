@@ -97,6 +97,19 @@ import {
 // #4931 — the new host moments: ids-only push data, filed under their brand.
 import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
 
+// #5022: loyalty messages, written by the database and queued once.
+import {
+  isLoyaltyCategory,
+  LOYALTY_CATEGORIES,
+  LOYALTY_EMAIL_REFUSED,
+  LOYALTY_PROMO_CATEGORY,
+  LOYALTY_SAFE_KEYS,
+  LOYALTY_SENDING_KEYS,
+  loyaltyDeepLinkValid,
+  loyaltyEmailCta,
+  loyaltyPromoEmail,
+} from "./loyaltyMessages.ts";
+
 import { resolveOneSignalApp } from "./push-utils.ts";
 import { type InboxClient, type InboxRow, saveInboxRow } from "./push/inboxRow.ts";
 import type { LaterMessage } from "./push/sendLater.ts";
@@ -174,6 +187,8 @@ export interface DispatchV2Input {
    * inbox row, push data or the delivery ledger: the link carries a token.
    */
   till_receipt_url?: string;
+  /** #5022: signs the unsubscribe link of a promotion's email. Only from the queue's reader, and like the links above never stored. */
+  unsubscribe_token?: string;
 }
 
 export interface EmailCtaInput {
@@ -296,7 +311,7 @@ export function inboxSafePayload(
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
   // `words` is only how the sentence was made. The row keeps the sentence.
-  const drop = ["words", ...(EMAIL_ONLY_PAYLOAD_KEYS[category] ?? [])];
+  const drop = ["words", ...(EMAIL_ONLY_PAYLOAD_KEYS[category] ?? []), ...(isLoyaltyCategory(category) ? LOYALTY_SENDING_KEYS : [])];
   return Object.fromEntries(
     Object.entries(payload).filter(([key]) => !drop.includes(key)),
   );
@@ -317,11 +332,25 @@ function emailContent(
   }
   return {
     title: rendered.email.subject,
-    body: `${rendered.email.body}\n\n${emailCta.note}`,
+    body: emailCta.note ? `${rendered.email.body}\n\n${emailCta.note}` : rendered.email.body,
     cta: { label: emailCta.label, url: emailCta.url },
     ...(emailCta.secondary ? { secondaryCta: emailCta.secondary } : {}),
   };
 }
+
+/** Everything an email needs but its address, or null for a promotion nobody could unsubscribe from. */
+function emailParts(input: DispatchV2Input, rendered: RenderedMessage, cta: EmailCtaInput | undefined) {
+  if (input.category_key !== LOYALTY_PROMO_CATEGORY) return emailContent(rendered, cta);
+  if (!input.unsubscribe_token) return null;
+  const { subject, body } = rendered.email;
+  return { title: subject, body, ...loyaltyPromoEmail(subject, body, input.unsubscribe_token) };
+}
+const NO_UNSUBSCRIBE_LINK = { ok: false, status: "failed", providerMessageId: null, error: "unsubscribe_link_unavailable" } as const;
+
+/** #5022: a loyalty message goes only the ways it was written for. */
+const loyaltyChannelOff = (input: DispatchV2Input, channel: string): boolean =>
+  isLoyaltyCategory(input.category_key) &&
+  (channel === "email" && input.payload.also_email !== true || channel === "push" && input.payload.push !== true);
 
 export interface CategoryRow {
   key: string;
@@ -465,6 +494,9 @@ function validDeepLink(
   if (isStaffMomentCategory(category)) {
     return staffMomentDeepLinkValid(deepLink, payload);
   }
+  if (isLoyaltyCategory(category)) {
+    return loyaltyDeepLinkValid(category, deepLink, payload);
+  }
   return true;
 }
 
@@ -533,6 +565,9 @@ export function providerSafePayload(
   if (isStaffMomentCategory(category)) {
     return pick(staffMomentProviderSafeKeys());
   }
+  if (isLoyaltyCategory(category)) {
+    return pick(LOYALTY_SAFE_KEYS);
+  }
   // #4931 wave 3: ids only; first names and message previews stay with Mingla.
   if (isHostSpellCategory(category)) {
     return pick(hostSpellProviderSafeKeys());
@@ -586,6 +621,7 @@ const ISSUE_3720_CATEGORIES = new Set([
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
   ...STAFF_MOMENT_CATEGORIES,
+  ...LOYALTY_CATEGORIES,
 ]);
 const SAFE_DENIAL_REASONS = new Set([
   "category_inactive",
@@ -963,6 +999,7 @@ async function sendChannels(
     if (channel === "email" && ADMIN_PUSH_CATEGORIES.has(input.category_key) && input.payload.also_email !== true) {
       continue;
     }
+    if (loyaltyChannelOff(input, channel)) continue;
     if (input.contact && (channel === "email" || channel === "sms")) await adoptEarlier(client, input.idempotency_key, nid, channel);
     const claim = await claimChannel(client, nid, channel);
     if (claim.outcome !== "claimed") {
@@ -1034,7 +1071,9 @@ async function sendChannels(
           userId: input.user_id!,
           rowId: nid,
           title: shown.title,
-          body: ADMIN_PUSH_CATEGORIES.has(input.category_key) || CUSTOM_ALERT_CATEGORIES.has(input.category_key) ? lockScreenText(shown.body) : shown.body,
+          body: ADMIN_PUSH_CATEGORIES.has(input.category_key) || CUSTOM_ALERT_CATEGORIES.has(input.category_key) ? lockScreenText(shown.body)
+            // They asked for no host names on their lock screen. The bell keeps the whole message.
+            : isLoyaltyCategory(input.category_key) && input.payload.hide_host_name === true ? String(input.payload.private_body) : shown.body,
           loud: shown.loud,
           data: shown.data,
           routingType: input.category_key,
@@ -1065,11 +1104,17 @@ async function sendChannels(
       })());
     } else if (channel === "email" && contactEmail) {
       tasks.push((async () => {
-        const r = await emailAdapter.send({
+        const parts = emailParts(input, rendered, emailCta);
+        const sent = parts === null ? NO_UNSUBSCRIBE_LINK : await emailAdapter.send({
           to: contactEmail,
-          ...emailContent(rendered, emailCta),
+          ...parts,
           idempotencyKey: `${input.idempotency_key}:email`,
         });
+        // #5022: the provider will never take this one, so a loyalty message isn't tried for two days as if the provider were down.
+        // Mingla's team is told how many there were (loyalty_messages_watch).
+        const r = "refused" in sent && isLoyaltyCategory(input.category_key)
+          ? { ...sent, status: "skipped" as const, ...(sent.refused === "never" ? { error: LOYALTY_EMAIL_REFUSED } : {}) }
+          : sent;
         await completeChannel(
           client,
           claim,
@@ -1128,7 +1173,8 @@ async function sendChannels(
             input.category_key === "business.support_new_ticket" ||
             ISSUE_3988_EMAIL_CATEGORIES.includes(input.category_key) ||
             ISSUE_4111_EMAIL_CATEGORIES.includes(input.category_key) ||
-            ISSUE_4382_EMAIL_CATEGORIES.includes(input.category_key))
+            ISSUE_4382_EMAIL_CATEGORIES.includes(input.category_key) ||
+            isLoyaltyCategory(input.category_key))
         ? "no_confirmed_email"
         : "no_contact";
       await completeChannel(
@@ -2017,6 +2063,7 @@ function adapterOutcome(result: {
 // notifications UNIQUE backstop the user_id path enjoys, now mirrored for guests).
 function accountEmailCta(input: DispatchV2Input) {
   return input.email_cta ??
+    loyaltyEmailCta(input.category_key, input.payload) ??
     adminPushEmailCta(input.category_key, input.payload, input.deep_link) ??
     issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
     issue4382EmailCta(input.category_key, input.payload) ??
@@ -2039,7 +2086,7 @@ async function dispatchAnon(
   );
 
   for (const channel of input.requested_channel ? [input.requested_channel] : cat.default_channels) {
-    if (channel === "inapp" || channel === "push") continue;
+    if (channel === "inapp" || channel === "push" || loyaltyChannelOff(input, channel)) continue;
     const contactForChannel = channel === "email"
       ? contactEmail
       : channel === "sms"
@@ -2119,15 +2166,17 @@ async function dispatchAnon(
     }
 
     if (channel === "email") {
-      const r = await emailAdapter.send({
+      const parts = emailParts(
+        input,
+        rendered,
+        (input.user_id ? accountEmailCta(input) : null) ?? input.email_cta ??
+          issue4111EmailCta(input.category_key, input.payload) ??
+          // #4514 wave 4: a form request's button is the guest's own form link.
+          brandFormEmailCta(input.category_key, input.payload),
+      );
+      const r = parts === null ? NO_UNSUBSCRIBE_LINK : await emailAdapter.send({
         to: contactEmail!,
-        ...emailContent(
-          rendered,
-          (input.user_id ? accountEmailCta(input) : null) ?? input.email_cta ??
-            issue4111EmailCta(input.category_key, input.payload) ??
-            // #4514 wave 4: a form request's button is the guest's own form link.
-            brandFormEmailCta(input.category_key, input.payload),
-        ),
+        ...parts,
         idempotencyKey: `${input.idempotency_key}:email`,
       });
       await updateGuestDelivery(

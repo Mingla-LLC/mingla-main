@@ -6,6 +6,7 @@ import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Icon";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import type { EventGroupParticipant } from "../../services/groupChatService";
+import { AvatarLetters } from "../ui/Avatar";
 
 export interface GroupChatModerationSheetProps {
   visible: boolean;
@@ -87,9 +88,9 @@ export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> =
         {participants.map((participant) => (
           <View key={participant.user_id} style={styles.memberRow} testID={`group-chat-member-${participant.user_id}`}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
+              <AvatarLetters style={styles.avatarText}>
                 {participant.display_name.trim().charAt(0).toUpperCase() || "B"}
-              </Text>
+              </AvatarLetters>
             </View>
             <View style={styles.memberInfo}>
               <Text style={styles.rowTitle} numberOfLines={1}>

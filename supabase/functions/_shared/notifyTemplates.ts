@@ -384,6 +384,30 @@ export function renderCategoryMessage(
         email: { subject: "", body: "" },
         sms: "",
       };
+    // #5022: the database wrote these, with the guest's own numbers in them, so the words are final.
+    case "loyalty_stamp_added":
+    case "loyalty_points_added":
+    case "loyalty_reward_ready":
+    case "loyalty_reward_ending":
+    case "loyalty_cant_give":
+    case "loyalty_request_answered":
+    case "loyalty_points_taken_back":
+    case "loyalty_deal_worse":
+    case "loyalty_deal_worse_soon":
+    case "loyalty_closing":
+    case "loyalty_closing_30_days":
+    case "loyalty_closing_7_days":
+    case "loyalty_closing_cancelled":
+    case "loyalty_quiet_warning":
+    case "loyalty_paused":
+    case "loyalty_host_left":
+    case "business.loyalty_question":
+    case "business.loyalty_stopped_for_refusals":
+    case "business.loyalty_owed_nothing_on":
+    case "business.loyalty_brand_delete_waits": {
+      const [title, body] = [String(payload.title ?? ""), String(payload.body ?? "")];
+      return { push: { title, body }, email: { subject: title, body }, sms: "" };
+    }
     case "business.community_reply": {
       const body = "Someone replied to your Community post.";
       return {

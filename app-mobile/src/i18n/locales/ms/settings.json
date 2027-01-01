@@ -43,7 +43,11 @@
     "tips_hint": "Dorongan sekali-sekala, ringkasan mingguan, dan cadangan",
     "error_update": "Gagal mengemas kini tetapan pemberitahuan.",
     "prefs": {
+      "section": {
+        "Loyalty": "Kad kesetiaan"
+      },
       "cat": {
+        "loyalty_updates": "Cap, mata dan ganjaran",
         "mingla_updates": "Berita Mingla",
         "mingla_updates_hint": "Berita dan kemas kini daripada pasukan Mingla.",
         "brand_campaign_push": "Mesej daripada tempat yang anda ikuti",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Apabila penganjur meminta anda menjawab soalannya. E-mel sentiasa hidup untuk ini kerana ia membawa pautan peribadi anda. SMS mengikut tetapan SMS anda."
       }
     },
+    "hide_host_names": "Sembunyikan nama hos pada skrin kunci",
     "friends_going": "Kawan keluar",
     "friends_going_hint": "Apabila kawan rapat pergi ke acara"
   },

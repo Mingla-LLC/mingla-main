@@ -39,6 +39,7 @@ import {
   programFormChrome,
 } from "./programLayout";
 import type { HostStatusTone } from "../../utils/creatorProgramFormat";
+import { AvatarLetters } from "../ui/Avatar";
 
 // ---------------------------------------------------------------------------
 // Screen shell: plain title bar, scrolling content, optional sticky footer.
@@ -786,7 +787,7 @@ export function Initials({
         { width: size, height: size, borderRadius: size / 2 },
       ]}
     >
-      <Text style={styles.initialsText}>{letters}</Text>
+      <AvatarLetters style={styles.initialsText}>{letters}</AvatarLetters>
     </View>
   );
 }

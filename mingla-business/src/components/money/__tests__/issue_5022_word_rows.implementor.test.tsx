@@ -9,12 +9,15 @@
  * FAILS ON REVERT: change the ordinary row, keep two things side by side in large
  * text, hold a line limit there, or let a word outgrow the line.
  */
+import { readFileSync } from "fs";
+import { join } from "path";
 import React from "react";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import * as native from "react-native";
 import { Text, View } from "react-native";
 
 import { longestWord } from "@mingla/offering-rendering/wordFit";
+import { orderHeroFit, orderPageWidth } from "../../orders/orderHeroFit";
 import { ROW_STACKS_ABOVE, RowText, WordRow } from "../../../../../packages/offering-rendering/WordRow";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -71,6 +74,41 @@ describe("WordRow on a phone", () => {
     }
     expect(ROW_STACKS_ABOVE).toBeGreaterThan(Math.max(...ORDINARY));
     expect(ROW_STACKS_ABOVE).toBeLessThan(Math.min(...LARGE));
+  });
+
+  // FAILS ON REVERT: draw the guest's name on the order page as plain words, or keep it beside the picture in large text.
+  it("a long first name on the order page has the whole line, and is never wider than it", () => {
+    const page = readFileSync(join(__dirname, "../../../../app/event/[id]/orders/[oid]/index.tsx"), "utf8");
+    expect(page).toMatch(/flexBasis: fontScale > ROW_STACKS_ABOVE \? "100%" : hero\.basis \}\]\}>\s*<Text style=\{\[styles\.heroName, \{ fontSize: hero\.fontSize \}\]\} maxFontSizeMultiplier=\{hero\.growth\}/);
+    for (const width of PHONES) {
+      for (const fontScale of LARGE) {
+        for (const name of ["Oluwafunmilayo Adebayo-Ogunlesi", "Oluwadamilolaoluwa Ade"]) {
+          const hero = orderHeroFit(name, 18, width, fontScale);
+          const size = hero.fontSize * Math.min(fontScale, hero.growth);
+          // 88: the page's edges and the card's.
+          expect([name, width, fontScale, longestWord(name) * size <= width - 88]).toEqual([name, width, fontScale, true]);
+          expect(size).toBeGreaterThanOrEqual(18);
+        }
+      }
+    }
+  });
+
+  // FAILS ON REVERT: measure a wide page as if it were a phone, or forget the menu beside it.
+  it("one very long name is drawn at its full size wherever the page has the room for it", () => {
+    const page = readFileSync(join(__dirname, "../../../../app/event/[id]/orders/[oid]/index.tsx"), "utf8");
+    expect(page).toContain("orderPageWidth(width, isWideDesktop)");
+    const name = "Oluwaseunfunmilayoadebisiokonkwofeatherstonehaughadeyemi";
+    for (const [window, menu] of [[1440, true], [1280, true], [1024, true], [1000, false], [768, false]] as const) {
+      const wide = orderPageWidth(window, menu);
+      // The whole menu, and the space on both sides of the page.
+      expect(window - wide).toBe(menu ? 272 : 0);
+      const hero = orderHeroFit(name, 18, wide, 1);
+      expect([window, hero.fontSize]).toEqual([window, 18]);
+      expect(longestWord(name) * 18).toBeLessThanOrEqual(wide - 88);
+      expect(hero.basis).toBeLessThanOrEqual(wide - 88);
+    }
+    // A phone has less: smaller, and never too small to read.
+    expect(orderHeroFit(name, 18, 390, 1).fontSize).toBe(11);
   });
 
   it.each(["on its own", "between an icon and an arrow"])("in larger text the words get the whole line and the amount goes under them: %s", (kind) => {

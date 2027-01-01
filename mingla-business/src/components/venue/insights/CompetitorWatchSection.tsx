@@ -32,6 +32,7 @@ import {
   CompetitorBriefSheet,
   openCompetitorPublicUrl,
 } from "./CompetitorBriefSheet";
+import { AvatarLetters } from "../../ui/Avatar";
 
 export const COMPETITOR_WATCH_CAP = 5;
 const CompetitionEmptyIconAsset = React.lazy(async () => {
@@ -315,9 +316,9 @@ function CompetitorRow({
     <GlassCard variant="base" contentStyle={styles.card} testID={testID}>
       <View style={styles.rowHeader}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>
+          <AvatarLetters style={styles.avatarText}>
             {row.name.trim().charAt(0).toUpperCase()}
-          </Text>
+          </AvatarLetters>
         </View>
         <View style={styles.headerCopy}>
           <Text style={styles.rowName}>{row.name}</Text>

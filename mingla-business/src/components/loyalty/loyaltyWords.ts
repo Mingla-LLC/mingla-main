@@ -51,6 +51,9 @@ export function localToday(now: Date = new Date()): string {
 export function count(n: number, one: string, many: string): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 }
+
+export const PAUSED_VISITS = "Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.";
+export const PAUSED_CARD = "Your loyalty card is paused, so nothing can be earned or used right now. Everyone keeps what they have.";
 export const people = (n: number): string => count(n, "person", "people");
 
 /** 486 → "4.9%", 1000 → "10%". */
@@ -165,12 +168,14 @@ export const rewardKindOf = (kind: LoyaltyRewardKind): (typeof REWARD_KINDS)[num
 
 export function stageTag(
   stage: LoyaltyStage,
+  /** The whole card is paused: nothing live can be earned or used. */
+  paused = false,
 ): { label: string; tone: "live" | "paused" | "waiting" | "ended" | "action" } {
   switch (stage) {
     case "draft":
       return { label: "Not started", tone: "waiting" };
     case "live":
-      return { label: "Live", tone: "live" };
+      return paused ? { label: "Paused", tone: "paused" } : { label: "Live", tone: "live" };
     case "stopped":
       return { label: "No new people", tone: "paused" };
     case "closing":

@@ -654,6 +654,13 @@ export const hostAlerts: Alert[] = [
     ["business.invite_declined", "Invite declined", "When they decline", "The team", { moment: "invite_declined" }],
     ["business.community_roadmap_updated", "Roadmap updated", "When Mingla publishes a change", "Notifications"],
   ]),
+  // #5022
+  ...group("Growth", [
+    ["business.loyalty_question", "Missing stamp asked about", "When a guest asks, once a day", "The loyalty card"],
+    ["business.loyalty_stopped_for_refusals", "New people paused on a loyalty card", "After three refused rewards in 30 days", "The loyalty card"],
+    ["business.loyalty_owed_nothing_on", "Rewards owed with nothing on", "Once a month while it is so", "The loyalty card"],
+    ["business.loyalty_brand_delete_waits", "Brand can’t be deleted yet", "When they try to delete it", "The loyalty card"],
+  ], { fixed: FIXED.loyalty }),
   ...group("Growth", [
     ["business.ad_live", "Ad is live", "When it starts", "Ads"],
     ["business.ad_rejected", "Ad not accepted", instant, "Ads"],

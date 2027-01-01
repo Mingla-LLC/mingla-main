@@ -5,7 +5,7 @@
  */
 import React, { useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
-import { Image, StyleSheet, View } from "react-native";
+import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 import type {
   LoyaltyGuestCard,
   LoyaltyGuestProgram,
@@ -19,6 +19,8 @@ import { Icon } from "../ui/Icon";
 import { useLoyaltyWords } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
 
+/** The page's margins, the card's border and padding. Three stamps share the rest. */
+const AROUND_STAMPS = 74;
 const FALLBACK = "#12100E";
 const ACCENT = "#eb7825";
 /** Dark enough that the host's photo is a mood behind the words, never a shape under them. */
@@ -86,6 +88,7 @@ function BigStamps({
   visits: LoyaltyGuestVisit[];
 }): React.ReactElement {
   const { locale } = useLoyaltyWords();
+  const room = (useWindowDimensions().width - AROUND_STAMPS) / 3;
   return (
     <View style={styles.stamps}>
       {Array.from({ length: program.need }, (_, index) => {
@@ -106,7 +109,7 @@ function BigStamps({
                 </Text>
               )}
             </View>
-            {day !== null ? <Text style={styles.stampDay}>{loyaltyDay(day, locale)}</Text> : null}
+            {day !== null ? <Text style={styles.stampDay} room={room}>{loyaltyDay(day, locale)}</Text> : null}
           </View>
         );
       })}

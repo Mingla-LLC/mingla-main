@@ -43,7 +43,11 @@
     "tips_hint": "Occasional nudges, weekly digest, и recommendations",
     "error_update": "Failed to update notification setting.",
     "prefs": {
+      "section": {
+        "Loyalty": "Карты лояльности"
+      },
       "cat": {
+        "loyalty_updates": "Штампы, баллы и награды",
         "mingla_updates": "Новости Mingla",
         "mingla_updates_hint": "Новости и обновления от команды Mingla.",
         "brand_campaign_push": "Сообщения от мест, на которые вы подписаны",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Когда организатор просит ответить на его вопросы. Почта для них всегда включена, потому что в письме ваша личная ссылка. SMS следуют вашим настройкам SMS."
       }
     },
+    "hide_host_names": "Скрывать названия организаторов на экране блокировки",
     "friends_going": "Друзья выходят",
     "friends_going_hint": "Когда близкий друг идёт на мероприятие"
   },

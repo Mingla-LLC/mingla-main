@@ -7,6 +7,8 @@
   "loading": "Caricamento delle tue carte fedeltà",
   "emptyTitle": "Qui non c'è niente. Esci di più.",
   "emptyBody": "Vai in un posto che ha una carta e il primo timbro arriva da solo.",
+  "offTitle": "Le carte fedeltà non sono disponibili al momento",
+  "offAction": "Esplora",
   "errorTitle": "Il caricamento non è riuscito",
   "errorBody": "I tuoi timbri sono al sicuro. È colpa nostra, non tua.",
   "retry": "Riprova",

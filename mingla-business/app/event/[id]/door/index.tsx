@@ -66,6 +66,7 @@ import { Toast } from "../../../../src/components/ui/Toast";
 import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
 import { canPerformAction } from "../../../../src/utils/permissionGates";
 import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
+import { AvatarLetters } from "../../../../src/components/ui/Avatar";
 
 // ---- Helpers --------------------------------------------------------
 
@@ -676,7 +677,7 @@ const DoorSaleRowCard: React.FC<DoorSaleRowCardProps> = ({ sale, onPress }) => {
       <View
         style={styles.avatar}
       >
-        <Text style={styles.avatarText}>{initials}</Text>
+        <AvatarLetters style={styles.avatarText}>{initials}</AvatarLetters>
       </View>
       <View style={styles.rowBody}>
         <Text style={styles.rowName} numberOfLines={1}>

@@ -7,6 +7,8 @@
   "loading": "Je klantenkaarten laden",
   "emptyTitle": "Nog niets hier. Ga vaker uit.",
   "emptyBody": "Ga naar een plek met een kaart en je eerste stempel komt vanzelf.",
+  "offTitle": "Klantenkaarten zijn op dit moment niet beschikbaar",
+  "offAction": "Ontdekken",
   "errorTitle": "Dit is niet geladen",
   "errorBody": "Je stempels zijn veilig. Het ligt aan ons, niet aan jou.",
   "retry": "Opnieuw proberen",

@@ -40,6 +40,7 @@ import {
   statusChip,
 } from "./unfinishedCopy";
 import { unfinishedPalette, type UnfinishedPalette } from "./unfinishedTheme";
+import { AvatarLetters } from "../ui/Avatar";
 
 export interface UnfinishedCheckoutsScreenProps {
   /** The server event id the host functions read. */
@@ -337,7 +338,7 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
         testID={`unfinished-row-${item.id}`}
       >
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{personInitials(item)}</Text>
+          <AvatarLetters style={styles.avatarText}>{personInitials(item)}</AvatarLetters>
         </View>
         <View style={styles.rowCopy}>
           <View style={styles.rowTop}>
