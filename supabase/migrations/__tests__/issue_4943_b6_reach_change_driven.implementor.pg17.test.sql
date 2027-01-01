@@ -54,6 +54,9 @@
 --   N8  the pending table's shape, rights and lock limit
 --   N9  codes that go with their session append nothing of their own
 --   N10 R0 goes red when an older trigger is narrowed or a marking function changes
+--   N11 each brand lookup runs once per chunk, however many contacts it holds
+--   N12 a run with no time left takes one chunk and no more, from a pending table that
+--       was really emptied and vacuumed
 -- MINGLA-INVARIANT: I-4943-B-REACH-TTL-READER-PAIRED | issue #4943 | the brand reach reader's freshness follows the writer's stored expiry: issue_1777_refresh_brand_reach stores 24 h plus a fixed per-brand, per-scope offset of under 1 h on every path, and issue_1777_brand_reach_scope_status answers freshness_expired only once that stored expiry has passed.
 BEGIN;
 SET LOCAL client_min_messages=warning;
@@ -552,6 +555,13 @@ SELECT pg_temp.r_check('R13 buyer_phone','extended','2','2');
 SELECT pg_temp.r_start();
 UPDATE public.orders SET buyer_phone_e164='+15555550188' WHERE id='49430b6c-3000-4000-8000-000000000102';
 SELECT pg_temp.r_check('R13 buyer_phone_e164','extended','2','2');
+-- The order also changes owner and event: old and new of both are written down. The
+-- contact column is set but keeps its value, so the owner alone makes it count.
+UPDATE public.orders SET buyer_email=NULL,buyer_phone=NULL,buyer_phone_e164=NULL,buyer_user_id=pg_temp.r_u('15') WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r_start();
+UPDATE public.orders SET buyer_email=buyer_email,buyer_user_id=pg_temp.r_u('16'),event_id='49430b6c-2000-4000-8000-00000000010d' WHERE id='49430b6c-3000-4000-8000-000000000102';
+DO $r13$ DECLARE v text:=(SELECT string_agg(subject||':'||right(key,3),',' ORDER BY subject,key) FROM private.brand_reach_pending);
+BEGIN IF v IS DISTINCT FROM 'account:115,account:116,event:102,event:10d' THEN RAISE EXCEPTION 'R13 FAIL (owner and event): pending [%]',v; END IF; END $r13$;
 SELECT pg_temp.r_pass('R13');
 ROLLBACK TO SAVEPOINT r;
 -- CASE R14: the clock rule. First the stored expiry, on both refresh paths.
@@ -825,6 +835,56 @@ SELECT pg_temp.n10('issue_4962_event_rsvps_source','CREATE OR REPLACE TRIGGER is
 SELECT pg_temp.n10('public.issue_1777_after_source_change()','CREATE OR REPLACE FUNCTION public.issue_1777_after_source_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $b$ BEGIN RETURN NULL; END $b$');
 SELECT pg_temp.r_pass('N10');
 ROLLBACK TO SAVEPOINT r;
+-- CASE N11: the lookups are counted, not timed. A STABLE function inside unnest(...) in
+-- a FROM clause or a target list is run by the planner too, to guess how many rows come
+-- out, and one contact lookup reads every guest order.
+SET LOCAL track_functions='all';
+CREATE FUNCTION pg_temp.n11(p_test text,p_fn text,p_subject text,p_keys text[],p_want bigint,p_marked text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_before bigint; v_n bigint; i integer;
+BEGIN
+  -- The minute job is a new session every time, so start without kept plans, as it does:
+  -- a changed function is compiled again. Seven runs, as a plan may be kept after five.
+  ALTER FUNCTION private.issue_4943_b6_resolve_reach_pending(integer,interval) COST 100;
+  FOR i IN 1..7 LOOP
+    PERFORM pg_temp.r_start();
+    INSERT INTO private.brand_reach_pending(subject,key) SELECT p_subject,k FROM unnest(p_keys) k;
+    v_before:=COALESCE(pg_stat_get_xact_function_calls(to_regprocedure(p_fn)),0);
+    PERFORM private.issue_4943_b6_resolve_reach_pending();
+    v_n:=COALESCE(pg_stat_get_xact_function_calls(to_regprocedure(p_fn)),0)-v_before;
+    IF v_n<>p_want THEN RAISE EXCEPTION 'N11 FAIL (%): run % called % % times (want %)',p_test,i,p_fn,v_n,p_want; END IF;
+    IF (SELECT string_agg(DISTINCT right(brand_id::text,1),'' ORDER BY right(brand_id::text,1)) FROM public.brand_reach_dirty_queue) IS DISTINCT FROM p_marked THEN RAISE EXCEPTION 'N11 FAIL (%): the wrong brands are queued',p_test; END IF;
+  END LOOP;
+END;
+$f$;
+SELECT pg_temp.n11('one address','private.issue_4962_contact_brands(text[],text[])','email',ARRAY['r11-4943@example.test'],1,'c');
+SELECT pg_temp.n11('three addresses','private.issue_4962_contact_brands(text[],text[])','email',ARRAY['r11-4943@example.test','r12-4943@example.test','extra-4943@example.test'],1,'cdf');
+SELECT pg_temp.n11('one number','private.issue_4962_contact_brands(text[],text[])','phone',ARRAY['+15555550113'],1,'e');
+SELECT pg_temp.n11('one account','public.issue_1777_impacted_brands(uuid[],uuid[],uuid[])','account',ARRAY[pg_temp.r_u('15')::text],1,'1');
+SELECT pg_temp.n11('one event','public.issue_1777_impacted_brands(uuid[],uuid[],uuid[])','event',ARRAY['49430b6c-2000-4000-8000-000000000102'],1,'2');
+SELECT pg_temp.n11('no account and no event','public.issue_1777_impacted_brands(uuid[],uuid[],uuid[])','email',ARRAY['r11-4943@example.test'],0,'c');
+SELECT pg_temp.r_pass('N11');
+ROLLBACK TO SAVEPOINT r;
+ROLLBACK;
+
+-- CASE N12: the pending table as the minute job leaves it, emptied and vacuumed for
+-- real (VACUUM runs outside a transaction; only the rows it clears are committed). Its
+-- statistics then say zero rows, whatever arrives next.
+INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email','n12-'||i||'-4943n@example.test' FROM generate_series(1,2500) i;
+DELETE FROM private.brand_reach_pending WHERE key LIKE 'n12-%-4943n@example.test';
+VACUUM private.brand_reach_pending;
+BEGIN;
+SET LOCAL client_min_messages=warning;
+INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email','n12-'||i||'-4943n@example.test' FROM generate_series(1,3500) i;
+DO $n12$ DECLARE v_chunk integer; v_left bigint; v_n integer;
+BEGIN
+  FOREACH v_chunk IN ARRAY ARRAY[1,300,1000,1000] LOOP
+    v_left:=(SELECT count(*) FROM private.brand_reach_pending);
+    v_n:=private.issue_4943_b6_resolve_reach_pending(v_chunk,interval '0');
+    v_left:=v_left-(SELECT count(*) FROM private.brand_reach_pending);
+    IF v_n<>v_chunk OR v_left<>v_chunk THEN RAISE EXCEPTION 'N12 FAIL: a chunk of % took % rows and removed %',v_chunk,v_n,v_left; END IF;
+  END LOOP;
+  RAISE WARNING 'PASS N12';
+END $n12$;
 ROLLBACK;
 
 -- ═══ N1 to N4: other sessions, so these rows are committed and removed ═══
