@@ -1280,7 +1280,8 @@
   "refund_not_taken_back",
   "care_failed",
   "nightly_failed",
-  "message_failed"
+  "message_failed",
+  "message_waiting"
  ],
  "holdEnds": [
   {

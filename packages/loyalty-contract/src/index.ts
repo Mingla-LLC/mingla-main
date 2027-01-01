@@ -613,6 +613,8 @@ export const LOYALTY_ALERT_KINDS = [
   'care_failed',
   'nightly_failed',
   'message_failed',
+  /** Messages that are due have waited over an hour. */
+  'message_waiting',
 ] as const
 export type LoyaltyAlertKind = (typeof LOYALTY_ALERT_KINDS)[number]
 
