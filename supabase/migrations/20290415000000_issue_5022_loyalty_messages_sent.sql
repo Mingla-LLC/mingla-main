@@ -1,10 +1,10 @@
 -- #5022: loyalty messages go out by the normal notification queue, and six
 -- small loyalty answers are put right. Nothing here runs while loyalty is off,
 -- apart from the answer that says so.
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE | issue #5022 | a loyalty message is marked sent in the same save that puts it in notification_outbox, under a key made from its id, so it can be neither lost between the two nor queued twice (Q-ONCE, Q-CUT-SHORT)
--- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART | issue #5022 | loyalty messages are handed out by loyalty_messages_queue alone, at most 150 a minute, so a notice to thousands takes no place from a ticket or a refund and stays inside the mail provider's limit (Q-PACE, Q-APART)
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-NOT-SILENT | issue #5022 | a loyalty message that did not go is counted in the loyalty alert email: those given up and the emails the mail provider refused once their day is over, and those waiting over an hour the same day, each at most once a day (Q-TOLD, Q-REFUSED, Q-WAITING)
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | just before every try the sender asks whether the message may still go and what it says today; a block either way, a card, brand or seat that is gone, loyalty switched off, or words that are no longer so, and it does not (R- and T- checks)
+-- I-5022-LOYALTY-MESSAGE-ONCE: a loyalty message is marked sent in the same save that puts it in notification_outbox, under a key made from its id, so it can be neither lost between the two nor queued twice (Q-ONCE, Q-CUT-SHORT)
+-- I-5022-LOYALTY-LANE-APART: loyalty messages are handed out by loyalty_messages_queue alone, at most 150 a minute, so a notice to thousands takes no place from a ticket or a refund and stays inside the mail provider's limit (Q-PACE, Q-APART)
+-- I-5022-LOYALTY-MESSAGE-NOT-SILENT: a loyalty message that did not go is counted in the loyalty alert email: those given up and the emails the mail provider refused once their day is over, and those waiting over an hour the same day, each at most once a day (Q-TOLD, Q-REFUSED, Q-WAITING)
+-- I-5022-LOYALTY-MESSAGE-STILL-TRUE: just before every try the sender asks whether the message may still go and what it says today; a block either way, a card, brand or seat that is gone, loyalty switched off, or words that are no longer so, and it does not (R- and T- checks)
 
 -- ── The kinds, as every other notification has them ─────────────────────────
 -- 'loyalty_updates' is no message: it is the one switch in Explorer's settings

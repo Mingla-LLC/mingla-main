@@ -13,7 +13,7 @@
 // and "an address the provider refuses" fails; drop the unsubscribe token, or take one from anybody, and "the
 // reminder" and "nobody else" fail.
 //
-// Proves I-5022-LOYALTY-LANE-APART, declared in 20290415000000.
+// Proves I-5022-LOYALTY-LANE-APART, declared in the database test of the same name.
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { setEnv } from "../../_shared/push/__tests__/issue_4931_env.ts";
 import { LOYALTY_CATEGORIES, loyaltyDeepLinkValid, loyaltyRetryMs } from "../../_shared/loyaltyMessages.ts";

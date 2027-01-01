@@ -1,3 +1,7 @@
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE | issue #5022 | a loyalty message is marked sent in the same save that puts it in notification_outbox, under a key made from its id, so it can be neither lost between the two nor queued twice (Q-ONCE, Q-CUT-SHORT)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART | issue #5022 | loyalty messages are handed out by loyalty_messages_queue alone, at most 150 a minute, so a notice to thousands takes no place from a ticket or a refund and stays inside the mail provider's limit (Q-PACE, Q-APART)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-NOT-SILENT | issue #5022 | a loyalty message that did not go is counted in the loyalty alert email: those given up and the emails the mail provider refused once their day is over, and those waiting over an hour the same day, each at most once a day (Q-TOLD, Q-REFUSED, Q-WAITING)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | just before every try the sender asks whether the message may still go and what it says today; a block either way, a card, brand or seat that is gone, loyalty switched off, or words that are no longer so, and it does not (R- and T- checks)
 \set ON_ERROR_STOP on
 
 -- #5022: every message loyalty writes goes into the notification queue once, is
@@ -20,9 +24,6 @@
 -- and E- fails; use loyalty_next_day alone and M- fails; drop the pause from
 -- loyalty_remove_day or loyalty_attendance_once and W- fails.
 --
--- Proves I-5022-LOYALTY-MESSAGE-ONCE, declared in 20290415000000.
--- Proves I-5022-LOYALTY-MESSAGE-STILL-TRUE, declared in 20290415000000.
--- Proves I-5022-LOYALTY-LANE-APART, declared in 20290415000000.
 \getenv issue5022_dblink_password PGPASSWORD
 SET issue_5022.dblink_password TO :'issue5022_dblink_password';
 
