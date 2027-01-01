@@ -1,5 +1,5 @@
-// MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE | issue #5022 | a loyalty message is one row in the queue and one push, bell row and email per person, whatever dies or overlaps on the way
-// MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | the queue asks the database before every try whether a loyalty message may still go
+// I-5022-LOYALTY-MESSAGE-ONCE, declared in the database test of the same name: a loyalty message is one row in the queue and one push, bell row and email per person, whatever dies or overlaps on the way
+// I-5022-LOYALTY-MESSAGE-STILL-TRUE, declared in the database test of the same name: the queue asks the database before every try whether a loyalty message may still go
 //
 // Runs the real queue reader and the real dispatcher over HTTP against a small in-memory database. The
 // database's own half is supabase/migrations/__tests__/issue_5022_loyalty_messages.implementor.pg17.test.sql.
