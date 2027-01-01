@@ -70,11 +70,25 @@ import { PrefRow, prefRowRoom, prefRowStacks } from "../PrefRow";
 // The web stand-in gives no subscription back outside a page.
 jest.spyOn(Native.AppState, "addEventListener").mockReturnValue({ remove: () => undefined } as never);
 const AccountSettings = require("../AccountSettings").default;
-const i18next = jest.requireActual("i18next") as { createInstance: () => any };
 
 const LOCALES = join(__dirname, "../../../i18n/locales");
 const MIGRATIONS = join(__dirname, "../../../../../supabase/migrations");
 const json = (language: string, name: string): any => JSON.parse(readFileSync(join(LOCALES, language, `${name}.json`), "utf8"));
+
+/**
+ * The app's words as it reads them: this language, then English, then the default, then the key
+ * itself. i18next isn't installed where this runs; a name that is a group of names reads as its
+ * own warning there, so it does here.
+ */
+function wordsOf(language: string): any {
+  const books = [language, "en"].map((one) => json(one, "settings"));
+  return (key: string, options: { defaultValue?: string } = {}): string => {
+    const path = key.replace(/^settings:/, "");
+    const found = books.map((book) => path.split(".").reduce<any>((at, part) => at?.[part], book)).find((one) => one !== undefined && one !== null);
+    if (typeof found === "object") return `key '${path}' returned an object instead of string.`;
+    return found ?? options.defaultValue ?? path;
+  };
+}
 
 /** Every kind a migration has ever put in a section this screen shows. */
 function kinds(): NotificationCategoryRow[] {
@@ -103,16 +117,15 @@ describe("what each row is called", () => {
   });
 
   it.each(readdirSync(LOCALES).filter((one) => !one.includes(".")))("no row shows a key: %s", async (language) => {
-    const i18n = i18next.createInstance();
-    await i18n.init({ lng: language, fallbackLng: "en", ns: ["settings", "common"], defaultNS: "common", interpolation: { escapeValue: false }, resources: { en: { settings: json("en", "settings") }, [language]: { settings: json(language, "settings") } } });
+    const t = wordsOf(language);
     for (const key of [...shownRows(), "something_new", "explorer.something_else"]) {
-      const { label, hint } = prefRowWords(i18n.t, key);
+      const { label, hint } = prefRowWords(t, key);
       for (const words of [label, ...(hint === null ? [] : [hint])]) {
         expect(words.trim()).not.toBe("");
         expect(words).not.toMatch(/prefs\.cat|settings:|\w_\w|\w\.\w/);
       }
     }
-    expect(prefRowWords(i18n.t, "explorer.something_else")).toEqual({ label: "Something else", hint: null });
+    expect(prefRowWords(t, "explorer.something_else")).toEqual({ label: "Something else", hint: null });
   });
 
   it("Host kinds stay out of it", () => {

@@ -546,7 +546,9 @@ DECLARE
     'issue_5022_order_refund_notice_amount',
     'issue_5022_till_refund_notice_amount',
     -- #5022: what the messages about one order have named. It writes nothing.
-    'issue_5022_order_told'
+    'issue_5022_order_told',
+    -- #5022: counts the loyalty messages that failed or wait, for the alert email. It writes nothing here.
+    'loyalty_messages_watch'
   ];
   v_unclassified text;
   v_missing_cc text;
