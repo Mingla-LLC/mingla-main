@@ -10,7 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DESIGNS } from "../../contracts/generated/designs.ts";
 import { assertArtifactV2, type ArtifactV2 } from "../../contracts/generated/artifactV2.ts";
 import { homePage, type ArtifactPage } from "../../lib/pageRouting";
@@ -35,6 +35,10 @@ function artifact(options?: ArtifactV2["design"]["options"], photo = true, heade
   assertArtifactV2(a);
   return a;
 }
+
+// The footer prints the current year, so the clock stays in the year the hash was taken.
+beforeAll(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-26T12:00:00Z") }));
+afterAll(() => void vi.useRealTimers());
 
 const draw = (a: ArtifactV2): string =>
   renderToStaticMarkup(
