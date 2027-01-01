@@ -55,8 +55,10 @@
 --   N9  codes that go with their session append nothing of their own
 --   N10 R0 goes red when an older trigger is narrowed or a marking function changes
 --   N11 each brand lookup runs once per chunk, however many contacts it holds
---   N12 a run with no time left takes one chunk and no more, from a pending table that
---       was really emptied and vacuumed
+--   N12 a run with no time left takes one chunk and no more, and takes it quickly, from
+--       a pending table whose statistics say it is empty, or nearly, with 20,000 waiting
+--   N13 rows another session holds are skipped, not waited for; two runs at once share
+--       no row and mark each brand once
 -- MINGLA-INVARIANT: I-4943-B-REACH-TTL-READER-PAIRED | issue #4943 | the brand reach reader's freshness follows the writer's stored expiry: issue_1777_refresh_brand_reach stores 24 h plus a fixed per-brand, per-scope offset of under 1 h on every path, and issue_1777_brand_reach_scope_status answers freshness_expired only once that stored expiry has passed.
 BEGIN;
 SET LOCAL client_min_messages=warning;
@@ -868,26 +870,34 @@ ROLLBACK;
 
 -- CASE N12: the pending table as the minute job leaves it, emptied and vacuumed for
 -- real (VACUUM runs outside a transaction; only the rows it clears are committed). Its
--- statistics then say zero rows, whatever arrives next.
+-- statistics then say zero rows, whatever arrives next. Then the same with statistics
+-- taken while three rows were waiting. The biggest chunk is timed: it takes
+-- milliseconds, but seconds if each pending row is compared with each picked one.
+CREATE FUNCTION pg_temp.n12(p_test text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_chunk integer; v_left bigint; v_n integer; v_at timestamptz; v_took interval;
+BEGIN
+  INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email','n12-'||i||'-4943n@example.test' FROM generate_series(1,20000) i;
+  FOREACH v_chunk IN ARRAY ARRAY[5000,1,300,1000,1000] LOOP
+    v_left:=(SELECT count(*) FROM private.brand_reach_pending); v_at:=clock_timestamp();
+    v_n:=private.issue_4943_b6_resolve_reach_pending(v_chunk,interval '0');
+    v_took:=clock_timestamp()-v_at; v_left:=v_left-(SELECT count(*) FROM private.brand_reach_pending);
+    IF v_n<>v_chunk OR v_left<>v_chunk THEN RAISE EXCEPTION 'N12 FAIL (%): a chunk of % took % rows and removed %',p_test,v_chunk,v_n,v_left; END IF;
+    IF v_took>interval '2 seconds' THEN RAISE EXCEPTION 'N12 FAIL (%): a chunk of % took %',p_test,v_chunk,v_took; END IF;
+    RAISE WARNING 'N12 timings (%): a chunk of % took %',p_test,v_chunk,v_took;
+  END LOOP;
+END;
+$f$;
 INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email','n12-'||i||'-4943n@example.test' FROM generate_series(1,2500) i;
 DELETE FROM private.brand_reach_pending WHERE key LIKE 'n12-%-4943n@example.test';
 VACUUM private.brand_reach_pending;
-BEGIN;
-SET LOCAL client_min_messages=warning;
-INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email','n12-'||i||'-4943n@example.test' FROM generate_series(1,3500) i;
-DO $n12$ DECLARE v_chunk integer; v_left bigint; v_n integer;
-BEGIN
-  FOREACH v_chunk IN ARRAY ARRAY[1,300,1000,1000] LOOP
-    v_left:=(SELECT count(*) FROM private.brand_reach_pending);
-    v_n:=private.issue_4943_b6_resolve_reach_pending(v_chunk,interval '0');
-    v_left:=v_left-(SELECT count(*) FROM private.brand_reach_pending);
-    IF v_n<>v_chunk OR v_left<>v_chunk THEN RAISE EXCEPTION 'N12 FAIL: a chunk of % took % rows and removed %',v_chunk,v_n,v_left; END IF;
-  END LOOP;
-  RAISE WARNING 'PASS N12';
-END $n12$;
-ROLLBACK;
+BEGIN; SELECT pg_temp.n12('emptied and vacuumed'); ROLLBACK;
+INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email','n12-'||i||'-4943n@example.test' FROM generate_series(1,3) i;
+VACUUM ANALYZE private.brand_reach_pending;
+DELETE FROM private.brand_reach_pending WHERE key LIKE 'n12-%-4943n@example.test';
+BEGIN; SELECT pg_temp.n12('statistics from three rows'); ROLLBACK;
+DO $n12$ BEGIN RAISE WARNING 'PASS N12'; END $n12$;
 
--- ═══ N1 to N4: other sessions, so these rows are committed and removed ═══
+-- ═══ N1 to N4 and N13: other sessions, so these rows are committed and removed ═══
 -- MINGLA-INVARIANT: I-4943-B6-MARK-NEVER-HOLDS-A-SIGN-IN | issue #4943 | an issue_4943_b6_* trigger only appends to private.brand_reach_pending, under a 250 ms lock_timeout: it reads no table but its own transition rows, and that table has no unique key beyond its id and no foreign key.
 -- The results are collected first and raised after the clean-up.
 CREATE EXTENSION IF NOT EXISTS dblink;
@@ -1034,6 +1044,41 @@ BEGIN
   INSERT INTO t_n_result VALUES('N4',CASE WHEN (v_open,v_after,v_left,v_again)<>(0,1,1,1) OR EXISTS(SELECT 1 FROM private.brand_reach_pending)
     THEN format('taken while open %s (want 0), after the commit %s (want 1), left by a rolled back run %s (want 1), then taken %s (want 1)',v_open,v_after,v_left,v_again) END);
 END $n4$;
+-- 3,000 rows; every 50th of the first 2,500 is the address of a guest at one of brands 1 to 40
+-- (the first 500 hold none). n_a and n_b run the resolver without its writer lock, so
+-- that what keeps them apart is the way the rows are taken; X18 covers the lock.
+DO $n13$ DECLARE c text; v_a integer; v_b integer; v_c integer; v_left text; v_marks text;
+BEGIN
+  IF to_regclass('private.brand_reach_pending') IS NULL THEN INSERT INTO t_n_result VALUES('N13','there is no pending table or resolver'); RETURN; END IF;
+  PERFORM dblink_exec('n_c','DELETE FROM private.brand_reach_pending'); PERFORM dblink_exec('n_c','DELETE FROM public.brand_reach_dirty_queue');
+  PERFORM dblink_exec('n_c',$q$INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email',CASE WHEN i>500 AND i<=2500 AND i%50=0 THEN 'n'||(i-500)/50 ELSE 'n13-'||i END||'-4943n@example.test' FROM generate_series(1,3000) i ORDER BY i$q$);
+  PERFORM dblink_exec('n_b','RESET ROLE');
+  FOREACH c IN ARRAY ARRAY['n_a','n_b'] LOOP
+    PERFORM dblink_exec(c,$q$SET lock_timeout='2s'$q$);
+    PERFORM dblink_exec(c,$q$DO $copy$ DECLARE v text:=pg_get_functiondef('private.issue_4943_b6_resolve_reach_pending(integer,interval)'::regprocedure); w text;
+    BEGIN
+      w:=regexp_replace(replace(v,'private.issue_4943_b6_resolve_reach_pending','pg_temp.n13_resolve'),'IF NOT pg_try_advisory_xact_lock[^;]*;[^;]*;','');
+      IF w LIKE '%advisory%' OR length(v)-length(w)<80 THEN RAISE EXCEPTION 'N13 setup: the writer lock is still in the copy'; END IF;
+      EXECUTE w;
+    END $copy$$q$);
+  END LOOP;
+  PERFORM dblink_exec('n_c','BEGIN'); PERFORM dblink_exec('n_a','BEGIN'); PERFORM dblink_exec('n_b','BEGIN');
+  PERFORM * FROM dblink('n_c','SELECT id FROM private.brand_reach_pending ORDER BY id LIMIT 500 FOR UPDATE') t(id bigint);
+  BEGIN
+    SELECT n INTO v_a FROM dblink('n_a',$q$SELECT pg_temp.n13_resolve(1000,interval '0')$q$) t(n integer);
+    SELECT n INTO v_b FROM dblink('n_b',$q$SELECT pg_temp.n13_resolve(1000,interval '0')$q$) t(n integer);
+    PERFORM dblink_exec('n_b','COMMIT'); PERFORM dblink_exec('n_a','COMMIT'); PERFORM dblink_exec('n_c','COMMIT');
+    SELECT count(*)||' from '||min(NULLIF(regexp_replace(key,'^n13-(\d+)-.*$','\1'),key)::integer) INTO v_left FROM private.brand_reach_pending;
+    SELECT count(DISTINCT brand_id)||'/'||count(*) INTO v_marks FROM public.brand_reach_dirty_queue WHERE brand_id::text LIKE '49430b6c-1000-4000-8000-0000000009__';
+    v_c:=pg_temp.n_resolve();
+    INSERT INTO t_n_result VALUES('N13',CASE WHEN (v_a,v_b,v_left,v_marks,v_c) IS DISTINCT FROM (1000,1000,'1000 from 1','40/40',1000)
+      THEN format('two runs took %s and %s (want 1000 each), left [%s] (want 1000 from 1), brands/marks %s (want 40/40), the next run took %s (want 1000)',v_a,v_b,v_left,v_marks,v_c) END);
+  EXCEPTION WHEN OTHERS THEN
+    FOREACH c IN ARRAY ARRAY['n_a','n_b','n_c'] LOOP PERFORM dblink_exec(c,'ROLLBACK',false); END LOOP;
+    PERFORM dblink_exec('n_c','DELETE FROM private.brand_reach_pending');
+    INSERT INTO t_n_result VALUES('N13',SQLERRM);
+  END;
+END $n13$;
 DO $n_close$ BEGIN PERFORM dblink_disconnect(c) FROM unnest(ARRAY['n_a','n_b','n_c']) c; END $n_close$;
 BEGIN;
 SET LOCAL client_min_messages=warning;
@@ -1058,8 +1103,8 @@ SELECT format('ALTER TABLE auth.users DROP COLUMN %I',c) FROM t_n,unnest(ARRAY['
 COMMIT;
 DO $n1234$ DECLARE r record; v text;
 BEGIN
-  FOR r IN SELECT x.test,COALESCE(t.problem,CASE WHEN t.test IS NULL THEN 'did not run' END) AS problem FROM unnest(ARRAY['N1','N2','N3','N4']) x(test) LEFT JOIN t_n_result t USING(test) ORDER BY 1 LOOP
+  FOR r IN SELECT x.test,COALESCE(t.problem,CASE WHEN t.test IS NULL THEN 'did not run' END) AS problem FROM unnest(ARRAY['N1','N2','N3','N4','N13']) x(test) LEFT JOIN t_n_result t USING(test) ORDER BY 1 LOOP
     IF r.problem IS NULL THEN RAISE WARNING 'PASS %',r.test; ELSE RAISE WARNING '% FAIL: %',r.test,r.problem; v:=concat_ws(' | ',v,r.test||': '||r.problem); END IF;
   END LOOP;
-  IF v IS NOT NULL THEN RAISE EXCEPTION 'issue_4943_b6 N1 to N4 FAIL: %',v; END IF;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'issue_4943_b6 N1 to N4, N13 FAIL: %',v; END IF;
 END $n1234$;
