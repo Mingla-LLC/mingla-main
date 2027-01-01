@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/discover-cards/__tests__/issue_4943_large_deck.tester.adversarial.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4943-large-deck-tester-adversarial",
+  "profile": "deno-2-unit",
+  "permissions": [
+    "env",
+    "read"
+  ]
+}
