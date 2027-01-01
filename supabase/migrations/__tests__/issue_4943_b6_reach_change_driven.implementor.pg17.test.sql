@@ -15,6 +15,23 @@
 --   C8  security shape and grants unchanged
 -- Each refresh is its own top-level statement so statement_timestamp() moves.
 -- C1, C2, C4 and C5 fail against the 5-minute body of 20290314144943.
+-- Then every input of the circle, one at a time. R1 to R13 compare the live digest
+-- before and after the change, so each proves both that the input moves a circle
+-- and that exactly the right brands were queued:
+--   R0  the functions the digest is built from are the ones these cases cover, and
+--       all 34 source triggers exist and are on
+--   R1  a sign-in session ends            R2  a code sign-in is recorded, removed
+--   R3  a ban starts, is lifted           R4  an account is soft-deleted
+--   R5  the account's email changes       R6  the account's phone changes
+--   R7  a sign-in identity is removed, added, changed
+--   R8  an extra contact lapses, is proved again
+--   R9  a follow, R10 a block, R11 a reach choice and R12 a switch is re-keyed
+--   R13 the buyer contacts on an order change
+--   R14 the clock rule: a ban that ends, a proof that lapses, 29 February
+--   R15 sign-ins that change nothing about reach queue nothing
+--   R16 marking that breaks or times out never fails a sign-in, a sign-out or a
+--       source write, and opens the circuit
+-- R0 to R16 all fail without the triggers and the clock rule of 20290415004943.
 -- MINGLA-INVARIANT: I-4943-B-REACH-TTL-READER-PAIRED | issue #4943 | the brand reach reader's freshness follows the writer's stored expiry: issue_1777_refresh_brand_reach stores 24 h plus a fixed per-brand, per-scope offset of under 1 h on every path, and issue_1777_brand_reach_scope_status answers freshness_expired only once that stored expiry has passed.
 BEGIN;
 SET LOCAL client_min_messages=warning;
@@ -184,4 +201,435 @@ BEGIN
   IF has_function_privilege('anon',v_fn,'EXECUTE') OR has_function_privilege('authenticated',v_fn,'EXECUTE') OR NOT has_function_privilege('service_role',v_fn,'EXECUTE') THEN RAISE EXCEPTION 'C8 FAIL: grants drifted'; END IF;
   RAISE WARNING 'PASS C8';
 END $c8$;
+
+-- ═══ R cases: every input of the circle marks its brands, or sets the expiry ═══
+-- The brands: c, d, e, f each hold one guest RSVP under one contact (c: an email
+-- proved only by a code sign-in, d: an email a provider vouched for, e: a phone,
+-- f: an extra contact proved by a code); 1 has a follower with two friends; 2 has
+-- a guest order; 0 is a bystander that no case but R12 may mark.
+CREATE FUNCTION pg_temp.r_u(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $f$ SELECT ('49430b6c-0000-4000-8000-0000000001'||p)::uuid $f$;
+CREATE FUNCTION pg_temp.r_b(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $f$ SELECT ('49430b6c-1000-4000-8000-00000000010'||p)::uuid $f$;
+-- The sign-in tables. The CI image has a bare auth.users and none of the others,
+-- so they are made here in GoTrue's shape; where they exist they are used as is.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text,ADD COLUMN IF NOT EXISTS banned_until timestamptz,ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+CREATE TABLE IF NOT EXISTS auth.identities(
+  provider_id text NOT NULL,user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,identity_data jsonb NOT NULL,provider text NOT NULL,
+  last_sign_in_at timestamptz,created_at timestamptz,updated_at timestamptz,id uuid PRIMARY KEY DEFAULT gen_random_uuid(),UNIQUE(provider_id,provider));
+CREATE TABLE IF NOT EXISTS auth.sessions(
+  id uuid PRIMARY KEY,user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,created_at timestamptz,updated_at timestamptz,refreshed_at timestamp);
+CREATE TABLE IF NOT EXISTS auth.mfa_amr_claims(
+  session_id uuid NOT NULL REFERENCES auth.sessions(id) ON DELETE CASCADE,created_at timestamptz NOT NULL,updated_at timestamptz NOT NULL,
+  authentication_method text NOT NULL,id uuid PRIMARY KEY,UNIQUE(session_id,authentication_method));
+ALTER TABLE auth.identities OWNER TO supabase_auth_admin;
+ALTER TABLE auth.sessions OWNER TO supabase_auth_admin;
+ALTER TABLE auth.mfa_amr_claims OWNER TO supabase_auth_admin;
+GRANT ALL ON auth.identities,auth.sessions,auth.mfa_amr_claims TO postgres;
+CREATE FUNCTION pg_temp.r_sign_in(p_session uuid,p_user uuid,p_method text) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES(p_session,p_user,clock_timestamp(),clock_timestamp());
+  INSERT INTO auth.mfa_amr_claims(session_id,created_at,updated_at,authentication_method,id) VALUES(p_session,clock_timestamp(),clock_timestamp(),p_method,gen_random_uuid());
+$f$;
+INSERT INTO auth.users(id,email) SELECT pg_temp.r_u(x),'r'||x||'-4943@example.test' FROM unnest(ARRAY['11','12','13','14','15','16','17','18','19','20']) x;
+UPDATE auth.users SET phone='15555550113' WHERE id=pg_temp.r_u('13');
+INSERT INTO public.profiles(id,first_name,last_name,display_name,username,active,has_completed_onboarding,visibility_mode)
+SELECT pg_temp.r_u(x),'Reach','R'||x,'x','b6cd-r'||x,true,true,'friends' FROM unnest(ARRAY['11','12','13','14','15','16','17','18','19','20']) x;
+INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,updated_at)
+SELECT pg_temp.r_b(x),'49430b6c-0000-4000-8000-000000000001','B6 R '||x,'issue-4943-b6cd-r'||x,'USD',now(),now() FROM unnest(ARRAY['c','d','e','f','0','1','2']) x;
+INSERT INTO public.events(id,brand_id,title,slug,status,event_type)
+SELECT ('49430b6c-2000-4000-8000-00000000010'||x)::uuid,pg_temp.r_b(x),'R '||x,'b6cd-r-'||x,'ended','event' FROM unnest(ARRAY['c','d','e','f','2']) x;
+INSERT INTO public.event_rsvps(event_id,guest_name,guest_email,guest_phone,rsvp_status,approval_status) VALUES
+ ('49430b6c-2000-4000-8000-00000000010c','Code','r11-4943@example.test','+15555550171','going','approved'),
+ ('49430b6c-2000-4000-8000-00000000010d','Provider','R12-4943@example.test','+15555550172','going','approved'),
+ ('49430b6c-2000-4000-8000-00000000010e','Phone','phone-guest-4943@example.test','+15555550113','going','approved'),
+ ('49430b6c-2000-4000-8000-00000000010f','Extra','extra-4943@example.test','+15555550174','going','approved');
+INSERT INTO public.orders(id,event_id,buyer_email,payment_status,source) VALUES
+ ('49430b6c-3000-4000-8000-000000000102','49430b6c-2000-4000-8000-000000000102','nobody-4943@example.test','paid','manual_import');
+INSERT INTO auth.identities(provider_id,user_id,provider,identity_data,created_at,updated_at) VALUES
+ ('r11',pg_temp.r_u('11'),'email','{"email":"r11-4943@example.test","email_verified":false}',now()-interval '30 days',now()-interval '30 days'),
+ ('r12',pg_temp.r_u('12'),'google','{"email":"r12-4943@example.test","email_verified":true}',now()-interval '30 days',now()-interval '30 days'),
+ ('r13',pg_temp.r_u('13'),'phone','{}',now()-interval '30 days',now()-interval '30 days');
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000011',pg_temp.r_u('11'),'otp');
+INSERT INTO public.account_claim_contacts(user_id,channel,value,verified_via,last_proved_at) VALUES(pg_temp.r_u('14'),'email','extra-4943@example.test','email_code',now()-interval '2 months');
+-- 15 follows brand 1; 16 and 18 are friends of 15.
+INSERT INTO public.brand_follows(user_id,brand_id) VALUES(pg_temp.r_u('15'),pg_temp.r_b('1'));
+INSERT INTO public.friends(user_id,friend_user_id,status) VALUES(pg_temp.r_u('15'),pg_temp.r_u('16'),'accepted'),(pg_temp.r_u('15'),pg_temp.r_u('18'),'accepted');
+UPDATE public.feature_flags SET is_enabled=true WHERE flag_key='brand_circle_extended_default_on_v1';
+
+CREATE TEMP TABLE t_r(brand_id uuid,scope text,n bigint,d bytea) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.r_digests() RETURNS TABLE(brand_id uuid,scope text,n bigint,d bytea) LANGUAGE sql VOLATILE AS $f$
+  SELECT b.id,x.scope,t.* FROM public.brands b CROSS JOIN (VALUES('follower'),('extended')) x(scope)
+  CROSS JOIN LATERAL public.issue_1777_brand_reach_truth_digest(b.id,x.scope) t WHERE b.id::text LIKE '49430b6c-1000-4000-8000-0000000001%';
+$f$;
+CREATE FUNCTION pg_temp.r_start() RETURNS void LANGUAGE sql AS $f$
+  DELETE FROM public.brand_reach_dirty_queue;
+  UPDATE public.brand_reach_control SET circuit_open=false,opened_at=NULL,safe_reason_code=NULL WHERE singleton;
+  DELETE FROM t_r; INSERT INTO t_r SELECT * FROM pg_temp.r_digests();
+$f$;
+-- After one change: exactly these brands are queued under this scope (p_marked,
+-- last character of the brand id), exactly these circles moved (p_moved), every
+-- circle that moved is queued, and no trigger fell back to opening the circuit.
+CREATE FUNCTION pg_temp.r_check(p_test text,p_scope text,p_marked text,p_moved text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_marked text; v_moved text; v_scopes text;
+BEGIN
+  SELECT COALESCE(string_agg(DISTINCT right(brand_id::text,1),'' ORDER BY right(brand_id::text,1)),''),string_agg(DISTINCT scope,',') INTO v_marked,v_scopes FROM public.brand_reach_dirty_queue;
+  SELECT COALESCE(string_agg(DISTINCT right(a.brand_id::text,1),'' ORDER BY right(a.brand_id::text,1)),'') INTO v_moved
+    FROM pg_temp.r_digests() a JOIN t_r b USING(brand_id,scope) WHERE a.d<>b.d;
+  IF v_moved<>p_moved THEN RAISE EXCEPTION '% setup: the circles of [%] moved (want [%])',p_test,v_moved,p_moved; END IF;
+  IF v_marked<>p_marked OR v_scopes IS DISTINCT FROM p_scope THEN RAISE EXCEPTION '% FAIL: queued [%] under % (want [%] under %)',p_test,v_marked,v_scopes,p_marked,p_scope; END IF;
+  IF EXISTS(SELECT 1 FROM pg_temp.r_digests() a JOIN t_r b USING(brand_id,scope) WHERE a.d<>b.d AND NOT EXISTS(
+      SELECT 1 FROM public.brand_reach_dirty_queue q WHERE q.brand_id=a.brand_id AND q.scope IN (a.scope,'both'))) THEN RAISE EXCEPTION '% FAIL: a circle moved and its scope is not queued',p_test; END IF;
+  IF EXISTS(SELECT 1 FROM public.brand_reach_control WHERE circuit_open) THEN RAISE EXCEPTION '% FAIL: the circuit opened',p_test; END IF;
+END;
+$f$;
+CREATE FUNCTION pg_temp.r_pass(p text) RETURNS void LANGUAGE plpgsql AS $f$ BEGIN RAISE WARNING 'PASS %',p; END $f$;
+CREATE FUNCTION pg_temp.r16_writes(p_test text,p_circuit boolean) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_open boolean:=(SELECT circuit_open FROM public.brand_reach_control WHERE singleton);
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM auth.mfa_amr_claims WHERE session_id='49430b6c-5000-4000-8000-000000000017' AND authentication_method='otp') THEN RAISE EXCEPTION '% FAIL: the sign-in was lost',p_test; END IF;
+  IF EXISTS(SELECT 1 FROM auth.sessions WHERE user_id=pg_temp.r_u('11') AND id<>'49430b6c-5000-4000-8000-000000000017') THEN RAISE EXCEPTION '% FAIL: the sign-out was lost',p_test; END IF;
+  IF (SELECT email FROM auth.users WHERE id=pg_temp.r_u('11')) IS DISTINCT FROM 'moved-4943@example.test' THEN RAISE EXCEPTION '% FAIL: the account change was lost',p_test; END IF;
+  IF (SELECT buyer_email FROM public.orders WHERE id='49430b6c-3000-4000-8000-000000000102') IS DISTINCT FROM 'moved-4943@example.test' THEN RAISE EXCEPTION '% FAIL: the order change was lost',p_test; END IF;
+  IF p_circuit AND v_open IS NOT TRUE THEN RAISE EXCEPTION '% FAIL: the circuit did not open',p_test; END IF;
+END;
+$f$;
+-- As the migration does on a real project: postgres, which does not own them.
+SET LOCAL ROLE postgres;
+DO $install$ BEGIN
+  IF private.issue_4943_b6_install_auth_reach_triggers()<>6 THEN RAISE EXCEPTION 'R setup FAIL: not every sign-in trigger was installed'; END IF;
+END $install$;
+RESET ROLE;
+SAVEPOINT r;
+-- CASE R0: what the digest is built from, and every trigger that reports it.
+-- MINGLA-INVARIANT: I-4943-B6-EVERY-REACH-INPUT-MARKS | issue #4943 | every input of the brand reach digest either marks its brands dirty when it changes (34 source triggers) or bounds the stored expiry by its next clock flip (private.issue_4943_b6_reach_next_flip).
+-- A failure here is not fixed by pasting the new md5. Read what the function now
+-- reads: give each new input a trigger that queues its brands, or a flip in
+-- issue_4943_b6_reach_next_flip, add its case below, then update the md5.
+DO $r0$
+DECLARE r record; v_n integer:=0;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.issue_1777_brand_reach_truth_digest(uuid,text)','1ed810a1d520c3677b4c933c57b0aae2'),
+    ('public.issue_1777_resolve_brand_circle_members(uuid,text,uuid[])','d83289156f570470c76f57ef906eceda'),
+    ('private.issue_4962_eligible(uuid[])','eae9e42e3816cdab72189b8876a99176'),
+    ('private.issue_4962_extended_links(uuid,uuid[])','a888c531297c8be666eb9b813121da6a'),
+    ('private.issue_4962_extended_default_on()','b635b1c4ce3608375e4e4bf081e7f439'),
+    ('private.issue_4962_brand_attendee_accounts(uuid,uuid[])','45fa8a2e3e326ae0c6845f72409adeea'),
+    ('private.issue_4962_brand_attendance(uuid)','95cb2f4c0791549bd7d14a5356c60f79'),
+    ('private.issue_4962_owned_contacts(uuid[],text[],text[])','77ad7cab5d144f95b9014cbdbccd033b'),
+    ('public.account_owns_contact(uuid,text,text)','c3ce5fd73fa95f4d58cc5b484b7b2ef1'),
+    ('public.issue_4273_phone_key(text)','cbaba3aac483731b30e412e5769ab414')) p(fn,want) LOOP
+    IF to_regprocedure(r.fn) IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure(r.fn)) IS DISTINCT FROM r.want THEN
+      RAISE EXCEPTION 'R0 FAIL: % changed (md5 %): check that each of its inputs marks brands dirty or bounds the expiry',r.fn,(SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure(r.fn)); END IF;
+  END LOOP;
+  FOR r IN SELECT x.rel,x.tg,t.tgenabled FROM (VALUES
+    ('public.blocked_users','issue_1777_blocked_users_source'),('public.brand_circle_exits','issue_1777_exits_source'),('public.brand_circle_preferences','issue_1777_preferences_source'),
+    ('public.brand_follows','issue_1777_brand_follows_source'),('public.brand_people','issue_1777_brand_people_source'),('public.event_dates','issue_1777_event_dates_source'),
+    ('public.events','issue_1777_events_source'),('public.feature_flags','issue_1777_flags_source'),('public.friends','issue_1777_friends_source'),('public.orders','issue_1777_orders_source'),
+    ('public.pairings','issue_1777_pairings_source'),('public.profiles','issue_1777_profiles_source'),('public.tickets','issue_1777_tickets_source'),
+    ('public.account_claim_contacts','issue_4962_claim_contact_source'),('public.event_rsvp_guests','issue_4962_event_rsvp_guests_source'),('public.event_rsvps','issue_4962_event_rsvps_source'),
+    ('public.feature_flags','issue_4962_default_on_flag_source'),('public.guest_comp_entries','issue_4962_guest_comps_source'),('public.reservations','issue_4962_reservations_source'),
+    ('public.tickets','issue_4962_ticket_holder_source'),('public.venue_guest_list_entries','issue_4962_guest_list_source'),('public.verified_phone_identities','issue_4962_verified_phone_source'),
+    ('public.account_claim_contacts','issue_4943_b6_claim_proof_source'),('public.brand_follows','issue_4943_b6_follow_key_source'),('public.blocked_users','issue_4943_b6_block_key_source'),
+    ('public.brand_circle_preferences','issue_4943_b6_preference_key_source'),('public.feature_flags','issue_4943_b6_flag_key_source'),('public.orders','issue_4943_b6_order_contact_source'),
+    ('auth.users','issue_4943_b6_users_source'),('auth.identities','issue_4943_b6_identities_source'),('auth.identities','issue_4943_b6_identities_change_source'),
+    ('auth.sessions','issue_4943_b6_sessions_source'),('auth.mfa_amr_claims','issue_4943_b6_amr_source'),('auth.mfa_amr_claims','issue_4943_b6_amr_removed_source')) x(rel,tg)
+    LEFT JOIN pg_trigger t ON t.tgrelid=to_regclass(x.rel) AND t.tgname=x.tg AND NOT t.tgisinternal LOOP
+    v_n:=v_n+1;
+    IF r.tgenabled IS NULL OR r.tgenabled NOT IN ('O','A') THEN RAISE EXCEPTION 'R0 FAIL: source trigger % on % is %',r.tg,r.rel,CASE WHEN r.tgenabled IS NULL THEN 'missing' ELSE 'switched off' END; END IF;
+  END LOOP;
+  IF v_n<>34 THEN RAISE EXCEPTION 'R0 setup: % triggers listed (want 34)',v_n; END IF;
+  FOR r IN SELECT p.oid::regprocedure AS fn,p.prosecdef,p.proname,pg_get_userbyid(p.proowner) AS owner,p.oid FROM pg_proc p WHERE p.proname LIKE 'issue\_4943\_b6\_%' AND p.proname IN
+    ('issue_4943_b6_reach_next_flip','issue_4943_b6_open_reach_circuit','issue_4943_b6_flipped_emails','issue_4943_b6_reach_input_change','issue_4943_b6_reach_sessions_ended','issue_4943_b6_install_auth_reach_triggers') LOOP
+    IF r.owner<>'postgres' OR r.prosecdef IS DISTINCT FROM (r.proname<>'issue_4943_b6_install_auth_reach_triggers')
+       OR has_function_privilege('anon',r.oid,'EXECUTE') OR has_function_privilege('authenticated',r.oid,'EXECUTE') THEN RAISE EXCEPTION 'R0 FAIL: security shape or grants of %',r.fn; END IF;
+  END LOOP;
+END $r0$;
+SELECT pg_temp.r_pass('R0');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R1: the last code sign-in session of an account ends; one statement may end many.
+SELECT pg_temp.r_start();
+SET LOCAL ROLE supabase_auth_admin;
+DELETE FROM auth.sessions WHERE user_id='49430b6c-0000-4000-8000-000000000111';
+RESET ROLE;
+SELECT pg_temp.r_check('R1','extended','c','c');
+SELECT pg_temp.r_pass('R1');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R2: a code sign-in is recorded on, and removed from, a session.
+DELETE FROM auth.mfa_amr_claims WHERE session_id='49430b6c-5000-4000-8000-000000000011';
+SELECT pg_temp.r_start();
+SET LOCAL ROLE supabase_auth_admin;
+INSERT INTO auth.mfa_amr_claims(session_id,created_at,updated_at,authentication_method,id) VALUES('49430b6c-5000-4000-8000-000000000011',now(),now(),'magiclink',gen_random_uuid());
+RESET ROLE;
+SELECT pg_temp.r_check('R2 added','extended','c','c');
+SELECT pg_temp.r_start();
+SET LOCAL ROLE supabase_auth_admin;
+DELETE FROM auth.mfa_amr_claims WHERE session_id='49430b6c-5000-4000-8000-000000000011';
+RESET ROLE;
+SELECT pg_temp.r_check('R2 removed','extended','c','c');
+SELECT pg_temp.r_pass('R2');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R3: a ban starts, and is lifted.
+SELECT pg_temp.r_start();
+UPDATE auth.users SET banned_until=now()+interval '10 days' WHERE id=pg_temp.r_u('15');
+SELECT pg_temp.r_check('R3 banned','both','1','1');
+SELECT pg_temp.r_start();
+UPDATE auth.users SET banned_until=NULL WHERE id=pg_temp.r_u('15');
+SELECT pg_temp.r_check('R3 lifted','both','1','1');
+SELECT pg_temp.r_start();
+UPDATE auth.users SET banned_until=now()+interval '10 days' WHERE id=pg_temp.r_u('12');
+SELECT pg_temp.r_check('R3 attendee banned','both','d','d');
+SELECT pg_temp.r_pass('R3');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R4: an account is soft-deleted.
+SELECT pg_temp.r_start();
+UPDATE auth.users SET deleted_at=now() WHERE id=pg_temp.r_u('16');
+SELECT pg_temp.r_check('R4','both','1','1');
+SELECT pg_temp.r_pass('R4');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R5: the address on the account moves away from the proved one.
+SELECT pg_temp.r_start();
+UPDATE auth.users SET email='moved-4943@example.test' WHERE id=pg_temp.r_u('11');
+SELECT pg_temp.r_check('R5 old address','extended','c','c');
+SELECT pg_temp.r_start();
+UPDATE auth.users SET email='r11-4943@example.test' WHERE id=pg_temp.r_u('11');
+SELECT pg_temp.r_check('R5 new address','extended','c','c');
+SELECT pg_temp.r_pass('R5');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R6: the phone on the account changes (GoTrue stores it without the plus).
+SELECT pg_temp.r_start();
+UPDATE auth.users SET phone='15555550199' WHERE id=pg_temp.r_u('13');
+SELECT pg_temp.r_check('R6 old number','extended','e','e');
+SELECT pg_temp.r_start();
+UPDATE auth.users SET phone='15555550113' WHERE id=pg_temp.r_u('13');
+SELECT pg_temp.r_check('R6 new number','extended','e','e');
+SELECT pg_temp.r_pass('R6');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R7: a sign-in provider is removed, added, and changes what it vouches for.
+SELECT pg_temp.r_start();
+DELETE FROM auth.identities WHERE user_id=pg_temp.r_u('12');
+SELECT pg_temp.r_check('R7 removed','extended','d','d');
+SELECT pg_temp.r_start();
+INSERT INTO auth.identities(provider_id,user_id,provider,identity_data,created_at,updated_at) VALUES('r12',pg_temp.r_u('12'),'google','{"email":"r12-4943@example.test","email_verified":true}',now(),now());
+SELECT pg_temp.r_check('R7 added','extended','d','d');
+SELECT pg_temp.r_start();
+UPDATE auth.identities SET identity_data='{"email":"r12-4943@example.test","email_verified":false}' WHERE user_id=pg_temp.r_u('12');
+SELECT pg_temp.r_check('R7 no longer vouched for','extended','d','d');
+SELECT pg_temp.r_start();
+UPDATE auth.identities SET updated_at=now()+interval '1 minute' WHERE user_id=pg_temp.r_u('11');
+SELECT pg_temp.r_check('R7 address confirmed again after the code','extended','c','c');
+SELECT pg_temp.r_start();
+DELETE FROM auth.identities WHERE user_id=pg_temp.r_u('13');
+SELECT pg_temp.r_check('R7 phone removed','extended','e','e');
+SELECT pg_temp.r_start();
+INSERT INTO auth.identities(provider_id,user_id,provider,identity_data,created_at,updated_at) VALUES('r13',pg_temp.r_u('13'),'phone','{"phone":"15555550113"}',now(),now());
+SELECT pg_temp.r_check('R7 phone added','extended','e','e');
+SELECT pg_temp.r_pass('R7');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R8: an extra contact's proof lapses, and is proved again.
+SELECT pg_temp.r_start();
+UPDATE public.account_claim_contacts SET last_proved_at=now()-interval '13 months' WHERE user_id=pg_temp.r_u('14');
+SELECT pg_temp.r_check('R8 lapsed','extended','f','f');
+SELECT pg_temp.r_start();
+UPDATE public.account_claim_contacts SET last_proved_at=now() WHERE user_id=pg_temp.r_u('14');
+SELECT pg_temp.r_check('R8 proved again','extended','f','f');
+SELECT pg_temp.r_pass('R8');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R9: a follow moves to another brand, and to another person.
+SELECT pg_temp.r_start();
+UPDATE public.brand_follows SET brand_id=pg_temp.r_b('0') WHERE user_id=pg_temp.r_u('15');
+SELECT pg_temp.r_check('R9 brand','both','01','01');
+SELECT pg_temp.r_start();
+UPDATE public.brand_follows SET user_id=pg_temp.r_u('17') WHERE user_id=pg_temp.r_u('15');
+SELECT pg_temp.r_check('R9 person','both','0','0');
+SELECT pg_temp.r_pass('R9');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R10: a block is re-pointed at a friend, and away again.
+INSERT INTO public.blocked_users(blocker_id,blocked_id) VALUES(pg_temp.r_u('15'),pg_temp.r_u('17'));
+SELECT pg_temp.r_start();
+UPDATE public.blocked_users SET blocked_id=pg_temp.r_u('16') WHERE blocker_id=pg_temp.r_u('15');
+SELECT pg_temp.r_check('R10 blocked','both','1','1');
+SELECT pg_temp.r_start();
+UPDATE public.blocked_users SET blocker_id=pg_temp.r_u('19') WHERE blocker_id=pg_temp.r_u('15');
+SELECT pg_temp.r_check('R10 blocker','both','1','1');
+SELECT pg_temp.r_pass('R10');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R11: a "switched off" choice moves to another account.
+INSERT INTO public.brand_circle_preferences(user_id,extended_brand_reach_enabled,extended_brand_reach_decided_at) VALUES(pg_temp.r_u('20'),false,now());
+SELECT pg_temp.r_start();
+UPDATE public.brand_circle_preferences SET user_id=pg_temp.r_u('16') WHERE user_id=pg_temp.r_u('20');
+SELECT pg_temp.r_check('R11','both','1','1');
+SELECT pg_temp.r_pass('R11');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R12: a switch is renamed, so the circle no longer finds it: every live brand.
+SELECT pg_temp.r_start();
+UPDATE public.feature_flags SET flag_key='b6cd_renamed' WHERE flag_key='brand_circle_extended_default_on_v1';
+DO $r12$ BEGIN
+  IF NOT EXISTS(SELECT 1 FROM pg_temp.r_digests() a JOIN t_r b USING(brand_id,scope) WHERE a.d<>b.d) THEN RAISE EXCEPTION 'R12 setup: no circle moved'; END IF;
+  IF EXISTS(SELECT 1 FROM public.brands b WHERE b.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM public.brand_reach_dirty_queue q WHERE q.brand_id=b.id AND q.scope='both')) THEN RAISE EXCEPTION 'R12 FAIL: a live brand is not queued'; END IF;
+END $r12$;
+SELECT pg_temp.r_pass('R12');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R13: the buyer contacts on a guest order, one column at a time.
+SELECT pg_temp.r_start();
+UPDATE public.orders SET buyer_email='r12-4943@example.test' WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r_check('R13 buyer_email','extended','2','2');
+SELECT pg_temp.r_start();
+UPDATE public.orders SET buyer_email='nobody-4943@example.test',buyer_user_id=NULL WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r_check('R13 buyer_email back','extended','2','2');
+SELECT pg_temp.r_start();
+UPDATE public.orders SET buyer_phone='+15555550113' WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r_check('R13 buyer_phone','extended','2','2');
+SELECT pg_temp.r_start();
+UPDATE public.orders SET buyer_phone_e164='+15555550188' WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r_check('R13 buyer_phone_e164','extended','2','2');
+SELECT pg_temp.r_pass('R13');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R14: the clock rule. First the stored expiry, on both refresh paths.
+-- A ban that ends in 3 hours returns brand 1's follower; one that ends in 3 days
+-- must not shorten anything; brand f's contact lapses within a day.
+UPDATE auth.users SET banned_until=date_trunc('second',now())+interval '3 hours' WHERE id=pg_temp.r_u('15');
+UPDATE auth.users SET banned_until=now()+interval '3 days' WHERE id=pg_temp.r_u('12');
+UPDATE public.account_claim_contacts SET last_proved_at=(now()+interval '5 hours')-interval '12 months' WHERE user_id=pg_temp.r_u('14');
+CREATE TEMP TABLE t_r14(run integer,brand text,scope text,refreshed_at timestamptz,expires_at timestamptz) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.r14_refresh(p_run integer) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE b text; s text;
+BEGIN
+  FOREACH b IN ARRAY ARRAY['1','d','f'] LOOP FOREACH s IN ARRAY ARRAY['follower','extended'] LOOP
+    PERFORM public.issue_1777_refresh_brand_reach(pg_temp.r_b(b),s);
+    INSERT INTO t_r14 SELECT p_run,b,s,CASE s WHEN 'follower' THEN followers_refreshed_at ELSE extended_refreshed_at END,CASE s WHEN 'follower' THEN followers_expires_at ELSE extended_expires_at END
+      FROM public.brand_reach_refresh_state WHERE brand_id=pg_temp.r_b(b) AND CASE s WHEN 'follower' THEN followers_status ELSE extended_status END='ready';
+  END LOOP; END LOOP;
+END;
+$f$;
+SELECT public.issue_4943_drain_brand_reach_queue(50000);
+SELECT pg_temp.r14_refresh(1);
+SELECT pg_temp.r14_refresh(2);
+DO $r14a$
+DECLARE r record; v_l timestamptz:=(SELECT last_proved_at FROM public.account_claim_contacts WHERE user_id=pg_temp.r_u('14')); v_first timestamptz;
+BEGIN
+  IF (SELECT count(*) FROM t_r14)<>12 THEN RAISE EXCEPTION 'R14 setup: not every scope is ready'; END IF;
+  FOR r IN SELECT * FROM t_r14 LOOP
+    IF r.brand='1' AND r.expires_at<>date_trunc('second',now())+interval '3 hours' THEN RAISE EXCEPTION 'R14 FAIL (run %, 1/%): expiry % is not the end of the ban',r.run,r.scope,r.expires_at; END IF;
+    IF (r.brand='d' OR (r.brand='f' AND r.scope='follower')) AND r.expires_at-r.refreshed_at NOT BETWEEN interval '24 hours' AND interval '24 hours 3599 seconds' THEN RAISE EXCEPTION 'R14 FAIL (run %, %/%): a change that is not due shortened the expiry to %',r.run,r.brand,r.scope,r.expires_at-r.refreshed_at; END IF;
+    IF r.brand='f' AND r.scope='extended' THEN
+      -- The first minute, if any, at which the 12-month test answers differently.
+      SELECT min(u) INTO v_first FROM generate_series(r.refreshed_at,r.refreshed_at+interval '24 hours',interval '1 minute') u WHERE (v_l>=u-interval '12 months') IS DISTINCT FROM (v_l>=r.refreshed_at-interval '12 months');
+      IF v_first IS NOT NULL AND r.expires_at>v_first THEN RAISE EXCEPTION 'R14 FAIL (run %): the contact lapses by % and the snapshot lives to %',r.run,v_first,r.expires_at; END IF;
+    END IF;
+  END LOOP;
+END $r14a$;
+ROLLBACK TO SAVEPOINT r;
+-- Then 29 February. The clock cannot be moved, so the function runs here as a copy
+-- that reads the time from a setting; nothing else in it differs. account_owns_contact
+-- asks last_proved_at >= now() - 12 months, which can turn false, true and false
+-- again around a leap day. Whatever moment a snapshot is taken, the test must not
+-- change its answer before the snapshot expires.
+DO $r14b$
+DECLARE v_def text:=pg_get_functiondef('private.issue_4943_b6_reach_next_flip(uuid,text)'::regprocedure);
+  v_l timestamptz; v_e timestamptz; t timestamptz; v_until timestamptz; v_flip timestamptz; v_bad timestamptz; v_flips integer; v_back integer:=0;
+BEGIN
+  SET LOCAL timezone='UTC';
+  IF position('statement_timestamp()' IN v_def)=0 THEN RAISE EXCEPTION 'R14 setup: the function no longer reads statement_timestamp()'; END IF;
+  EXECUTE replace(replace(v_def,'private.issue_4943_b6_reach_next_flip','pg_temp.r14_next_flip'),'statement_timestamp()','current_setting(''t4943.now'')::timestamptz');
+  FOREACH v_l IN ARRAY ARRAY['2027-02-28 10:00+00','2027-02-28 00:00+00','2027-02-28 23:59:59.999999+00','2028-02-29 10:00+00','2028-02-28 10:00+00','2027-03-01 10:00+00','2026-07-15 10:00+00']::timestamptz[] LOOP
+    UPDATE public.account_claim_contacts SET last_proved_at=v_l WHERE user_id=pg_temp.r_u('14');
+    v_e:=v_l+interval '12 months'; v_flips:=0;
+    FOR t IN SELECT u FROM generate_series(v_e-interval '27 hours',v_e+interval '51 hours',interval '3 hours') u
+             UNION SELECT v_e+x FROM unnest(ARRAY[interval '-1 microsecond','0','1 microsecond','1 day','1 day 1 microsecond']) x
+             UNION SELECT date_trunc('day',v_e)+interval '1 day'+x FROM unnest(ARRAY[interval '-1 microsecond','0']) x LOOP
+      PERFORM set_config('t4943.now',t::text,true);
+      v_flip:=pg_temp.r14_next_flip(pg_temp.r_b('f'),'extended');
+      IF v_flip<=t THEN RAISE EXCEPTION 'R14 FAIL (proved %, now %): the next flip % is not ahead',v_l,t,v_flip; END IF;
+      IF pg_temp.r14_next_flip(pg_temp.r_b('f'),'follower') IS NOT NULL OR pg_temp.r14_next_flip(pg_temp.r_b('0'),'extended') IS NOT NULL THEN RAISE EXCEPTION 'R14 FAIL: a circle the contact is not in got a flip'; END IF;
+      v_flips:=v_flips+(v_flip IS NOT NULL)::integer;
+      v_until:=LEAST(t+interval '24 hours 3599 seconds',v_flip);
+      SELECT min(u) INTO v_bad FROM (
+        SELECT u FROM generate_series(t,v_until,interval '20 minutes') u
+        UNION SELECT v_until-interval '1 microsecond'
+        UNION SELECT v_e+x FROM unnest(ARRAY[interval '0','1 microsecond','1 day','1 day 1 microsecond']) x
+        UNION SELECT date_trunc('day',v_e)+interval '1 day') p(u)
+       WHERE u>=t AND u<v_until AND (v_l>=u-interval '12 months') IS DISTINCT FROM (v_l>=t-interval '12 months');
+      IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'R14 FAIL (proved %): a snapshot taken % lives to % but the contact changes at %',v_l,t,v_until,v_bad; END IF;
+      v_back:=v_back+(NOT v_l>=t-interval '12 months' AND v_l>=v_flip-interval '12 months')::integer;
+    END LOOP;
+    IF v_flips=0 THEN RAISE EXCEPTION 'R14 setup: no flip seen for %',v_l; END IF;
+  END LOOP;
+  IF v_back=0 THEN RAISE EXCEPTION 'R14 setup: the leap-day return was never met'; END IF;
+END $r14b$;
+SELECT pg_temp.r_pass('R14');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R15: sign-ins that change nothing about reach queue nothing. First the
+-- proof that the triggers are listening: a first code sign-in does queue.
+DELETE FROM auth.sessions WHERE user_id=pg_temp.r_u('11');
+SELECT pg_temp.r_start();
+SET LOCAL ROLE supabase_auth_admin;
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000012','49430b6c-0000-4000-8000-000000000111','otp');
+RESET ROLE;
+SELECT pg_temp.r_check('R15 first code sign-in','extended','c','c');
+SELECT pg_temp.r_start();
+SET LOCAL ROLE supabase_auth_admin;
+-- A second code sign-in, then that session ends; a password; a provider; a refresh.
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000013','49430b6c-0000-4000-8000-000000000111','otp');
+UPDATE auth.users SET last_sign_in_at=now(),updated_at=now() WHERE id='49430b6c-0000-4000-8000-000000000111';
+DELETE FROM auth.sessions WHERE id='49430b6c-5000-4000-8000-000000000013';
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000014','49430b6c-0000-4000-8000-000000000111','password');
+UPDATE auth.users SET last_sign_in_at=now(),updated_at=now(),email=email,phone=phone,banned_until=banned_until WHERE id='49430b6c-0000-4000-8000-000000000111';
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000015','49430b6c-0000-4000-8000-000000000112','oauth');
+UPDATE auth.identities SET identity_data=identity_data||'{"picture":"https://example.test/new.png"}',last_sign_in_at=now(),updated_at=now() WHERE user_id='49430b6c-0000-4000-8000-000000000112';
+UPDATE auth.sessions SET refreshed_at=now(),updated_at=now() WHERE id='49430b6c-5000-4000-8000-000000000015';
+UPDATE auth.mfa_amr_claims SET updated_at=now() WHERE session_id='49430b6c-5000-4000-8000-000000000015';
+DELETE FROM auth.sessions WHERE id='49430b6c-5000-4000-8000-000000000015';
+-- A new account with an address nobody has proved, and a code sign-in by someone who attended nothing.
+INSERT INTO auth.identities(provider_id,user_id,provider,identity_data,created_at,updated_at) VALUES('r17','49430b6c-0000-4000-8000-000000000117','email','{"email":"r11-4943@example.test","email_verified":false}',now(),now());
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000016','49430b6c-0000-4000-8000-000000000117','otp');
+RESET ROLE;
+SELECT pg_temp.r_check('R15 plain sign-ins',NULL,'','');
+SELECT pg_temp.r_pass('R15');
+ROLLBACK TO SAVEPOINT r;
+-- CASE R16: marking fails. The sign-in, the sign-out and the source write still
+-- succeed, and the circuit opens so the batch refreshes every brand.
+-- One at a time: each of the four writes must open the circuit by itself.
+CREATE TEMP TABLE t_r16(label text,circuit_open boolean) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.r16_note(p text) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO t_r16 SELECT p,COALESCE((SELECT circuit_open FROM public.brand_reach_control WHERE singleton),false);
+  UPDATE public.brand_reach_control SET circuit_open=false,opened_at=NULL,safe_reason_code=NULL WHERE singleton;
+$f$;
+SELECT pg_temp.r_start();
+ALTER TABLE public.brand_reach_dirty_queue RENAME TO b6cd_queue_gone;
+DELETE FROM auth.sessions WHERE user_id=pg_temp.r_u('11');
+SELECT pg_temp.r16_note('sign-out');
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000017',pg_temp.r_u('11'),'otp');
+SELECT pg_temp.r16_note('sign-in');
+UPDATE auth.users SET email='moved-4943@example.test' WHERE id=pg_temp.r_u('11');
+SELECT pg_temp.r16_note('account change');
+UPDATE public.orders SET buyer_email='moved-4943@example.test' WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r16_note('order change');
+SELECT pg_temp.r16_writes('R16 broken queue',false);
+DO $r16$ BEGIN
+  IF (SELECT count(*) FROM t_r16 WHERE circuit_open)<>4 THEN RAISE EXCEPTION 'R16 FAIL: the circuit stayed shut after: %',(SELECT string_agg(label,', ') FROM t_r16 WHERE NOT circuit_open); END IF;
+END $r16$;
+ROLLBACK TO SAVEPOINT r;
+-- The circuit cannot be opened either: still no failed sign-in.
+SELECT pg_temp.r_start();
+ALTER TABLE public.brand_reach_dirty_queue RENAME TO b6cd_queue_gone;
+ALTER TABLE public.brand_reach_control RENAME TO b6cd_control_gone;
+DELETE FROM auth.sessions WHERE user_id=pg_temp.r_u('11');
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000017',pg_temp.r_u('11'),'otp');
+UPDATE auth.users SET email='moved-4943@example.test' WHERE id=pg_temp.r_u('11');
+UPDATE public.orders SET buyer_email='moved-4943@example.test' WHERE id='49430b6c-3000-4000-8000-000000000102';
+ALTER TABLE public.b6cd_control_gone RENAME TO brand_reach_control;
+SELECT pg_temp.r16_writes('R16 broken circuit',false);
+ROLLBACK TO SAVEPOINT r;
+-- Marking is too slow: the statement timeout ends the marking, not the sign-in.
+SELECT pg_temp.r_start();
+CREATE OR REPLACE FUNCTION private.issue_4962_contact_brands(p_emails text[],p_phones text[]) RETURNS uuid[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
+AS $f$ BEGIN PERFORM pg_sleep(5); RETURN '{}'::uuid[]; END; $f$;
+SET LOCAL statement_timeout='300ms';
+DELETE FROM auth.sessions WHERE user_id=pg_temp.r_u('11');
+SELECT pg_temp.r_sign_in('49430b6c-5000-4000-8000-000000000017',pg_temp.r_u('11'),'otp');
+UPDATE auth.users SET email='moved-4943@example.test' WHERE id=pg_temp.r_u('11');
+SET LOCAL statement_timeout=0;
+UPDATE public.orders SET buyer_email='moved-4943@example.test' WHERE id='49430b6c-3000-4000-8000-000000000102';
+SELECT pg_temp.r16_writes('R16 slow marking',true);
+SELECT pg_temp.r_pass('R16');
+ROLLBACK TO SAVEPOINT r;
 ROLLBACK;

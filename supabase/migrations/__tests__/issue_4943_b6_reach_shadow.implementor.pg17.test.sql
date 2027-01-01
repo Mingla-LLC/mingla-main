@@ -703,12 +703,13 @@ $t7d$;
 -- T8: shadow logging only.
 DO $t8$
 DECLARE v_src text; v_a integer; v_b integer;
-  v_expiry text:='statement_timestamp()+interval ''24 hours''+abs(hashtextextended(p_brand_id::text||'':''||p_scope,0)%3600)*interval ''1 second''';
+  v_expiry text:='LEAST(statement_timestamp()+interval ''24 hours''+abs(hashtextextended(p_brand_id::text||'':''||p_scope,0)%3600)*interval ''1 second'',private.issue_4943_b6_reach_next_flip(p_brand_id,p_scope))';
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid='public.issue_1777_refresh_brand_reach(uuid,text)'::regprocedure;
   -- #4943 B6 switch (20290415004943): the four stored expiries moved from 5 minutes to
-  -- 24 h plus the fixed per-brand, per-scope offset. Put the 5 minutes back in
-  -- those four places and the body must still be the production pre-B6 body.
+  -- 24 h plus the fixed per-brand, per-scope offset, or the circle's next clock
+  -- flip when that comes sooner. Put the 5 minutes back in those four places and
+  -- the body must still be the production pre-B6 body.
   IF (length(v_src)-length(replace(v_src,v_expiry,'')))/length(v_expiry)<>4 OR position('interval ''5 minutes''' IN v_src)>0 THEN RAISE EXCEPTION 'T8 FAIL: the 24-hour expiry is not in exactly the four places'; END IF;
   v_src:=replace(v_src,v_expiry,'statement_timestamp()+interval ''5 minutes''');
   v_a:=position('  -- #4943 B6 shadow:' IN v_src);
