@@ -32,6 +32,8 @@
 --   X15  what a row must carry when its source is gone before the job runs
 --   X16  a backlog: oldest first, never past one chunk once the time is up, all of
 --        it when there is time, and the last row still marks its brand
+--   X19  several chunks in one run stand alone: what one chunk found, or failed on, is
+--        not marked again by the next, and a bad chunk does not hide a later one
 --   X17  a mark that could not be written at all: never a wrong count, and the
 --        daily backstop repairs it
 --   X18  another run is working: this one leaves at once and takes nothing
@@ -536,6 +538,39 @@ BEGIN
   IF (SELECT string_agg(right(brand_id::text,1)||'/'||scope,',') FROM public.brand_reach_dirty_queue) IS DISTINCT FROM '3/extended' THEN RAISE EXCEPTION 'X16 FAIL: the last row of the backlog did not mark its brand'; END IF;
   RAISE WARNING 'PASS X16';
 END $x16$;
+DELETE FROM public.brand_reach_dirty_queue;
+
+-- CASE X19: chunks of two in one run. The first has an account and an event, the second
+-- nobody, the third one guest of brand 3. The brands found are kept in variables, so a
+-- chunk that looks nothing up must not mark the brands of the chunk before it again.
+-- Then the same with a key that is no uuid in the first chunk: every live brand once,
+-- and the guest in the third chunk still marks brand 3.
+CREATE FUNCTION pg_temp.y_chunks(p_first text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_n integer;
+BEGIN
+  DELETE FROM private.brand_reach_pending; DELETE FROM public.brand_reach_dirty_queue;
+  INSERT INTO private.brand_reach_pending(subject,key) SELECT r.subject,r.key FROM (VALUES(1,'account',p_first),(2,'event',pg_temp.y_id('2000',2)::text),
+    (3,'email','junk3-4943x@example.test'),(4,'phone','+15555550999'),(5,'email','y21-4943x@example.test'),(6,'email','junk6-4943x@example.test'),(7,'email','junk7-4943x@example.test')) r(n,subject,key) ORDER BY r.n;
+  v_n:=private.issue_4943_b6_resolve_reach_pending(2,interval '1 minute');
+  IF v_n<>7 OR EXISTS(SELECT 1 FROM private.brand_reach_pending) THEN RAISE EXCEPTION 'X19 FAIL: a run took % of 7 rows',v_n; END IF;
+  RETURN (SELECT string_agg(q.scope||' '||q.brands||'/'||q.marks,', ' ORDER BY q.scope) FROM (SELECT scope,count(DISTINCT brand_id) AS brands,count(*) AS marks FROM public.brand_reach_dirty_queue GROUP BY scope) q);
+END $f$;
+DO $x19$ DECLARE v_account integer; v_event integer; v_live integer; v_want text; v text;
+BEGIN
+  SELECT count(DISTINCT b) INTO v_account FROM unnest(public.issue_1777_impacted_brands(ARRAY[pg_temp.y_u(1)],NULL,NULL)) b;
+  -- The event's brands, without brand 3: the guest of the third chunk marks that one.
+  SELECT count(DISTINCT b) INTO v_event FROM unnest(public.issue_1777_impacted_brands(NULL,NULL,ARRAY[pg_temp.y_id('2000',2)])) b WHERE b<>pg_temp.y_b(3);
+  SELECT count(*) INTO v_live FROM public.brands WHERE deleted_at IS NULL;
+  IF v_account=0 OR v_event=0 THEN RAISE EXCEPTION 'X19 setup: the account or the event touches no brand'; END IF;
+  v_want:=format('both %1$s/%1$s, extended %2$s/%2$s',v_account,v_event+1);
+  v:=pg_temp.y_chunks(pg_temp.y_u(1)::text);
+  IF v IS DISTINCT FROM v_want THEN RAISE EXCEPTION 'X19 FAIL: four chunks marked [%] brands/marks (want [%])',v,v_want; END IF;
+  v_want:=format('both %1$s/%1$s, extended 1/1',v_live);
+  v:=pg_temp.y_chunks('no-uuid');
+  IF v IS DISTINCT FROM v_want THEN RAISE EXCEPTION 'X19 FAIL: after a bad first chunk [%] brands/marks (want [%])',v,v_want; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.brand_reach_dirty_queue WHERE brand_id=pg_temp.y_b(3) AND scope='extended') THEN RAISE EXCEPTION 'X19 FAIL: a bad first chunk hid the guest of brand 3'; END IF;
+  RAISE WARNING 'PASS X19';
+END $x19$;
 DELETE FROM public.brand_reach_dirty_queue;
 
 -- CASE X11: every kind of failure inside the mark, in the role the sign-in service
