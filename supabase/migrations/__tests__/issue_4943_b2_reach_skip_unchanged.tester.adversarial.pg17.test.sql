@@ -92,7 +92,9 @@ BEGIN
   END LOOP;
 END;
 $inv$;
-CREATE FUNCTION pg_temp.age(p_minutes integer DEFAULT 10) RETURNS void LANGUAGE sql AS $age$
+-- #4943 B6 switch (20290415004943): default was 10 minutes; a 24 h to 25 h window
+-- needs 26 hours to expire.
+CREATE FUNCTION pg_temp.age(p_minutes integer DEFAULT 1560) RETURNS void LANGUAGE sql AS $age$
   UPDATE public.brand_reach_refresh_state SET
     followers_refreshed_at=followers_refreshed_at-make_interval(mins=>p_minutes),followers_expires_at=followers_expires_at-make_interval(mins=>p_minutes),
     extended_refreshed_at=extended_refreshed_at-make_interval(mins=>p_minutes),extended_expires_at=extended_expires_at-make_interval(mins=>p_minutes)
@@ -291,7 +293,8 @@ UPDATE public.feature_flags SET is_enabled=true WHERE flag_key='brand_circle_fol
 SELECT public.issue_1777_refresh_brand_reach_batch(80);
 SELECT pg_temp.snap('a6_enabled'); SELECT pg_temp.inv('a6_enabled');
 -- A6c: a scope expired for a day still skips (same circle) and is fresh after.
-SELECT pg_temp.age(1440);
+-- #4943 B6 switch (20290415004943): was 1440 minutes.
+SELECT pg_temp.age(2880);
 SELECT pg_temp.snap('a6_expired');
 SELECT public.issue_1777_refresh_brand_reach_batch(80);
 SELECT pg_temp.snap('a6_fresh'); SELECT pg_temp.inv('a6_fresh');

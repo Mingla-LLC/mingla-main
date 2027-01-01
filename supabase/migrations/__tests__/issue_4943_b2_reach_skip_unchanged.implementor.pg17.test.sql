@@ -1,7 +1,8 @@
 \set ON_ERROR_STOP on
 -- #4943 slice B2: a brand reach refresh with no change to the circle keeps the
 -- current generation and writes no brand_reach_members rows; it only moves
--- refreshed_at / expires_at forward (same 5-minute expiry). A changed circle
+-- refreshed_at / expires_at forward (24 h to 25 h since the
+-- #4943 B6 switch, 20290415004943; it was 5 minutes). A changed circle
 -- still writes a new generation exactly as before.
 --   R1  first refresh writes a generation (3 followers, 1 extended)
 --   R2  two more refreshes with no change: same generation_id, same member
@@ -66,11 +67,12 @@ BEGIN
   WHERE s.brand_id=p_brand;
 END;
 $snap$;
--- Simulate expiry: push both scopes' clocks 10 minutes into the past.
+-- Simulate expiry: push both scopes' clocks 26 hours into the past.
+-- #4943 B6 switch (20290415004943): was 10 minutes.
 CREATE FUNCTION pg_temp.t_b2_age(p_brand uuid) RETURNS void LANGUAGE sql AS $age$
   UPDATE public.brand_reach_refresh_state SET
-    followers_refreshed_at=followers_refreshed_at-interval '10 minutes',followers_expires_at=followers_expires_at-interval '10 minutes',
-    extended_refreshed_at=extended_refreshed_at-interval '10 minutes',extended_expires_at=extended_expires_at-interval '10 minutes'
+    followers_refreshed_at=followers_refreshed_at-interval '26 hours',followers_expires_at=followers_expires_at-interval '26 hours',
+    extended_refreshed_at=extended_refreshed_at-interval '26 hours',extended_expires_at=extended_expires_at-interval '26 hours'
   WHERE brand_id=p_brand AND followers_status='ready' AND extended_status='ready';
 $age$;
 
@@ -114,7 +116,8 @@ BEGIN
       END IF;
       IF v_after.status<>'ready' OR v_after.member_count<>v_first.member_count THEN RAISE EXCEPTION 'R2 FAIL (%/%): state drifted %',v_scope,v_pair[2],row_to_json(v_after); END IF;
       IF NOT (v_after.expires_at>v_aged.expires_at AND v_after.refreshed_at>v_aged.refreshed_at) THEN RAISE EXCEPTION 'R2 FAIL (%/%): freshness did not move forward',v_scope,v_pair[2]; END IF;
-      IF v_after.expires_at-v_after.refreshed_at<>interval '5 minutes' THEN RAISE EXCEPTION 'R2 FAIL (%/%): expiry is not 5 minutes',v_scope,v_pair[2]; END IF;
+      -- #4943 B6 switch (20290415004943): was exactly 5 minutes.
+      IF v_after.expires_at-v_after.refreshed_at NOT BETWEEN interval '24 hours' AND interval '25 hours' THEN RAISE EXCEPTION 'R2 FAIL (%/%): expiry is not 24 h to 25 h',v_scope,v_pair[2]; END IF;
     END LOOP;
   END LOOP;
 END;
