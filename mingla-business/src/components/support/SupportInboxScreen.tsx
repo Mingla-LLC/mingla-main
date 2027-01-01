@@ -41,6 +41,7 @@ import {
   type SupportStatusFilter,
 } from "./staffInboxClaim";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 const INBOX_SCREEN = "support_staff_inbox";
 
@@ -242,7 +243,7 @@ export function SupportInboxScreen({ onCounts }: SupportInboxScreenProps): React
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 testID={`support-row-${ticket.id}`}
               >
-                <View style={styles.avatar}><Text style={styles.avatarText}>{initials(ticket.subject)}</Text></View>
+                <View style={styles.avatar}><AvatarLetters style={styles.avatarText}>{initials(ticket.subject)}</AvatarLetters></View>
                 <View style={styles.rowCopy}>
                   <View style={styles.rowLine}>
                     <Text style={[styles.rowWho, unread && styles.rowWhoUnread]} numberOfLines={1}>{who}</Text>

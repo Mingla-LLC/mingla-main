@@ -75,6 +75,7 @@ import { RsvpGuestDetailSheet } from "./RsvpGuestDetailSheet";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { useEventRsvpContributionRefunds } from "../../hooks/useRsvpContributionRefunds";
 import { requestRsvpContributionRefund } from "../../services/sourceRefundService";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 const GuestAnswersPanel = React.lazy(() =>
   import("../forms/formsOwner").then((module) => ({ default: module.GuestAnswersPanel })),
@@ -163,9 +164,9 @@ export const GuestAvatar: React.FC<GuestAvatarProps> = ({ guest, size }) => {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Text style={[styles.avatarInitialsText, { fontSize: size * 0.4 }]}>
+      <AvatarLetters style={[styles.avatarInitialsText, { fontSize: size * 0.4 }]}>
         {getInitials(guest.displayName)}
-      </Text>
+      </AvatarLetters>
     </View>
   );
 };

@@ -994,9 +994,25 @@ describe("people", () => {
 
   // FAILS ON REVERT: offer the ticks while the host is paused, or leave the pause unsaid.
   it("while paused, Who came shows who was there, says why nobody can be ticked, and offers nothing to press", async () => {
-    answers.loyalty_attendance = () => { const answer = example("loyalty_attendance"); answer.attendance.paused = true; return answer; };
-    await open("Came", { eventId: ids.event });
     const guest = example("loyalty_attendance").attendance.guests.find((one: any) => one.canStamp && !one.stamped);
+    // What the server really answers during a pause: nobody can be ticked, and nobody "counts" (W-PAUSED in issue_5022_loyalty_messages).
+    answers.loyalty_attendance = () => {
+      const answer = example("loyalty_attendance");
+      answer.attendance.paused = true;
+      answer.attendance.guests = [
+        { ...guest, canStamp: false, whyNot: "does_not_count" },
+        { ...guest, ref: "guest:old", name: "Ben Older", canStamp: false, whyNot: undefined },
+        { ...guest, ref: "guest:team", name: "Cyd Team", canStamp: false, whyNot: "team" },
+        { ...guest, ref: "guest:done", name: "Dee Done", canStamp: false, stamped: true, whyNot: null },
+      ];
+      return answer;
+    };
+    await open("Came", { eventId: ids.event });
+    expect(words()).toContain("Ben Older");
+    expect(words()).not.toContain("doesn’t count");
+    expect(words()).toContain("Nothing to do for 2 people");
+    expect(words()).toContain("Team members don’t collect");
+    expect(words()).toContain("Ticked, and it counted");
     expect(words()).toContain("Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.");
     expect(words()).toContain(guest.name);
     expect(words()).not.toContain("Tick who came");
@@ -1024,6 +1040,9 @@ describe("people", () => {
     async (paused, on, saysPaused, saysOff) => {
       answers.loyalty_host_card = () => { const card = example("loyalty_host_card"); Object.assign(card.card, { paused, on }); return card; };
       await open("Card");
+      // A live program doesn't say Live under a note that says everything is paused.
+      expect(words().includes("Live")).toBe(!paused);
+      expect(words().includes("Paused")).toBe(paused);
       expect(words().includes("Your loyalty card is paused, so nothing can be earned or used right now. Everyone keeps what they have.")).toBe(saysPaused);
       // "Guests can still use what they've earned" isn't true while it's paused.
       expect(words().includes("Loyalty is switched off for this brand.")).toBe(saysOff);

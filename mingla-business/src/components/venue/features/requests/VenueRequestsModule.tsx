@@ -68,6 +68,7 @@ import {
 } from "./requestsModel";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { shortBookingReference } from "../../../../utils/venueBookingReference";
+import { AvatarLetters } from "../../../ui/AvatarLetters";
 
 const LazyConfirmDialog = React.lazy(async () => {
   const mod = await import("../../../ui/ConfirmDialog");
@@ -502,7 +503,7 @@ function RequestDetail({ brandId, venueId, r, all, timezone, venueName, replyHou
       ) : null}
       <View style={styles.who}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{r.guestName.split(" ").map((w) => w[0] ?? "").join("").slice(0, 2).toUpperCase()}</Text>
+          <AvatarLetters style={styles.avatarText}>{r.guestName.split(" ").map((w) => w[0] ?? "").join("").slice(0, 2).toUpperCase()}</AvatarLetters>
         </View>
         <View style={styles.grow}>
           <Text style={styles.whoName} accessibilityRole="header">{r.guestName}</Text>

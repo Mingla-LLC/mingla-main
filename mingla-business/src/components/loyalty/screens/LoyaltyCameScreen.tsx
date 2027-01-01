@@ -46,8 +46,11 @@ export default function LoyaltyCameScreen(): React.ReactElement {
   // A server that can't say yet says it when it refuses.
   const paused = list?.paused ?? isPaused(tick.error);
   const open = paused ? [] : (list?.guests.filter(canTick) ?? []);
-  const rest = list?.guests.filter((guest) => !canTick(guest)) ?? [];
-  const waiting = paused ? (list?.guests.filter(canTick) ?? []) : [];
+  // Nobody can be ticked during a pause, so the server's "doesn't count" says nothing about
+  // the guest then: they are listed by name, under the note that says why.
+  const held = (guest: Guest): boolean => paused && !guest.stamped && (canTick(guest) || (guest.whyNot ?? "does_not_count") === "does_not_count");
+  const waiting = list?.guests.filter(held) ?? [];
+  const rest = list?.guests.filter((guest) => !canTick(guest) && !held(guest)) ?? [];
   const chosen = open.filter((guest) => picked.has(guest.ref)).map((guest) => guest.ref);
   const all = open.length > 0 && chosen.length === open.length;
 

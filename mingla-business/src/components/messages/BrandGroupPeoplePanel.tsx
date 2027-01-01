@@ -19,6 +19,7 @@ import {
   WithBrandGroupMinglaBadge,
 } from "./BrandGroupMinglaMark";
 import { useBusinessMediaTranslation } from "../../i18n";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "M";
@@ -112,7 +113,7 @@ export function BrandGroupPeoplePanel({
           <Text style={styles.stateText}>No current teammates were found.</Text>
         ) : members.map((member) => {
           const mingla = member.is_mingla_team === true;
-          const avatar = <View style={styles.avatar}><Text style={styles.avatarText}>{initials(member.display_name)}</Text></View>;
+          const avatar = <View style={styles.avatar}><AvatarLetters style={styles.avatarText}>{initials(member.display_name)}</AvatarLetters></View>;
           return (
             <View
               key={member.user_id}
@@ -140,7 +141,7 @@ export function BrandGroupPeoplePanel({
         })}
         <Text style={styles.section}>{t("messages.people_mingla")}</Text>
         <View style={styles.memberRow} testID="brand-group-people-mingla">
-          <View style={[styles.avatar, styles.avatarMingla]}><Text style={styles.avatarTextMingla}>M</Text></View>
+          <View style={[styles.avatar, styles.avatarMingla]}><AvatarLetters style={styles.avatarTextMingla}>M</AvatarLetters></View>
           <View style={styles.memberCopy}>
             <Text style={styles.memberName} numberOfLines={1}>{t("messages.people_mingla")}</Text>
             <Text style={styles.memberEmail} numberOfLines={2}>{t("messages.people_mingla_sub", { brand: groupName })}</Text>

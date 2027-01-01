@@ -27,6 +27,7 @@ import {
   notDeliveredTitle,
 } from "../../features/marketing/notDeliveredReasonCopy";
 import type { NotDeliveredRow } from "../../services/marketing/marketingReportService";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 /** Rows shown before "Show all". */
 const FIRST_ROWS = 20;
@@ -141,7 +142,7 @@ export const CampaignNotDeliveredList: React.FC<CampaignNotDeliveredListProps> =
           accessibilityLabel={`${item.name}. ${item.line}`}
         >
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{item.initials}</Text>
+            <AvatarLetters style={styles.avatarText}>{item.initials}</AvatarLetters>
           </View>
           <View style={styles.rowText}>
             <Text style={styles.name}>{item.name}</Text>

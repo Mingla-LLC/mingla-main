@@ -44,7 +44,9 @@ import { useRouter } from 'expo-router';
 import { useNotificationPrefs } from "../../hooks/useNotificationPrefs";
 import { useLoyaltyCards } from "../../hooks/useLoyalty";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "./profileFreshness";
-import { visiblePrefSections } from "./notificationPrefsMatrix";
+import { prefRowWords, visiblePrefSections } from "./notificationPrefsMatrix";
+import { PrefRow } from "./PrefRow";
+import { LoyaltyText } from "../loyalty/loyaltyText";
 import type {
   ChannelCellState,
   MatrixCategoryRow,
@@ -103,6 +105,22 @@ interface AccountSettingsProps {
   /** The part that is open when the sheet opens. */
   initialSection?: SectionId;
 }
+
+/** Where the switches stand for someone who has never changed one. */
+const NOTIF_PREFS_START: Partial<NotificationPreferences> = {
+  push_enabled: true,
+  friend_requests: true,
+  link_requests: true,
+  messages: true,
+  collaboration_invites: true,
+  marketing: true,
+  reminders: true,
+  friends_going: true,
+  hide_host_names: false,
+};
+
+/** As wide as Toggle draws it. */
+const SWITCH_WIDTH = 48;
 
 /** #4931 — push switches backed by a notification_preferences column. */
 const FLAT_PUSH_SWITCHES = [
@@ -206,17 +224,9 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   }, [visible, initialSection]);
 
   // ── Notification Preferences (V2) ──
-  const [notifPrefs, setNotifPrefs] = useState<Partial<NotificationPreferences>>({
-    push_enabled: true,
-    friend_requests: true,
-    link_requests: true,
-    messages: true,
-    collaboration_invites: true,
-    marketing: true,
-    reminders: true,
-    friends_going: true,
-  });
-  const [isLoadingNotifPrefs, setIsLoadingNotifPrefs] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<Partial<NotificationPreferences>>(NOTIF_PREFS_START);
+  const [notifPrefsState, setNotifPrefsState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [notifPrefsTry, setNotifPrefsTry] = useState(0);
 
   // META-ORCH-1161 Sub-A — per-category × per-channel matrix (granular layer
   // beneath the master push toggle). Reads notification_categories +
@@ -235,11 +245,20 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   const {
     sections: prefSections,
     isLoading: prefMatrixLoading,
+    isError: prefMatrixError,
+    refetch: refetchPrefMatrix,
     toggleChannel,
   } = useNotificationPrefs(user?.id, {
     enabled: visible && !!user?.id,
     onError: (message) => showPrefSaveError(message),
   });
+  const prefMatrixFailed = prefMatrixError && prefSections.length === 0;
+  const prefsFailed = notifPrefsState === 'failed' || prefMatrixFailed;
+  const prefsLoading = !prefsFailed && (notifPrefsState === 'loading' || prefMatrixLoading);
+  const retryPrefs = () => {
+    if (notifPrefsState === 'failed') setNotifPrefsTry((n) => n + 1);
+    if (prefMatrixFailed) refetchPrefMatrix();
+  };
   const pushMasterOn = notifPrefs.push_enabled ?? true;
   const loyaltyCards = useLoyaltyCards(visible ? authUserId : null, { staleTime: PROFILE_SERVER_DRIVEN_STALE_MS });
   const hasLoyaltyCard = (loyaltyCards.data?.cards.length ?? 0) > 0;
@@ -253,19 +272,6 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   };
   const channelLabel = (c: NotificationChannel) =>
     t(`settings:notifications.prefs.channel.${c}`);
-  const categoryLabel = (key: string) => {
-    const v = t(`settings:notifications.prefs.cat.${key}`);
-    // i18next returns the key path when missing → humanize the category_key.
-    return v.startsWith('settings:') || v === key
-      ? key.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())
-      : v;
-  };
-  const categoryHint = (key: string) => {
-    const hk = `settings:notifications.prefs.cat.${key}_hint`;
-    const v = t(hk);
-    return v.startsWith('settings:') || v === `${key}_hint` ? null : v;
-  };
-
   const renderChannelChip = useCallback(
     (catKey: string, isTransactional: boolean, cell: ChannelCellState) => {
       // Push chip is dimmed + non-interactive when the app-wide push master is OFF
@@ -298,7 +304,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
           accessibilityState={{ checked: cell.enabled, disabled: !interactive }}
           accessibilityLabel={t('settings:notifications.prefs.chip_a11y', {
             channel: channelLabel(cell.channel),
-            category: categoryLabel(catKey),
+            category: prefRowWords(t, catKey).label,
             state: stateLabel,
             lockedSuffix,
           })}
@@ -324,46 +330,54 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
 
   const renderCategoryRow = useCallback(
     (row: MatrixCategoryRow) => {
-      const hint = categoryHint(row.key);
+      const { label, hint } = prefRowWords(t, row.key);
       return (
         <View key={row.key}>
           <View style={styles.rowDivider} />
-          <View style={styles.prefCategoryRow}>
-            <View style={styles.rowLabelWrap}>
-              <Text style={styles.rowLabel}>{categoryLabel(row.key)}</Text>
-              {hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
-              {row.hasLockedChannel ? (
-                <View style={styles.prefLockHint}>
-                  <Icon name="lock-closed" size={11} color="#9ca3af" />
-                  <Text style={styles.prefLockText}>
-                    {t('settings:notifications.prefs.locked')}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            <View style={styles.prefChannelCluster}>
-              {row.channels.map((cell) =>
-                renderChannelChip(row.key, row.isTransactional, cell),
-              )}
-            </View>
-          </View>
+          <PrefRow
+            label={label}
+            hint={hint}
+            note={row.hasLockedChannel ? (
+              <View style={styles.prefLockHint}>
+                <Icon name="lock-closed" size={11} color="#9ca3af" />
+                <LoyaltyText style={styles.prefLockText}>
+                  {t('settings:notifications.prefs.locked')}
+                </LoyaltyText>
+              </View>
+            ) : null}
+            controlWidth={row.channels.length * 52 - 8}
+            control={
+              <View style={styles.prefChannelCluster}>
+                {row.channels.map((cell) =>
+                  renderChannelChip(row.key, row.isTransactional, cell),
+                )}
+              </View>
+            }
+          />
         </View>
       );
     },
     [renderChannelChip, t],
   );
 
-  // Fetch notification preferences on mount
+  // Read the saved switches each time the sheet opens. Until they are read, no
+  // switch is shown: a switch in the wrong place would be saved by the next tap.
   useEffect(() => {
     if (!visible || !user?.id) return;
-    setIsLoadingNotifPrefs(true);
+    let current = true;
+    setNotifPrefsState('loading');
     supabase
       .from('notification_preferences')
       .select('*')
       .eq('user_id', user.id)
       .maybeSingle()
       .then(({ data, error }) => {
-        if (data && !error) {
+        if (!current) return;
+        if (error) {
+          setNotifPrefsState('failed');
+          return;
+        }
+        if (data) {
           setNotifPrefs({
             push_enabled: data.push_enabled ?? true,
             friend_requests: data.friend_requests ?? true,
@@ -376,13 +390,18 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
             friends_going: (data as { friends_going?: boolean | null }).friends_going ?? true,
             hide_host_names: (data as { hide_host_names?: boolean | null }).hide_host_names === true,
           });
+        } else {
+          // Nothing saved yet: everything is as it starts.
+          setNotifPrefs(NOTIF_PREFS_START);
         }
+        setNotifPrefsState('ready');
       })
-      .then(() => setIsLoadingNotifPrefs(false), () => setIsLoadingNotifPrefs(false));
-  }, [visible, user?.id]);
+      .then(undefined, () => { if (current) setNotifPrefsState('failed'); });
+    return () => { current = false; };
+  }, [visible, user?.id, notifPrefsTry]);
 
   const updateNotifPref = async (key: string, value: boolean) => {
-    if (!user?.id) return;
+    if (!user?.id || notifPrefsState !== 'ready') return;
     const prev = { ...notifPrefs };
     setNotifPrefs((p) => ({ ...p, [key]: value }));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -958,60 +977,21 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
               expanded={expandedSections.has("notifications")}
               onToggle={() => toggleSection("notifications")}
             >
-              {/* Master toggle */}
-              <View style={[styles.row, styles.rowMultiline]}>
-                <View style={styles.rowLabelWrap}>
-                  <Text style={styles.rowLabel}>{t('settings:notifications.push_notifications')}</Text>
-                  <Text style={styles.rowHint}>{t('settings:notifications.push_hint')}</Text>
+              {prefsFailed ? (
+                // The saved settings couldn't be read: say so, rather than guess where a switch stands.
+                <View style={styles.prefsFailed} accessibilityRole="alert" testID="issue-5022-prefs-failed">
+                  <LoyaltyText style={styles.prefsFailedText}>{t('loyalty:errorTitle')}</LoyaltyText>
+                  <TouchableOpacity
+                    style={styles.prefsRetry}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    onPress={retryPrefs}
+                    testID="issue-5022-prefs-retry"
+                  >
+                    <LoyaltyText style={styles.prefsRetryText}>{t('loyalty:retry')}</LoyaltyText>
+                  </TouchableOpacity>
                 </View>
-                <Toggle
-                  label={t('settings:notifications.push_notifications')}
-                  value={notifPrefs.push_enabled ?? true}
-                  onToggle={() => updateNotifPref('push_enabled', !notifPrefs.push_enabled)}
-                />
-              </View>
-
-              {/* #4931 — the kinds whose switch the server reads from
-                  notification_preferences. */}
-              {FLAT_PUSH_SWITCHES.map(({ column, label, hint }) => (
-                <View key={column} style={[styles.row, styles.rowMultiline]} testID={`issue-4931-switch-${column}`}>
-                  <View style={styles.rowLabelWrap}>
-                    <Text style={styles.rowLabel}>{t(label)}</Text>
-                    <Text style={styles.rowHint}>{t(hint)}</Text>
-                  </View>
-                  <Toggle
-                    label={t(label)}
-                    value={notifPrefs[column] ?? true}
-                    onToggle={() => updateNotifPref(column, !(notifPrefs[column] ?? true))}
-                  />
-                </View>
-              ))}
-
-              {/* #4508 2.3 — "{Name} is going to {event}" pushes from close friends. */}
-              <View style={[styles.row, styles.rowMultiline]} testID="issue-4508-friends-going-row">
-                <View style={styles.rowLabelWrap}>
-                  <Text style={styles.rowLabel}>{t('settings:notifications.friends_going')}</Text>
-                  <Text style={styles.rowHint}>{t('settings:notifications.friends_going_hint')}</Text>
-                </View>
-                <Toggle
-                  label={t('settings:notifications.friends_going')}
-                  value={notifPrefs.friends_going ?? true}
-                  onToggle={() => updateNotifPref('friends_going', !(notifPrefs.friends_going ?? true))}
-                />
-              </View>
-
-              {/* Master-off helper: push chips below are dimmed; email/SMS stay live. */}
-              {!pushMasterOn ? (
-                <Text style={styles.rowHelper}>
-                  {t('settings:notifications.prefs.push_master_off')}
-                </Text>
-              ) : null}
-
-              {/* META-ORCH-1161 Sub-A — per-category × per-channel matrix.
-                  Sections grouped from the live notification_categories seed;
-                  only each category's supported channels render as chips (SMS
-                  chip appears ONLY for sms-eligible categories). */}
-              {prefMatrixLoading ? (
+              ) : prefsLoading ? (
                 <View style={styles.prefSkeletonWrap}>
                   {[0, 1, 2].map((i) => (
                     <View key={i} style={styles.prefSkeletonRow}>
@@ -1025,57 +1005,99 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   ))}
                 </View>
               ) : (
-                visiblePrefSections(prefSections, hasLoyaltyCard).map((sec) => (
-                  <View key={sec.section}>
-                    <View style={styles.prefSectionHeader}>
-                      <Text
-                        style={styles.prefSectionHeaderText}
-                        accessibilityRole="header"
-                      >
-                        {t(`settings:notifications.prefs.section.${sec.section}`, {
-                          defaultValue: sec.section,
-                        })}
-                      </Text>
-                    </View>
-                    {sec.rows.map((row) => renderCategoryRow(row))}
-                    {sec.section === "Loyalty" ? (
-                      <View style={[styles.row, styles.rowMultiline]} testID="issue-5022-hide-host-names-row">
-                        <View style={styles.rowLabelWrap}>
-                          <Text style={styles.rowLabel}>{t('settings:notifications.hide_host_names')}</Text>
-                        </View>
-                        <Toggle
-                          label={t('settings:notifications.hide_host_names')}
-                          value={notifPrefs.hide_host_names === true}
-                          onToggle={() => updateNotifPref('hide_host_names', notifPrefs.hide_host_names !== true)}
-                        />
+                <>
+                  {/* Master toggle */}
+                  <PrefRow
+                    label={t('settings:notifications.push_notifications')}
+                    hint={t('settings:notifications.push_hint')}
+                    controlWidth={SWITCH_WIDTH}
+                    control={<Toggle label={t('settings:notifications.push_notifications')} value={pushMasterOn} onToggle={() => updateNotifPref('push_enabled', !pushMasterOn)} />}
+                  />
+
+                  {/* #4931 — the kinds whose switch the server reads from
+                      notification_preferences. */}
+                  {FLAT_PUSH_SWITCHES.map(({ column, label, hint }) => (
+                    <PrefRow key={column} testID={`issue-4931-switch-${column}`}
+                      label={t(label)}
+                      hint={t(hint)}
+                      controlWidth={SWITCH_WIDTH}
+                      control={<Toggle label={t(label)} value={notifPrefs[column] ?? true} onToggle={() => updateNotifPref(column, !(notifPrefs[column] ?? true))} />}
+                    />
+                  ))}
+
+                  {/* #4508 2.3 — "{Name} is going to {event}" pushes from close friends. */}
+                  <PrefRow testID="issue-4508-friends-going-row"
+                    label={t('settings:notifications.friends_going')}
+                    hint={t('settings:notifications.friends_going_hint')}
+                    controlWidth={SWITCH_WIDTH}
+                    control={<Toggle label={t('settings:notifications.friends_going')} value={notifPrefs.friends_going ?? true} onToggle={() => updateNotifPref('friends_going', !(notifPrefs.friends_going ?? true))} />}
+                  />
+
+                  {/* Master-off helper: push chips below are dimmed; email/SMS stay live. */}
+                  {!pushMasterOn ? (
+                    <Text style={styles.rowHelper}>
+                      {t('settings:notifications.prefs.push_master_off')}
+                    </Text>
+                  ) : null}
+
+                  {/* META-ORCH-1161 Sub-A — per-category × per-channel matrix.
+                      Sections grouped from the live notification_categories seed;
+                      only each category's supported channels render as chips (SMS
+                      chip appears ONLY for sms-eligible categories). */}
+                  {visiblePrefSections(prefSections, hasLoyaltyCard).map((sec) => (
+                    <View key={sec.section}>
+                      <View style={styles.prefSectionHeader}>
+                        <LoyaltyText
+                          style={styles.prefSectionHeaderText}
+                          accessibilityRole="header"
+                        >
+                          {t(`settings:notifications.prefs.section.${sec.section}`, {
+                            defaultValue: sec.section,
+                          })}
+                        </LoyaltyText>
                       </View>
-                    ) : null}
-                    {sec.section === "Marketing" ? (
-                      <TouchableOpacity
-                        style={[styles.row, styles.rowMultiline, { backgroundColor: "#fffaf6" }]}
-                        activeOpacity={0.7}
-                        onPress={() => setShowBrandsScreen(true)}
-                        accessibilityRole="button"
-                        accessibilityLabel="Brands you follow. Manage."
-                        testID="settings-brands-you-follow-row"
-                      >
-                        <View style={styles.rowLabelWrap}>
-                          <Text style={styles.rowLabel}>Brands you follow</Text>
-                          <Text style={styles.rowHint}>
-                            Choose push, email and text for each one.
-                          </Text>
-                        </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <Text style={{ fontSize: 15, fontWeight: "600", color: "#c2560f" }}>
-                            Manage
-                          </Text>
-                          <Icon name="chevron-forward" size={16} color="#c2560f" />
-                        </View>
-                      </TouchableOpacity>
-                    ) : null}
-                    <View style={styles.prefSectionGap} />
-                  </View>
-                ))
+                      {sec.rows.map((row) => renderCategoryRow(row))}
+                      {sec.section === "Loyalty" ? (
+                        <PrefRow
+                          testID="issue-5022-hide-host-names-row"
+                          label={t('settings:notifications.hide_host_names')}
+                          controlWidth={SWITCH_WIDTH}
+                          control={
+                            <Toggle
+                              label={t('settings:notifications.hide_host_names')}
+                              value={notifPrefs.hide_host_names === true}
+                              onToggle={() => updateNotifPref('hide_host_names', notifPrefs.hide_host_names !== true)}
+                            />
+                          }
+                        />
+                      ) : null}
+                      {sec.section === "Marketing" ? (
+                        <TouchableOpacity
+                          style={[styles.row, styles.rowMultiline, { backgroundColor: "#fffaf6" }]}
+                          activeOpacity={0.7}
+                          onPress={() => setShowBrandsScreen(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Brands you follow. Manage."
+                          testID="settings-brands-you-follow-row"
+                        >
+                          <View style={styles.rowLabelWrap}>
+                            <Text style={styles.rowLabel}>Brands you follow</Text>
+                            <Text style={styles.rowHint}>
+                              Choose push, email and text for each one.
+                            </Text>
+                          </View>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <Text style={{ fontSize: 15, fontWeight: "600", color: "#c2560f" }}>
+                              Manage
+                            </Text>
+                            <Icon name="chevron-forward" size={16} color="#c2560f" />
+                          </View>
+                        </TouchableOpacity>
+                      ) : null}
+                      <View style={styles.prefSectionGap} />
+                    </View>
+                  ))}
+                </>
               )}
 
               {/* Save-error bar (revert already happened in the hook). Tap to dismiss. */}
@@ -1614,19 +1636,11 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   prefSectionGap: { height: 8 },
-  prefCategoryRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    minHeight: 56,
-  },
   prefChannelCluster: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     flexShrink: 0,
-    marginLeft: 12,
     paddingTop: 2,
   },
   prefLockHint: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
@@ -1657,6 +1671,10 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   prefSkeletonChip: { width: 28, height: 28, borderRadius: 8, backgroundColor: "#f3f4f6", opacity: 0.6 },
+  prefsFailed: { paddingHorizontal: 16, paddingVertical: 16, gap: 10, alignItems: "flex-start" },
+  prefsFailedText: { fontSize: 15, color: "#111827" },
+  prefsRetry: { minHeight: 44, justifyContent: "center", paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb" },
+  prefsRetryText: { fontSize: 15, fontWeight: "600", color: "#c2560f" },
   prefSaveErrorBar: {
     flexDirection: "row",
     alignItems: "center",

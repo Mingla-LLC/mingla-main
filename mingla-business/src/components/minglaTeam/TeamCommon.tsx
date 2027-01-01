@@ -13,6 +13,7 @@ import { Icon } from "../ui/Icon";
 import { SafeScreen } from "../ui/SafeScreen";
 import { useTeamText } from "./teamText";
 import { useTeamAccess } from "./useTeamChat";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 // ── Access ──────────────────────────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ export function TeamAvatar({ thread, size = 38 }: { thread: Pick<TeamThread, "id
   const background = thread.kind === "team" ? brandGroupChat.textPrimary : tint(thread.id);
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: thread.kind === "dm" ? size / 2 : size / 3.2, backgroundColor: background }]}>
-      <Text style={[styles.avatarText, thread.kind === "team" && styles.avatarTextTeam]}>{label}</Text>
+      <AvatarLetters style={[styles.avatarText, thread.kind === "team" && styles.avatarTextTeam]}>{label}</AvatarLetters>
     </View>
   );
 }
@@ -105,7 +106,7 @@ export function TeamAvatar({ thread, size = 38 }: { thread: Pick<TeamThread, "id
 export function PersonAvatar({ name, id, size = 32 }: { name: string; id: string; size?: number }): React.ReactElement {
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: tint(id) }]}>
-      <Text style={styles.avatarText}>{(name.trim().charAt(0) || "?").toUpperCase()}</Text>
+      <AvatarLetters style={styles.avatarText}>{(name.trim().charAt(0) || "?").toUpperCase()}</AvatarLetters>
     </View>
   );
 }

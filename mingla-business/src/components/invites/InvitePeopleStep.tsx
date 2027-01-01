@@ -63,6 +63,7 @@ import {
 // share code push it into the eager web bundle (see invitesKit.ts).
 import CreatorContactsFlow from "./CreatorContactsFlow";
 import InviteTextAllowanceLine from "./InviteTextAllowanceLine";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 // #4764 — the contacts entry words.
 export const PICK_FROM_PHONE = "Pick people from your phone";
@@ -915,8 +916,8 @@ function PersonRow(props: { person: BrandPersonSummary; selected: boolean; disab
     accessibilityLabel={contact?.value ? `${props.person.displayName}, ${contact.value}` : props.person.displayName}
     aria-checked={props.selected}
     disabled={props.disabled} onPress={props.onPress} style={[styles.personRow, props.selected && styles.personSelected]}>
-    <View style={[styles.avatar, props.selected && styles.avatarSelected]}><Text style={styles.avatarText}>
-      {props.person.displayName.trim().slice(0, 1).toUpperCase()}</Text></View>
+    <View style={[styles.avatar, props.selected && styles.avatarSelected]}><AvatarLetters style={styles.avatarText}>
+      {props.person.displayName.trim().slice(0, 1).toUpperCase()}</AvatarLetters></View>
     <View style={styles.flex}><Text style={styles.personName}>{props.person.displayName}</Text>
       <Text numberOfLines={1} style={styles.muted}>{contact?.value ?? "Mingla account"}</Text></View>
     <Text style={[styles.check, props.selected && styles.checkSelected]}>{props.selected ? "✓" : "+"}</Text>
@@ -935,7 +936,7 @@ export function InviteSelectionSummary(props: {
   return <View style={styles.summaryCard}><View style={styles.flex}><Text style={styles.sectionTitle}>
     {props.selectedCount === 0 ? "No one selected" : `${props.selectedCount} selected`}</Text>
     <View style={styles.avatarStack}>{props.people.slice(0, 5).map((person) => <View key={person.personId} style={styles.smallAvatar}>
-      <Text style={styles.smallAvatarText}>{person.displayName.slice(0, 1).toUpperCase()}</Text></View>)}</View>
+      <AvatarLetters style={styles.smallAvatarText}>{person.displayName.slice(0, 1).toUpperCase()}</AvatarLetters></View>)}</View>
     {(props.accountCount ?? 0) > 0 ? <Text style={styles.muted}>
       {`Includes ${props.accountCount} ${props.accountCount === 1 ? "follower" : "followers"} reached through Mingla. Their contact details stay private.`}
     </Text> : null}

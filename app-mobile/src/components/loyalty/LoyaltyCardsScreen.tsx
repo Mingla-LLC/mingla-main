@@ -13,6 +13,7 @@ import {
   LoyaltyFreshness,
   LoyaltyLoading,
   LoyaltyMessage,
+  LoyaltyOff,
   LoyaltyPage,
   LoyaltySignIn,
   useLoyaltyWords,
@@ -74,10 +75,7 @@ export function LoyaltyCardsScreen(): React.ReactElement {
       <>
         <LoyaltyFreshness online={online} failed={query.isError} updatedAt={query.dataUpdatedAt} />
         {query.data.cards.length === 0 && query.data.on === false ? (
-          <LoyaltyMessage
-            title={t("offTitle")}
-            action={{ label: t("offAction"), onPress: () => router.replace("/" as never) }}
-          />
+          <LoyaltyOff />
         ) : query.data.cards.length === 0 ? (
           <LoyaltyMessage title={t("emptyTitle")} body={t("emptyBody")} />
         ) : (

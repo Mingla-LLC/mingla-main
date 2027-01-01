@@ -59,7 +59,7 @@ import {
 import { HOST_CHANNEL_GROUPS, LOYALTY_ROW, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
 import { loyaltyHostKeys } from "../../src/hooks/loyaltyHostKeys";
-import { useCurrentBrandStore } from "../../src/store/currentBrandStore";
+import { useBrandList } from "../../src/hooks/useBrandListShim";
 import { useCommunityEmailPref } from "../../src/hooks/useCommunityEmailPref";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
@@ -99,18 +99,26 @@ function useMinglaStaff(userId: string | null): boolean {
   return userId !== null && badge.data?.staff === true;
 }
 
-/** #5022: whether the brand they are in has its loyalty card on; false until the server says so. */
-function useLoyaltyIsOn(): boolean {
+/** #5022: whether any brand of theirs, not only the one they are in, has a loyalty card; false until the server says so. */
+function useHasLoyalty(): boolean {
   const { isAuthReady } = useAuth();
-  const brandId = useCurrentBrandStore((s) => s.currentBrandId);
-  const card = useQuery({
-    queryKey: loyaltyHostKeys.card(brandId ?? "none"),
-    // The loyalty screens' own service, loaded only here.
-    queryFn: async () => (await import("../../src/services/loyaltyHostService")).fetchLoyaltyHostCard(brandId as string),
-    enabled: isAuthReady && brandId !== null,
+  const brandIds = useBrandList().map((brand) => brand.id).sort();
+  const any = useQuery({
+    queryKey: loyaltyHostKeys.any(brandIds),
+    queryFn: async () => {
+      // The loyalty screens' own service, loaded only here.
+      const { fetchLoyaltyHostCard, LoyaltyRefusedError } = await import("../../src/services/loyaltyHostService");
+      const answers = await Promise.all(brandIds.map((id) => fetchLoyaltyHostCard(id).then(() => true, (error: unknown) => (error instanceof LoyaltyRefusedError ? false : error))));
+      if (answers.includes(true)) return true;
+      // A brand nobody could answer for is not a no.
+      const failed = answers.find((answer) => answer !== false);
+      if (failed !== undefined) throw failed;
+      return false;
+    },
+    enabled: isAuthReady && brandIds.length > 0,
     retry: false,
   });
-  return card.data?.on === true;
+  return any.data === true;
 }
 
 export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
@@ -188,7 +196,7 @@ export default function NotificationsRoute(): React.ReactElement {
   const typePrefs = useNotificationTypePrefs(userId);
   const channelPrefs = useNotificationChannelPrefs(userId);
   const staff = useMinglaStaff(userId);
-  const loyaltyIsOn = useLoyaltyIsOn();
+  const hasLoyalty = useHasLoyalty();
 
   // META-ORCH-1187 — analytics opt-out. Toggle ON = sharing usage data
   // (analyticsOptOut=false). Flipping OFF calls postHogService.optOut() so
@@ -469,7 +477,7 @@ export default function NotificationsRoute(): React.ReactElement {
         {/* #4931 — a switch for every other kind the sender checks. */}
         {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((all) => ({
           ...all,
-          rows: all.rows.filter((row) => row !== LOYALTY_ROW || loyaltyIsOn),
+          rows: all.rows.filter((row) => row !== LOYALTY_ROW || hasLoyalty),
         })).map((group) => (
           <MasterCard
             key={group.id}

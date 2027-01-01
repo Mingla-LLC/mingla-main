@@ -9,7 +9,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyGuestCard, LoyaltyGuestReward, LoyaltyWhenUsable } from "@mingla/loyalty-contract";
 import { WordRow } from "@mingla/offering-rendering/WordRow";
 
-import { useIsOnline, useLoyaltyCard } from "../../hooks/useLoyalty";
+import { useIsOnline, useLoyaltyCard, useLoyaltyCards } from "../../hooks/useLoyalty";
 import { useReturnToStartOnSignOut } from "../../hooks/useReturnToStartOnSignOut";
 import { LoyaltyRefusedError } from "../../services/loyaltyService";
 import { useAppStore } from "../../store/appStore";
@@ -32,6 +32,7 @@ import {
   LoyaltyLoading,
   LoyaltyMessage,
   LoyaltyNote,
+  LoyaltyOff,
   LoyaltyPage,
   LoyaltySection,
   LoyaltySignIn,
@@ -59,11 +60,16 @@ export function LoyaltyCardScreen(): React.ReactElement {
   const online = useIsOnline();
   const query = useLoyaltyCard(userId, cardId);
   const gone = query.error instanceof LoyaltyRefusedError;
+  // A card that can't be opened because loyalty is off says so here, rather than a page later.
+  const cards = useLoyaltyCards(gone ? userId : null);
+  const off = gone && cards.data?.on === false && cards.data.cards.length === 0;
   const retry = { label: t("retry"), onPress: () => void query.refetch() };
 
   let body: React.ReactNode;
   if (userId === null) {
     body = <LoyaltySignIn path={`/loyalty/${encodeURIComponent(cardId)}`} />;
+  } else if (off) {
+    body = <LoyaltyOff />;
   } else if (gone) {
     body = (
       <LoyaltyMessage

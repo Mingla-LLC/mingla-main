@@ -73,6 +73,7 @@ import type { ListWatch, SetListWatch } from "../scanner/loyalty/LoyaltyCardButt
 import { loadInvitePeopleStep } from "../invites/LazyInvitePeopleStep";
 import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
 import { GuestDayChips } from "./GuestDayChips";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 // #4764 — Remove and Text from my phone load the invite chunk on tap, so the
 // invite services stay in that one on-intent chunk (see the end of
@@ -173,7 +174,7 @@ const Avatar: React.FC<{ row: GuestRosterRow }> = ({ row }) => {
   }
   return (
     <View style={styles.avatarFallback} accessibilityElementsHidden>
-      <Text style={styles.avatarText}>{initials(row.displayName)}</Text>
+      <AvatarLetters style={styles.avatarText}>{initials(row.displayName)}</AvatarLetters>
     </View>
   );
 };

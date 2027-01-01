@@ -50,6 +50,7 @@ import {
   roomHoursLine,
   type MemberFilter,
 } from "./membersModel";
+import { AvatarLetters } from "../../../ui/AvatarLetters";
 
 const LazyToast = React.lazy(async () => {
   const mod = await import("../../../ui/Toast");
@@ -300,7 +301,7 @@ export const VenueMembersModule = forwardRef<VenueModuleLeaveHandle, VenueMember
               >
                 <View style={[styles.colName, styles.nameCell]}>
                   <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{r.name.split(/\s+/).map((w) => w.charAt(0)).join("").slice(0, 2).toUpperCase()}</Text>
+                    <AvatarLetters style={styles.avatarText}>{r.name.split(/\s+/).map((w) => w.charAt(0)).join("").slice(0, 2).toUpperCase()}</AvatarLetters>
                   </View>
                   <View style={styles.cellText}>
                     <Text style={styles.rowTitle} numberOfLines={1}>{r.name}</Text>

@@ -70,6 +70,7 @@ import {
   requestMediaLibraryPermissionsAsync,
 } from "../../src/utils/platformImagePicker";
 import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
+import { AvatarLetters } from "../../src/components/ui/AvatarLetters";
 
 const NAME_MAX_LENGTH = 80;
 
@@ -378,7 +379,7 @@ export default function EditProfileRoute(): React.ReactElement {
               />
             ) : (
               <View style={styles.avatarFallback}>
-                <Text style={styles.avatarInitials}>{initials}</Text>
+                <AvatarLetters style={styles.avatarInitials}>{initials}</AvatarLetters>
               </View>
             )}
             {uploadingPhoto ? (

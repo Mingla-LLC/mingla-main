@@ -21,6 +21,7 @@ import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
 import i18n from "../../i18n";
+import { openShellDestination } from "../../services/deepLinkService";
 import { KEYBOARD_SCROLL_BOTTOM_OFFSET } from "../../wrappers/keyboardConstants";
 import { getUserLocale } from "../../utils/localeUtils";
 import { countedKey, lastSeenText, loyaltyDay, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
@@ -121,6 +122,17 @@ export function LoyaltyPage({
       </ScrollView>
     </View>
   );
+}
+
+/** Loyalty is off and nothing is kept: the way on is Explore. */
+export function LoyaltyOff(): React.ReactElement {
+  const { t } = useLoyaltyWords();
+  const router = useRouter();
+  const explore = (): void => {
+    // Home is usually still under this page; a second one on top of it can't run.
+    if (!openShellDestination({ kind: "page", page: "home" })) router.replace("/" as never);
+  };
+  return <LoyaltyMessage title={t("offTitle")} action={{ label: t("offAction"), onPress: explore }} />;
 }
 
 /** Empty, error, offline, signed out: a title, a line, and at most one way on. */

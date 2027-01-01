@@ -42,6 +42,8 @@ jest.mock("../../../store/appStore", () => ({
 }));
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockHome = jest.fn(() => false);
+jest.mock("../../../services/deepLinkService", () => ({ openShellDestination: (to: unknown) => (mockHome as jest.Mock)(to) }));
 const mockDismissAll = jest.fn();
 const mockHold = jest.fn(async (_path: string) => undefined);
 jest.mock("../../forms/formsStartup", () => ({ setPendingFormRoute: (path: string) => mockHold(path) }));
@@ -101,6 +103,7 @@ beforeEach(() => {
   mockState.user = { id: USER };
   mockPush.mockReset();
   mockReplace.mockReset();
+  mockHome.mockReset().mockReturnValue(false);
   mockDismissAll.mockReset();
   mockHold.mockClear();
   mockRpc.mockReset().mockImplementation(async (name: string, args: unknown) => {
@@ -341,7 +344,29 @@ describe("the list", () => {
     expect(text(screen).includes("Nothing here. Go out more.")).toBe(!off);
     if (!off) return;
     await press(byLabel(screen, "Explore")[0]);
+    expect(mockHome).toHaveBeenCalledWith({ kind: "page", page: "home" });
     expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+  // FAILS ON REVERT: always open "/" -> a second Home on top of the one underneath, which can't run.
+  it("Explore goes back to the Home that is already open", async () => {
+    mockHome.mockReturnValue(true);
+    answers.my_loyalty_cards = { ok: true, on: false, cards: [], rewardsReady: 0 };
+    await press(byLabel(await show(<LoyaltyCardsScreen />), "Explore")[0]);
+    expect(mockHome).toHaveBeenCalledWith({ kind: "page", page: "home" });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+  // FAILS ON REVERT: send a card that is off to the list, where the same thing is said again.
+  it.each<[string, boolean, number, boolean]>([
+    ["loyalty is off", false, 0, true],
+    ["loyalty is on", true, 0, false],
+    ["loyalty is off but another card is kept", false, 1, false],
+  ])("a card that can't be opened when %s", async (_why, on, kept, off) => {
+    answers.loyalty_card = { ok: false, code: "not_found", message: "That card can't be found." };
+    answers.my_loyalty_cards = { ok: true, on, cards: (examples as any).answers.my_loyalty_cards.cards.slice(0, kept), rewardsReady: 0 };
+    const screen = await show(<LoyaltyCardScreen />);
+    expect(byLabel(screen, "Explore").length > 0).toBe(off);
+    expect(text(screen).includes("Loyalty cards aren't available right now")).toBe(off);
+    expect(byLabel(screen, "See all your cards").length > 0).toBe(!off);
   });
   it("with no signal and nothing saved says so plainly", async () => {
     onlineManager.setOnline(false);

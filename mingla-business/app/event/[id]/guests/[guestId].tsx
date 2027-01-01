@@ -62,6 +62,7 @@ import { DoorLoyalty } from "../../../../src/components/scanner/loyalty/DoorLoya
 import type { DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
 import type { ListWatch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
+import { AvatarLetters } from "../../../../src/components/ui/AvatarLetters";
 
 // ---- Helpers --------------------------------------------------------
 
@@ -678,7 +679,7 @@ export default function GuestDetailRoute(): React.ReactElement {
           <View
             style={styles.heroAvatar}
           >
-            <Text style={styles.heroAvatarText}>{initials}</Text>
+            <AvatarLetters style={styles.heroAvatarText}>{initials}</AvatarLetters>
           </View>
           <Text style={styles.heroName} numberOfLines={1}>
             {name}

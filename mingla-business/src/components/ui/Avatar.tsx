@@ -29,12 +29,13 @@
  */
 
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import {
   color,
 } from "../../constants/designSystem";
+import { AvatarLetters } from "./AvatarLetters";
 
 /** #4420 adds `sm` (36, the top-bar profile button) and `md` (44). */
 export type AvatarSize = "sm" | "md" | "row" | "hero";
@@ -115,14 +116,14 @@ export const Avatar: React.FC<AvatarProps> = ({
       {photo !== undefined ? (
         <Image source={{ uri: photo }} style={styles.image} />
       ) : (
-        <Text
+        <AvatarLetters
           style={[
             styles.initial,
             { fontSize: tokens.fontSize },
           ]}
         >
           {initial}
-        </Text>
+        </AvatarLetters>
       )}
     </View>
   );

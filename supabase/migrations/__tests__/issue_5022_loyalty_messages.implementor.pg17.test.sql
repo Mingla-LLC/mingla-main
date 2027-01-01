@@ -342,14 +342,17 @@ END $t$;
 
 -- ── W: a paused host ────────────────────────────────────────────────────────
 DO $t$
-DECLARE v_got text := ''; x text; r jsonb; v_day integer := 3;
+DECLARE v_got text := ''; v_who text := ''; x text; r jsonb; v_day integer := 3;
 BEGIN
-  PERFORM pg_temp.brand('w'); PERFORM pg_temp.live('w', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('jan'); PERFORM pg_temp.stamps('w', 'jan', 4, 3); PERFORM pg_temp.event('wn', 'w');
+  PERFORM pg_temp.brand('w'); PERFORM pg_temp.live('w', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('jan'); PERFORM pg_temp.stamps('w', 'jan', 4, 3); PERFORM pg_temp.event('wn', 'w'); PERFORM pg_temp.person('kit'); PERFORM pg_temp.buy('wk', 'wn', 'kit');
   FOREACH x IN ARRAY ARRAY['running','paused','resumed'] LOOP
     IF x = 'paused' THEN PERFORM public.loyalty_stop_clock(pg_temp.card('w')); ELSIF x = 'resumed' THEN PERFORM public.loyalty_start_clock(pg_temp.card('w')); END IF;
     r := pg_temp.as_a('w_owner', format('public.loyalty_entry_by_hand(%L, ''remove'', %L, ''Wrong person'')', pg_temp.holder('w', 'jan'), current_date - v_day));
     v_got := v_got || format('%s: %s has %s, who came %s; ', x, COALESCE(r->>'code', r->>'ok', r::text), pg_temp.has('w', 'jan'), pg_temp.as_a('w_owner', format('public.loyalty_attendance(%L)', pg_temp.u('wn')))->'attendance'->>'paused'); v_day := v_day + 1;
+    SELECT v_who || format('%s %s %s; ', x, g->>'canStamp', COALESCE(g->>'whyNot', 'nothing')) INTO v_who FROM jsonb_array_elements(pg_temp.as_a('w_owner', format('public.loyalty_attendance(%L)', pg_temp.u('wn')))->'attendance'->'guests') g;
   END LOOP;
   PERFORM pg_temp.eq('W-PAUSED', v_got, 'running: true has 3, who came false; paused: clock_stopped has 3, who came true; resumed: true has 2, who came false; ');
+  -- The answer Who came is built on: during a pause nobody can be ticked, and nobody's visit counts.
+  PERFORM pg_temp.eq('W-PAUSED-WHO', v_who, 'running true nothing; paused false does_not_count; resumed true nothing; ');
 END $t$;
 ROLLBACK;

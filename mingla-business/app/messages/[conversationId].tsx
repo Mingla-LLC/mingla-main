@@ -125,6 +125,7 @@ import {
   type BrandGroupMenuActionKey,
 } from "../../src/utils/brandGroupThreadModel";
 import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
+import { AvatarLetters } from "../../src/components/ui/AvatarLetters";
 
 // #4304 — /messages (app/messages/index.tsx) loads its inbox screen from THIS
 // module with import(), so on web the two Messages routes share this route's
@@ -1522,7 +1523,7 @@ function BrandGroupThreadScreen({
                 style={({ pressed }) => [styles.mentionOption, pressed && styles.mentionOptionPressed]}
               >
                 <View style={styles.mentionAvatar}>
-                  <Text style={styles.mentionAvatarText}>{candidate.display_name.trim().charAt(0).toUpperCase()}</Text>
+                  <AvatarLetters style={styles.mentionAvatarText}>{candidate.display_name.trim().charAt(0).toUpperCase()}</AvatarLetters>
                 </View>
                 <View style={styles.headerCopy}>
                   <Text style={styles.mentionName}>{candidate.display_name}</Text>

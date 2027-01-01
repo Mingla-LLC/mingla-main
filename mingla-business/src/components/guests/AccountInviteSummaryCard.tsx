@@ -11,6 +11,7 @@ import type {
   OfferingAccountInviteRecipient,
   OfferingAccountInvites,
 } from "../../services/offeringAccountInvitesService";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 const REASON: Record<OfferingAccountInviteRecipient["reason"], string> = {
   follower: "Follows you",
@@ -40,7 +41,7 @@ export function AccountInviteSummaryView({ data }: { data: OfferingAccountInvite
       {data.recipients.slice(0, 12).map((row, index) => (
         <View key={`${row.displayName}:${index}`} style={styles.row}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{row.displayName.slice(0, 1).toUpperCase()}</Text>
+            <AvatarLetters style={styles.avatarText}>{row.displayName.slice(0, 1).toUpperCase()}</AvatarLetters>
           </View>
           <View style={styles.flex}>
             <Text style={styles.name} numberOfLines={1}>{row.displayName}</Text>

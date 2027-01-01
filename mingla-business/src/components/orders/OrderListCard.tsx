@@ -11,7 +11,7 @@
 
 import React, { useMemo } from "react";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
@@ -20,6 +20,7 @@ import { buyerOrderReference } from "../../constants/buyerClaimCopy";
 import { formatPrice } from "../../utils/currency";
 
 import { Pill } from "../ui/Pill";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 export interface OrderListCardProps {
   order: OrderRecord;
@@ -171,7 +172,7 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
             { backgroundColor: `hsl(${hue}, 60%, 45%)` },
           ]}
         >
-          <Text style={styles.avatarText}>{initials}</Text>
+          <AvatarLetters style={styles.avatarText}>{initials}</AvatarLetters>
         </View>
       )}
     >

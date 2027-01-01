@@ -19,6 +19,7 @@ import {
 } from "../../services/supportStaffService";
 import { Button } from "../ui/Button";
 import { FitSheet } from "../ui/FitSheet";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 export const supportHandOffKeys = {
   teammates: ["support", "teammates"] as const,
@@ -94,7 +95,7 @@ export function SupportHandOffSheet({ visible, onDismissed, ticketId, onClose, o
               testID={`support-hand-mate-${mate.userId}`}
             >
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initials(mate.name)}</Text>
+                <AvatarLetters style={styles.avatarText}>{initials(mate.name)}</AvatarLetters>
               </View>
               <View style={styles.words}>
                 <Text style={styles.name} numberOfLines={1}>{mate.name}</Text>

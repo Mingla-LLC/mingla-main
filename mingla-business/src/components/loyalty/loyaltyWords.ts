@@ -168,12 +168,14 @@ export const rewardKindOf = (kind: LoyaltyRewardKind): (typeof REWARD_KINDS)[num
 
 export function stageTag(
   stage: LoyaltyStage,
+  /** The whole card is paused: nothing live can be earned or used. */
+  paused = false,
 ): { label: string; tone: "live" | "paused" | "waiting" | "ended" | "action" } {
   switch (stage) {
     case "draft":
       return { label: "Not started", tone: "waiting" };
     case "live":
-      return { label: "Live", tone: "live" };
+      return paused ? { label: "Paused", tone: "paused" } : { label: "Live", tone: "live" };
     case "stopped":
       return { label: "No new people", tone: "paused" };
     case "closing":

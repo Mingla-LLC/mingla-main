@@ -4,10 +4,11 @@
  * fill (no gradient package: this renders in the thread's node render proofs).
  */
 import React, { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
 import { brandGroupTileColours } from "../../utils/brandGroupThreadModel";
 import { color } from "../../constants/designSystem";
+import { AvatarLetters } from "../ui/AvatarLetters";
 
 export function BrandGroupTile({
   name,
@@ -37,9 +38,9 @@ export function BrandGroupTile({
   return (
     <View style={[styles.tile, frame, { backgroundColor: top }]} accessibilityElementsHidden>
       <View style={[styles.shade, { backgroundColor: bottom, height: size * 0.62 }]} />
-      <Text allowFontScaling={false} style={[styles.initial, { fontSize: Math.round(size * 0.42) }]}>
+      <AvatarLetters allowFontScaling={false} style={[styles.initial, { fontSize: Math.round(size * 0.42) }]}>
         {name.trim().charAt(0).toUpperCase() || "M"}
-      </Text>
+      </AvatarLetters>
     </View>
   );
 }
@@ -60,9 +61,9 @@ export function BrandGroupPersonAvatar({
       style={[styles.person, { width: size, height: size, borderRadius: size / 2, backgroundColor: top }]}
       accessibilityElementsHidden
     >
-      <Text style={[styles.personInitial, { fontSize: Math.round(size * 0.42) }]}>
+      <AvatarLetters style={[styles.personInitial, { fontSize: Math.round(size * 0.42) }]}>
         {name.trim().charAt(0).toUpperCase() || "M"}
-      </Text>
+      </AvatarLetters>
     </View>
   );
 }

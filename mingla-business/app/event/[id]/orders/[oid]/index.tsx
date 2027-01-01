@@ -79,6 +79,8 @@ import { newUuid } from "../../../../../src/lib/secureId";
 import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodLabels";
 import { buyerOrderReferenceCode } from "../../../../../src/constants/buyerClaimCopy";
 import { LazyHostOrderMoney } from "../../../../../src/components/money/LazyOrderMoney";
+import { AvatarLetters } from "../../../../../src/components/ui/AvatarLetters";
+import { orderHeroFit } from "../../../../../src/components/orders/orderHeroFit";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
@@ -188,7 +190,7 @@ const newResendRequestId = (): string => newUuid();
 
 export default function OrderDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string | string[];
@@ -552,6 +554,8 @@ export default function OrderDetailRoute(): React.ReactElement {
         ? baseBanner
         : { ...baseBanner, copy: payoutBannerCopy };
   const initials = getInitials(order.buyer.name);
+  const buyerName = order.buyer.name.trim().length > 0 ? order.buyer.name : "Anonymous";
+  const hero = orderHeroFit(buyerName, styles.heroName.fontSize, width, fontScale);
 
   // ---- Primary action button derivation (ORCH-0787) ----
   // Replaces the Cycle-9c-era hardcoded `false` flags. callerRank + canRefund are
@@ -628,16 +632,14 @@ export default function OrderDetailRoute(): React.ReactElement {
             <View
               style={styles.avatar}
             >
-              <Text style={styles.avatarText}>{initials}</Text>
+              <AvatarLetters style={styles.avatarText}>{initials}</AvatarLetters>
             </View>
-            {/* #5022 — with large text the name drops under the picture and gets the full width. */}
-            <View style={[styles.heroCol, { flexBasis: fontScale > ROW_STACKS_ABOVE ? "100%" : 160 * fontScale }]}>
-              <RowText style={styles.heroName}>
-                {order.buyer.name.trim().length > 0
-                  ? order.buyer.name
-                  : "Anonymous"}
-              </RowText>
-              <Text style={styles.heroEmail}>
+            {/* #5022 — when a word has no room beside the picture, or with large text, the name drops under it and gets the full width. */}
+            <View style={[styles.heroCol, { flexBasis: fontScale > ROW_STACKS_ABOVE ? "100%" : hero.basis }]}>
+              <Text style={[styles.heroName, { fontSize: hero.fontSize }]} maxFontSizeMultiplier={hero.growth} testID="order-hero-name">
+                {buyerName}
+              </Text>
+              <Text style={[styles.heroEmail, { fontSize: hero.emailSize }]} maxFontSizeMultiplier={hero.emailGrowth} testID="order-hero-email">
                 {order.buyer.email}
               </Text>
             </View>
@@ -1223,7 +1225,6 @@ const styles = StyleSheet.create({
     color: color.text1,
   },
   heroEmail: {
-    fontSize: 13,
     color: color.text2,
     marginTop: 2,
   },

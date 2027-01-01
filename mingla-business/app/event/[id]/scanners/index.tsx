@@ -49,6 +49,7 @@ import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
 import { canPerformAction } from "../../../../src/utils/permissionGates";
 
 import { LazyInviteScannerSheet } from "../../../../src/components/scanners/LazyInviteScannerSheet";
+import { AvatarLetters } from "../../../../src/components/ui/AvatarLetters";
 
 // ---- Helpers --------------------------------------------------------
 
@@ -449,7 +450,7 @@ const InvitationRow: React.FC<InvitationRowProps> = ({ invitation, onPress }) =>
       <View
         style={styles.avatar}
       >
-        <Text style={styles.avatarText}>{initials}</Text>
+        <AvatarLetters style={styles.avatarText}>{initials}</AvatarLetters>
       </View>
       <View style={styles.rowBody}>
         <Text style={styles.rowName} numberOfLines={1}>

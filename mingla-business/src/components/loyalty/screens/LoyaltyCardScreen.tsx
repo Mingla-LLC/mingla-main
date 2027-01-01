@@ -243,7 +243,7 @@ function CardBody({
                 icon={PROGRAM_ICON[program.kind]}
                 title={kindName(program.kind)}
                 detail={programLine(program)}
-                tag={stageTag(program.stage)}
+                tag={stageTag(program.stage, card.paused)}
                 onPress={() => go(loyaltyHref.program(card.brandId, program.programId))}
                 testID={`loyalty-program-${program.kind}-${program.stage}`}
               />

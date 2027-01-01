@@ -21,7 +21,7 @@ export interface ChannelKindGroup {
 
 const b = (...names: string[]): string[] => names.map((name) => `business.${name}`);
 
-/** #5022: shown only to someone with a brand whose loyalty card is on. */
+/** #5022: shown only to someone with a brand that has a loyalty card. */
 export const LOYALTY_ROW: ChannelKindRow = {
   id: "loyalty",
   label: "Loyalty card",

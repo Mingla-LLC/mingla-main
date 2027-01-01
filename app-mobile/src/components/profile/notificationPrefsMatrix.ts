@@ -398,3 +398,19 @@ export function visiblePrefSections<S extends { section: string; rows: MatrixCat
     }))
     .filter((section) => section.rows.length > 0);
 }
+
+/**
+ * #5022: what a row is called and, where there is one, the line under it. A row
+ * the app has no words for yet gets a readable name, never the key itself.
+ */
+export function prefRowWords(
+  t: (key: string, options: { defaultValue: string }) => string,
+  key: string,
+): { label: string; hint: string | null } {
+  const path = `settings:notifications.prefs.cat.${key}`;
+  const plain = key.slice(key.lastIndexOf('.') + 1).replace(/_/g, ' ');
+  return {
+    label: t(path, { defaultValue: '' }) || plain.charAt(0).toUpperCase() + plain.slice(1),
+    hint: t(`${path}_hint`, { defaultValue: '' }) || null,
+  };
+}

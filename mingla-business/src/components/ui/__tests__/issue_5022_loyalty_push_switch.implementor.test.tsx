@@ -1,16 +1,34 @@
 /**
- * #5022 — the switch for loyalty pushes shows only to someone whose loyalty card is on.
- * FAILS ON REVERT: show it to everyone, or to nobody.
+ * #5022 — the switch for loyalty pushes shows to someone with any brand that has loyalty, whichever brand they are in.
+ * FAILS ON REVERT: show it to everyone, to nobody, or only for the brand they are in.
  */
 import { expect, jest, test } from "@jest/globals";
 import React from "react";
 
-let mockCard: { on: boolean } | undefined;
-let mockBrand: string | null = "brand";
+let mockBrands: string[] = [];
+let mockAnswers: Record<string, unknown> = {};
+let mockAsk: { queryFn: () => Promise<boolean>; enabled: boolean };
+let mockHas: boolean | undefined;
 jest.mock("react-native", () => jest.requireActual("react-native-web"));
 jest.mock("expo-router", () => ({ useRouter: () => ({}) }));
-jest.mock("../../../store/currentBrandStore", () => ({ useCurrentBrandStore: () => mockBrand }));
-jest.mock("@tanstack/react-query", () => ({ useQuery: ({ queryKey, enabled }: { queryKey: string[]; enabled: boolean }) => ({ data: enabled && queryKey[0] === "loyalty-host" && queryKey[1] === "brand" ? mockCard : undefined }), useQueryClient: () => ({}) }));
+jest.mock("../../../store/currentBrandStore", () => ({ useCurrentBrandStore: () => "lantern" }));
+jest.mock("../../../hooks/useBrandListShim", () => ({ useBrandList: () => mockBrands.map((id) => ({ id })) }));
+jest.mock("../../../services/loyaltyHostService", () => {
+  class LoyaltyRefusedError extends Error {}
+  return {
+    LoyaltyRefusedError,
+    fetchLoyaltyHostCard: async (id: string) => {
+      if (mockAnswers[id] === "off") throw new LoyaltyRefusedError("off");
+      if (mockAnswers[id] === "down") throw new Error("down");
+      return mockAnswers[id];
+    },
+  };
+});
+jest.mock("@tanstack/react-query", () => ({ useQuery: (ask: { queryKey: string[]; queryFn: () => Promise<boolean>; enabled: boolean }) => {
+    if (ask.queryKey[0] !== "loyalty-host") return { data: undefined };
+    mockAsk = ask;
+    return { data: ask.enabled ? mockHas : undefined };
+  }, useQueryClient: () => ({}) }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" }, isAuthReady: true }) }));
 jest.mock("../../../hooks/useCreatorAccount", () => ({
   useCreatorAccount: () => ({ data: null }),
@@ -39,15 +57,26 @@ const { act, create } = require("react-test-renderer") as {
 };
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-test.each<[string, { on: boolean } | undefined, string | null, boolean]>([
-  ["the card is on", { on: true }, "brand", true],
-  ["the card is off", { on: false }, "brand", false],
-  ["loyalty doesn't answer for the brand", undefined, "brand", false],
-  ["they have no brand", { on: true }, null, false],
-])("%s", (_name, card, brand, shown) => {
-  mockCard = card;
-  mockBrand = brand;
+test.each<[string, Record<string, unknown>, boolean | "fails"]>([
+  ["the brand they are in has it", { lantern: { on: true } }, true],
+  ["only another brand has it", { harmattan: { on: true }, lantern: "off" }, true],
+  ["its programs are closing", { lantern: { on: false } }, true],
+  ["another brand has it and one can't be read", { harmattan: { on: true }, lantern: "down" }, true],
+  ["no brand has it", { harmattan: "off", lantern: "off" }, false],
+  ["a brand can't be read", { harmattan: "off", lantern: "down" }, "fails"],
+  ["they have no brand", {}, false],
+])("%s", async (_name, answers, has) => {
+  mockAnswers = answers;
+  mockBrands = Object.keys(answers);
+  mockHas = undefined;
   let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<NotificationSettings />); });
+  const shown = has === true;
+  expect(mockAsk.enabled).toBe(mockBrands.length > 0);
+  if (has === "fails") await expect(mockAsk.queryFn()).rejects.toThrow("down");
+  else if (mockAsk.enabled) expect(await mockAsk.queryFn()).toBe(has);
+  act(() => tree.unmount());
+  mockHas = shown;
   act(() => { tree = create(<NotificationSettings />); });
   const groups = tree.root.findAll((node) => Array.isArray(node.props.children_)).map((node) => node.props.children_ as { type: string; label: string }[]);
   expect(groups.length).toBeGreaterThan(2);
