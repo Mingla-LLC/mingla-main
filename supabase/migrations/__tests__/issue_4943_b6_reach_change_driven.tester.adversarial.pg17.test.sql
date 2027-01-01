@@ -220,7 +220,7 @@ ALTER TABLE auth.mfa_amr_claims OWNER TO supabase_auth_admin;
 GRANT ALL ON auth.identities,auth.sessions,auth.mfa_amr_claims TO postgres;
 GRANT SELECT,INSERT,UPDATE,DELETE ON auth.users TO supabase_auth_admin;
 SET LOCAL ROLE postgres;
-DO $inst$ BEGIN IF private.issue_4943_b6_install_auth_reach_triggers()<>6 THEN RAISE EXCEPTION 'X7 setup: sign-in triggers not installed'; END IF; END $inst$;
+DO $inst$ BEGIN IF private.issue_4943_b6_install_auth_reach_triggers()<>7 THEN RAISE EXCEPTION 'X7 setup: sign-in triggers not installed'; END IF; END $inst$;
 RESET ROLE;
 INSERT INTO auth.users(id,email) SELECT pg_temp.y_u(i),'y'||i||'-4943x@example.test' FROM generate_series(1,18) i;
 UPDATE auth.users SET phone='15555550714' WHERE id=pg_temp.y_u(14);
@@ -412,6 +412,7 @@ BEGIN
 END $x8c$;
 
 -- CASE X9: writes that change no input queue nothing, in the roles that make them.
+DELETE FROM private.brand_reach_pending;
 DELETE FROM public.brand_reach_dirty_queue;
 SET LOCAL ROLE supabase_auth_admin;
 UPDATE auth.users SET banned_until=banned_until,deleted_at=deleted_at,email=email,phone=phone WHERE id::text LIKE '49430b6d-0000-4000-8000-0000000007%';
@@ -428,6 +429,7 @@ UPDATE public.brand_follows SET user_id=user_id,brand_id=brand_id WHERE user_id=
 UPDATE public.brand_circle_preferences SET user_id=user_id;
 UPDATE public.feature_flags SET flag_key=flag_key;
 UPDATE public.account_claim_contacts SET last_proved_at=last_proved_at;
+SELECT private.issue_4943_b6_resolve_reach_pending();
 DO $x9$ BEGIN
   IF EXISTS(SELECT 1 FROM public.brand_reach_dirty_queue) THEN RAISE EXCEPTION 'X9 FAIL: % rows queued by writes that change nothing',(SELECT count(*) FROM public.brand_reach_dirty_queue); END IF;
   RAISE WARNING 'PASS X9';
@@ -444,6 +446,7 @@ SET LOCAL session_replication_role=origin;
 SET LOCAL ROLE supabase_auth_admin;
 DELETE FROM auth.sessions WHERE id::text LIKE '49430b6d-3902-%';
 RESET ROLE;
+SELECT private.issue_4943_b6_resolve_reach_pending();
 DO $x10$ DECLARE v text;
 BEGIN
   SELECT string_agg(right(brand_id::text,1)||'/'||scope,',' ORDER BY brand_id) INTO v FROM public.brand_reach_dirty_queue;
@@ -451,14 +454,15 @@ BEGIN
   RAISE WARNING 'PASS X10';
 END $x10$;
 DELETE FROM public.brand_reach_dirty_queue;
+DELETE FROM private.brand_reach_pending;
 
 -- CASE X11: every kind of failure inside the mark, in the role the sign-in service
 -- uses. The write stays and the circuit opens; with the circuit refused as well,
 -- the write still stays.
 CREATE FUNCTION pg_temp.y_break(p_code text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
-  EXECUTE format($d$CREATE OR REPLACE FUNCTION private.issue_4962_contact_brands(p_emails text[],p_phones text[]) RETURNS uuid[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $b$ BEGIN RAISE EXCEPTION 'x11' USING ERRCODE=%L; END $b$ $d$,p_code);
-  EXECUTE format($d$CREATE OR REPLACE FUNCTION public.issue_1777_impacted_brands(p_user_ids uuid[],p_brand_ids uuid[],p_event_ids uuid[]) RETURNS uuid[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $b$ BEGIN RAISE EXCEPTION 'x11' USING ERRCODE=%L; END $b$ $d$,p_code);
+  EXECUTE format($d$CREATE FUNCTION private.x11_break() RETURNS trigger LANGUAGE plpgsql AS $b$ BEGIN RAISE EXCEPTION 'x11' USING ERRCODE=%L; END $b$ $d$,p_code);
+  CREATE TRIGGER x11_break BEFORE INSERT ON private.brand_reach_pending FOR EACH STATEMENT EXECUTE FUNCTION private.x11_break();
 END;
 $f$;
 DO $x11$
@@ -500,7 +504,7 @@ UPDATE public.brand_reach_control SET circuit_open=true,opened_at=statement_time
 DO $x12$ DECLARE r record; v_role text;
 BEGIN
   FOR r IN SELECT p.oid,p.oid::regprocedure AS fn,p.prosecdef,p.proconfig,p.proname,pg_get_userbyid(p.proowner) AS owner FROM pg_proc p WHERE p.proname IN
-    ('issue_4943_b6_reach_next_flip','issue_4943_b6_open_reach_circuit','issue_4943_b6_flipped_emails','issue_4943_b6_reach_input_change','issue_4943_b6_reach_sessions_ended','issue_4943_b6_install_auth_reach_triggers') LOOP
+    ('issue_4943_b6_reach_next_flip','issue_4943_b6_open_reach_circuit','issue_4943_b6_resolve_reach_pending','issue_4943_b6_reach_input_change','issue_4943_b6_reach_auth_change','issue_4943_b6_install_auth_reach_triggers') LOOP
     IF r.owner<>'postgres' OR NOT (array_to_string(r.proconfig,',') LIKE '%search\_path=%') THEN RAISE EXCEPTION 'X12 FAIL: owner or search_path of %',r.fn; END IF;
     FOREACH v_role IN ARRAY ARRAY['anon','authenticated','supabase_auth_admin'] LOOP
       IF has_function_privilege(v_role,r.oid,'EXECUTE') THEN RAISE EXCEPTION 'X12 FAIL: % may call %',v_role,r.fn; END IF;
@@ -571,6 +575,7 @@ BEGIN
   PERFORM dblink_exec('x13_b','COMMIT');
   PERFORM dblink_disconnect('x13_a'); PERFORM dblink_disconnect('x13_b');
 END $x13$;
+SELECT private.issue_4943_b6_resolve_reach_pending();
 UPDATE t_z SET race=CASE
   WHEN race IS NOT NULL THEN race
   WHEN public.account_owns_contact('49430b6d-0000-4000-8000-000000000801','z1-4943x@example.test',NULL) THEN 'setup: the address is still proved'
@@ -603,6 +608,7 @@ DELETE FROM auth.users WHERE id='49430b6d-0000-4000-8000-000000000801';
 DELETE FROM public.event_rsvps WHERE event_id='49430b6d-2000-4000-8000-000000000801';
 DELETE FROM public.events WHERE id='49430b6d-2000-4000-8000-000000000801';
 DELETE FROM public.brand_reach_dirty_queue WHERE brand_id='49430b6d-1000-4000-8000-000000000801';
+DELETE FROM private.brand_reach_pending WHERE key LIKE '49430b6d-3900-4000-8000-00000000080_';
 DELETE FROM public.brands WHERE id='49430b6d-1000-4000-8000-000000000801';
 UPDATE public.brand_reach_control SET circuit_open=false,opened_at=NULL,safe_reason_code=NULL,redirtied_for=NULL WHERE circuit_open;
 SET LOCAL session_replication_role=origin;
