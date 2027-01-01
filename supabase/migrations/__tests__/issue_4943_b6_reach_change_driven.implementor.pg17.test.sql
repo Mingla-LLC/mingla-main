@@ -901,6 +901,7 @@ DECLARE i integer; v_at timestamptz; v_ok boolean; v_lock text; v text; v_slowes
     ['a sign-out',$q$DELETE FROM auth.sessions WHERE user_id='49430b6c-0000-4000-8000-000000000941'$q$,$q$SELECT count(*)=0 FROM auth.sessions WHERE user_id='49430b6c-0000-4000-8000-000000000941'$q$],
     ['a ban',format($q$UPDATE auth.users SET banned_until=%L WHERE id='49430b6c-0000-4000-8000-000000000941'$q$,v_ban),format($q$SELECT banned_until=%L FROM auth.users WHERE id='49430b6c-0000-4000-8000-000000000941'$q$,v_ban)]];
 BEGIN
+  PERFORM dblink_exec('n_c',$q$DELETE FROM auth.sessions WHERE user_id='49430b6c-0000-4000-8000-000000000941'$q$);
   PERFORM dblink_exec('n_c',$q$UPDATE auth.users SET banned_until=NULL WHERE id='49430b6c-0000-4000-8000-000000000941'$q$);
   IF to_regclass('private.brand_reach_pending') IS NOT NULL THEN PERFORM dblink_exec('n_c','DELETE FROM private.brand_reach_pending'); END IF;
   PERFORM dblink_exec('n_c','UPDATE public.brand_reach_control SET circuit_open=false,opened_at=NULL,safe_reason_code=NULL');
