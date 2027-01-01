@@ -793,7 +793,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5022 Till refunds: migrations 20290413000000 through 20290413008000 registered after 20290412000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 12 pg17 suites and their shared fixture added to both suite lists.
 // #4764 phone contacts get Blasts: migration 20290414004764_issue_4764_phone_contacts_get_blasts registered after 20290413008000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits functions the #4764 and #4962 migrations those replays skip had changed).
 // #4943 step B slice B6 (switch): migration 20290415004943_issue_4943_b6_reach_change_driven registered after 20290414004764 in the #1857, #1931 and #2117 inventories (no filtered-lane skip: it re-creates one brand reach function whose tables and shadow helpers those replays already apply), and its pg17 suite issue_4943_b6_reach_change_driven.implementor plus sidecar before the B6 shadow suite in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "e17c30b161b373530a8fb9d263a4fc68e65ea9d0a1e16ac2accc1b98ed75b079";
+// #4943 step B slice B6 (switch): pg17 suite issue_4943_b6_reach_change_driven.tester.adversarial plus sidecar added after the implementor suite in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "a725e5bc64d802c540eb8b61dfb037c2a0fead0123383a2f826751646f26f60f";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
