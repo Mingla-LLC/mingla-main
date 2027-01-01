@@ -43,6 +43,9 @@ export const LOYALTY_HOST_CATEGORIES = [
 export const LOYALTY_CATEGORIES: readonly string[] = [...LOYALTY_GUEST_CATEGORIES, ...LOYALTY_HOST_CATEGORIES];
 export const isLoyaltyCategory = (category: string): boolean => LOYALTY_CATEGORIES.includes(category);
 
+/** Written on the email's delivery when the provider won't take it. loyalty_messages_watch counts these. */
+export const LOYALTY_EMAIL_REFUSED = "loyalty_email_refused";
+
 /** A reminder to use a reward follows the rules for promotions. The rest are about something of theirs. */
 export const LOYALTY_PROMO_CATEGORY = "loyalty_reward_ending";
 

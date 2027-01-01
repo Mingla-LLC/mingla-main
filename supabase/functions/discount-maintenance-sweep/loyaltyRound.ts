@@ -49,7 +49,8 @@ export const TITLES: Record<string, string> = {
   missing_reward: "A guest says they did not get a reward",
   stuck_note: "A check-in could not be turned into a stamp after five tries",
   care_failed: "The loyalty round failed for a card",
-  message_failed: "Loyalty messages were not sent within their two days",
+  message_failed: "Loyalty messages did not all go out",
+  message_waiting: "Loyalty messages have been waiting for over an hour",
   nightly_failed: "The nightly loyalty check failed",
   owed_nothing_on:
     "Guests hold rewards and the host has nothing on to use them at",
@@ -80,10 +81,15 @@ function failed(step: string, error: unknown): void {
   }));
 }
 
-/** The day's own numbers, written once the day is over. */
-function messagesLine(detail: unknown): string {
+/** What an alert about messages counts: a whole day, once it is over, or what waits right now. */
+function messagesLine(kind: string, detail: unknown): string {
   const n = isObject(detail) ? detail : {};
-  return ` · ${Number(n.failed ?? 0)} failed every try, ${Number(n.expired ?? 0)} never tried`;
+  if (kind === "message_waiting") {
+    return ` · ${Number(n.waiting ?? 0)} waiting, the oldest since ${String(n.since ?? "").slice(0, 16).replace("T", " ")} UTC`;
+  }
+  return ` · ${Number(n.failed ?? 0)} failed every try for two days, ${Number(n.expired ?? 0)} never tried, ${
+    Number(n.refused ?? 0)
+  } emails refused by the mail provider (the address, or our own sender settings)`;
 }
 
 /** Ids and safe codes only, never a guest's name or contact. */
@@ -91,7 +97,7 @@ function alertLine(alert: Record<string, unknown>): string {
   const kind = String(alert.kind);
   return `${TITLES[kind] ?? kind} · brand ${alert.brandId ?? "none"} · ${
     String(alert.about ?? "").slice(0, 120)
-  }${kind === "message_failed" ? messagesLine(alert.detail) : ""}`;
+  }${kind.startsWith("message_") ? messagesLine(kind, alert.detail) : ""}`;
 }
 
 async function sendAlerts(

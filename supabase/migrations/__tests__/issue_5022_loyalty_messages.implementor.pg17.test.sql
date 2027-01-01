@@ -9,7 +9,8 @@
 -- anything but its id, and Q-ONCE and Q-AGAIN fail; drop the ten-minute rescue
 -- from loyalty_messages_queue and Q-CUT-SHORT fails; its lock and Q-OVERLAP; its
 -- two days and Q-OLD and Q-LATE; its order and Q-FIRST; its 150 a minute and
--- Q-PACE; its flag and Q-OFF; write the alert before the day is over, or count
+-- Q-PACE; its flag and Q-OFF; drop a count or a condition from loyalty_messages_watch
+-- and Q-REFUSED or Q-WAITING fails; write the alert before the day is over, or count
 -- what was never going to go, and Q-TOLD and Q-SWITCHED-ON; loyalty: from
 -- claim_notification_outbox and Q-APART; a kind without a category and K-ALL;
 -- drop any line of loyalty_message_check and its R- check fails, any line of
@@ -45,6 +46,13 @@ CREATE FUNCTION pg_temp.now_says(p_person text, p_kind text) RETURNS text LANGUA
   SELECT COALESCE((SELECT COALESCE(public.loyalty_message_check(m.id, m.account_id)->>'body', 'no') FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u(p_person) AND m.kind = p_kind ORDER BY m.created_at DESC, m.about DESC LIMIT 1), 'none written') $f$;
 -- How many are handed out, and whether more wait.
 CREATE FUNCTION pg_temp.take(p_limit integer DEFAULT 10) RETURNS text LANGUAGE sql AS $f$ SELECT jsonb_array_length(x->'rows') || CASE WHEN (x->>'more')::boolean THEN ' more' ELSE '' END FROM public.loyalty_messages_queue(p_limit) x $f$;
+-- What the team would be told is waiting, and for how long. Each look is a new day's unless the last alert is kept.
+CREATE FUNCTION pg_temp.waiting(p_keep boolean DEFAULT false) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  IF NOT p_keep THEN DELETE FROM public.loyalty_alerts; END IF;
+  PERFORM public.loyalty_alerts_next();
+  RETURN COALESCE((SELECT string_agg(concat_ws(' ', detail->>'waiting', to_char(now() - (detail->>'since')::timestamptz, 'HH24:MI')), '; ') FROM public.loyalty_alerts WHERE kind = 'message_waiting'), 'none');
+END $f$;
 
 DO $t$
 DECLARE v uuid; w uuid; v_out public.notification_outbox%ROWTYPE; v_bad text; v_n integer; v_got text; x text; r jsonb; v_reward uuid;
@@ -110,9 +118,35 @@ BEGIN
 
   -- Mingla hears it once, with the day's whole number, when the day is over.
   PERFORM pg_temp.write('cyd', 'stamp_added', 'x' || i) FROM generate_series(1, 300) i; UPDATE public.loyalty_messages SET send_after = now() - interval '3 days' WHERE sent_at IS NULL;
-  PERFORM pg_temp.take(); v_got := (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'message_failed') || ', ';
-  UPDATE public.notification_outbox SET processed_at = now() - interval '1 day'; PERFORM pg_temp.take(); PERFORM pg_temp.take();
-  PERFORM pg_temp.eq('Q-TOLD', v_got || (SELECT string_agg(concat_ws(' ', about = ((now() AT TIME ZONE 'UTC')::date - 1)::text, detail->>'failed', detail->>'expired'), '; ') FROM public.loyalty_alerts WHERE kind = 'message_failed'), '0, t 1 301');
+  PERFORM pg_temp.take(); PERFORM public.loyalty_alerts_next(); v_got := (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'message_failed') || ', ';
+  UPDATE public.notification_outbox SET processed_at = now() - interval '1 day 10 minutes';
+  -- Emails the provider refused count too, and only those.
+  INSERT INTO public.notifications(user_id, type, title, body, idempotency_key) SELECT pg_temp.u('cyd'), 'loyalty_stamp_added', 'x', 'x', 'refused:' || i FROM generate_series(1, 4) i;
+  INSERT INTO public.notification_deliveries(notification_id, channel, status, failed_reason, attempt_at)
+    SELECT n.id, 'email', 'skipped', CASE n.idempotency_key WHEN 'refused:4' THEN 'provider_rejected' ELSE 'loyalty_email_refused' END, CASE n.idempotency_key WHEN 'refused:3' THEN now() ELSE now() - interval '1 day 10 minutes' END FROM public.notifications n WHERE n.idempotency_key LIKE 'refused:%';
+  PERFORM public.loyalty_alerts_next(); PERFORM public.loyalty_alerts_next();
+  PERFORM pg_temp.eq('Q-TOLD', v_got || (SELECT string_agg(concat_ws(' ', about = ((now() - interval '1 day 10 minutes') AT TIME ZONE 'UTC')::date::text, detail->>'failed', detail->>'expired', detail->>'refused'), '; ') FROM public.loyalty_alerts WHERE kind = 'message_failed'), '0, t 1 301 2');
+  DELETE FROM public.loyalty_alerts; DELETE FROM public.notification_outbox; PERFORM public.loyalty_alerts_next();
+  PERFORM pg_temp.eq('Q-REFUSED alone is told as well', (SELECT concat_ws(' ', detail->>'failed', detail->>'expired', detail->>'refused') FROM public.loyalty_alerts WHERE kind = 'message_failed'), '0 0 2');
+  DELETE FROM public.notifications WHERE idempotency_key LIKE 'refused:%';
+
+  -- Due for over an hour and still here: told the same day, once.
+  DELETE FROM public.loyalty_alerts; DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages; DELETE FROM public.loyalty_off_times;
+  v := pg_temp.write('cyd', 'stamp_added', 'w1'); w := pg_temp.write('cyd', 'stamp_added', 'w2'); UPDATE public.loyalty_messages SET send_after = now() - CASE id WHEN v THEN interval '59 minutes' ELSE interval '50 minutes' END;
+  v_got := pg_temp.waiting();
+  UPDATE public.loyalty_messages SET send_after = now() - interval '61 minutes' WHERE id = v; v_got := v_got || ', ' || pg_temp.waiting();
+  UPDATE public.loyalty_messages SET send_after = now() - interval '2 hours' WHERE id = w; v_got := v_got || ', ' || pg_temp.waiting(true);
+  PERFORM pg_temp.eq('Q-WAITING told once a day when nothing goes', v_got, 'none, 1 01:01, 1 01:01');
+  -- A long queue that is moving is no fault; one that was tried and can't get through is.
+  PERFORM pg_temp.take(1); UPDATE public.notification_outbox SET status = 'done'; v_got := pg_temp.waiting();
+  UPDATE public.notification_outbox SET status = 'retry_wait', attempts = 1, next_attempt_at = now() + interval '1 hour'; v_got := v_got || ', ' || pg_temp.waiting();
+  UPDATE public.notification_outbox SET claimed_at = now() - interval '11 minutes'; v_got := v_got || ', ' || pg_temp.waiting();
+  PERFORM pg_temp.eq('Q-WAITING a moving queue is not waiting', v_got, 'none, 1 02:00, 2 02:00');
+  -- Off, and in the first hour back on, nobody is told.
+  UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; v_got := pg_temp.waiting();
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled'; v_got := v_got || ', ' || pg_temp.waiting();
+  UPDATE public.loyalty_off_times SET off_at = now() - interval '3 hours', on_at = now() - interval '61 minutes'; v_got := v_got || ', ' || pg_temp.waiting();
+  PERFORM pg_temp.eq('Q-WAITING loyalty off, back on, and an hour later', v_got, 'none, none, 2 02:00');
   DELETE FROM public.loyalty_alerts; DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages;
   -- Written while loyalty was off: it was never going to go, so it is no failure once loyalty is on.
   PERFORM pg_temp.write('cyd', 'stamp_added', 'off'); UPDATE public.loyalty_messages SET send_after = now() - interval '3 days'; UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; PERFORM pg_temp.take();
@@ -139,7 +173,7 @@ BEGIN
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
   PERFORM pg_temp.ok('Q-WHO only the server may call either', NOT has_function_privilege('authenticated', 'public.loyalty_messages_queue(integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_messages_queue(integer)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE')
-    AND has_function_privilege('service_role', 'public.loyalty_messages_queue(integer)', 'EXECUTE') AND has_function_privilege('service_role', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.loyalty_messages_watch()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_messages_watch()', 'EXECUTE') AND has_function_privilege('service_role', 'public.loyalty_messages_queue(integer)', 'EXECUTE') AND has_function_privilege('service_role', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.loyalty_message_now(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_closing_lines(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.loyalty_closing_lines(uuid,uuid)', 'EXECUTE'));
 
   -- ── R: asked again just before it goes ───────────────────────────────────────

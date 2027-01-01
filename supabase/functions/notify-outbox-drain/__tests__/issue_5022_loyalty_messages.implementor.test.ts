@@ -344,7 +344,7 @@ Deno.test({ name: "#5022 everyone else still gets three tries", ...calm, fn: asy
 } });
 
 Deno.test({ name: "#5022 an address the provider refuses is not tried again; trouble with our own account is", ...calm, fn: async () => {
-  for (const [status, state] of [[400, "done"], [409, "done"], [422, "done"], [401, "retry_wait"], [403, "retry_wait"], [429, "retry_wait"], [500, "retry_wait"]] as const) {
+  for (const [status, state] of [[400, "done"], [409, "done"], [413, "done"], [422, "done"], [401, "retry_wait"], [403, "retry_wait"], [429, "retry_wait"], [500, "retry_wait"]] as const) {
     reset();
     w.down.add("email");
     w.mail = status;
@@ -353,7 +353,9 @@ Deno.test({ name: "#5022 an address the provider refuses is not tried again; tro
     assertEquals(counts(), { bell: 1, pushes: 1, emails: 0, state }, String(status));
     const mail = w.deliveries.find((d) => d.channel === "email")!;
     assertEquals(mail.status, state === "done" ? "skipped" : "failed", String(status));
-    if (state === "done") assertEquals(mail.failed_reason, "provider_rejected");
+    // What loyalty_messages_watch counts for Mingla's team. At 409 the provider holds the email already.
+    if (state === "done") assertEquals(mail.failed_reason, status === 409 ? "provider_rejected" : "loyalty_email_refused", String(status));
+    else assertEquals(mail.failed_reason === "loyalty_email_refused", false, String(status));
   }
 } });
 

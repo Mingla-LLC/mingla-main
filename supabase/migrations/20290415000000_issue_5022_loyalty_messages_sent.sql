@@ -596,12 +596,6 @@ BEGIN
   SELECT CASE l.app WHEN 'host' THEN 'business.' ELSE '' END || 'loyalty_' || l.kind, l.account_id, jsonb_build_object('loyalty_message_id', l.id), 'loyalty:' || l.id, 'failed', now(), 'never_tried'
     FROM late l WHERE v_flag OR l.kind = 'host_left' ON CONFLICT (idempotency_key) DO NOTHING;
 
-  -- Mingla is told once for each day, when the day is over and the numbers are final.
-  PERFORM public.loyalty_alert('message_failed', f.day::text, NULL, jsonb_build_object('failed', f.tried, 'expired', f.never))
-    FROM (SELECT (o.processed_at AT TIME ZONE 'UTC')::date AS day, count(*) FILTER (WHERE o.attempts > 0) AS tried, count(*) FILTER (WHERE o.attempts = 0) AS never
-            FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'failed' AND o.processed_at > now() - interval '7 days'
-           GROUP BY 1) f WHERE f.day < (now() AT TIME ZONE 'UTC')::date;
-
   SELECT GREATEST(LEAST(p_limit, 150 - count(*)), 0) INTO v_room FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND o.claimed_at > v_now - interval '1 minute';
 
   WITH fresh AS MATERIALIZED (
@@ -635,6 +629,53 @@ BEGIN
   RETURN jsonb_build_object('rows', v_rows, 'more',
        EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.sent_at IS NULL AND m.send_after <= now() AND (v_flag OR m.kind = 'host_left'))
     OR EXISTS (SELECT 1 FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND (o.status = 'pending' OR o.status = 'retry_wait' AND o.next_attempt_at <= now())));
+END $fn$;
+
+-- ── What Mingla's team is told ──────────────────────────────────────────────
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-NOT-SILENT | issue #5022 | a loyalty message that did not go is counted in the loyalty alert email: those given up and the emails the mail provider refused once their day is over, and those waiting over an hour the same day, each at most once a day (Q-TOLD, Q-REFUSED, Q-WAITING)
+CREATE INDEX notification_deliveries_5022_loyalty_refused_idx ON public.notification_deliveries (attempt_at) WHERE failed_reason = 'loyalty_email_refused';
+
+-- Asked every 15 minutes by the loyalty round, not by the run that sends, so it
+-- still speaks when that run has stopped.
+CREATE FUNCTION public.loyalty_messages_watch() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_flag boolean := public.loyalty_flag(); v_from timestamptz; v_moving boolean; v_waiting bigint; v_since timestamptz;
+BEGIN
+  -- A day's numbers, once it has been over for ten minutes and nothing in them can still change.
+  PERFORM public.loyalty_alert('message_failed', f.day::text, NULL, jsonb_build_object('failed', sum(f.tried), 'expired', sum(f.never), 'refused', sum(f.refused)))
+    FROM (SELECT (o.processed_at AT TIME ZONE 'UTC')::date AS day, (o.attempts > 0)::integer AS tried, (o.attempts = 0)::integer AS never, 0 AS refused
+            FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'failed' AND o.processed_at > now() - interval '7 days'
+           UNION ALL
+          SELECT (d.attempt_at AT TIME ZONE 'UTC')::date, 0, 0, 1
+            FROM public.notification_deliveries d WHERE d.failed_reason = 'loyalty_email_refused' AND d.attempt_at > now() - interval '7 days') f
+   WHERE f.day < ((now() - interval '10 minutes') AT TIME ZONE 'UTC')::date GROUP BY f.day;
+
+  -- Due for over an hour and still here. One that was never tried is only
+  -- queueing while others are being handed out; nobody is told about that.
+  -- Time while loyalty was off doesn't count.
+  v_from := now() - interval '1 hour';
+  IF (SELECT max(t.on_at) FROM public.loyalty_off_times t) > v_from THEN RETURN; END IF;
+  v_moving := EXISTS (SELECT 1 FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND o.claimed_at > now() - interval '10 minutes');
+  SELECT count(*), min(w.due) INTO v_waiting, v_since FROM (
+    SELECT m.send_after AS due FROM public.loyalty_messages m WHERE m.sent_at IS NULL AND m.send_after < v_from AND NOT v_moving AND (v_flag OR m.kind = 'host_left')
+    UNION ALL
+    SELECT m.send_after FROM public.notification_outbox o JOIN public.loyalty_messages m ON m.id = (o.payload->>'loyalty_message_id')::uuid
+     WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status IN ('pending', 'processing', 'retry_wait') AND m.send_after < v_from
+       AND (o.attempts > 0 OR NOT v_moving) AND (v_flag OR m.kind = 'host_left')) w;
+  IF v_waiting > 0 THEN
+    PERFORM public.loyalty_alert('message_waiting', (now() AT TIME ZONE 'UTC')::date::text, NULL, jsonb_build_object('waiting', v_waiting, 'since', v_since));
+  END IF;
+END $fn$;
+
+-- As it was, and it looks at the messages too.
+CREATE OR REPLACE FUNCTION public.loyalty_alerts_next(p_sent bigint[] DEFAULT '{}', p_limit integer DEFAULT 50) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  UPDATE public.loyalty_alerts SET sent_at = now() WHERE id = ANY (p_sent) AND sent_at IS NULL;
+  PERFORM public.loyalty_night_overdue();
+  PERFORM public.loyalty_messages_watch();
+  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', a.id, 'kind', a.kind, 'about', a.about, 'brandId', a.brand_id, 'detail', a.detail, 'at', a.created_at) ORDER BY a.id), '[]')
+    FROM (SELECT * FROM public.loyalty_alerts WHERE sent_at IS NULL ORDER BY id LIMIT LEAST(GREATEST(p_limit, 1), 200)) a);
 END $fn$;
 
 -- ── What a closing says to each person, also when it is sent ────────────────
@@ -967,7 +1008,7 @@ EXCEPTION WHEN SQLSTATE 'LY001' THEN
   RETURN public.loyalty_refusal(v_code, v_more);
 END $fn$;
 
-REVOKE ALL ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_message_check(uuid, uuid), public.loyalty_message_now(uuid), public.loyalty_closing_lines(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
+REVOKE ALL ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_messages_watch(), public.loyalty_message_check(uuid, uuid), public.loyalty_message_now(uuid), public.loyalty_closing_lines(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
   public.loyalty_next_use(uuid, uuid, date, date[], date) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_message_check(uuid, uuid), public.loyalty_message_now(uuid), public.loyalty_closing_lines(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
+GRANT EXECUTE ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_messages_watch(), public.loyalty_message_check(uuid, uuid), public.loyalty_message_now(uuid), public.loyalty_closing_lines(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
   public.loyalty_next_use(uuid, uuid, date, date[], date) TO service_role;

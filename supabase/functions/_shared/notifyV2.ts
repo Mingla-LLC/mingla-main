@@ -101,6 +101,7 @@ import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMome
 import {
   isLoyaltyCategory,
   LOYALTY_CATEGORIES,
+  LOYALTY_EMAIL_REFUSED,
   LOYALTY_PROMO_CATEGORY,
   LOYALTY_SAFE_KEYS,
   LOYALTY_SENDING_KEYS,
@@ -1110,7 +1111,10 @@ async function sendChannels(
           idempotencyKey: `${input.idempotency_key}:email`,
         });
         // #5022: the provider will never take this one, so a loyalty message isn't tried for two days as if the provider were down.
-        const r = "refused" in sent && isLoyaltyCategory(input.category_key) ? { ...sent, status: "skipped" as const } : sent;
+        // Mingla's team is told how many there were (loyalty_messages_watch).
+        const r = "refused" in sent && isLoyaltyCategory(input.category_key)
+          ? { ...sent, status: "skipped" as const, ...(sent.refused === "never" ? { error: LOYALTY_EMAIL_REFUSED } : {}) }
+          : sent;
         await completeChannel(
           client,
           claim,
