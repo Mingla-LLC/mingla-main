@@ -108,8 +108,8 @@ export interface AdapterResult {
    * for "retry at this specific time".
    */
   retryAfter?: string;
-  /** #5022: the mail provider will never take this email, whenever it is tried. */
-  refused?: true;
+  /** #5022: the mail provider won't take this email again: never as it stands, or because it holds it already. */
+  refused?: "never" | "held";
   /** #4931: set when a push went through Mingla's own sender. */
   provider?: string | null;
 }
