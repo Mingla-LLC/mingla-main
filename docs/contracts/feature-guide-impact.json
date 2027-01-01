@@ -8410,6 +8410,7 @@
       "paths": [
         "mingla-business/api/explore/v1/places.js",
         "supabase/functions/_shared/servingClient.ts",
+        "supabase/functions/discover-cards/index.ts",
         "supabase/migrations/20290211004943_issue_4943_serving_place_cells.sql"
       ]
     },
