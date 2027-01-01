@@ -321,15 +321,23 @@ function aiScoreRaw(slice: unknown): number | null {
 
 type Limit = <T>(run: () => PromiseLike<T>) => Promise<T>;
 
-/** Lets at most `max` of the runs handed to it be in flight at once. */
+/**
+ * Lets at most `max` of the runs handed to it be in flight at once. Once a run
+ * fails, nothing still queued is started: it fails with that first error.
+ */
 function inFlightLimit(max: number): Limit {
   let free = max;
   const waiting: Array<() => void> = [];
+  let failed: { error: unknown } | null = null;
   return async (run) => {
     if (free > 0) free -= 1;
     else await new Promise<void>((resolve) => waiting.push(resolve));
     try {
+      if (failed) throw failed.error;
       return await run();
+    } catch (error) {
+      failed ??= { error };
+      throw error;
     } finally {
       const next = waiting.shift();
       if (next) next();
@@ -341,16 +349,24 @@ function inFlightLimit(max: number): Limit {
 /**
  * Runs `read` over `ids` in groups of at most HYDRATE_ID_BATCH, under the
  * caller's shared in-flight limit, and returns every group's answer in id order.
- * The caller checks each for errors.
+ * Rejects on the first group that throws, or answers with an error (as a
+ * ServingError starting with `failure`).
  */
-export function readInIdBatches<T>(
+export function readInIdBatches<T extends { error?: { message?: string } | null }>(
   ids: readonly string[],
+  failure: string,
   read: (batch: string[]) => PromiseLike<T>,
   limit: Limit = inFlightLimit(HYDRATE_BATCHES_IN_FLIGHT),
 ): Promise<T[]> {
   const batches: string[][] = [];
   for (let i = 0; i < ids.length; i += HYDRATE_ID_BATCH) batches.push(ids.slice(i, i + HYDRATE_ID_BATCH));
-  return Promise.all(batches.map((batch) => limit(() => read(batch))));
+  return Promise.all(batches.map((batch) =>
+    limit(async () => {
+      const answer = await read(batch);
+      if (answer.error) throw new ServingError(`${failure}: ${answer.error.message ?? 'unknown'}`);
+      return answer;
+    })
+  ));
 }
 
 /**
@@ -377,18 +393,14 @@ export async function hydrateServableRows(
     // One limit for the whole lookup: places and every signal's scores share it.
     const limit = inFlightLimit(HYDRATE_BATCHES_IN_FLIGHT);
     const [placeReads, scoreReads] = await Promise.all([
-      readInIdBatches(ids, (batch) => db.from('place_pool').select(HYDRATE_COLUMNS).in('id', batch), limit),
+      readInIdBatches<any>(ids, 'hydration failed', (batch) => db.from('place_pool').select(HYDRATE_COLUMNS).in('id', batch), limit),
       Promise.all([...idsBySignal.entries()].map(([signal, set]) =>
-        readInIdBatches([...set], (batch) =>
+        readInIdBatches<any>([...set], 'score read failed', (batch) =>
           db.from('place_scores').select('place_id, signal_id, score, contributions').eq('signal_id', signal).in('place_id', batch), limit)
       )),
     ]) as [any[], any[][]];
-    for (const places of placeReads) {
-      if (places.error) throw new ServingError(`hydration failed: ${places.error.message ?? 'unknown'}`);
-    }
     const scoreRows: any[] = [];
     for (const scores of scoreReads.flat()) {
-      if (scores.error) throw new ServingError(`score read failed: ${scores.error.message ?? 'unknown'}`);
       scoreRows.push(...(Array.isArray(scores.data) ? scores.data : []));
     }
     for (const places of placeReads) {

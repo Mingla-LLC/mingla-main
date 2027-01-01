@@ -7,7 +7,7 @@
 // MINGLA-INVARIANT: I-4943-F5-TAKEDOWN | issue #4943 | a place taken down after the snapshot was built is never served, and the chip still returns as many places as the legacy RPC would (the snapshot is over-read before hydration and trimmed after).
 //
 // FAILS-ON-REVERT: S-1 fails on the pre-#4943 discover-cards (it always calls the shared RPC);
-// L-a, L-b and L-c fail when hydration reads every id at once, L-e when the in-flight limit is not shared by the whole lookup; L-d1 and L-d2 fail without the
+// L-a, L-b and L-c fail when hydration reads every id at once, L-e when the in-flight limit is not shared by the whole lookup, L-f when queued batches run after a failure; L-d1 and L-d2 fail without the
 // single retry of a thrown cell fetch.
 // P-1 fails if the overlay's order, radius, floor, exclusion or price predicate drifts from the
 // legacy RPC; C-1..C-4 fail if the grid cover misses a cell.
@@ -694,3 +694,35 @@ Deno.test('L-e one lookup has at most 6 reads in flight across places and every 
   }
   assertEquals(out, await hydrateServableRows(recordingDb(), selections));
 });
+
+for (const how of ['answer with an error', 'throw'] as const) {
+  Deno.test(`L-f when reads ${how}, the lookup fails after one round and starts no queued batch (${how})`, async () => {
+    const delay = 200;
+    let started = 0;
+    const inFlight: Array<Promise<unknown>> = [];
+    const read = () => {
+      const n = started++;
+      // The later reads of the round fail a little after the lookup has already failed.
+      const answer = new Promise((resolve, reject) => setTimeout(() => {
+        if (how === 'throw') return reject(new TypeError(`boom ${n}`));
+        resolve({ data: null, error: { message: `boom ${n}` } });
+      }, delay + n * 5));
+      inFlight.push(answer);
+      return answer;
+    };
+    const db = { from: () => ({ select: () => ({ in: read, eq: () => ({ in: read }) }) }) };
+    const t0 = Date.now();
+    const error = await assertRejects(() => hydrateServableRows(db, largeSelections())) as Error;
+    const elapsed = Date.now() - t0;
+    assertEquals(started, 6, 'reads started when the lookup failed');
+    assert(elapsed < delay * 3, `failed after ${elapsed} ms: one round is about ${delay} ms`);
+    if (how === 'throw') assertEquals(error.message, 'boom 0');
+    else {
+      assert(error instanceof ServingError);
+      assertEquals(error.message, 'hydration failed: boom 0');
+    }
+    await Promise.allSettled(inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assertEquals(started, 6, 'nothing queued was started afterwards');
+  });
+}

@@ -3,8 +3,8 @@
 // arrive in reverse order. No network: every fetch is a local double.
 //
 // FAILS-ON-REVERT: every test but G-2 fails when hydration reads every id at once (O-1 on its
-// wave count); G-2 fails without ids= on the log line. R-1 fails if the limiter keeps a slot
-// after a failed read.
+// wave count); G-2 fails without ids= on the log line. R-1 fails if a failed read leaves
+// the lookup hanging, or if queued batches still start after it.
 //
 // Run: deno test --allow-read --allow-env --no-check supabase/functions/discover-cards/__tests__/issue_4943_large_deck.tester.adversarial.test.ts
 
@@ -135,8 +135,8 @@ Deno.test('B-1 batch edges: 0, 1, 99, 100, 101 and 200 ids', async () => {
 });
 
 for (const how of ['rejects', 'throws before returning a promise'] as const) {
-  Deno.test(`R-1 a read that ${how} fails the lookup and every slot is given back`, async () => {
-    // More bad reads than slots: one leaked slot each would stop the queue for good.
+  Deno.test(`R-1 a read that ${how} fails the lookup, which starts nothing more`, async () => {
+    // More bad reads than slots: a slot kept by a failed read must not hang the lookup.
     const db = dbWith((n, data) => {
       if (n <= 8) {
         if (how !== 'rejects') throw new TypeError('connection reset');
@@ -153,9 +153,8 @@ for (const how of ['rejects', 'throws before returning a promise'] as const) {
       TypeError, 'connection reset',
     );
     clearTimeout(hung);
-    for (let i = 0; i < 200 && db.reads.length < 31; i += 1) await settle(5);
-    assertEquals(db.reads.length, 31, 'the queue drained: 11 place reads and 20 score reads all started');
-    await settle(10);
+    await settle(20);
+    assertEquals(db.reads.length, 6, 'only the reads already in flight: nothing queued was started');
   });
 }
 
