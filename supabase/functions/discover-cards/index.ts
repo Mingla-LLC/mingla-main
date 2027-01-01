@@ -2573,7 +2573,8 @@ async function servePlacesFromSnapshots<T extends { signalId: string; filterMin:
     return { task: s.task, res: { data: rows.slice(0, q.limit), error: null } };
   }));
   if (fallbacks.length > 0) {
-    console.warn(`[discover-cards] serving_fallback count=${fallbacks.length} of=${tasks.length} reasons=${JSON.stringify(fallbacks.slice(0, 3))}`);
+    const ids = new Set(ok.flatMap((s) => s.rows.map((r) => r[0]))).size;
+    console.warn(`[discover-cards] serving_fallback count=${fallbacks.length} of=${tasks.length} reasons=${JSON.stringify(fallbacks.slice(0, 3))} ids=${ids}`);
   }
   return answers;
 }

@@ -12,9 +12,10 @@
 // snapshot, exactly as the legacy RPC `issue_1384_query_servable_places_by_signal`
 // did it in SQL: radius (same haversine expression), mood floor, exclusions,
 // price filter, order (score DESC, review_count DESC NULLS LAST, place id) and
-// limit. The rows that survive are hydrated with ONE primary-key read of
-// place_pool (the deck already made that read for phone/offset fields), which
-// also re-checks servability so a takedown never waits for a rebuild.
+// limit. The rows that survive are hydrated with primary-key reads of
+// place_pool (the deck already made that read for phone/offset fields), split
+// into id batches so the request URL never grows too large, which also
+// re-checks servability so a takedown never waits for a rebuild.
 //
 // Invariant I-4943-A1 (rows equal the legacy RPC's rows in the legacy order) is declared in supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql.
 
@@ -23,6 +24,9 @@ export const SERVING_ORIGIN = 'https://host.usemingla.com';
 export const SERVING_FETCH_TIMEOUT_MS = 1500;
 /** Extra rows taken from the snapshot so a place taken down since the build never leaves the deck short. */
 export const HYDRATION_OVERFETCH = 10;
+/** PostgREST `.in()` puts ids in the URL, which fails past a few hundred: read them in groups. */
+export const HYDRATE_ID_BATCH = 100;
+const HYDRATE_BATCHES_IN_FLIGHT = 6;
 export const PLACE_CELL_SCORE_FLOOR = 80;
 /** Radii up to this use level-0 cells (0.1 deg); larger radii use level 1 (0.5 deg). */
 export const LEVEL0_MAX_RADIUS_M = 10_000;
@@ -174,9 +178,13 @@ export class CellCache {
       const url = placesUrl(this.deps.origin ?? SERVING_ORIGIN, signalId, cell);
       const timeoutMs = this.deps.timeoutMs ?? SERVING_FETCH_TIMEOUT_MS;
       hit = (async () => {
+        const attempt = () =>
+          doFetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
         let res: Response;
         try {
-          res = await doFetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+          // A thrown fetch (timeout, cold route, dropped connection) is tried once
+          // more; an answer the route did give is never re-asked.
+          res = await attempt().catch(() => attempt());
         } catch (err) {
           throw new ServingError(`serving fetch failed for ${signalId}/${cell}: ${(err as Error)?.name ?? 'error'}`);
         }
@@ -312,9 +320,32 @@ function aiScoreRaw(slice: unknown): number | null {
 }
 
 /**
- * One primary-key read of place_pool for every selected row of every chip and
- * one place_scores read per signal for exactly that signal's kept places, then the legacy RPC's row shape. Scores
- * come from here, never from the public snapshot.
+ * Runs `read` over `ids` in groups of at most HYDRATE_ID_BATCH, a few at a time,
+ * and returns every group's answer in id order. The caller checks each for errors.
+ */
+export async function readInIdBatches<T>(
+  ids: readonly string[],
+  read: (batch: string[]) => PromiseLike<T>,
+): Promise<T[]> {
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += HYDRATE_ID_BATCH) batches.push(ids.slice(i, i + HYDRATE_ID_BATCH));
+  const results = new Array<T>(batches.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < batches.length) {
+      const at = next++;
+      results[at] = await read(batches[at]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(HYDRATE_BATCHES_IN_FLIGHT, batches.length) }, worker));
+  return results;
+}
+
+/**
+ * Primary-key reads of place_pool for every selected row of every chip and
+ * place_scores reads per signal for exactly that signal's kept places (both in
+ * id batches), then the legacy RPC's row shape. Scores come from here, never
+ * from the public snapshot. Any failed batch fails the whole lookup.
  */
 export async function hydrateServableRows(
   db: any,
@@ -331,19 +362,24 @@ export async function hydrateServableRows(
       for (const r of s.rows) set.add(r[0]);
       idsBySignal.set(s.signalId, set);
     }
-    const [places, ...scoreReads] = await Promise.all([
-      db.from('place_pool').select(HYDRATE_COLUMNS).in('id', ids),
-      ...[...idsBySignal.entries()].filter(([, set]) => set.size > 0).map(([signal, set]) =>
-        db.from('place_scores').select('place_id, signal_id, score, contributions').eq('signal_id', signal).in('place_id', [...set])
-      ),
-    ]);
-    if (places.error) throw new ServingError(`hydration failed: ${places.error.message ?? 'unknown'}`);
+    const [placeReads, scoreReads] = await Promise.all([
+      readInIdBatches(ids, (batch) => db.from('place_pool').select(HYDRATE_COLUMNS).in('id', batch)),
+      Promise.all([...idsBySignal.entries()].map(([signal, set]) =>
+        readInIdBatches([...set], (batch) =>
+          db.from('place_scores').select('place_id, signal_id, score, contributions').eq('signal_id', signal).in('place_id', batch))
+      )),
+    ]) as [any[], any[][]];
+    for (const places of placeReads) {
+      if (places.error) throw new ServingError(`hydration failed: ${places.error.message ?? 'unknown'}`);
+    }
     const scoreRows: any[] = [];
-    for (const scores of scoreReads) {
+    for (const scores of scoreReads.flat()) {
       if (scores.error) throw new ServingError(`score read failed: ${scores.error.message ?? 'unknown'}`);
       scoreRows.push(...(Array.isArray(scores.data) ? scores.data : []));
     }
-    for (const p of Array.isArray(places.data) ? places.data : []) byId.set(p.id, p);
+    for (const places of placeReads) {
+      for (const p of Array.isArray(places.data) ? places.data : []) byId.set(p.id, p);
+    }
     for (const sc of scoreRows) {
       const key = `${sc.signal_id}|${sc.place_id}`;
       const score = Number(sc.score);

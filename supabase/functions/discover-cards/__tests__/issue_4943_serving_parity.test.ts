@@ -1,12 +1,14 @@
 // #4943 step 1: "near you" served from CDN cell snapshots (server only, no app change).
 //
 // MINGLA-INVARIANT: I-4943-A1-CLIENT | issue #4943 | servingClient.selectServableRows over the cell snapshots returns exactly the legacy issue_1384_query_servable_places_by_signal rows in the legacy order (24 captured pg17 cases: 2 cities x 3 signals x 2 price filters x 2 radii, with exclusions, a limit and a cross-currency price filter), and coverCells covers every point within the radius.
-// MINGLA-INVARIANT: I-4943-G1-DECK | issue #4943 | in the snapshot cohort a deck open makes zero calls to the shared RPC issue_1384_query_servable_places_by_signal, serves the same cards in the same order as the legacy path, and re-reads place_pool once at most; at pct 0 nothing changes.
+// MINGLA-INVARIANT: I-4943-G1-DECK | issue #4943 | in the snapshot cohort a deck open makes zero calls to the shared RPC issue_1384_query_servable_places_by_signal, serves the same cards in the same order as the legacy path, and re-reads place_pool once per 100 selected places at most; at pct 0 nothing changes.
 //
 // MINGLA-INVARIANT: I-4943-F1-FALLBACK | issue #4943 | in the snapshot cohort, a chip whose snapshot cannot be used (route 5xx, a cell not built yet, an unreadable body, a fetch slower than the timeout, or a failed hydration read) is answered by the legacy RPC for that chip, so the deck is the legacy deck: never an error deck, never a silently missing or empty category.
 // MINGLA-INVARIANT: I-4943-F5-TAKEDOWN | issue #4943 | a place taken down after the snapshot was built is never served, and the chip still returns as many places as the legacy RPC would (the snapshot is over-read before hydration and trimmed after).
 //
 // FAILS-ON-REVERT: S-1 fails on the pre-#4943 discover-cards (it always calls the shared RPC);
+// L-a, L-b and L-c fail when hydration reads every id at once; L-d1 and L-d2 fail without the
+// single retry of a thrown cell fetch.
 // P-1 fails if the overlay's order, radius, floor, exclusion or price predicate drifts from the
 // legacy RPC; C-1..C-4 fail if the grid cover misses a cell.
 //
@@ -248,7 +250,9 @@ const DEFAULT_PLACES: Record<string, Array<[string, number, number | null, numbe
   play: [['p1', 200, 10, 0.01], ['p2', 150, 20, -0.05], ['d1', 140, 50, 0.001]],
 };
 
-function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string, number, number | null, number]>> = DEFAULT_PLACES, takenDown = new Set<string>()) {
+type LookupFault = (table: string, ids: string[], readNo: number) => boolean;
+
+function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string, number, number | null, number]>> = DEFAULT_PLACES, takenDown = new Set<string>(), fault?: LookupFault) {
   const calls: string[] = [];
   const placeReads: string[][] = [];
   const scoreReads: string[][] = [];
@@ -298,6 +302,11 @@ function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string
           ? { data: { value: filters.key === 'issue_4943_places_snapshot_pct' ? snapshotPct : 100 }, error: null }
           : { data: null, error: null }),
         then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => {
+          const asked = (filters['in:id'] ?? filters['in:place_id']) as string[] | undefined;
+          if (asked && fault?.(table, asked, (table === 'place_pool' ? placeReads : scoreReads).length + 1)) {
+            if (table === 'place_pool') placeReads.push(asked);
+            return Promise.resolve({ data: null, error: { message: 'Request headers too large' } }).then(ok, bad);
+          }
           if (table === 'place_pool') {
             const ids = (filters['in:id'] as string[]) ?? [];
             placeReads.push(ids);
@@ -347,13 +356,14 @@ type DeckOpts = {
   categories?: string[];
   limit?: number;
   timeoutMs?: number;
+  fault?: LookupFault;
 };
 
 async function deck(snapshotPct: number, travel: { mode: string; minutes: number }, exclude: string[] = [], o: DeckOpts = {}) {
   resetVenueDeckFlagCacheForTests();
   resetAdminPctCacheForTests();
   const places = o.places ?? DEFAULT_PLACES;
-  const db = deckDb(snapshotPct, places, o.takenDown);
+  const db = deckDb(snapshotPct, places, o.takenDown, o.fault);
   const seen: string[] = [];
   const req = new Request('https://example.test/functions/v1/discover-cards', {
     method: 'POST',
@@ -478,4 +488,168 @@ Deno.test('F5 a place taken down after the build is not served and the chip is n
   assertEquals(served.body.cards.some((c: any) => c.id === 'm003'), false, 'the taken-down place is never served');
   assertEquals(strip(served.body.cards), strip(legacy.body.cards));
   assertEquals(legacyCalls(served), 0);
+});
+
+// ── L: large decks (the lookup is batched; a thrown cell fetch is retried once) ─
+
+const TEN_CHIPS = ['drinks_and_music', 'brunch', 'casual_food', 'upscale_fine_dining', 'nature', 'play', 'creative_arts', 'movies', 'theatre', 'icebreakers'];
+const TEN_SIGNALS = ['drinks', 'brunch', 'casual_food', 'fine_dining', 'nature', 'play', 'creative_arts', 'movies', 'theatre', 'icebreakers'];
+const LARGE: Record<string, Array<[string, number, number | null, number]>> = Object.fromEntries(
+  TEN_SIGNALS.map((sig) => [sig, Array.from({ length: 40 }, (_, k): [string, number, number | null, number] =>
+    [`${sig}-${String(k).padStart(2, '0')}`, 199 - k, 500 - k, 0.001 + k * 0.0001])]),
+);
+
+async function withWarnings<T>(run: () => Promise<T>): Promise<{ result: T; fallbackLines: string[] }> {
+  const warn = console.warn;
+  const lines: string[] = [];
+  console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+  try {
+    const result = await run();
+    return { result, fallbackLines: lines.filter((l) => l.includes('serving_fallback')) };
+  } finally {
+    console.warn = warn;
+  }
+}
+
+/** 10 selections x 110 rows; neighbours share 5 places, so the ids overlap. */
+function largeSelections(): Array<{ signalId: string; filterMin: number; rows: CellRow[] }> {
+  return Array.from({ length: 10 }, (_, s) => ({
+    signalId: `sig${s}`,
+    filterMin: 80,
+    rows: Array.from({ length: 110 }, (_, k): CellRow =>
+      [`p${String(s * 105 + k).padStart(4, '0')}`, 6.451, 3.4, 500 - k, 100, 1, null, null, null, null]),
+  }));
+}
+
+/** Records every `.in()` read; answers after a tick, newest row first; can fail one. */
+function recordingDb(fail?: (table: string, readNo: number) => boolean) {
+  const reads: Array<{ table: string; signal: string | null; ids: string[] }> = [];
+  const flight = { now: new Map<string, number>(), max: 0 };
+  const answer = (table: string, signal: string | null, ids: string[]) => {
+    reads.push({ table, signal, ids: [...ids] });
+    const readNo = reads.filter((r) => r.table === table && r.signal === signal).length;
+    const key = `${table}|${signal}`;
+    flight.now.set(key, (flight.now.get(key) ?? 0) + 1);
+    flight.max = Math.max(flight.max, flight.now.get(key)!);
+    return new Promise((resolve) => setTimeout(() => {
+      flight.now.set(key, flight.now.get(key)! - 1);
+      if (fail?.(table, readNo)) return resolve({ data: null, error: { message: 'boom' } });
+      const data = table === 'place_pool'
+        ? ids.map((id) => placeRow(id, { is_servable: !id.endsWith('7') }))
+        : ids.filter((id) => !id.endsWith('3')).map((id) => ({ place_id: id, signal_id: signal, score: 100 + Number(id.slice(1)) % 50, contributions: { id } }));
+      resolve({ data: data.reverse(), error: null });
+    }, 1));
+  };
+  return {
+    reads,
+    flight,
+    from: (table: string) => ({
+      select: () => ({
+        in: (_c: string, ids: string[]) => answer(table, null, ids),
+        eq: (_c: string, signal: string) => ({ in: (_c2: string, ids: string[]) => answer(table, signal, ids) }),
+      }),
+    }),
+  };
+}
+
+Deno.test('L-a a large lookup reads at most 100 ids at a time and returns the same rows in the same order', async () => {
+  const selections = largeSelections();
+  const db = recordingDb();
+  const out = await hydrateServableRows(db, selections);
+  const over = db.reads.filter((r) => r.ids.length > 100).map((r) => r.ids.length);
+  assertEquals(over, [], 'no read carries more than 100 ids');
+  const askedPlaces = db.reads.filter((r) => r.table === 'place_pool').flatMap((r) => r.ids);
+  const distinct = [...new Set(selections.flatMap((s) => s.rows.map((r) => r[0])))];
+  assertEquals([...askedPlaces].sort(), [...distinct].sort(), 'every place asked exactly once');
+  for (const s of selections) {
+    const asked = db.reads.filter((r) => r.table === 'place_scores' && r.signal === s.signalId).flatMap((r) => r.ids);
+    assertEquals(asked.sort(), s.rows.map((r) => r[0]).sort(), `${s.signalId}: every score asked exactly once`);
+  }
+  assert(db.flight.max > 1 && db.flight.max <= 6, `batches in flight per lookup: ${db.flight.max}`);
+  const expected = selections.map((s) => s.rows.map((r) => r[0]).filter((id) => !id.endsWith('7') && !id.endsWith('3'))
+    .map((id) => {
+      const p = placeRow(id);
+      return {
+        place_id: id, google_place_id: p.google_place_id, name: p.name, address: p.address, lat: p.lat, lng: p.lng,
+        rating: p.rating, review_count: p.review_count, price_level: null, price_range_start_cents: null,
+        price_range_end_cents: null, opening_hours: null, website: null, photos: [], stored_photo_urls: p.stored_photo_urls,
+        types: p.types, primary_type: p.primary_type, generative_summary: p.generative_summary,
+        signal_score: 100 + Number(id.slice(1)) % 50, signal_contributions: { id }, ai_reasoning: null, ai_score_raw: null,
+        utc_offset_minutes: 60, national_phone_number: '0801', country_code: 'NG',
+      };
+    }));
+  assertEquals(out, expected);
+});
+
+Deno.test('L-b a 10-category deck whose ids would not fit one URL is served from the snapshot', async () => {
+  const tooLong: LookupFault = (_table, ids) => ids.length > 120;
+  const o = { places: LARGE, categories: TEN_CHIPS };
+  const { result: served, fallbackLines } = await withWarnings(() => deck(100, DRIVE, [], { ...o, fault: tooLong }));
+  assertEquals(legacyCalls(served), 0, 'no chip used the legacy RPC');
+  assertEquals(fallbackLines, []);
+  assert(served.db.placeReads.flat().length > 120, 'the deck really is larger than one read');
+  const legacy = await deck(0, DRIVE, [], o);
+  assert(served.body.cards.length > 0);
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('L-c one failed batch fails the whole lookup and every chip falls back', async () => {
+  await assertRejects(
+    () => hydrateServableRows(recordingDb((table, readNo) => table === 'place_pool' && readNo === 2), largeSelections()),
+    ServingError, 'hydration failed: boom',
+  );
+  await assertRejects(
+    () => hydrateServableRows(recordingDb((table, readNo) => table === 'place_scores' && readNo === 2), largeSelections()),
+    ServingError, 'score read failed: boom',
+  );
+  const secondPlaceRead: LookupFault = (table, _ids, readNo) => table === 'place_pool' && readNo === 2;
+  const o = { places: LARGE, categories: TEN_CHIPS };
+  const legacy = await deck(0, DRIVE, [], o);
+  const { result: served, fallbackLines } = await withWarnings(() => deck(100, DRIVE, [], { ...o, fault: secondPlaceRead }));
+  assertEquals(legacyCalls(served), TEN_CHIPS.length, 'no partial deck: every chip used the legacy RPC');
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+  assertEquals(fallbackLines.length, 1);
+  assert(fallbackLines[0].includes(`count=10 of=10 reasons=`), fallbackLines[0]);
+  assert(fallbackLines[0].endsWith(' ids=400'), `10 signals x 40 distinct places: ${fallbackLines[0]}`);
+});
+
+Deno.test('L-d1 a cell fetch that times out once is retried with a fresh timeout and served from the snapshot', async () => {
+  const legacy = await deck(0, DRIVE, ['p2']);
+  const good = cellFetch(snapshotCells());
+  const tries = new Map<string, number>();
+  const served = await deck(100, DRIVE, ['p2'], {
+    timeoutMs: 100,
+    fetch: (url, init) => {
+      const n = (tries.get(url) ?? 0) + 1;
+      tries.set(url, n);
+      if (n > 1) {
+        assertEquals(init?.signal?.aborted, false, 'the retry has its own timeout');
+        return good(url);
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const hold = setTimeout(() => reject(new Error('the timeout never fired')), 2000);
+        init?.signal?.addEventListener('abort', () => { clearTimeout(hold); reject(new DOMException('timed out', 'TimeoutError')); });
+      });
+    },
+  });
+  assertEquals(legacyCalls(served), 0, 'served from the snapshot');
+  assertEquals([...new Set(tries.values())], [2]);
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('L-d2 a fetch that throws twice falls back; a 503 answer is not retried', async () => {
+  const c = fixture.cases[0];
+  let calls = 0;
+  const dropped = () => { calls += 1; return Promise.reject(new TypeError('error sending request')); };
+  const cell = coverCells(c.lat, c.lng, c.radiusM)[0];
+  await assertRejects(() => new CellCache({ fetch: dropped }).rows(c.signalId, cell), ServingError, 'serving fetch failed');
+  assertEquals(calls, 2, 'one retry, no more');
+  calls = 0;
+  const notReady = () => { calls += 1; return Promise.resolve(new Response('{}', { status: 503 })); };
+  await assertRejects(() => new CellCache({ fetch: notReady }).rows(c.signalId, cell), ServingError, 'serving 503');
+  assertEquals(calls, 1, 'an answered request is not retried');
+  const legacy = await deck(0, DRIVE, ['p2']);
+  const served = await deck(100, DRIVE, ['p2'], { fetch: dropped });
+  assertEquals(legacyCalls(served), 2);
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
 });
