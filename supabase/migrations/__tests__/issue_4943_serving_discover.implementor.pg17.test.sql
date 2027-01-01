@@ -432,7 +432,8 @@ SELECT public.t4943d_ok(NOT EXISTS (
   SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
   -- [TEST-MOD-APPROVED #4943] combined step B: B5 (20290311034943) owns the issue_4943_search_dirty_* public-search
   -- dirty-row triggers on events, event_dates, ticket_types and creator_accounts; they are not Discover triggers.
-  WHERE t.tgname LIKE 'issue_4943%' AND t.tgname NOT LIKE 'issue\_4943\_search\_dirty\_%' AND c.relname = ANY(ARRAY['event_dates', 'ticket_types', 'ticket_checkout_sessions',
+  -- issue_4943_b6_order_contact_source (20290415004943) is not one either: it fires only when an order's buyer email or phone columns are updated, and marks brand reach.
+  WHERE t.tgname LIKE 'issue_4943%' AND t.tgname NOT LIKE 'issue\_4943\_search\_dirty\_%' AND t.tgname <> 'issue_4943_b6_order_contact_source' AND c.relname = ANY(ARRAY['event_dates', 'ticket_types', 'ticket_checkout_sessions',
     'ticket_checkout_session_items', 'ticket_checkout_session_event_dates', 'orders', 'order_line_items', 'tickets',
     'ticket_event_dates', 'discount_uses', 'brand_discounts', 'stay_inventory_holds',
     'stay_inventory_hold_slices', 'stay_inventory_commitments', 'venue_membership_subscriptions', 'profiles', 'creator_accounts']))

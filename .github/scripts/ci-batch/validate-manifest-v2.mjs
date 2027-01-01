@@ -1045,7 +1045,9 @@ export function phase3dContractDigest(manifest) {
 // #5022 Till refunds: migrations 20290413000000 through 20290413008000 registered after 20290412000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 12 pg17 suites and their shared fixture added to both suite lists.
 // #4764 phone contacts get Blasts: migration 20290414004764_issue_4764_phone_contacts_get_blasts registered after 20290413008000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits functions the #4764 and #4962 migrations those replays skip had changed).
 // #5022 loyalty messages are sent: migration 20290415000000_issue_5022_loyalty_messages_sent registered after 20290414004764 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it rewrites functions the loyalty and #4931 migrations those replays skip had made); its suite (issue_5022_loyalty_messages) added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "844eb8a0f1caaa4b2ed72f1346475020e13b258d791df1b41b28019966f6504d";
+// #4943 step B slice B6 (switch): migration 20290415004943_issue_4943_b6_reach_change_driven registered after 20290415000000 in the #1857, #1931 and #2117 inventories (no filtered-lane skip: it re-creates one brand reach function whose tables and shadow helpers those replays already apply), and its pg17 suite issue_4943_b6_reach_change_driven.implementor plus sidecar before the B6 shadow suite in the #1931 and #2117 inventories; re-sealed.
+// #4943 step B slice B6 (switch): pg17 suite issue_4943_b6_reach_change_driven.tester.adversarial plus sidecar added after the implementor suite in the #1931 and #2117 inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "996b58350241b8addb89a674ec865b42bb15b0679b85206f923918f28cd94b51";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

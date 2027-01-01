@@ -96,6 +96,13 @@ BEGIN
     extended_dirty_at=extended_dirty_at-interval '1 minute',extended_refreshed_at=extended_refreshed_at-interval '1 minute',extended_expires_at=extended_expires_at-interval '1 minute'
   FROM t4943_fair_brand b WHERE b.brand_id=s.brand_id;
   v_done:=public.issue_1777_refresh_brand_reach_batch(p_limit);
+  -- #4943 B6 switch (20290415004943): a refresh now stores 24 h to 25 h, so in 30
+  -- simulated minutes nothing would expire twice and the batch would never be
+  -- overloaded. Shorten what this run wrote back to 5 minutes to keep the load.
+  UPDATE public.brand_reach_refresh_state s SET
+    followers_expires_at=CASE WHEN s.followers_expires_at>=s.followers_refreshed_at+interval '24 hours' THEN s.followers_refreshed_at+interval '5 minutes' ELSE s.followers_expires_at END,
+    extended_expires_at=CASE WHEN s.extended_expires_at>=s.extended_refreshed_at+interval '24 hours' THEN s.extended_refreshed_at+interval '5 minutes' ELSE s.extended_expires_at END
+  FROM t4943_fair_brand b WHERE b.brand_id=s.brand_id;
   INSERT INTO t4943_fair_seen
   SELECT v_run,s.brand_id,x.scope,x.generation_id FROM public.brand_reach_refresh_state s
   JOIN t4943_fair_brand b ON b.brand_id=s.brand_id

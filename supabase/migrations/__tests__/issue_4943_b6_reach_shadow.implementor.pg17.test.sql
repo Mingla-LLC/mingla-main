@@ -12,8 +12,9 @@
 --       change still in brand_reach_dirty_queue, a failed scope, a disabled scope
 --   T4  WITHOUT SHADOW: brand B runs the same steps on the pre-B6 body
 --       (production prosrc md5 e598faf3be18a21575aa8343e3185442, embedded
---       verbatim); status, counts, names, generations, member row writes and
---       expiry equal brand A's, and the pre-B6 body counts nothing
+--       verbatim); status, counts, names, generations and member row writes
+--       equal brand A's, and the pre-B6 body counts nothing. Expiry: 24 h to
+--       25 h on the deployed body, 5 minutes on the pre-B6 body
 --   T5  the batch prunes daily rows and named rows older than 14 days, keeps
 --       the rest, and flushes this run's tally
 --   T6  locking: only service_role reads; nobody but the owner writes; the
@@ -23,8 +24,8 @@
 --       (counted or named), one failed write, one flush fault, no Blast, a
 --       missing Saturday, or under 14 days; days outside 1..14 rejected
 --   T8  the deployed bodies minus the marked B6 blocks are byte-identical to
---       production (refresh e598faf3..., batch 5dde53c4...), and the 5-minute
---       expiry is still there
+--       production (refresh e598faf3..., batch 5dde53c4...), apart from the
+--       four stored expiries the B6 switch moved to 24 h to 25 h
 --   T9  a dropped named-row table, a revoked insert, a broken tally and a
 --       dropped daily table each leave the refresh (and the batch) succeeding
 --       with its normal result; the failed flush leaves a fault row
@@ -110,11 +111,13 @@ BEGIN
   WHERE s.brand_id=p_brand;
 END;
 $snap$;
--- Simulate expiry: push both ready scopes' clocks 10 minutes into the past.
+-- Simulate expiry: push both ready scopes' clocks 26 hours into the past.
+-- #4943 B6 switch (20290415004943): was 10 minutes, which no longer expires a
+-- 24 h to 25 h window.
 CREATE FUNCTION pg_temp.t_b6_age(p_brand uuid) RETURNS void LANGUAGE sql AS $age$
   UPDATE public.brand_reach_refresh_state SET
-    followers_refreshed_at=followers_refreshed_at-interval '10 minutes',followers_expires_at=followers_expires_at-interval '10 minutes',
-    extended_refreshed_at=extended_refreshed_at-interval '10 minutes',extended_expires_at=extended_expires_at-interval '10 minutes'
+    followers_refreshed_at=followers_refreshed_at-interval '26 hours',followers_expires_at=followers_expires_at-interval '26 hours',
+    extended_refreshed_at=extended_refreshed_at-interval '26 hours',extended_expires_at=extended_expires_at-interval '26 hours'
   WHERE brand_id=p_brand;
 $age$;
 -- Flush this session's tally, then the totals per scope over every day.
@@ -370,7 +373,11 @@ BEGIN
       IF a.status IS DISTINCT FROM b.status OR a.member_count IS DISTINCT FROM b.member_count OR a.names IS DISTINCT FROM b.names THEN
         RAISE EXCEPTION 'T4 FAIL (%/%): with shadow % % %, without % % %',v_pair[1],v_scope,a.status,a.member_count,a.names,b.status,b.member_count,b.names;
       END IF;
-      IF a.expires_at-a.refreshed_at<>interval '5 minutes' OR b.expires_at-b.refreshed_at<>interval '5 minutes' THEN RAISE EXCEPTION 'T4 FAIL (%/%): expiry differs from 5 minutes',v_pair[1],v_scope; END IF;
+      -- #4943 B6 switch (20290415004943): the deployed body stores 24 h to 25 h, the
+      -- embedded pre-B6 body still 5 minutes (b0 was written before it was swapped in).
+      IF a.expires_at-a.refreshed_at NOT BETWEEN interval '24 hours' AND interval '25 hours'
+         OR (v_pair[2]='b0' AND b.expires_at-b.refreshed_at NOT BETWEEN interval '24 hours' AND interval '25 hours')
+         OR (v_pair[2]<>'b0' AND b.expires_at-b.refreshed_at<>interval '5 minutes') THEN RAISE EXCEPTION 'T4 FAIL (%/%): expiry % on brand A, % on brand B',v_pair[1],v_scope,a.expires_at-a.refreshed_at,b.expires_at-b.refreshed_at; END IF;
       IF (a.truth_digest IS NULL)<>(b.truth_digest IS NULL) THEN RAISE EXCEPTION 'T4 FAIL (%/%): digest presence differs',v_pair[1],v_scope; END IF;
       IF v_pair[1]<>'a0' THEN
         IF (a.generation_id IS DISTINCT FROM ab.generation_id)<>(b.generation_id IS DISTINCT FROM bb.generation_id) THEN RAISE EXCEPTION 'T4 FAIL (%/%): generation kept/changed differs',v_pair[1],v_scope; END IF;
@@ -696,13 +703,20 @@ $t7d$;
 -- T8: shadow logging only.
 DO $t8$
 DECLARE v_src text; v_a integer; v_b integer;
+  v_expiry text:='LEAST(statement_timestamp()+interval ''24 hours''+abs(hashtextextended(p_brand_id::text||'':''||p_scope,0)%3600)*interval ''1 second'',private.issue_4943_b6_reach_next_flip(p_brand_id,p_scope))';
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid='public.issue_1777_refresh_brand_reach(uuid,text)'::regprocedure;
+  -- #4943 B6 switch (20290415004943): the four stored expiries moved from 5 minutes to
+  -- 24 h plus the fixed per-brand, per-scope offset, or the circle's next clock
+  -- flip when that comes sooner. Put the 5 minutes back in those four places and
+  -- the body must still be the production pre-B6 body.
+  IF (length(v_src)-length(replace(v_src,v_expiry,'')))/length(v_expiry)<>4 OR position('interval ''5 minutes''' IN v_src)>0 THEN RAISE EXCEPTION 'T8 FAIL: the 24-hour expiry is not in exactly the four places'; END IF;
+  v_src:=replace(v_src,v_expiry,'statement_timestamp()+interval ''5 minutes''');
   v_a:=position('  -- #4943 B6 shadow:' IN v_src);
   v_b:=position(E'  IF v_prev_status=''ready'' AND v_count>0' IN v_src);
   IF v_a=0 OR v_b<=v_a THEN RAISE EXCEPTION 'T8 FAIL: refresh shadow block not found'; END IF;
-  IF md5(substr(v_src,1,v_a-1)||substr(v_src,v_b))<>'e598faf3be18a21575aa8343e3185442' THEN RAISE EXCEPTION 'T8 FAIL: refresh changed outside the shadow block'; END IF;
-  IF (SELECT count(*) FROM regexp_matches(v_src,'interval ''5 minutes''','g'))<>4 THEN RAISE EXCEPTION 'T8 FAIL: the 5-minute expiry moved'; END IF;
+  IF md5(substr(v_src,1,v_a-1)||substr(v_src,v_b))<>'e598faf3be18a21575aa8343e3185442' THEN RAISE EXCEPTION 'T8 FAIL: refresh changed outside the shadow block and the expiry'; END IF;
+  IF (SELECT count(*) FROM regexp_matches(v_src,'interval ''5 minutes''','g'))<>4 THEN RAISE EXCEPTION 'T8 FAIL: an expiry other than the four changed'; END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid='public.issue_1777_refresh_brand_reach_batch(integer)'::regprocedure;
   v_a:=position('  -- #4943 B6 shadow flush' IN v_src);
   v_b:=position(E'  RETURN v_done;' IN v_src);
@@ -853,8 +867,8 @@ UPDATE public.feature_flags SET is_enabled=true WHERE flag_key IN('brand_circle_
 SELECT public.issue_4943_drain_brand_reach_queue(5000);
 SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','follower');
 SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','extended');
-UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '10 minutes',followers_expires_at=followers_expires_at-interval '10 minutes',
-  extended_refreshed_at=extended_refreshed_at-interval '10 minutes',extended_expires_at=extended_expires_at-interval '10 minutes' WHERE brand_id='49430b60-1000-4000-8000-00000000000c';
+UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '26 hours',followers_expires_at=followers_expires_at-interval '26 hours',
+  extended_refreshed_at=extended_refreshed_at-interval '26 hours',extended_expires_at=extended_expires_at-interval '26 hours' WHERE brand_id='49430b60-1000-4000-8000-00000000000c';
 ALTER TABLE public.brand_follows DISABLE TRIGGER issue_1777_brand_follows_source;
 INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-c00000000003','49430b60-1000-4000-8000-00000000000c');
 ALTER TABLE public.brand_follows ENABLE TRIGGER issue_1777_brand_follows_source;
@@ -893,8 +907,8 @@ UPDATE public.feature_flags SET is_enabled=true WHERE flag_key IN('brand_circle_
 SELECT public.issue_4943_drain_brand_reach_queue(5000);
 SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','follower');
 SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','extended');
-UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '10 minutes',followers_expires_at=followers_expires_at-interval '10 minutes',
-  extended_refreshed_at=extended_refreshed_at-interval '10 minutes',extended_expires_at=extended_expires_at-interval '10 minutes' WHERE brand_id='49430b60-1000-4000-8000-00000000000c';
+UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '26 hours',followers_expires_at=followers_expires_at-interval '26 hours',
+  extended_refreshed_at=extended_refreshed_at-interval '26 hours',extended_expires_at=extended_expires_at-interval '26 hours' WHERE brand_id='49430b60-1000-4000-8000-00000000000c';
 ALTER TABLE public.brand_follows DISABLE TRIGGER issue_1777_brand_follows_source;
 INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-c00000000003','49430b60-1000-4000-8000-00000000000c');
 ALTER TABLE public.brand_follows ENABLE TRIGGER issue_1777_brand_follows_source;
