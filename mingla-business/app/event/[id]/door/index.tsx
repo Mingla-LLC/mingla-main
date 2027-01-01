@@ -66,7 +66,7 @@ import { Toast } from "../../../../src/components/ui/Toast";
 import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
 import { canPerformAction } from "../../../../src/utils/permissionGates";
 import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
-import { AvatarLetters } from "../../../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../../../src/components/ui/Avatar";
 
 // ---- Helpers --------------------------------------------------------
 

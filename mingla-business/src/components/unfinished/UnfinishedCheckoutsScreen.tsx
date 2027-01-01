@@ -40,7 +40,7 @@ import {
   statusChip,
 } from "./unfinishedCopy";
 import { unfinishedPalette, type UnfinishedPalette } from "./unfinishedTheme";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 export interface UnfinishedCheckoutsScreenProps {
   /** The server event id the host functions read. */

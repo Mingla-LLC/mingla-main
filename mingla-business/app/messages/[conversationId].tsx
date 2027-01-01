@@ -125,7 +125,7 @@ import {
   type BrandGroupMenuActionKey,
 } from "../../src/utils/brandGroupThreadModel";
 import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
-import { AvatarLetters } from "../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../src/components/ui/Avatar";
 
 // #4304 — /messages (app/messages/index.tsx) loads its inbox screen from THIS
 // module with import(), so on web the two Messages routes share this route's

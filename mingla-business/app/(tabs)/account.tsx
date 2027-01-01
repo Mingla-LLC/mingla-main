@@ -55,7 +55,7 @@ import {
   useCurrentBrandStore,
   type Brand,
 } from "../../src/store/currentBrandStore";
-import { AvatarLetters } from "../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../src/components/ui/Avatar";
 
 const LazyBrandSwitcherSheet = React.lazy(async () => {
   const mod = await import("../../src/components/brand/BrandSwitcherSheet");

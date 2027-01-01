@@ -97,7 +97,7 @@ import { loadInvitePeopleStep } from "../../../../src/components/invites/LazyInv
 import { fromMyPhoneText } from "../../../../src/features/invites/textEveryone/fromMyPhoneText";
 import { deriveLiveStatus } from "../../../../src/utils/eventLifecycle";
 import { formatShortDate } from "../../../../src/utils/eventDateDisplay";
-import { AvatarLetters } from "../../../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../../../src/components/ui/Avatar";
 
 const LazyInviteSendProgressCard = React.lazy(() =>
   loadInvitePeopleStep().then((m) => ({ default: m.InviteSendProgressCard })),

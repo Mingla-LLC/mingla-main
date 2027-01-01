@@ -17,6 +17,7 @@ import * as native from "react-native";
 import { Text, View } from "react-native";
 
 import { longestWord } from "@mingla/offering-rendering/wordFit";
+import { orderHeroFit } from "../../orders/orderHeroFit";
 import { ROW_STACKS_ABOVE, RowText, WordRow } from "../../../../../packages/offering-rendering/WordRow";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -78,12 +79,12 @@ describe("WordRow on a phone", () => {
   // FAILS ON REVERT: draw the guest's name on the order page as plain words, or keep it beside the picture in large text.
   it("a long first name on the order page has the whole line, and is never wider than it", () => {
     const page = readFileSync(join(__dirname, "../../../../app/event/[id]/orders/[oid]/index.tsx"), "utf8");
-    expect(page).toMatch(/flexBasis: fontScale > ROW_STACKS_ABOVE \? "100%" : 160 \* fontScale \}\]\}>\s*<RowText style=\{styles\.heroName\}>\s*\{order\.buyer\.name/);
+    expect(page).toMatch(/flexBasis: fontScale > ROW_STACKS_ABOVE \? "100%" : hero\.basis \}\]\}>\s*<Text style=\{\[styles\.heroName, \{ fontSize: hero\.fontSize \}\]\} maxFontSizeMultiplier=\{hero\.growth\}/);
     for (const width of PHONES) {
       for (const fontScale of LARGE) {
         for (const name of ["Oluwafunmilayo Adebayo-Ogunlesi", "Oluwadamilolaoluwa Ade"]) {
-          const drawn = words(draw(<RowText style={{ fontSize: 18 }}>{name}</RowText>, width, fontScale), name);
-          const size = 18 * Math.min(fontScale, drawn.props.maxFontSizeMultiplier as number);
+          const hero = orderHeroFit(name, 18, width, fontScale);
+          const size = hero.fontSize * Math.min(fontScale, hero.growth);
           // 88: the page's edges and the card's.
           expect([name, width, fontScale, longestWord(name) * size <= Math.min(width, 430) - 88]).toEqual([name, width, fontScale, true]);
           expect(size).toBeGreaterThanOrEqual(18);

@@ -108,7 +108,7 @@ import {
 import type { BrandThreadSendTarget } from "../../utils/brandThreadSend";
 import type { HostChatKit } from "../hostChat/hostChatKitType";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 // #4420: the on-intent Messages helpers, handed over by the lazy loaders once
 // they resolve. Held here, in the Guest chat chunk, so this file never imports
 // LazyGroupChatPanel back (a require cycle) and no eager module has to hold them.

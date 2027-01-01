@@ -68,7 +68,7 @@ import {
 } from "./requestsModel";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { shortBookingReference } from "../../../../utils/venueBookingReference";
-import { AvatarLetters } from "../../../ui/AvatarLetters";
+import { AvatarLetters } from "../../../ui/Avatar";
 
 const LazyConfirmDialog = React.lazy(async () => {
   const mod = await import("../../../ui/ConfirmDialog");

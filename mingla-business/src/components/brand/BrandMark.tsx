@@ -13,7 +13,7 @@ import {
   color,
 } from "../../constants/designSystem";
 import type { Brand } from "../../store/currentBrandStore";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 export type BrandMarkBrand = Pick<
   Brand,

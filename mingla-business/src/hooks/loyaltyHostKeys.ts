@@ -1,8 +1,6 @@
 /** #5022 — one factory for the host's loyalty reads. */
 export const loyaltyHostKeys = {
   all: ["loyalty-host"] as const,
-  /** Whether any of these brands has loyalty. */
-  any: (brandIds: readonly string[]) => [...loyaltyHostKeys.all, "any", ...brandIds] as const,
   brand: (brandId: string) => [...loyaltyHostKeys.all, brandId] as const,
   card: (brandId: string) => [...loyaltyHostKeys.brand(brandId), "card"] as const,
   quote: (brandId: string, draft: string) => [...loyaltyHostKeys.brand(brandId), "quote", draft] as const,

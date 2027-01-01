@@ -62,7 +62,7 @@ import { DoorLoyalty } from "../../../../src/components/scanner/loyalty/DoorLoya
 import type { DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
 import type { ListWatch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
-import { AvatarLetters } from "../../../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../../../src/components/ui/Avatar";
 
 // ---- Helpers --------------------------------------------------------
 

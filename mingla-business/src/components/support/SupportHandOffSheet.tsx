@@ -19,7 +19,7 @@ import {
 } from "../../services/supportStaffService";
 import { Button } from "../ui/Button";
 import { FitSheet } from "../ui/FitSheet";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 export const supportHandOffKeys = {
   teammates: ["support", "teammates"] as const,

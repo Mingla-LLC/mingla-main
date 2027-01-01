@@ -19,7 +19,7 @@ import {
   WithBrandGroupMinglaBadge,
 } from "./BrandGroupMinglaMark";
 import { useBusinessMediaTranslation } from "../../i18n";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "M";

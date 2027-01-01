@@ -63,7 +63,7 @@ import {
 // share code push it into the eager web bundle (see invitesKit.ts).
 import CreatorContactsFlow from "./CreatorContactsFlow";
 import InviteTextAllowanceLine from "./InviteTextAllowanceLine";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 // #4764 — the contacts entry words.
 export const PICK_FROM_PHONE = "Pick people from your phone";

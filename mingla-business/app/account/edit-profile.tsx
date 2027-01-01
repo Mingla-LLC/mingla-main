@@ -70,7 +70,7 @@ import {
   requestMediaLibraryPermissionsAsync,
 } from "../../src/utils/platformImagePicker";
 import { describeUserFacingError } from "../../src/utils/paidPublishGuards";
-import { AvatarLetters } from "../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../src/components/ui/Avatar";
 
 const NAME_MAX_LENGTH = 80;
 

@@ -10,6 +10,7 @@ const mockSaved = jest.fn<(on: boolean) => void>();
 jest.mock("react-native", () => jest.requireActual("react-native-web"));
 jest.mock("expo-router", () => ({ useRouter: () => ({}) }));
 jest.mock("../../../store/currentBrandStore", () => ({ useCurrentBrandStore: () => null }));
+jest.mock("../../../hooks/useBrandListShim", () => ({ useBrandList: () => [] }));
 jest.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }), useQueryClient: () => ({}) }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ user: { id: "me" }, isAuthReady: true }) }));
 jest.mock("../../../hooks/useCreatorAccount", () => ({

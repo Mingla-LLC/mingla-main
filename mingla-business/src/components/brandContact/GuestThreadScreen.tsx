@@ -43,7 +43,7 @@ import { accentFill, accentOutline } from "@mingla/offering-rendering/themeAccen
 import { opaqueAccentWashColor } from "@mingla/offering-rendering/themePalette";
 
 import { color } from "../../constants/designSystem";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 const REPLY_MAX = 2000;
 const COMPOSER_SPACE = 92;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -50,7 +50,7 @@ import {
   roomHoursLine,
   type MemberFilter,
 } from "./membersModel";
-import { AvatarLetters } from "../../../ui/AvatarLetters";
+import { AvatarLetters } from "../../../ui/Avatar";
 
 const LazyToast = React.lazy(async () => {
   const mod = await import("../../../ui/Toast");

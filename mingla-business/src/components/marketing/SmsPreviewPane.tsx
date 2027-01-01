@@ -20,7 +20,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { color, space, type } from "../../constants/designSystem";
 import { smsBlastBodyWithFollow } from "../../utils/marketing/blastFollow";
 import { bodyWithFooter, estimateSmsCost, smsCounterLine } from "../../utils/smsCost";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 // Phone-canvas palette — a dark iMessage-like screen, drawn from the
 // Graphite tokens (#4420: no literal colours outside designSystem.ts).

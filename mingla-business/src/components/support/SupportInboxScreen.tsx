@@ -41,7 +41,7 @@ import {
   type SupportStatusFilter,
 } from "./staffInboxClaim";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 const INBOX_SCREEN = "support_staff_inbox";
 

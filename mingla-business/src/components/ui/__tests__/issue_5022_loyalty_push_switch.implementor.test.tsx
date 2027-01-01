@@ -13,17 +13,16 @@ jest.mock("react-native", () => jest.requireActual("react-native-web"));
 jest.mock("expo-router", () => ({ useRouter: () => ({}) }));
 jest.mock("../../../store/currentBrandStore", () => ({ useCurrentBrandStore: () => "lantern" }));
 jest.mock("../../../hooks/useBrandListShim", () => ({ useBrandList: () => mockBrands.map((id) => ({ id })) }));
-jest.mock("../../../services/loyaltyHostService", () => {
-  class LoyaltyRefusedError extends Error {}
-  return {
-    LoyaltyRefusedError,
-    fetchLoyaltyHostCard: async (id: string) => {
-      if (mockAnswers[id] === "off") throw new LoyaltyRefusedError("off");
-      if (mockAnswers[id] === "down") throw new Error("down");
-      return mockAnswers[id];
+jest.mock("../../../services/supabase", () => ({
+  supabase: {
+    rpc: async (name: string, { p_brand_id: id }: { p_brand_id: string }) => {
+      if (name !== "loyalty_host_card") throw new Error(name);
+      if (mockAnswers[id] === "off") return { data: { ok: false, code: "off" }, error: null };
+      if (mockAnswers[id] === "down") return { data: null, error: { message: "down" } };
+      return { data: { ok: true, card: mockAnswers[id] }, error: null };
     },
-  };
-});
+  },
+}));
 jest.mock("@tanstack/react-query", () => ({ useQuery: (ask: { queryKey: string[]; queryFn: () => Promise<boolean>; enabled: boolean }) => {
     if (ask.queryKey[0] !== "loyalty-host") return { data: undefined };
     mockAsk = ask;

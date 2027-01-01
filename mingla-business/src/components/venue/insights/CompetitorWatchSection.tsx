@@ -32,7 +32,7 @@ import {
   CompetitorBriefSheet,
   openCompetitorPublicUrl,
 } from "./CompetitorBriefSheet";
-import { AvatarLetters } from "../../ui/AvatarLetters";
+import { AvatarLetters } from "../../ui/Avatar";
 
 export const COMPETITOR_WATCH_CAP = 5;
 const CompetitionEmptyIconAsset = React.lazy(async () => {

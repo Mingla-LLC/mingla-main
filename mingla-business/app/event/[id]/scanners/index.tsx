@@ -49,7 +49,7 @@ import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
 import { canPerformAction } from "../../../../src/utils/permissionGates";
 
 import { LazyInviteScannerSheet } from "../../../../src/components/scanners/LazyInviteScannerSheet";
-import { AvatarLetters } from "../../../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../../../src/components/ui/Avatar";
 
 // ---- Helpers --------------------------------------------------------
 

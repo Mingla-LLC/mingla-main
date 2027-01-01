@@ -8,7 +8,7 @@ import { Image, StyleSheet, View } from "react-native";
 
 import { brandGroupTileColours } from "../../utils/brandGroupThreadModel";
 import { color } from "../../constants/designSystem";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 export function BrandGroupTile({
   name,

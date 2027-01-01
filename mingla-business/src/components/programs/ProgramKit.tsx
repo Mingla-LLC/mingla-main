@@ -39,7 +39,7 @@ import {
   programFormChrome,
 } from "./programLayout";
 import type { HostStatusTone } from "../../utils/creatorProgramFormat";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 // ---------------------------------------------------------------------------
 // Screen shell: plain title bar, scrolling content, optional sticky footer.

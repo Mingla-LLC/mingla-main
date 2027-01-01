@@ -13,7 +13,7 @@ import { Icon } from "../ui/Icon";
 import { SafeScreen } from "../ui/SafeScreen";
 import { useTeamText } from "./teamText";
 import { useTeamAccess } from "./useTeamChat";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 // ── Access ──────────────────────────────────────────────────────────────────
 

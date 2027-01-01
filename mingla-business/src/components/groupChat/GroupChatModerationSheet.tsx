@@ -6,7 +6,7 @@ import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Icon";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import type { EventGroupParticipant } from "../../services/groupChatService";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 export interface GroupChatModerationSheetProps {
   visible: boolean;

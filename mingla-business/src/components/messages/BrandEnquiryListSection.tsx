@@ -22,7 +22,7 @@ import {
 } from "../../utils/brandEnquiryDisplay";
 import { Button } from "../ui/Button";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 const PILL_COLORS: Record<BrandEnquiryPillTone, { background: string; color: string }> = {
   new: { background: color.infoTint, color: color.infoText },

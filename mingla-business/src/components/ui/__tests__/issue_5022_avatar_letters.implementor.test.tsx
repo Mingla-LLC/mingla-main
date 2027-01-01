@@ -12,8 +12,7 @@ import { Text } from "react-native";
 
 import { longestWord } from "@mingla/offering-rendering/wordFit";
 import { orderHeroFit } from "../../orders/orderHeroFit";
-import { Avatar, type AvatarSize } from "../Avatar";
-import { AvatarLetters } from "../AvatarLetters";
+import { Avatar, AvatarLetters, type AvatarSize } from "../Avatar";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require("react-test-renderer") as {

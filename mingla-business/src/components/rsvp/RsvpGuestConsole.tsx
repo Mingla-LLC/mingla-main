@@ -75,7 +75,7 @@ import { RsvpGuestDetailSheet } from "./RsvpGuestDetailSheet";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { useEventRsvpContributionRefunds } from "../../hooks/useRsvpContributionRefunds";
 import { requestRsvpContributionRefund } from "../../services/sourceRefundService";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 const GuestAnswersPanel = React.lazy(() =>
   import("../forms/formsOwner").then((module) => ({ default: module.GuestAnswersPanel })),

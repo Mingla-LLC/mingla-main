@@ -79,7 +79,7 @@ import { newUuid } from "../../../../../src/lib/secureId";
 import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodLabels";
 import { buyerOrderReferenceCode } from "../../../../../src/constants/buyerClaimCopy";
 import { LazyHostOrderMoney } from "../../../../../src/components/money/LazyOrderMoney";
-import { AvatarLetters } from "../../../../../src/components/ui/AvatarLetters";
+import { AvatarLetters } from "../../../../../src/components/ui/Avatar";
 import { orderHeroFit } from "../../../../../src/components/orders/orderHeroFit";
 
 const loadDiscountService = () =>

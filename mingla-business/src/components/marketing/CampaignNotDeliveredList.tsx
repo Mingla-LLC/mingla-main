@@ -27,7 +27,7 @@ import {
   notDeliveredTitle,
 } from "../../features/marketing/notDeliveredReasonCopy";
 import type { NotDeliveredRow } from "../../services/marketing/marketingReportService";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 /** Rows shown before "Show all". */
 const FIRST_ROWS = 20;

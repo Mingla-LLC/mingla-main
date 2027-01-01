@@ -11,7 +11,7 @@ import type {
   OfferingAccountInviteRecipient,
   OfferingAccountInvites,
 } from "../../services/offeringAccountInvitesService";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 const REASON: Record<OfferingAccountInviteRecipient["reason"], string> = {
   follower: "Follows you",

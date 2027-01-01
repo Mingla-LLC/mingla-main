@@ -58,8 +58,8 @@ import {
 } from "../../src/hooks/useNotificationTypePrefs";
 import { HOST_CHANNEL_GROUPS, LOYALTY_ROW, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
-import { loyaltyHostKeys } from "../../src/hooks/loyaltyHostKeys";
 import { useBrandList } from "../../src/hooks/useBrandListShim";
+import { anyBrandHasLoyalty, loyaltyPresenceKey } from "../../src/services/loyaltyPresence";
 import { useCommunityEmailPref } from "../../src/hooks/useCommunityEmailPref";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
@@ -104,17 +104,8 @@ function useHasLoyalty(): boolean {
   const { isAuthReady } = useAuth();
   const brandIds = useBrandList().map((brand) => brand.id).sort();
   const any = useQuery({
-    queryKey: loyaltyHostKeys.any(brandIds),
-    queryFn: async () => {
-      // The loyalty screens' own service, loaded only here.
-      const { fetchLoyaltyHostCard, LoyaltyRefusedError } = await import("../../src/services/loyaltyHostService");
-      const answers = await Promise.all(brandIds.map((id) => fetchLoyaltyHostCard(id).then(() => true, (error: unknown) => (error instanceof LoyaltyRefusedError ? false : error))));
-      if (answers.includes(true)) return true;
-      // A brand nobody could answer for is not a no.
-      const failed = answers.find((answer) => answer !== false);
-      if (failed !== undefined) throw failed;
-      return false;
-    },
+    queryKey: loyaltyPresenceKey(brandIds),
+    queryFn: () => anyBrandHasLoyalty(brandIds),
     enabled: isAuthReady && brandIds.length > 0,
     retry: false,
   });

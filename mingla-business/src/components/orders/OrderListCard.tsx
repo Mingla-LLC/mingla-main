@@ -20,7 +20,7 @@ import { buyerOrderReference } from "../../constants/buyerClaimCopy";
 import { formatPrice } from "../../utils/currency";
 
 import { Pill } from "../ui/Pill";
-import { AvatarLetters } from "../ui/AvatarLetters";
+import { AvatarLetters } from "../ui/Avatar";
 
 export interface OrderListCardProps {
   order: OrderRecord;
