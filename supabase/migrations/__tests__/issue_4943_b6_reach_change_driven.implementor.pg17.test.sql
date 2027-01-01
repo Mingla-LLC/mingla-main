@@ -1,4 +1,7 @@
 \set ON_ERROR_STOP on
+-- MINGLA-INVARIANT: I-4943-B-REACH-TTL-READER-PAIRED | issue #4943 | the brand reach reader's freshness follows the writer's stored expiry: issue_1777_refresh_brand_reach stores 24 h plus a fixed per-brand, per-scope offset of under 1 h on every path, and issue_1777_brand_reach_scope_status answers freshness_expired only once that stored expiry has passed.
+-- MINGLA-INVARIANT: I-4943-B6-EVERY-REACH-INPUT-MARKS | issue #4943 | every input of the brand reach digest either records its change in the source write (22 triggers queue the brand, 13 append to private.brand_reach_pending, which the minute job resolves) or bounds the stored expiry by its next clock flip (private.issue_4943_b6_reach_next_flip).
+-- MINGLA-INVARIANT: I-4943-B6-MARK-NEVER-HOLDS-A-SIGN-IN | issue #4943 | an issue_4943_b6_* trigger only appends to private.brand_reach_pending, under a 250 ms lock_timeout: it reads no table but its own transition rows, and that table has no unique key beyond its id and no foreign key.
 -- #4943 slice B6 (the switch): brand reach is change-driven. A refresh stores an
 -- expiry 24 h to 25 h ahead (24 h plus a fixed per-brand, per-scope offset), the
 -- reader goes by that stored expiry, and only a source change or the daily
@@ -59,7 +62,6 @@
 --       a pending table whose statistics say it is empty, or nearly, with 20,000 waiting
 --   N13 rows another session holds are skipped, not waited for; two runs at once share
 --       no row and mark each brand once
--- MINGLA-INVARIANT: I-4943-B-REACH-TTL-READER-PAIRED | issue #4943 | the brand reach reader's freshness follows the writer's stored expiry: issue_1777_refresh_brand_reach stores 24 h plus a fixed per-brand, per-scope offset of under 1 h on every path, and issue_1777_brand_reach_scope_status answers freshness_expired only once that stored expiry has passed.
 BEGIN;
 SET LOCAL client_min_messages=warning;
 -- Only this suite's brands are in play: the batch must have nothing else to do.
@@ -329,7 +331,6 @@ DO $install$ BEGIN
 END $install$;
 RESET ROLE;
 -- CASE R0: what the digest is built from, and every trigger that reports it.
--- MINGLA-INVARIANT: I-4943-B6-EVERY-REACH-INPUT-MARKS | issue #4943 | every input of the brand reach digest either records its change in the source write (22 triggers queue the brand, 13 append to private.brand_reach_pending, which the minute job resolves) or bounds the stored expiry by its next clock flip (private.issue_4943_b6_reach_next_flip).
 -- A failure here is not fixed by pasting the new md5. Read what the function now
 -- reads: give each new input a trigger that queues its brands, or a flip in
 -- issue_4943_b6_reach_next_flip, add its case below, then update the md5.
@@ -898,7 +899,6 @@ BEGIN; SELECT pg_temp.n12('statistics from three rows'); ROLLBACK;
 DO $n12$ BEGIN RAISE WARNING 'PASS N12'; END $n12$;
 
 -- ═══ N1 to N4 and N13: other sessions, so these rows are committed and removed ═══
--- MINGLA-INVARIANT: I-4943-B6-MARK-NEVER-HOLDS-A-SIGN-IN | issue #4943 | an issue_4943_b6_* trigger only appends to private.brand_reach_pending, under a 250 ms lock_timeout: it reads no table but its own transition rows, and that table has no unique key beyond its id and no foreign key.
 -- The results are collected first and raised after the clean-up.
 CREATE EXTENSION IF NOT EXISTS dblink;
 CREATE TEMP TABLE t_n(had_tables boolean,had_columns text[]);
