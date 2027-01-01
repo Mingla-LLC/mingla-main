@@ -10,6 +10,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
 } from "react-native";
@@ -309,6 +310,9 @@ export function LoyaltyFact({
   );
 }
 
+/** The page's margins, the box's border and padding, and the arrow with its gap. */
+const BESIDE_ARROW = 100;
+
 export function LoyaltyLinkRow({
   title,
   body,
@@ -321,6 +325,7 @@ export function LoyaltyLinkRow({
   testID?: string;
 }): React.ReactElement {
   const c = useLoyaltyColors();
+  const room = useWindowDimensions().width - BESIDE_ARROW;
   return (
     <Pressable
       accessibilityRole="button"
@@ -330,8 +335,8 @@ export function LoyaltyLinkRow({
       testID={testID}
     >
       <View style={styles.grow}>
-        <Text style={[styles.rowTitle, { color: c.text }]}>{title}</Text>
-        {body ? <Text style={[styles.body, { color: c.textSoft }]}>{body}</Text> : null}
+        <Text style={[styles.rowTitle, { color: c.text }]} room={room}>{title}</Text>
+        {body ? <Text style={[styles.body, { color: c.textSoft }]} room={room}>{body}</Text> : null}
       </View>
       <Icon name="chevron-forward" size={18} color={c.textSoft} />
     </Pressable>

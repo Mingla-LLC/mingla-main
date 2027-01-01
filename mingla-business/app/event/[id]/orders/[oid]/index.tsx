@@ -31,6 +31,7 @@ import type {
   OrderStatus,
   RefundRecord,
 } from "../../../../../src/store/orderStore";
+import { useResponsiveLayout } from "../../../../../src/hooks/useResponsiveLayout";
 import { useManagedEventRoute } from "../../../../../src/hooks/useManagedEventRoute";
 import { formatCurrency } from "../../../../../src/utils/currency";
 import { deferAfterDismiss } from "../../../../../src/utils/deferAfterDismiss";
@@ -80,7 +81,7 @@ import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodL
 import { buyerOrderReferenceCode } from "../../../../../src/constants/buyerClaimCopy";
 import { LazyHostOrderMoney } from "../../../../../src/components/money/LazyOrderMoney";
 import { AvatarLetters } from "../../../../../src/components/ui/Avatar";
-import { orderHeroFit } from "../../../../../src/components/orders/orderHeroFit";
+import { orderHeroFit, orderPageWidth } from "../../../../../src/components/orders/orderHeroFit";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
@@ -191,6 +192,7 @@ const newResendRequestId = (): string => newUuid();
 export default function OrderDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
+  const { isWideDesktop } = useResponsiveLayout();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string | string[];
@@ -555,7 +557,7 @@ export default function OrderDetailRoute(): React.ReactElement {
         : { ...baseBanner, copy: payoutBannerCopy };
   const initials = getInitials(order.buyer.name);
   const buyerName = order.buyer.name.trim().length > 0 ? order.buyer.name : "Anonymous";
-  const hero = orderHeroFit(buyerName, styles.heroName.fontSize, width, fontScale);
+  const hero = orderHeroFit(buyerName, styles.heroName.fontSize, orderPageWidth(width, isWideDesktop), fontScale);
 
   // ---- Primary action button derivation (ORCH-0787) ----
   // Replaces the Cycle-9c-era hardcoded `false` flags. callerRank + canRefund are

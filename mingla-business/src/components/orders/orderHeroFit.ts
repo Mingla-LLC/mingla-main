@@ -1,10 +1,10 @@
 /** #5022: how big a buyer's name draws at the top of their order. */
 import { growthThatFits, longestWord } from "@mingla/offering-rendering/wordFit";
 
+import { DESKTOP_BEZEL_MARGIN, DESKTOP_SIDEBAR_WIDTH } from "../../constants/desktopLayout";
+
 /** The page's margins, the card's padding and its border, on both sides. */
 const EDGES = 90;
-/** On a tablet or a desktop the line is never measured wider than this. */
-const WIDEST = 430;
 const SMALLEST = 11;
 const EMAIL = 13;
 
@@ -20,9 +20,13 @@ export interface HeroFit {
   basis: number;
 }
 
-/** Words wrap at spaces at full size first. Only a word that can't have a line of its own makes the name smaller. */
+/** What a computer's window leaves the page beside the menu. A closed menu only leaves it more. */
+export const orderPageWidth = (width: number, hasSideMenu: boolean): number =>
+  hasSideMenu ? width - DESKTOP_SIDEBAR_WIDTH - 2 * DESKTOP_BEZEL_MARGIN : width;
+
+/** Words wrap at spaces at full size first. Only a word that can't have a line of its own makes the name smaller. `width` is the page's. */
 export function orderHeroFit(name: string, size: number, width: number, fontScale: number): HeroFit {
-  const room = Math.min(width, WIDEST) - EDGES;
+  const room = width - EDGES;
   const word = longestWord(name);
   const fontSize = Math.max(SMALLEST, Math.min(size, Math.floor((room / word) * 10) / 10));
   const growth = growthThatFits(name, fontSize, room);

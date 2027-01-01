@@ -61,7 +61,7 @@ import { Text, TouchableOpacity } from "react-native";
 import * as Native from "react-native";
 import { widestWordEm } from "../../../utils/loyaltyModel";
 import { buildNotificationMatrix, CONSUMER_SECTION_ORDER, isConsumerCategory, prefRowWords, visiblePrefSections, type NotificationCategoryRow } from "../notificationPrefsMatrix";
-import { prefRowStacks } from "../PrefRow";
+import { PrefRow, prefRowRoom, prefRowStacks } from "../PrefRow";
 
 // The web stand-in gives no subscription back outside a page.
 jest.spyOn(Native.AppState, "addEventListener").mockReturnValue({ remove: () => undefined } as never);
@@ -133,6 +133,63 @@ describe("beside or under the words", () => {
   it("large text always gets the whole width, and ordinary text keeps its place", () => {
     expect(prefRowStacks([["Hi", 15]], 48, 430, 3.143)).toBe(true);
     expect(prefRowStacks([["Hide host names on the lock screen", 15]], 48, 393, 1)).toBe(false);
+  });
+});
+
+describe("how a row's words break", () => {
+  const LANGUAGES = readdirSync(LOCALES).filter((one) => !one.includes("."));
+  /** How wide letters really draw, in thousandths of their size (Helvetica's own table, which the phones' fonts follow closely). */
+  const LETTERS: [number, string][] = [[222, "ijl'"], [278, " \u00a0.,:;/!It"], [333, "fr()-"], [500, "ckvxyzJs"], [556, "abdeghnopquL?0123456789\u2026"], [611, "FTZ"], [667, "ABEKPSVXY&"], [722, "CDHNRUw"], [778, "GOQ"], [833, "mM"], [944, "W"]];
+  const drawnWidth = (words: string): number =>
+    // Marks above and below a letter take no room of their own.
+    [...words.normalize("NFD").normalize("NFKC").replace(/[\u2060\p{Mn}]/gu, "")].reduce(
+      (sum, letter) => sum + (LETTERS.find(([, all]) => all.includes(letter.normalize("NFD")[0]!))?.[0] ?? (/[\uac00-\ud7a3]/.test(letter) ? 920 : /[\u0590-\u06ff]/.test(letter) ? 480 : 560)), 0) / 1000;
+  /** The lines words make in a space this wide. They may break at a space, not where two words are held together. */
+  const linesIn = (text: string, size: number, room: number): string[] =>
+    text.split(/ +/).reduce<string[]>((lines, word) => {
+      const longer = lines.length === 0 ? word : `${lines[lines.length - 1]} ${word}`;
+      return lines.length > 0 && drawnWidth(longer) * size <= room ? [...lines.slice(0, -1), longer] : [...lines, word];
+    }, []);
+
+  // MINGLA-INVARIANT: I-5022-PREF-ROWS-BREAK-WELL | issue #5022 | words in a notification row are held together only as far as the space beside the switch or the buttons allows, on the narrowest phones and in every language
+  it.each([320, 375, 402])("the words fill their lines at %s wide, in every language", (width) => {
+    const size = jest.spyOn(Native, "useWindowDimensions").mockReturnValue({ width, height: 852, scale: 3, fontScale: 1 });
+    let held = 0;
+    const bad: string[] = [];
+    for (const language of LANGUAGES) {
+      const all = json(language, "settings").notifications;
+      const hints: Record<string, string> = { ...all, ...all.prefs?.cat };
+      const rows = Object.entries(hints).filter((one): one is [string, string] => typeof one[1] === "string" && !one[0].endsWith("_hint"));
+      // A switch, then one, two and three buttons.
+      for (const control of [48, 44, 96, 148]) {
+        let drawn!: import("react-test-renderer").ReactTestRenderer;
+        act(() => {
+          drawn = TestRenderer.create(<>{rows.map(([key, label]) => <PrefRow key={key} testID={key} label={label} hint={hints[`${key}_hint`]} controlWidth={control} control={null} />)}</>);
+        });
+        for (const [key, label] of rows) {
+          const hint: string | undefined = hints[`${key}_hint`];
+          const row = drawn.root.findAll((node) => node.type === PrefRow && node.props.testID === key)[0]!;
+          const said = row.findAll((node) => node.type === Native.Text).map((node) => String(node.props.children));
+          const sizes = [15, 12];
+          const room = prefRowRoom(control, width, prefRowStacks([[label, 15], [hint ?? "", 12]], control, width, 1));
+          [label, hint].forEach((plain, index) => {
+            if (!plain) return;
+            const now = said[index]!;
+            expect(now.replace(/\u00a0/g, " ").replace(/\u2060/g, "")).toBe(plain.replace(/\u00a0/g, " "));
+            if (now !== plain) held += 1;
+            const lines = linesIn(now, sizes[index]!, room);
+            const free = linesIn(plain.replace(/\u00a0/g, " "), sizes[index]!, room);
+            // A line left mostly empty that wasn't when every word was free, or a line more than the words need.
+            const short = (all: string[]) => all.slice(0, -1).filter((line) => drawnWidth(line) * sizes[index]! < room * 0.4).length;
+            if (lines.length > free.length || short(lines) > short(free)) bad.push(`${language} ${control} ${lines.join(" / ")}`);
+          });
+        }
+        act(() => drawn.unmount());
+      }
+    }
+    size.mockRestore();
+    expect(held).toBeGreaterThan(500);
+    expect(bad).toEqual([]);
   });
 });
 

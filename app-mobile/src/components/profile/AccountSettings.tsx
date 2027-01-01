@@ -121,6 +121,8 @@ const NOTIF_PREFS_START: Partial<NotificationPreferences> = {
 
 /** As wide as Toggle draws it. */
 const SWITCH_WIDTH = 48;
+/** The lock beside "always on", and its gap. */
+const LOCK_ICON = 15;
 
 /** #4931 — push switches backed by a notification_preferences column. */
 const FLAT_PUSH_SWITCHES = [
@@ -337,14 +339,14 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
           <PrefRow
             label={label}
             hint={hint}
-            note={row.hasLockedChannel ? (
+            note={row.hasLockedChannel ? (room) => (
               <View style={styles.prefLockHint}>
                 <Icon name="lock-closed" size={11} color="#9ca3af" />
-                <LoyaltyText style={styles.prefLockText}>
+                <LoyaltyText style={[styles.prefLockText, styles.prefLockWords]} room={room - LOCK_ICON}>
                   {t('settings:notifications.prefs.locked')}
                 </LoyaltyText>
               </View>
-            ) : null}
+            ) : undefined}
             controlWidth={row.channels.length * 52 - 8}
             control={
               <View style={styles.prefChannelCluster}>
@@ -1644,6 +1646,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   prefLockHint: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  prefLockWords: { flexShrink: 1 },
   prefLockText: { fontSize: 11, color: "#9ca3af", fontWeight: "500" },
   prefChip: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   prefChipInner: {

@@ -39,6 +39,7 @@ import {
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
+import { RowText, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import {
   color,
@@ -609,7 +610,8 @@ function MasterCard<T extends string>({
           </Text>
         ) : null}
         {children_.map((child) => (
-          <View
+          // #5022: with large text the words get the whole line and the switch goes under them.
+          <WordRow
             key={child.type}
             style={[
               styles.childRow,
@@ -617,9 +619,9 @@ function MasterCard<T extends string>({
             ]}
           >
             <View style={styles.childTextCol}>
-              <Text style={styles.childLabel}>{child.label}</Text>
+              <RowText style={styles.childLabel}>{child.label}</RowText>
               {child.description !== undefined ? (
-                <Text style={styles.childDescription}>{child.description}</Text>
+                <RowText style={styles.childDescription}>{child.description}</RowText>
               ) : null}
             </View>
             <View style={styles.childToggles}>
@@ -631,7 +633,7 @@ function MasterCard<T extends string>({
                 a11y={`${child.label} push`}
               />
             </View>
-          </View>
+          </WordRow>
         ))}
       </View>
     ) : null}

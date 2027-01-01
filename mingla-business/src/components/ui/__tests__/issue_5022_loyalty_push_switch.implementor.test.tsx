@@ -47,12 +47,16 @@ jest.mock("../IconChrome", () => ({ IconChrome: () => null }));
 jest.mock("../Icon", () => ({ Icon: () => null }));
 jest.mock("../Toast", () => ({ Toast: () => null }));
 
+import { longestWord } from "@mingla/offering-rendering/wordFit";
+import { WordRow } from "@mingla/offering-rendering/WordRow";
+
 import NotificationSettings from "../../../../app/account/notifications";
 
+type Node = { type: unknown; props: Record<string, unknown>; findAll: (match: (node: Node) => boolean) => Node[] };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { act, create } = require("react-test-renderer") as {
   act: (run: () => void) => void;
-  create: (element: React.ReactElement) => { root: { findAll: (match: (node: { props: Record<string, unknown> }) => boolean) => { props: Record<string, unknown> }[] }; unmount: () => void };
+  create: (element: React.ReactElement) => { root: Node; unmount: () => void };
 };
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -83,4 +87,25 @@ test.each<[string, Record<string, unknown>, boolean | "fails"]>([
   // The rows around it stay.
   expect(groups.flat().some((row) => row.type === "referrals")).toBe(true);
   act(() => tree.unmount());
+});
+
+// FAILS ON REVERT: draw the row as a plain View, or its words as plain Text.
+test.each([320, 375, 402])("with the largest text no word in a row is broken, and its switch goes under the words: %s wide", (width) => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const size = jest.spyOn(require("react-native"), "useWindowDimensions").mockReturnValue({ width, height: 700, scale: 2, fontScale: 3.571 });
+  mockAnswers = { lantern: { on: true } }; mockBrands = ["lantern"]; mockHas = true;
+  let tree!: ReturnType<typeof create>;
+  act(() => { tree = create(<NotificationSettings />); });
+  const open = tree.root.findAll((node) => String(node.props.accessibilityLabel).endsWith("expand options") && typeof node.props.onPress === "function")
+    .filter((node, index, all) => all.findIndex((one) => one.props.accessibilityLabel === node.props.accessibilityLabel) === index);
+  act(() => open.forEach((node) => (node.props.onPress as () => void)()));
+  const cap = (words: string) => tree.root.findAll((node) => node.props.children === words && node.props.maxFontSizeMultiplier !== undefined)[0]!.props.maxFontSizeMultiplier as number;
+  // What the card leaves the row: the page's margins, the card's border and padding, and the row's own step in.
+  const room = width - 90;
+  expect(longestWord("Loyalty card") * 14 * Math.min(3.571, cap("Loyalty card"))).toBeLessThanOrEqual(room);
+  const row = tree.root.findAll((node) => node.type === WordRow).find((node) => JSON.stringify(node.props.children, (key, value) => (key.startsWith("_") ? undefined : value)).includes("Loyalty card"))!;
+  const box = row.findAll((node) => node.type !== WordRow && Array.isArray(node.props.style))[0]!;
+  expect(Object.assign({}, ...(box.props.style as unknown[]).flat(5).filter(Boolean))).toMatchObject({ flexDirection: "column" });
+  act(() => tree.unmount());
+  size.mockRestore();
 });

@@ -60,7 +60,7 @@ describe("the buyer's name on their order", () => {
   it("never breaks a word, and never draws the email bigger", () => {
     for (const [name, width, scale] of all) {
       const fit = orderHeroFit(name, 18, width, scale);
-      const room = Math.min(width, 430) - 90;
+      const room = width - 90;
       const drawn = fit.fontSize * Math.min(scale, fit.growth);
       if (fit.fontSize > 11) expect(longestWord(name) * drawn).toBeLessThanOrEqual(room + 0.01);
       expect(fit.emailSize * Math.min(scale, fit.emailGrowth ?? Infinity)).toBeLessThanOrEqual(drawn + 1e-9);

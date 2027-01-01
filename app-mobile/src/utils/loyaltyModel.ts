@@ -94,13 +94,31 @@ function keepLastLetters(text: string): string {
 /** How many ordinary letters wide: a Korean one takes the room of two. */
 const lettersWide = (text: string): number => text.length + (text.match(/[\uac00-\ud7a3]/g) ?? []).length;
 
+/** Letters differ in width, so a line may hold a little less or more than it should. */
+const GUESSES = [0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25];
+
+/** Whether every line but the last is well over half full once these words wrap. */
+function fillsLines(words: string[], lineChars: number): boolean {
+  let line = 0;
+  for (const word of words) {
+    const wide = lettersWide(word);
+    if (line > 0 && line + 1 + wide > lineChars) {
+      if (line < lineChars * 0.6) return false;
+      line = wide;
+    } else line += (line > 0 ? 1 : 0) + wide;
+  }
+  return true;
+}
+
 /**
  * Keeps the end of a sentence together, so its last line is never one or two
  * stray words: joins words from the end until they fill half a line,
  * and never more than about two thirds. Japanese and Chinese have no spaces:
  * their last few letters stay together. A Korean word is never cut in two.
+ * In a narrow space (`narrow`) no more are joined than leave the lines above at
+ * least half full.
  */
-export function keepLastWords(text: string, lineChars: number): string {
+export function keepLastWords(text: string, lineChars: number, narrow = false): string {
   if (NO_SPACES.test(text)) return keepLastLetters(text);
   const enough = lineChars * 0.5;
   const most = lineChars * 0.7;
@@ -115,7 +133,7 @@ export function keepLastWords(text: string, lineChars: number): string {
       let end = words.pop() ?? "";
       while (words.length > 1 && lettersWide(end) < enough) {
         const longer = `${words[words.length - 1]}${NBSP}${end}`;
-        if (lettersWide(longer) > most) break;
+        if (lettersWide(longer) > most || narrow && !GUESSES.every((much) => fillsLines([...words.slice(0, -1), longer], lineChars * much))) break;
         end = longer;
         words.pop();
       }

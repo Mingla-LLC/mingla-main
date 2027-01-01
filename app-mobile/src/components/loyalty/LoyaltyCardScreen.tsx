@@ -7,7 +7,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyGuestCard, LoyaltyGuestReward, LoyaltyWhenUsable } from "@mingla/loyalty-contract";
-import { WordRow } from "@mingla/offering-rendering/WordRow";
+import { wordWidth } from "@mingla/offering-rendering/wordFit";
+import { ROW_STACKS_ABOVE, WordRow } from "@mingla/offering-rendering/WordRow";
 
 import { useIsOnline, useLoyaltyCard, useLoyaltyCards } from "../../hooks/useLoyalty";
 import { useReturnToStartOnSignOut } from "../../hooks/useReturnToStartOnSignOut";
@@ -514,6 +515,10 @@ function Dates({
 
 /** What a reward's words keep beside its button. */
 const REWARD_WORDS = 130;
+/** The page's margins, the box's border, the row's padding. */
+const AROUND_REWARD = 70;
+/** The gap before the button, and the button's own padding. */
+const AROUND_USE = 50;
 
 function RewardRow({
   title,
@@ -536,14 +541,19 @@ function RewardRow({
   const c = useLoyaltyColors();
   const { t } = useLoyaltyWords();
   // A name longer than its share gets the whole line, and the button goes under it.
-  const long = widestWordEm(title) * styles.title.fontSize * useWindowDimensions().fontScale > REWARD_WORDS;
+  const { width, fontScale } = useWindowDimensions();
+  const long = widestWordEm(title) * styles.title.fontSize * fontScale > REWARD_WORDS;
+  // A button that leaves the words too little goes under them.
+  const line = width - AROUND_REWARD;
+  const beside = line - (onUse ? AROUND_USE + wordWidth(t("use")) * 16 * fontScale : 0);
+  const room = long || fontScale > ROW_STACKS_ABOVE || beside < REWARD_WORDS ? line : beside;
   return (
     <WordRow style={styles.reward} stacked={long}>
       <View accessible={action === undefined} style={styles.rewardWords}>
-        <Text style={plain ? [styles.body, { color: c.textSoft }] : [styles.title, { color: c.text }]}>
+        <Text style={plain ? [styles.body, { color: c.textSoft }] : [styles.title, { color: c.text }]} room={room}>
           {title}
         </Text>
-        {body ? <Text style={[styles.body, { color: c.textSoft }]}>{body}</Text> : null}
+        {body ? <Text style={[styles.body, { color: c.textSoft }]} room={room}>{body}</Text> : null}
         {action ? (
           <Pressable
             accessibilityRole="button"

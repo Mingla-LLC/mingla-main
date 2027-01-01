@@ -17,7 +17,7 @@ import * as native from "react-native";
 import { Text, View } from "react-native";
 
 import { longestWord } from "@mingla/offering-rendering/wordFit";
-import { orderHeroFit } from "../../orders/orderHeroFit";
+import { orderHeroFit, orderPageWidth } from "../../orders/orderHeroFit";
 import { ROW_STACKS_ABOVE, RowText, WordRow } from "../../../../../packages/offering-rendering/WordRow";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -86,11 +86,29 @@ describe("WordRow on a phone", () => {
           const hero = orderHeroFit(name, 18, width, fontScale);
           const size = hero.fontSize * Math.min(fontScale, hero.growth);
           // 88: the page's edges and the card's.
-          expect([name, width, fontScale, longestWord(name) * size <= Math.min(width, 430) - 88]).toEqual([name, width, fontScale, true]);
+          expect([name, width, fontScale, longestWord(name) * size <= width - 88]).toEqual([name, width, fontScale, true]);
           expect(size).toBeGreaterThanOrEqual(18);
         }
       }
     }
+  });
+
+  // FAILS ON REVERT: measure a wide page as if it were a phone, or forget the menu beside it.
+  it("one very long name is drawn at its full size wherever the page has the room for it", () => {
+    const page = readFileSync(join(__dirname, "../../../../app/event/[id]/orders/[oid]/index.tsx"), "utf8");
+    expect(page).toContain("orderPageWidth(width, isWideDesktop)");
+    const name = "Oluwaseunfunmilayoadebisiokonkwofeatherstonehaughadeyemi";
+    for (const [window, menu] of [[1440, true], [1280, true], [1024, true], [1000, false], [768, false]] as const) {
+      const wide = orderPageWidth(window, menu);
+      // The whole menu, and the space on both sides of the page.
+      expect(window - wide).toBe(menu ? 272 : 0);
+      const hero = orderHeroFit(name, 18, wide, 1);
+      expect([window, hero.fontSize]).toEqual([window, 18]);
+      expect(longestWord(name) * 18).toBeLessThanOrEqual(wide - 88);
+      expect(hero.basis).toBeLessThanOrEqual(wide - 88);
+    }
+    // A phone has less: smaller, and never too small to read.
+    expect(orderHeroFit(name, 18, 390, 1).fontSize).toBe(11);
   });
 
   it.each(["on its own", "between an icon and an arrow"])("in larger text the words get the whole line and the amount goes under them: %s", (kind) => {
