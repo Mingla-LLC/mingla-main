@@ -20,9 +20,9 @@
 -- and E- fails; use loyalty_next_day alone and M- fails; drop the pause from
 -- loyalty_remove_day or loyalty_attendance_once and W- fails.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE
--- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART
+-- Proves I-5022-LOYALTY-MESSAGE-ONCE, declared in 20290415000000.
+-- Proves I-5022-LOYALTY-MESSAGE-STILL-TRUE, declared in 20290415000000.
+-- Proves I-5022-LOYALTY-LANE-APART, declared in 20290415000000.
 \getenv issue5022_dblink_password PGPASSWORD
 SET issue_5022.dblink_password TO :'issue5022_dblink_password';
 

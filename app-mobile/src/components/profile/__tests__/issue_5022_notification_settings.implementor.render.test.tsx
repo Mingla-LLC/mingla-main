@@ -1,3 +1,6 @@
+// MINGLA-INVARIANT: I-5022-PREF-ROWS-HAVE-NAMES | issue #5022 | every row of the Explorer notification settings has written words, so no language can show a key
+// MINGLA-INVARIANT: I-5022-PREF-ROWS-BREAK-WELL | issue #5022 | words in a notification row are held together only as far as the space beside the switch or the buttons allows, on the narrowest phones and in every language
+// MINGLA-INVARIANT: I-5022-LAST-LINE-DRAWN | issue #5022 | words on the loyalty screens and in the notification rows keep more room under them on an iPhone than placing them can take away
 /**
  * #5022: the notification settings never show a key, never guess where a switch
  * stands, and never break a word.
@@ -90,7 +93,6 @@ function kinds(): NotificationCategoryRow[] {
 const shownRows = () => visiblePrefSections(buildNotificationMatrix(kinds(), []), true).flatMap((section) => section.rows.map((one) => one.key));
 
 describe("what each row is called", () => {
-  // MINGLA-INVARIANT: I-5022-PREF-ROWS-HAVE-NAMES | issue #5022 | every row of the Explorer notification settings has written words, so no language can show a key
   it("every kind the server can list has a name", () => {
     const keys = shownRows();
     expect(keys.length).toBeGreaterThan(55);
@@ -152,7 +154,6 @@ describe("how a row's words break", () => {
       return lines.length > 0 && drawnWidth(longer) * size <= room ? [...lines.slice(0, -1), longer] : [...lines, word];
     }, []);
 
-  // MINGLA-INVARIANT: I-5022-PREF-ROWS-BREAK-WELL | issue #5022 | words in a notification row are held together only as far as the space beside the switch or the buttons allows, on the narrowest phones and in every language
   it.each([320, 375, 402])("the words fill their lines at %s wide, in every language", (width) => {
     const size = jest.spyOn(Native, "useWindowDimensions").mockReturnValue({ width, height: 852, scale: 3, fontScale: 1 });
     let held = 0;
@@ -228,7 +229,6 @@ describe("the last line is always drawn", () => {
     return Math.fround(toPixel(at + Math.fround(height)) - toPixel(at));
   };
 
-  // MINGLA-INVARIANT: I-5022-LAST-LINE-DRAWN | issue #5022 | words on the loyalty screens and in the notification rows keep more room under them on an iPhone than placing them can take away
   it("the room under the words is more than a place on the page can take away", () => {
     const ar = json("ar", "settings").notifications.prefs.cat;
     const [label, hint] = drawnOn("ios", ar.brand_form_request, ar.brand_form_request_hint);

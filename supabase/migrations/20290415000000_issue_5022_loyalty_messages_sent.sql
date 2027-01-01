@@ -1,6 +1,10 @@
 -- #5022: loyalty messages go out by the normal notification queue, and six
 -- small loyalty answers are put right. Nothing here runs while loyalty is off,
 -- apart from the answer that says so.
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE | issue #5022 | a loyalty message is marked sent in the same save that puts it in notification_outbox, under a key made from its id, so it can be neither lost between the two nor queued twice (Q-ONCE, Q-CUT-SHORT)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART | issue #5022 | loyalty messages are handed out by loyalty_messages_queue alone, at most 150 a minute, so a notice to thousands takes no place from a ticket or a refund and stays inside the mail provider's limit (Q-PACE, Q-APART)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-NOT-SILENT | issue #5022 | a loyalty message that did not go is counted in the loyalty alert email: those given up and the emails the mail provider refused once their day is over, and those waiting over an hour the same day, each at most once a day (Q-TOLD, Q-REFUSED, Q-WAITING)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | just before every try the sender asks whether the message may still go and what it says today; a block either way, a card, brand or seat that is gone, loyalty switched off, or words that are no longer so, and it does not (R- and T- checks)
 
 -- ── The kinds, as every other notification has them ─────────────────────────
 -- 'loyalty_updates' is no message: it is the one switch in Explorer's settings
@@ -526,8 +530,6 @@ END;
 $function$;
 
 -- ── Into the queue, once ────────────────────────────────────────────────────
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE | issue #5022 | a loyalty message is marked sent in the same save that puts it in notification_outbox, under a key made from its id, so it can be neither lost between the two nor queued twice (Q-ONCE, Q-CUT-SHORT)
--- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART | issue #5022 | loyalty messages are handed out by loyalty_messages_queue alone, at most 150 a minute, so a notice to thousands takes no place from a ticket or a refund and stays inside the mail provider's limit (Q-PACE, Q-APART)
 CREATE INDEX notification_outbox_5022_loyalty_idx ON public.notification_outbox (status)
   WHERE idempotency_key LIKE 'loyalty:%' AND status IN ('pending', 'processing', 'retry_wait', 'failed');
 CREATE INDEX notification_outbox_5022_loyalty_pace_idx ON public.notification_outbox (claimed_at)
@@ -632,7 +634,6 @@ BEGIN
 END $fn$;
 
 -- ── What Mingla's team is told ──────────────────────────────────────────────
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-NOT-SILENT | issue #5022 | a loyalty message that did not go is counted in the loyalty alert email: those given up and the emails the mail provider refused once their day is over, and those waiting over an hour the same day, each at most once a day (Q-TOLD, Q-REFUSED, Q-WAITING)
 CREATE INDEX notification_deliveries_5022_loyalty_refused_idx ON public.notification_deliveries (attempt_at) WHERE failed_reason = 'loyalty_email_refused';
 
 -- Asked every 15 minutes by the loyalty round, not by the run that sends, so it
@@ -801,7 +802,6 @@ BEGIN
   END CASE;
 END $fn$;
 
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | just before every try the sender asks whether the message may still go and what it says today; a block either way, a card, brand or seat that is gone, loyalty switched off, or words that are no longer so, and it does not (R- and T- checks)
 -- {"go": false}, or {"go": true, "private": …, "body": …}. Private: without the host's name on the lock screen.
 -- That a host has left is said even when loyalty is off for them by then.
 CREATE FUNCTION public.loyalty_message_check(p_message_id uuid, p_user_id uuid) RETURNS jsonb
