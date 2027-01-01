@@ -55,6 +55,7 @@ import {
   useCurrentBrandStore,
   type Brand,
 } from "../../src/store/currentBrandStore";
+import { AvatarLetters } from "../../src/components/ui/Avatar";
 
 const LazyBrandSwitcherSheet = React.lazy(async () => {
   const mod = await import("../../src/components/brand/BrandSwitcherSheet");
@@ -344,9 +345,9 @@ export default function AccountTab(): React.ReactElement {
                       }`}
                       leading={
                         <View style={styles.brandAvatar}>
-                          <Text style={styles.brandInitial}>
+                          <AvatarLetters style={styles.brandInitial}>
                             {brand.displayName.charAt(0).toUpperCase()}
-                          </Text>
+                          </AvatarLetters>
                         </View>
                       }
                     />

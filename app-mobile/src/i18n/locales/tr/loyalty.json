@@ -7,6 +7,8 @@
   "loading": "Sadakat kartların yükleniyor",
   "emptyTitle": "Burada bir şey yok. Daha çok dışarı çık.",
   "emptyBody": "Kartı olan bir yere git, ilk damgan kendiliğinden gelsin.",
+  "offTitle": "Sadakat kartları şu anda kullanılamıyor",
+  "offAction": "Keşfet",
   "errorTitle": "Bu yüklenmedi",
   "errorBody": "Damgaların güvende. Sorun bizde, sende değil.",
   "retry": "Tekrar dene",

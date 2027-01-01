@@ -31,6 +31,7 @@ import {
   timelineTime,
 } from "./unfinishedCopy";
 import { unfinishedPalette, type UnfinishedPalette } from "./unfinishedTheme";
+import { AvatarLetters } from "../ui/Avatar";
 
 export interface UnfinishedPersonSheetProps {
   person: UnfinishedPerson | null;
@@ -69,7 +70,7 @@ export const UnfinishedPersonSheet: React.FC<UnfinishedPersonSheetProps> = ({
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <View style={styles.who}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{personInitials(person)}</Text>
+              <AvatarLetters style={styles.avatarText}>{personInitials(person)}</AvatarLetters>
             </View>
             <View style={styles.whoCopy}>
               <Text style={styles.name} numberOfLines={1} testID="unfinished-sheet-name">

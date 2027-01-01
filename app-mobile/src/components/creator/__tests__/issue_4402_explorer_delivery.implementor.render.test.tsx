@@ -17,6 +17,11 @@ const { act } = TestRenderer;
 
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
 
+// The fixtures are dated 2026, and a date in another year is shown with its year: the clock stays in December.
+const REAL_TIMERS = ["hrtime", "nextTick", "performance", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] as const;
+beforeAll(() => void jest.useFakeTimers({ now: new Date("2026-12-02T12:00:00Z"), doNotFake: [...REAL_TIMERS] }));
+afterAll(() => void jest.useRealTimers());
+
 const mockChoose = jest.fn();
 const mockWait = jest.fn();
 const mockPending = jest.fn();

@@ -30,6 +30,7 @@ import {
   localToday,
   loyaltyDay,
   loyaltyMonth,
+  PAUSED_VISITS,
   personProgramLine,
 } from "../loyaltyWords";
 
@@ -150,7 +151,7 @@ function PersonBody({
       </View>
       {pausedForHost ? (
         <Note testID="loyalty-visits-paused">
-          Your loyalty card is paused, so visits can’t be added or taken off right now. Everyone keeps what they have.
+          {PAUSED_VISITS}
         </Note>
       ) : null}
       {person.programs.map((program) => (

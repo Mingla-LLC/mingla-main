@@ -844,6 +844,7 @@ const SERVER_WORDED_VISUALS: readonly (readonly [string, NotificationFamily, Ico
   ["business.gig.", "audience", "video"],
   ["business.local.review_posted", "audience", "star"],
   ["business.referral.", "money", "link"],
+  ["business.loyalty_", "audience", "gift"],
   ["business.partner_", "money", "bank"],
   ["business.meeting_point_due", "audience", "location"],
   ["business.blast_form_closed", "audience", "list"],

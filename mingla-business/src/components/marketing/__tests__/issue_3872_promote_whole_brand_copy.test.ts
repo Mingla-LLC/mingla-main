@@ -22,6 +22,14 @@ import {
 } from "../../../services/promotionOverview";
 import { offerRowSummary, offerSummary } from "../../referrals/referralWords";
 
+// The dates here are written for 2026, and a date in another year is shown with its year: the clock stays in October.
+// Only the date is held; timers run as they are.
+beforeAll(() => void jest.useFakeTimers({
+  now: new Date("2026-10-27T12:00:00Z"),
+  doNotFake: ["hrtime", "nextTick", "performance", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+}));
+afterAll(() => void jest.useRealTimers());
+
 const root = path.resolve(__dirname, "../../../..");
 
 function sourceFiles(dir: string): string[] {

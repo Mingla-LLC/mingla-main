@@ -43,7 +43,11 @@
     "tips_hint": "Ncheta, nchịkọta izu, na atụmatụ",
     "error_update": "Enweghị ike ịmelite ntọala ọkwa.",
     "prefs": {
+      "section": {
+        "Loyalty": "Kaadị iguzosi ike n'ihe"
+      },
       "cat": {
+        "loyalty_updates": "Stampụ, akara na ụgwọ ọrụ",
         "mingla_updates": "Mmelite Mingla",
         "mingla_updates_hint": "Akụkọ na mmelite sitere n’aka ndị otu Mingla.",
         "brand_campaign_push": "Ozi sitere n’ebe ị na-eso",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Mgbe onye nhazi rịọrọ gị ka ị zaa ajụjụ ya. Email na-adị mgbe niile maka ndị a, n'ihi na o nwere njikọ nke gị. Ozi ederede na-agbaso ntọala ozi gị."
       }
     },
+    "hide_host_names": "Zoo aha ndị nhazi na ihuenyo mkpọchi",
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },

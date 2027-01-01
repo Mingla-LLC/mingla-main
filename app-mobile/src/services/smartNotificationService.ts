@@ -27,6 +27,8 @@ export interface NotificationPreferences {
   friends_going?: boolean;
   /** #4931 — calendar, visit and birthday reminders. */
   reminders?: boolean;
+  /** #5022 — loyalty notifications leave the place's name off the lock screen (default off). */
+  hide_host_names?: boolean;
   created_at?: string;
   updated_at?: string;
 }

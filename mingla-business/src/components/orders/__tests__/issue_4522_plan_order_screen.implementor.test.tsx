@@ -122,6 +122,8 @@ jest.mock("../../door/LazyDoorRefundSheet", () => ({ LazyDoorRefundSheet: (): nu
 const OrderDetailRoute = require("../../../../app/event/[id]/orders/[oid]/index")
   .default as React.FC;
 import { decodeTripBalance } from "@mingla/offering-rendering/tripBalance";
+import { longestWord } from "@mingla/offering-rendering/wordFit";
+import { orderHeroFit } from "../orderHeroFit";
 import { decodeHostTripBalance } from "../../../services/orderInstallmentsService";
 
 const rawBalance = (overrides: Record<string, unknown>): Record<string, unknown> => ({
@@ -315,12 +317,17 @@ describe("#5022 the buyer's name at large text sizes", () => {
     tree.root.findAll(() => true)
       .map((node) => Object.assign({}, ...[node.props.style].flat(5).filter((x) => typeof x === "object" && x !== null)) as Record<string, unknown>)
       .filter((style) => style[key] === value);
-  test.each([1, 1.6, 3])("text at %s× asks for room in step with its size", async (fontScale) => {
+  test.each([1, 1.6, 3])("text at %s× asks for the room its longest word needs, and never more than a line", async (fontScale) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const spy = jest.spyOn(require("react-native"), "useWindowDimensions").mockReturnValue({ width: 390, height: 844, scale: 2, fontScale });
     mockOrder = planOrder();
     const tree = await mount();
-    const [column] = styleWith(tree, "flexBasis", 160 * fontScale);
+    const name = (planOrder().buyer as { name: string }).name;
+    const { basis, growth } = orderHeroFit(name, 18, 390, fontScale);
+    expect(basis).toBeGreaterThanOrEqual(longestWord(name) * 18 * Math.min(fontScale, growth));
+    expect(basis).toBeLessThanOrEqual(300);
+    // Large text: a line of its own, whatever the name.
+    const [column] = styleWith(tree, "flexBasis", fontScale > 1.25 ? "100%" : basis);
     // Not allowed to shrink: a phone would squeeze it instead of wrapping the row.
     expect(column).toMatchObject({ flexGrow: 1, maxWidth: "100%" });
     expect(column.flexShrink).toBeUndefined();

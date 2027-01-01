@@ -108,6 +108,7 @@ import {
 import type { BrandThreadSendTarget } from "../../utils/brandThreadSend";
 import type { HostChatKit } from "../hostChat/hostChatKitType";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { AvatarLetters } from "../ui/Avatar";
 // #4420: the on-intent Messages helpers, handed over by the lazy loaders once
 // they resolve. Held here, in the Guest chat chunk, so this file never imports
 // LazyGroupChatPanel back (a require cycle) and no eager module has to hold them.
@@ -1164,7 +1165,7 @@ export const BrandGuestPeoplePanel: React.FC<BrandGuestPeoplePanelProps> = ({ co
             const name = guest.display_name?.trim() || t("messages.people_guest");
             return (
               <View style={styles.peopleRow}>
-                <View style={styles.peopleAvatar}><Text style={styles.peopleAvatarText}>{name.charAt(0).toUpperCase()}</Text></View>
+                <View style={styles.peopleAvatar}><AvatarLetters style={styles.peopleAvatarText}>{name.charAt(0).toUpperCase()}</AvatarLetters></View>
                 <View style={styles.headerCopy}>
                   <Text style={styles.peopleName} numberOfLines={1}>{name}</Text>
                   <Text style={styles.peopleMeta}>{t("messages.people_guest")}</Text>

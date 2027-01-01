@@ -7,6 +7,8 @@
   "loading": "Laddar dina lojalitetskort",
   "emptyTitle": "Tomt här. Gå ut mer.",
   "emptyBody": "Besök ett ställe som har kort så kommer din första stämpel av sig själv.",
+  "offTitle": "Lojalitetskort är inte tillgängliga just nu",
+  "offAction": "Utforska",
   "errorTitle": "Det här laddades inte",
   "errorBody": "Dina stämplar är säkra. Det är vårt fel, inte ditt.",
   "retry": "Försök igen",

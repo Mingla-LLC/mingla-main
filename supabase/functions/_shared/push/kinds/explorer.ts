@@ -58,6 +58,12 @@ const planRow: Partial<PushKind> = {
 };
 const personRow: Partial<PushKind> = { picture: senderPicture };
 
+// No picture: a host's photo would name them on the lock screen of somebody who asked us not to.
+const cardRow: Partial<PushKind> = {
+  link: linkTo("cardId", (id) => `mingla://profile?loyalty=${id}`),
+  group: keyFor("loyalty", "cardId"),
+};
+
 const rows: Record<string, PushKind> = {
   // ── Chats ──────────────────────────────────────────────────────────────────
   direct_message_received: row("chats", "pop", { picture: senderPicture, group: keyFor("dm", "conversationId") }),
@@ -229,10 +235,43 @@ const rows: Record<string, PushKind> = {
   custom_alert: row("updates", "pop", { purpose: "promo", picture: (d) => eventPicture(d) ?? brandPicture(d) }),
   // The page these open comes from the names of the brand and the event, not from ids.
   ...each(["brand_offering_invite", "brand_campaign_push"], { ...row("news", "quiet", { picture: brandPicture }), purpose: "promo" }),
+
+  // ── Loyalty cards (#5022) ──────────────────────────────────────────────────
+  ...each(["loyalty_stamp_added", "loyalty_points_added"], row("updates", "quiet", cardRow)),
+  ...each([
+    "loyalty_reward_ready",
+    "loyalty_cant_give",
+    "loyalty_request_answered",
+    "loyalty_points_taken_back",
+    "loyalty_deal_worse",
+    "loyalty_deal_worse_soon",
+    "loyalty_closing",
+    "loyalty_closing_30_days",
+    "loyalty_closing_7_days",
+    "loyalty_closing_cancelled",
+    "loyalty_quiet_warning",
+    "loyalty_paused",
+    "loyalty_host_left",
+  ], row("updates", "pop", cardRow)),
+  loyalty_reward_ending: row("updates", "pop", { ...cardRow, purpose: "promo" }),
 };
 
 // The line under the title in both apps: 32 characters or fewer.
 export const explorerKinds = withShort(rows, {
+  "Stamp added": "loyalty_stamp_added",
+  "Points added": "loyalty_points_added",
+  "Your reward is ready": "loyalty_reward_ready",
+  "Your reward ends soon": "loyalty_reward_ending",
+  "Your reward is back": "loyalty_cant_give",
+  "About your missing stamp": "loyalty_request_answered",
+  "Your reward isn’t waiting": "loyalty_points_taken_back",
+  "Your deal is changing": "loyalty_deal_worse",
+  "Your deal changes soon": "loyalty_deal_worse_soon",
+  "This program is ending": "loyalty_closing loyalty_closing_30_days loyalty_closing_7_days",
+  "Good news": "loyalty_closing_cancelled",
+  "Your card ends soon": "loyalty_quiet_warning",
+  "Your card is paused": "loyalty_paused",
+  "This host has left Mingla": "loyalty_host_left",
   "Sent you a message": "direct_message_received message",
   "Shared a card with you": "direct_card_message",
   "New messages in this chat": "board_message_received",

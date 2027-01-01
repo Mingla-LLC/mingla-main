@@ -43,7 +43,11 @@
     "tips_hint": "Occasional nudges, weekly digest, och recommendations",
     "error_update": "Failed to update notification setting.",
     "prefs": {
+      "section": {
+        "Loyalty": "Lojalitetskort"
+      },
       "cat": {
+        "loyalty_updates": "Stämplar, poäng och belöningar",
         "mingla_updates": "Nyheter från Mingla",
         "mingla_updates_hint": "Nyheter och uppdateringar från Mingla-teamet.",
         "brand_campaign_push": "Meddelanden från ställen du följer",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "När en arrangör ber dig svara på sina frågor. Mejl är alltid på för dessa, eftersom det innehåller din egen länk. Sms följer dina sms-inställningar."
       }
     },
+    "hide_host_names": "Dölj arrangörers namn på låsskärmen",
     "friends_going": "Vänner som går ut",
     "friends_going_hint": "När en nära vän ska på ett evenemang"
   },

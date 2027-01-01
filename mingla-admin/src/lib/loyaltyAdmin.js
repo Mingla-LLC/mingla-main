@@ -128,6 +128,8 @@ const ALERTS = {
   refund_not_taken_back: "A refund didn't take its points back",
   care_failed: "The nightly check failed for this brand",
   nightly_failed: "The nightly check failed",
+  message_failed: "Some loyalty messages didn't go out",
+  message_waiting: "Loyalty messages have been waiting for over an hour",
 };
 /** What an alert means and what to do, when its line doesn't say enough. */
 const ALERT_HELP = {

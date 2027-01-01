@@ -43,7 +43,11 @@
     "tips_hint": "Occasional nudges, weekly digest, e recommendations",
     "error_update": "Fallito to update notification setting.",
     "prefs": {
+      "section": {
+        "Loyalty": "Carte fedeltà"
+      },
       "cat": {
+        "loyalty_updates": "Timbri, punti e premi",
         "mingla_updates": "Novità Mingla",
         "mingla_updates_hint": "Notizie e aggiornamenti dal team Mingla.",
         "brand_campaign_push": "Messaggi dai luoghi che segui",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Quando un organizzatore ti chiede di rispondere alle sue domande. L'email resta attiva per queste, perché contiene il tuo link personale. Gli SMS seguono le tue impostazioni SMS."
       }
     },
+    "hide_host_names": "Nascondi i nomi degli organizzatori nella schermata di blocco",
     "friends_going": "Amici che escono",
     "friends_going_hint": "Quando un amico stretto va a un evento"
   },

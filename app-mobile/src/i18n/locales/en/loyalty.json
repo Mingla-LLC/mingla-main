@@ -7,6 +7,8 @@
   "loading": "Loading your loyalty cards",
   "emptyTitle": "Nothing here. Go out more.",
   "emptyBody": "Turn up at a place with a card and your first stamp lands by itself.",
+  "offTitle": "Loyalty cards aren't available right now",
+  "offAction": "Explore",
   "errorTitle": "This didn't load",
   "errorBody": "Your stamps are safe. It's us, not you.",
   "retry": "Try again",
