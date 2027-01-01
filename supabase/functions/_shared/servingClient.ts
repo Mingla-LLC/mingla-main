@@ -319,26 +319,38 @@ function aiScoreRaw(slice: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+type Limit = <T>(run: () => PromiseLike<T>) => Promise<T>;
+
+/** Lets at most `max` of the runs handed to it be in flight at once. */
+function inFlightLimit(max: number): Limit {
+  let free = max;
+  const waiting: Array<() => void> = [];
+  return async (run) => {
+    if (free > 0) free -= 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await run();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
+}
+
 /**
- * Runs `read` over `ids` in groups of at most HYDRATE_ID_BATCH, a few at a time,
- * and returns every group's answer in id order. The caller checks each for errors.
+ * Runs `read` over `ids` in groups of at most HYDRATE_ID_BATCH, under the
+ * caller's shared in-flight limit, and returns every group's answer in id order.
+ * The caller checks each for errors.
  */
-export async function readInIdBatches<T>(
+export function readInIdBatches<T>(
   ids: readonly string[],
   read: (batch: string[]) => PromiseLike<T>,
+  limit: Limit = inFlightLimit(HYDRATE_BATCHES_IN_FLIGHT),
 ): Promise<T[]> {
   const batches: string[][] = [];
   for (let i = 0; i < ids.length; i += HYDRATE_ID_BATCH) batches.push(ids.slice(i, i + HYDRATE_ID_BATCH));
-  const results = new Array<T>(batches.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < batches.length) {
-      const at = next++;
-      results[at] = await read(batches[at]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(HYDRATE_BATCHES_IN_FLIGHT, batches.length) }, worker));
-  return results;
+  return Promise.all(batches.map((batch) => limit(() => read(batch))));
 }
 
 /**
@@ -362,11 +374,13 @@ export async function hydrateServableRows(
       for (const r of s.rows) set.add(r[0]);
       idsBySignal.set(s.signalId, set);
     }
+    // One limit for the whole lookup: places and every signal's scores share it.
+    const limit = inFlightLimit(HYDRATE_BATCHES_IN_FLIGHT);
     const [placeReads, scoreReads] = await Promise.all([
-      readInIdBatches(ids, (batch) => db.from('place_pool').select(HYDRATE_COLUMNS).in('id', batch)),
+      readInIdBatches(ids, (batch) => db.from('place_pool').select(HYDRATE_COLUMNS).in('id', batch), limit),
       Promise.all([...idsBySignal.entries()].map(([signal, set]) =>
         readInIdBatches([...set], (batch) =>
-          db.from('place_scores').select('place_id, signal_id, score, contributions').eq('signal_id', signal).in('place_id', batch))
+          db.from('place_scores').select('place_id, signal_id, score, contributions').eq('signal_id', signal).in('place_id', batch), limit)
       )),
     ]) as [any[], any[][]];
     for (const places of placeReads) {

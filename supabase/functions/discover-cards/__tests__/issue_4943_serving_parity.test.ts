@@ -7,7 +7,7 @@
 // MINGLA-INVARIANT: I-4943-F5-TAKEDOWN | issue #4943 | a place taken down after the snapshot was built is never served, and the chip still returns as many places as the legacy RPC would (the snapshot is over-read before hydration and trimmed after).
 //
 // FAILS-ON-REVERT: S-1 fails on the pre-#4943 discover-cards (it always calls the shared RPC);
-// L-a, L-b and L-c fail when hydration reads every id at once; L-d1 and L-d2 fail without the
+// L-a, L-b and L-c fail when hydration reads every id at once, L-e when the in-flight limit is not shared by the whole lookup; L-d1 and L-d2 fail without the
 // single retry of a thrown cell fetch.
 // P-1 fails if the overlay's order, radius, floor, exclusion or price predicate drifts from the
 // legacy RPC; C-1..C-4 fail if the grid cover misses a cell.
@@ -460,14 +460,21 @@ Deno.test('F2 a cell not built yet (503, or state unbuilt) falls back instead of
 
 Deno.test('F6 a hung route is abandoned after the timeout and the chip falls back', async () => {
   const legacy = await deck(0, DRIVE, ['p2']);
-  const hang = (_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
-    const timer = setTimeout(() => resolve(new Response('{}', { status: 200 })), 2000);
-    init?.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('timed out', 'TimeoutError')); });
-  });
+  const hung: Array<Promise<Response>> = [];
+  const hang = (_url: string, init?: RequestInit) => {
+    const answer = new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response('{}', { status: 200 })), 2000);
+      init?.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('timed out', 'TimeoutError')); });
+    });
+    hung.push(answer);
+    return answer;
+  };
   const t0 = Date.now();
   const served = await deck(100, DRIVE, ['p2'], { fetch: hang, timeoutMs: 100 });
   assert(Date.now() - t0 < 1500, `the deck waited ${Date.now() - t0} ms for a hung route`);
   assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+  // A chip gives up on its first failed cell; let the other cells' retries time out too.
+  await Promise.allSettled(hung);
 });
 
 Deno.test('F6-b the default timeout is about 1.5 s', async () => {
@@ -652,4 +659,38 @@ Deno.test('L-d2 a fetch that throws twice falls back; a 503 answer is not retrie
   const served = await deck(100, DRIVE, ['p2'], { fetch: dropped });
   assertEquals(legacyCalls(served), 2);
   assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('L-e one lookup has at most 6 reads in flight across places and every signal', async () => {
+  const selections = largeSelections();
+  const inner = recordingDb();
+  let now = 0;
+  let max = 0;
+  const track = async (read: Promise<unknown>) => {
+    now += 1;
+    max = Math.max(max, now);
+    try {
+      return await read;
+    } finally {
+      now -= 1;
+    }
+  };
+  const db = {
+    from: (table: string) => ({
+      select: () => ({
+        in: (c: string, ids: string[]) => track(inner.from(table).select().in(c, ids)),
+        eq: (c: string, v: string) => ({ in: (c2: string, ids: string[]) => track(inner.from(table).select().eq(c, v).in(c2, ids)) }),
+      }),
+    }),
+  };
+  const out = await hydrateServableRows(db, selections);
+  assert(max <= 6, `reads in flight at once: ${max}`);
+  assert(max > 1, 'batches still run side by side');
+  const distinct = [...new Set(selections.flatMap((s) => s.rows.map((r) => r[0])))];
+  assertEquals(inner.reads.filter((r) => r.table === 'place_pool').flatMap((r) => r.ids).sort(), distinct.sort(), 'every place asked exactly once');
+  for (const s of selections) {
+    const asked = inner.reads.filter((r) => r.table === 'place_scores' && r.signal === s.signalId).flatMap((r) => r.ids);
+    assertEquals(asked.sort(), s.rows.map((r) => r[0]).sort(), `${s.signalId}: every score asked exactly once`);
+  }
+  assertEquals(out, await hydrateServableRows(recordingDb(), selections));
 });
