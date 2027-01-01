@@ -43,7 +43,11 @@
     "tips_hint": "Dorongan sesekali, ringkasan mingguan, dan rekomendasi",
     "error_update": "Gagal memperbarui pengaturan notifikasi.",
     "prefs": {
+      "section": {
+        "Loyalty": "Kartu loyalitas"
+      },
       "cat": {
+        "loyalty_updates": "Stempel, poin, dan hadiah",
         "mingla_updates": "Kabar Mingla",
         "mingla_updates_hint": "Berita dan pembaruan dari tim Mingla.",
         "brand_campaign_push": "Pesan dari tempat yang kamu ikuti",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Saat penyelenggara memintamu menjawab pertanyaannya. Email selalu aktif untuk ini, karena berisi tautan pribadimu. SMS mengikuti pengaturan SMS-mu."
       }
     },
+    "hide_host_names": "Sembunyikan nama penyelenggara di layar kunci",
     "friends_going": "Teman yang pergi",
     "friends_going_hint": "Saat teman dekat pergi ke sebuah acara"
   },

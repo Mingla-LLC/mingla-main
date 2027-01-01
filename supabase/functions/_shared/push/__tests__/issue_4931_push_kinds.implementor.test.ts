@@ -75,7 +75,7 @@ const NOT_A_PUSH = new Set([
   // The older name some senders keep inside `data`; the push's own type replaces it.
   "friend_request", "pair_request", "pair_accepted", "collaboration_invite_response",
   // Settings a person switches, and the queue guest moments go through.
-  "friend_requests", "messages", "collaboration_invites", "reminders", "marketing", "legacy_quiet_hours_push",
+  "friend_requests", "messages", "collaboration_invites", "reminders", "marketing", "loyalty_updates", "legacy_quiet_hours_push",
   // Not notifications: audit words, web addresses, a sign-in link, the start of a name.
   "admin.provider_read.succeeded", "admin.provider_read.success", "admin.edge_probe", "stripe.com",
   "business.facebook.com", "business.reddithelp.com", "magiclink", "direct", "explorer.support_", "business.support_",
@@ -146,12 +146,14 @@ Deno.test("every kind the code or a migration can send has one row", () => {
 
 /** Pushes the team writes, and the alerts it builds. They make a sound (Seth, 24 Dec 2026); the marketing switch still stops them. */
 const TO_EVERYONE = ["mingla_updates", "business.mingla_update", "custom_alert", "business.custom_alert"];
+/** #5022: a reminder to use a reward is a promo too, by the approved loyalty design. */
+const PROMOS = [...TO_EVERYONE, "loyalty_reward_ending"];
 
-Deno.test("no kind has two rows; only news and pushes to everyone are promos", () => {
+Deno.test("no kind has two rows; only news, pushes to everyone and the reward reminder are promos", () => {
   assertEquals(Object.keys(PUSH_KINDS).length,
     [explorerKinds, hostKinds, staffKinds, guestMomentsKinds, chatMomentsKinds, hostMomentsKinds, staffMomentsKinds].reduce((n, rows) => n + Object.keys(rows).length, 0));
   for (const [kind, row] of Object.entries(PUSH_KINDS)) {
-    assertEquals(row.purpose === "promo", row.channel === "news" || TO_EVERYONE.includes(kind), kind);
+    assertEquals(row.purpose === "promo", row.channel === "news" || PROMOS.includes(kind), kind);
   }
 });
 

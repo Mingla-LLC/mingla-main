@@ -46,6 +46,7 @@ import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 import { IconChrome } from "../ui/IconChrome";
 import { Pill } from "../ui/Pill";
+import { AvatarLetters } from "../ui/Avatar";
 
 interface PreviewEventViewProps {
   draft: DraftEvent;
@@ -346,7 +347,7 @@ export const PreviewEventView: React.FC<PreviewEventViewProps> = ({
           {/* Brand chip — not editable; brand is wizard context */}
           <View style={styles.brandRow}>
             <View style={styles.brandTile}>
-              <Text style={styles.brandLetter}>{brandLetter}</Text>
+              <AvatarLetters style={styles.brandLetter}>{brandLetter}</AvatarLetters>
             </View>
             <Text style={styles.brandName}>{brand?.displayName ?? "Brand"}</Text>
           </View>

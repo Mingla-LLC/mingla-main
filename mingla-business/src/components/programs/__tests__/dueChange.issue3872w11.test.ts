@@ -17,6 +17,14 @@ const root = path.resolve(__dirname, "../../../..");
 const CONTRACT = "src/components/creators/screens/HostGigContractScreen.tsx";
 const contractSrc = () => fs.readFileSync(path.join(root, CONTRACT), "utf8");
 
+// The dates here are written for 2026, and a date in another year is shown with its year: the clock stays in November.
+// Only the date is held; timers run as they are.
+beforeAll(() => void jest.useFakeTimers({
+  now: new Date("2026-11-10T12:00:00Z"),
+  doNotFake: ["hrtime", "nextTick", "performance", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+}));
+afterAll(() => void jest.useRealTimers());
+
 const local = (y: number, m: number, d: number, h: number, min: number) =>
   new Date(y, m - 1, d, h, min).toISOString();
 

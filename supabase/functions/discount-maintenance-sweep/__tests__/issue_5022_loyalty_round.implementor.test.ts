@@ -3,7 +3,8 @@
 // MINGLA-INVARIANT: I-5022-LOYALTY-ALERT-AFTER-EMAIL | issue #5022 | a loyalty alert is marked sent only after its email went out, so a failed email is tried again on the next tick
 // FAILS-ON-REVERT: drop the try around deps.after and "a loyalty problem" fails;
 // mark alerts before sending and "a failed email" fails; leave an alert without
-// words and "every alert the database can raise" fails.
+// words and "every alert the database can raise" fails; drop the numbers and
+// "messages that never went" fails.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createDiscountMaintenanceHandler } from "../index.ts";
 import { runLoyaltyRound, TITLES } from "../loyaltyRound.ts";
@@ -236,4 +237,30 @@ Deno.test("every alert the database can raise is emailed in words", async () => 
   });
   assertEquals(lines.length, kinds.length);
   assertEquals(lines.filter((line) => /^\w+_\w+ /.test(line)), []);
+});
+
+Deno.test("messages that never went are emailed with the day's own numbers", async () => {
+  const said: string[][] = [];
+  await runLoyaltyRound({
+    rpc: (name) =>
+      Promise.resolve({
+        data: name === "loyalty_alerts_next"
+          ? [
+            { id: 1, kind: "message_failed", about: "2030-01-02", brandId: null, detail: { failed: 192, expired: 501, refused: 7 } },
+            { id: 2, kind: "message_waiting", about: "2030-01-03", brandId: null, detail: { waiting: 40, since: "2030-01-03T09:15:00.1+00:00" } },
+          ]
+          : null,
+        error: null,
+      }),
+    send: (input) => {
+      said.push(input.paragraphs);
+      return Promise.resolve({ attempted: 1, succeeded: 1, failed: 0 });
+    },
+    recipients: () => ["ops@example.test"],
+  });
+  assertEquals(said, [[
+    "Ids and codes only: look the brand up with loyalty_admin.",
+    "Loyalty messages did not all go out · brand none · 2030-01-02 · 192 failed every try for two days, 501 never tried, 7 emails refused by the mail provider (the address, or our own sender settings)",
+    "Loyalty messages have been waiting for over an hour · brand none · 2030-01-03 · 40 waiting, the oldest since 2030-01-03 09:15 UTC",
+  ]]);
 });

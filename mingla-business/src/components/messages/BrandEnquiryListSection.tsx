@@ -22,6 +22,7 @@ import {
 } from "../../utils/brandEnquiryDisplay";
 import { Button } from "../ui/Button";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { AvatarLetters } from "../ui/Avatar";
 
 const PILL_COLORS: Record<BrandEnquiryPillTone, { background: string; color: string }> = {
   new: { background: color.infoTint, color: color.infoText },
@@ -58,7 +59,7 @@ export function BrandEnquiryRow({
       testID={`brand-enquiry-row-${item.id}`}
     >
       <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{brandEnquiryInitials(item.guest_name)}</Text>
+        <AvatarLetters style={styles.avatarText}>{brandEnquiryInitials(item.guest_name)}</AvatarLetters>
       </View>
       <View style={styles.rowCopy}>
         <View style={styles.rowTitleLine}>

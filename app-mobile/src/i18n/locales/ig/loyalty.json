@@ -7,6 +7,8 @@
   "loading": "Na-ebugo kaadị gị",
   "emptyTitle": "Ọ nweghị ihe dị ebe a. Pụọkwuo n'èzí.",
   "emptyBody": "Gaa ebe nwere kaadị, stampụ mbụ gị ga-abịa n'onwe ya.",
+  "offTitle": "Kaadị iguzosi ike n'ihe adịghị ugbu a",
+  "offAction": "Nyochaa",
   "errorTitle": "Nke a ebugoghị",
   "errorBody": "Stampụ gị dị nchebe. Nsogbu a bụ nke anyị, ọ bụghị nke gị.",
   "retry": "Nwaa ọzọ",

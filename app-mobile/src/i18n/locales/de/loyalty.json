@@ -7,6 +7,8 @@
   "loading": "Deine Treuekarten werden geladen",
   "emptyTitle": "Hier ist nichts. Geh öfter aus.",
   "emptyBody": "Geh an einen Ort mit Karte und dein erster Stempel kommt von selbst.",
+  "offTitle": "Treuekarten sind gerade nicht verfügbar",
+  "offAction": "Erkunden",
   "errorTitle": "Das wurde nicht geladen",
   "errorBody": "Deine Stempel sind sicher. Es liegt an uns, nicht an dir.",
   "retry": "Erneut versuchen",

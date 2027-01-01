@@ -80,7 +80,7 @@ export const LOYALTY_HOLD_ENDS: LoyaltyHoldEnd[] = [given, { rewardId: id(15), t
 
 export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   my_loyalty_cards: {
-    ok: true, rewardsReady: 1,
+    ok: true, on: true, rewardsReady: 1,
     cards: [
       { cardId: id(9), brandId: id(10), brandName: 'Harmattan Club', look, state: 'ready', reason: null, nextOn: null, line: 'Ready to use', rewardTitle: '$10 off a ticket', rewardsReady: 1, toGo: null, toGoUnit: null, kind: 'points', have: 210, held: 0, need: 200 },
       { cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', look, state: 'collecting', reason: null, nextOn: null, line: '3 visits to go', rewardTitle: 'A free cocktail', rewardsReady: 0, toGo: 3, toGoUnit: 'visits', kind: 'visits', have: 3, held: 0, need: 6 },
@@ -123,7 +123,7 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   loyalty_attendance: {
     ok: true,
     attendance: {
-      eventId: EVENT, title: 'Wine tasting', on: '2026-12-14', closesOn: '2026-12-21', closesAt: '2026-12-22T04:59:59.999Z', added: 0,
+      eventId: EVENT, title: 'Wine tasting', on: '2026-12-14', closesOn: '2026-12-21', closesAt: '2026-12-22T04:59:59.999Z', added: 0, paused: false,
       guests: [{ ref: `rsvp:${id(11)}`, name: 'Ada Okafor', checkedIn: false, stamped: false, canStamp: true, whyNot: null }],
     },
   },

@@ -21,6 +21,13 @@ export interface ChannelKindGroup {
 
 const b = (...names: string[]): string[] => names.map((name) => `business.${name}`);
 
+/** #5022: shown only to someone with a brand that has a loyalty card. */
+export const LOYALTY_ROW: ChannelKindRow = {
+  id: "loyalty",
+  label: "Loyalty card",
+  kinds: b("loyalty_question", "loyalty_stopped_for_refusals", "loyalty_owed_nothing_on", "loyalty_brand_delete_waits"),
+};
+
 export const HOST_CHANNEL_GROUPS: readonly ChannelKindGroup[] = [
   {
     id: "guests",
@@ -90,6 +97,7 @@ export const HOST_CHANNEL_GROUPS: readonly ChannelKindGroup[] = [
       },
       { id: "gig_problems", label: "Creator job problems", description: "Declines, disputes, missed posts and cancellations", kinds: b("gig.declined_refunded", "gig.dispute", "gig.post_missed", "gig.cancelled") },
       { id: "reviews", label: "Local reviews", kinds: b("local.review_posted") },
+      LOYALTY_ROW,
       { id: "referrals", label: "Referrals", description: "Sales, budget and new members", kinds: b("referral.sale", "referral.budget_80", "referral.budget_reached", "referral.member_joined", "referral.flagged") },
     ],
   },

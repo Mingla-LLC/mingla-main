@@ -63,6 +63,7 @@ export const FIXED = {
   host: "The host writes these words, so they can’t be changed here.",
   refund: "This refund message isn’t one of the sentences above, so it goes out as it was written.",
   nudge: "These words are written for each city on Admin’s New explorer nudge page. Change them there.",
+  loyalty: "The loyalty card writes these words, with each card’s own numbers in them, so they can’t be changed here.",
   older: "An app version we can’t match wrote this itself, so it goes out as the app sent it.",
   unsent: "Nothing sends this alert today.",
 } as const;

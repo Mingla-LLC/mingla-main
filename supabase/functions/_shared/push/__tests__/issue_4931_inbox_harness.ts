@@ -37,6 +37,8 @@ export function reset(options: { route?: "mingla" | "provider"; language?: strin
   for (const table of Object.keys(rewritten)) delete rewritten[table];
   for (const table of Object.keys(db)) delete db[table];
   for (const name of Object.keys(rpcs)) delete rpcs[name];
+  // The drain asks every minute whether a loyalty message waits: none does here.
+  rpcs.loyalty_messages_queue = () => ({ rows: [], more: false });
   db.profiles = [SENDER, ANNA, BEN].map((person) => ({ id: person, preferred_language: options.language ?? "en" }));
 }
 

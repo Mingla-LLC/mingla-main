@@ -7,6 +7,8 @@
   "loading": "적립 카드를 불러오는 중",
   "emptyTitle": "아무것도 없어요. 더 자주 나가 보세요.",
   "emptyBody": "카드가 있는 곳에 가면 첫 도장이 저절로 찍혀요.",
+  "offTitle": "지금은 적립 카드를 이용할 수 없어요",
+  "offAction": "탐색",
   "errorTitle": "불러오지 못했어요",
   "errorBody": "도장은 안전해요. 저희 쪽 문제예요.",
   "retry": "다시 시도",

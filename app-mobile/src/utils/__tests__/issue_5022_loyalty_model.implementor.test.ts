@@ -283,6 +283,16 @@ describe("words from numbers", () => {
       }
     }
   });
+  it("a short line higher up is no reason to leave one word alone at the end", () => {
+    // The smallest iPhone at the largest text: thirteen letters a line.
+    const held = (text: string, chars: number) => keepLastWords(text, chars, true).split(" ").map((one) => one.replace(/\u00a0/g, " "));
+    expect(held("200 points. 112 points to go", 13)).toEqual(["200", "points.", "112 points", "to go"]);
+    for (const [have, toGo] of [[200, 112], [1000, 940], [80, 75]]) {
+      for (const chars of [13, 14, 16]) expect(held(`${have} points. ${toGo} points to go`, chars).pop()).not.toBe("go");
+    }
+    // Still not when joining is what would empty the line above.
+    expect(held("Get updates about your appointment tomorrow", 22).pop()).toBe("tomorrow");
+  });
   it("keeps a number with the word it counts, and a Japanese date whole", () => {
     expect(keepLastWords("A free cocktail · 3 visits to go", 20)).toContain("3\u00a0visits");
     expect(keepLastWords("Good for 60 days once it is full and more", 40)).toContain("60\u00a0days");

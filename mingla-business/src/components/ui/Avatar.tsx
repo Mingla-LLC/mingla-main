@@ -30,7 +30,7 @@
 
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, TextProps, ViewStyle } from "react-native";
 
 import {
   color,
@@ -87,6 +87,13 @@ const SIZE_TOKENS: Record<AvatarSize, SizeTokens> = {
   },
 };
 
+/**
+ * #5022: the letters that stand for a person or a brand inside a small fixed
+ * picture. The picture doesn't grow with the phone's text size, so they don't
+ * either, or they would be cut off. The name is always written beside it.
+ */
+export const AvatarLetters = (props: TextProps): React.ReactElement => <Text {...props} maxFontSizeMultiplier={1} />;
+
 export const Avatar: React.FC<AvatarProps> = ({
   name,
   size,
@@ -115,14 +122,14 @@ export const Avatar: React.FC<AvatarProps> = ({
       {photo !== undefined ? (
         <Image source={{ uri: photo }} style={styles.image} />
       ) : (
-        <Text
+        <AvatarLetters
           style={[
             styles.initial,
             { fontSize: tokens.fontSize },
           ]}
         >
           {initial}
-        </Text>
+        </AvatarLetters>
       )}
     </View>
   );

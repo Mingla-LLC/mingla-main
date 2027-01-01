@@ -792,7 +792,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #5022 Till checks: migration 20290412000000_issue_5022_till_close_empty registered after 20290411005073 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it re-creates functions on Till tables those replays skip); 2 pg17 suites added to both suite lists.
 // #5022 Till refunds: migrations 20290413000000 through 20290413008000 registered after 20290412000000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they re-create functions on Till and refund objects those replays skip); 12 pg17 suites and their shared fixture added to both suite lists.
 // #4764 phone contacts get Blasts: migration 20290414004764_issue_4764_phone_contacts_get_blasts registered after 20290413008000 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits functions the #4764 and #4962 migrations those replays skip had changed).
-export const BOOTSTRAP_SHA256 = "bb9d18b88b6be38bf7af5d44828ce70ca370e4c52fe81eed735986af5df49618";
+// #5022 loyalty messages are sent: migration 20290415000000_issue_5022_loyalty_messages_sent registered after 20290414004764 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it rewrites functions the loyalty and #4931 migrations those replays skip had made); its suite (issue_5022_loyalty_messages) added to both suite lists.
+export const BOOTSTRAP_SHA256 = "a7c357a03cf7eb5c8f2750178199c2bde22d2d1d4bd1a5ecdaf55c4ebeedbefa";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

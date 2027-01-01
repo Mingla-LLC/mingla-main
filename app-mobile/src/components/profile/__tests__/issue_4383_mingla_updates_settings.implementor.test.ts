@@ -2,8 +2,7 @@
 //
 // Runs the REAL Explorer Settings matrix (notificationPrefsMatrix.ts) over the
 // category row exactly as the migration seeds it, and the REAL label and hint
-// resolution AccountSettings.tsx uses (its own categoryLabel / categoryHint,
-// read from the file) with real i18next and the real locale files:
+// resolution AccountSettings.tsx uses (prefRowWords) with real i18next and the real locale files:
 //   - the row is listed under Marketing
 //   - push defaults ON and is toggleable; only in-app is locked
 //   - a stored push = false shows OFF
@@ -14,7 +13,7 @@
 // Run: deno test --allow-read --allow-net --allow-env app-mobile/src/components/profile/__tests__/issue_4383_mingla_updates_settings.implementor.test.ts
 import { assert, assertEquals } from "https://deno.land/std@0.190.0/testing/asserts.ts";
 import i18next from "npm:i18next@26.0.4";
-import { buildNotificationMatrix, type NotificationCategoryRow } from "../notificationPrefsMatrix.ts";
+import { buildNotificationMatrix, prefRowWords, type NotificationCategoryRow } from "../notificationPrefsMatrix.ts";
 
 const APP = new URL("../../../../", import.meta.url);
 const REPO = new URL("../", APP);
@@ -35,14 +34,10 @@ async function seededRow(key: string): Promise<NotificationCategoryRow> {
   };
 }
 
-// AccountSettings.tsx's own label and hint resolution, run as written.
+// The label and hint resolution AccountSettings.tsx uses.
 async function labelResolvers(lng: string) {
   const src = await read("src/components/profile/AccountSettings.tsx");
-  const grab = (name: string) => {
-    const m = src.match(new RegExp(`const ${name} = \\(key: string\\) => \\{([\\s\\S]*?)\\n  \\};`));
-    assert(m, `${name} found in AccountSettings.tsx`);
-    return m[1];
-  };
+  assert(src.includes("prefRowWords(t, row.key)"), "AccountSettings.tsx names its rows with prefRowWords");
   const instance = i18next.createInstance();
   const resources: Record<string, { settings: unknown }> = {};
   for (const code of new Set(["en", lng])) {
@@ -52,10 +47,7 @@ async function labelResolvers(lng: string) {
   const options = { resources, lng, fallbackLng: "en", ns: ["settings"], defaultNS: "common", interpolation: { escapeValue: false }, compatibilityJSON: "v4" };
   await instance.init(options as never);
   const t = instance.t.bind(instance);
-  const make = (body: string) => new Function("t", "key", body) as (t: unknown, key: string) => string | null;
-  const label = make(grab("categoryLabel"));
-  const hint = make(grab("categoryHint"));
-  return { label: (key: string) => label(t, key), hint: (key: string) => hint(t, key) };
+  return { label: (key: string) => prefRowWords(t, key).label, hint: (key: string) => prefRowWords(t, key).hint };
 }
 
 Deno.test("#4383 the Mingla updates row is under Marketing; push on and toggleable; only in-app locked", async () => {

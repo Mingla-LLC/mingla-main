@@ -7,6 +7,8 @@
   "loading": "Memuatkan kad kesetiaan anda",
   "emptyTitle": "Tiada apa-apa di sini. Keluarlah lebih kerap.",
   "emptyBody": "Datang ke tempat yang ada kad dan cop pertama anda masuk sendiri.",
+  "offTitle": "Kad kesetiaan tidak tersedia buat masa ini",
+  "offAction": "Teroka",
   "errorTitle": "Ini gagal dimuatkan",
   "errorBody": "Cop anda selamat. Ini masalah kami, bukan anda.",
   "retry": "Cuba lagi",

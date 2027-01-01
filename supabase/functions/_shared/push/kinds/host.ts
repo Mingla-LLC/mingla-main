@@ -177,6 +177,14 @@ const rows: Record<string, PushKind> = {
   "business.site_domain": row("updates", "pop", { link: brandPage("/website/addresses") }),
   "business.website_request_ready": row("updates", "pop", { group: keyFor("support", "ticketId") }),
 
+  // ── Loyalty card (#5022) ───────────────────────────────────────────────────
+  ...each([
+    "business.loyalty_question",
+    "business.loyalty_stopped_for_refusals",
+    "business.loyalty_owed_nothing_on",
+    "business.loyalty_brand_delete_waits",
+  ], row("updates", "pop", { link: brandPage("/loyalty") })),
+
   // ── News from Mingla ───────────────────────────────────────────────────────
   ...each(
     ["business.community_announcement", "business.community_roadmap_updated"],
@@ -226,6 +234,10 @@ export const hostKinds = withShort(rows, {
   "Most uses are gone": "business.discount_limit_80",
   "This discount has ended": "business.discount_ended",
   "This discount needs attention": "business.discount_needs_attention",
+  "A guest has a question": "business.loyalty_question",
+  "New people are paused": "business.loyalty_stopped_for_refusals",
+  "You owe rewards with nothing on": "business.loyalty_owed_nothing_on",
+  "Your brand can’t be deleted yet": "business.loyalty_brand_delete_waits",
   "New messages in your team": "business.brand_group_message",
   "A guest sent a message": "business.brand_guest_message business.brand_enquiry_message",
   "A new question from a guest": "business.brand_enquiry_new",

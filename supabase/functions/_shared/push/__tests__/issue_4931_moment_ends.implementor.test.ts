@@ -91,6 +91,12 @@ const NEVER_ENDS: Record<string, string> = {
     business.listing_removed business.morning_after business.campaign_finished business.campaign_failed
     business.campaign_paused business.role_changed business.role_removed admin.content_tag admin.report
     admin.application admin.service_down admin.content_given admin.content_ready`,
+  "Loyalty: the queue itself drops one that is no longer true or two days old (#5022)": `
+    loyalty_stamp_added loyalty_points_added loyalty_reward_ready loyalty_reward_ending loyalty_cant_give
+    loyalty_request_answered loyalty_points_taken_back loyalty_deal_worse loyalty_deal_worse_soon loyalty_closing
+    loyalty_closing_30_days loyalty_closing_7_days loyalty_closing_cancelled loyalty_quiet_warning loyalty_paused
+    loyalty_host_left business.loyalty_question business.loyalty_stopped_for_refusals business.loyalty_owed_nothing_on
+    business.loyalty_brand_delete_waits`,
   "Written to be read whenever": `
     onboarding_incomplete re_engagement re_engagement_3d re_engagement_7d discover_city_plans_live mingla_updates`,
 };

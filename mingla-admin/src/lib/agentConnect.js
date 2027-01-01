@@ -211,7 +211,7 @@ export function agoWords(iso, now = Date.now()) {
   if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
   const d = Math.floor(h / 24);
   if (d < 31) return d === 1 ? "1 day ago" : `${d} days ago`;
-  return `on ${dayWords(iso)}`;
+  return `on ${dayWords(iso, now)}`;
 }
 
 /** "14 Oct" (this year) or "14 Oct 2025". */

@@ -7,6 +7,8 @@
   "loading": "Ana loda katunan amincinka",
   "emptyTitle": "Babu komai a nan. Ka ƙara fita.",
   "emptyBody": "Je wurin da ke da kati, tambarinka na farko zai zo da kansa.",
+  "offTitle": "Babu katunan aminci a yanzu",
+  "offAction": "Bincika",
   "errorTitle": "Wannan bai loda ba",
   "errorBody": "Tambarorinka suna lafiya. Matsalar tamu ce, ba taka ba.",
   "retry": "Sake gwadawa",

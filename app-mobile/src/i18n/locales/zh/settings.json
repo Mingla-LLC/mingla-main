@@ -43,7 +43,11 @@
     "tips_hint": "偶尔提醒、每周摘要和推荐",
     "error_update": "更新通知设置失败。",
     "prefs": {
+      "section": {
+        "Loyalty": "会员集章卡"
+      },
       "cat": {
+        "loyalty_updates": "印章、积分和奖励",
         "mingla_updates": "Mingla 动态",
         "mingla_updates_hint": "来自 Mingla 团队的新闻和动态。",
         "brand_campaign_push": "你关注的地点发来的消息",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "当主办方请你回答问题时。这类通知的邮件始终开启，因为邮件中有你的专属链接。短信按你的短信设置发送。"
       }
     },
+    "hide_host_names": "在锁定屏幕上隐藏主办方名称",
     "friends_going": "好友出门",
     "friends_going_hint": "当好友要去参加活动时"
   },

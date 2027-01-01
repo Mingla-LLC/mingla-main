@@ -20,7 +20,7 @@ describe("edit-profile avatar upload contract", () => {
     expect(text).toContain("onError={() =>");
     expect(text).toContain("setAvatarLoadFailed(true)");
     expect(text).toContain("Couldn't show your photo. Tap the avatar to retry.");
-    expect(text).toContain("<Text style={styles.avatarInitials}>{initials}</Text>");
+    expect(text).toContain("<AvatarLetters style={styles.avatarInitials}>{initials}</AvatarLetters>");
   });
 
   test("T-19 saved avatar_url stays canonical after upload", () => {

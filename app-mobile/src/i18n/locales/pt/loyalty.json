@@ -7,6 +7,8 @@
   "loading": "Carregando seus cartões de fidelidade",
   "emptyTitle": "Nada por aqui. Saia mais.",
   "emptyBody": "Apareça em um lugar que tenha cartão e seu primeiro carimbo chega sozinho.",
+  "offTitle": "Os cartões de fidelidade não estão disponíveis neste momento",
+  "offAction": "Explorar",
   "errorTitle": "Isto não carregou",
   "errorBody": "Seus carimbos estão seguros. O problema é nosso, não seu.",
   "retry": "Tentar de novo",

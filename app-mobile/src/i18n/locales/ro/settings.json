@@ -43,7 +43,11 @@
     "tips_hint": "Occasional nudges, weekly digest, și recommendations",
     "error_update": "Failed to update notification setting.",
     "prefs": {
+      "section": {
+        "Loyalty": "Carduri de fidelitate"
+      },
       "cat": {
+        "loyalty_updates": "Ștampile, puncte și recompense",
         "mingla_updates": "Noutăți Mingla",
         "mingla_updates_hint": "Știri și noutăți de la echipa Mingla.",
         "brand_campaign_push": "Mesaje de la locurile pe care le urmărești",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Când un organizator îți cere să răspunzi la întrebările lui. E-mailul rămâne activ pentru acestea, pentru că are linkul tău personal. SMS-urile urmează setările tale pentru SMS."
       }
     },
+    "hide_host_names": "Ascunde numele gazdelor pe ecranul de blocare",
     "friends_going": "Prieteni care ies",
     "friends_going_hint": "Când un prieten apropiat merge la un eveniment"
   },

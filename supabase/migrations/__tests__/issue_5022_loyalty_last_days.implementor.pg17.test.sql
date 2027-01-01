@@ -994,7 +994,7 @@ BEGIN
         PERFORM pg_temp.later('vkb', make_interval(days => v_n)); PERFORM public.loyalty_care(ARRAY[pg_temp.card('vkb')]); PERFORM public.loyalty_care(ARRAY[pg_temp.card('vkb')]);
         IF v_n = 5 AND i = 2 THEN DELETE FROM public.blocked_users WHERE blocker_id = pg_temp.u('obi2'); END IF;
         v_sees[i] := v_sees[i] || E'\n' || pg_temp.host_reads('vkb'); v_later[i] := concat_ws(' ', v_later[i], pg_temp.has('vkb', 'obi2')::text || pg_temp.has('vkb', 'zoe3'));
-        v_told[i] := concat_ws(' ', v_told[i], (SELECT count(*) FROM public.loyalty_messages_next() m WHERE m.account_id = pg_temp.u('obi2')));
+        v_told[i] := concat_ws(' ', v_told[i], (SELECT count(*) FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('obi2') AND m.sent_at IS NULL AND m.send_after BETWEEN now() - interval '2 days' AND now()));
       END LOOP;
       v_back[i] := (SELECT string_agg(concat_ws(' ', m.channels, m.sent_at IS NULL, regexp_replace(m.body, '[A-Z][a-z]{2} \d+', '<day>'), m.body LIKE '%ends ' || public.loyalty_day_words(split_part(m.about, ':', 2)::date + 3) || '.%'), ' / ') FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('obi2'));
       RAISE EXCEPTION USING ERRCODE = 'ZZ002', MESSAGE = 'undo';

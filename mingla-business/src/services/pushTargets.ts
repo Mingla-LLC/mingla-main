@@ -93,6 +93,8 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
     const creatorId = idOf(data, "creatorId");
     return creatorId ? `${root}/profile/${creatorId}` : root;
   }
+  // #5022: every loyalty message opens the brand's loyalty page, whose to-do list leads on.
+  if (type.startsWith("business.loyalty_")) return brandId ? `/brand/${brandId}/loyalty` : null;
   if (type.startsWith("business.referral.")) return brandId ? `/brand/${brandId}/referrals` : null;
   if (type.startsWith("business.discount_")) {
     const discountId = idOf(data, "discountId", "relatedId") ?? uuid(link.query.focus);
@@ -224,11 +226,12 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
   }
 }
 
-/** Creator and referral links older app versions read as "the brand's page". */
+/** Creator, referral and loyalty links older app versions read as "the brand's page". */
 function programLinkTarget(link: Link): string | null {
   const [head, brand, section, a, b] = link.segments;
   if (head !== "brand" || !uuid(brand)) return null;
   if (section === "referrals") return `/brand/${brand}/referrals`;
+  if (section === "loyalty") return `/brand/${brand}/loyalty`;
   if (section !== "creators") return null;
   const root = `/brand/${brand}/creators`;
   if (a === "contract" && uuid(b)) return `${root}/contract/${b}`;

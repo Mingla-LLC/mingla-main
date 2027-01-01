@@ -22,6 +22,20 @@ import {
   invokeStdServe,
 } from "../../_shared/__tests__/_stdServeHarness.ts";
 
+// The fixtures are dated 2026, and a text adds the year to a date in another one: the clock stays at 20 Nov 2026.
+const RealDate = Date;
+const TODAY = RealDate.parse("2026-11-20T12:00:00Z");
+globalThis.Date = class extends RealDate {
+  // deno-lint-ignore no-explicit-any
+  constructor(...at: any[]) {
+    // @ts-ignore TS2556: every way Date can be made is passed on as it is.
+    super(...(at.length > 0 ? at : [TODAY]));
+  }
+  static override now(): number {
+    return TODAY;
+  }
+} as DateConstructor;
+
 const assert: (condition: unknown, message: string) => asserts condition = (
   condition,
   message,

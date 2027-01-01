@@ -176,6 +176,8 @@ export function formRoutePath(formId: string, params: Record<string, string>): s
  * Returns `null` on unknown/garbled input — the caller then falls back to
  * `typeFallbackDestination`. Never throws.
  */
+const LOYALTY_CARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function parseDeepLink(url: string): Destination | null {
   try {
     const normalized = (() => {
@@ -413,6 +415,11 @@ export function parseDeepLink(url: string): Destination | null {
         const userId = pathSegments[1] ?? params.userId;
         if (userId) {
           return { kind: 'profile', userId };
+        }
+        // #5022: a loyalty message opens its card. Versions without that screen
+        // open Profile, where the cards are.
+        if (params.loyalty && LOYALTY_CARD_ID.test(params.loyalty)) {
+          return { kind: 'route', path: `/loyalty/${params.loyalty.toLowerCase()}` };
         }
         return { kind: 'page', page: 'profile', params };
       }

@@ -7,6 +7,8 @@
   "loading": "Se încarcă cardurile de fidelitate",
   "emptyTitle": "Nimic aici. Ieși mai des.",
   "emptyBody": "Mergi într-un loc care are card și prima ștampilă vine singură.",
+  "offTitle": "Cardurile de fidelitate nu sunt disponibile acum",
+  "offAction": "Explorează",
   "errorTitle": "Nu s-a încărcat",
   "errorBody": "Ștampilele tale sunt în siguranță. E vina noastră, nu a ta.",
   "retry": "Încearcă din nou",

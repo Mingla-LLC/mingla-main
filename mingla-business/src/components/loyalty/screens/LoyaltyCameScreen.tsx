@@ -5,13 +5,13 @@ import { useLocalSearchParams } from "expo-router";
 import type { LoyaltyAttendance } from "@mingla/loyalty-contract";
 
 import { latestOf, useLoyaltyAttendance, useTickLoyaltyAttendance } from "../../../hooks/useLoyaltyHost";
-import { loyaltyProblemWords } from "../../../services/loyaltyHostService";
+import { isPaused, loyaltyProblemWords } from "../../../services/loyaltyHostService";
 import { ListGroup, ProgramButton, ProgramLoading, ProgramScreen, SectionLabel } from "../../programs/ProgramKit";
 import { Button } from "../../ui/Button";
 import { wholeEnding } from "../../ui/Words";
 import { loyaltyText, Note, Problem, Row, sayDone, usePull } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
-import { count, localToday, loyaltyDay, people } from "../loyaltyWords";
+import { count, localToday, loyaltyDay, PAUSED_VISITS, people } from "../loyaltyWords";
 
 type Guest = LoyaltyAttendance["guests"][number];
 const canTick = (guest: Guest): boolean => guest.canStamp && !guest.stamped;
@@ -42,8 +42,15 @@ export default function LoyaltyCameScreen(): React.ReactElement {
   const today = localToday();
   const pull = usePull(query.refetch);
   const list = latestOf(query);
-  const open = list?.guests.filter(canTick) ?? [];
-  const rest = list?.guests.filter((guest) => !canTick(guest)) ?? [];
+  // While the host is paused every change to a visit is refused, so nobody is offered.
+  // A server that can't say yet says it when it refuses.
+  const paused = list?.paused ?? isPaused(tick.error);
+  const open = paused ? [] : (list?.guests.filter(canTick) ?? []);
+  // Nobody can be ticked during a pause, so the server's "doesn't count" says nothing about
+  // the guest then: they are listed by name, under the note that says why.
+  const held = (guest: Guest): boolean => paused && !guest.stamped && (canTick(guest) || (guest.whyNot ?? "does_not_count") === "does_not_count");
+  const waiting = list?.guests.filter(held) ?? [];
+  const rest = list?.guests.filter((guest) => !canTick(guest) && !held(guest)) ?? [];
   const chosen = open.filter((guest) => picked.has(guest.ref)).map((guest) => guest.ref);
   const all = open.length > 0 && chosen.length === open.length;
 
@@ -92,13 +99,15 @@ export default function LoyaltyCameScreen(): React.ReactElement {
         <>
           <Text style={loyaltyText.strong}>{list.title}</Text>
           <Text style={loyaltyText.soft}>
-            {wholeEnding(
-              `${loyaltyDay(list.on, today)}. Tick who came by ${loyaltyDay(list.closesOn, today)} and their stamps land.`,
-            )}
+            {paused
+              ? loyaltyDay(list.on, today)
+              : wholeEnding(
+                  `${loyaltyDay(list.on, today)}. Tick who came by ${loyaltyDay(list.closesOn, today)} and their stamps land.`,
+                )}
           </Text>
-          {tick.error ? <Note tone="stop">{loyaltyProblemWords(tick.error)}</Note> : null}
+          {paused ? <Note testID="loyalty-came-paused">{PAUSED_VISITS}</Note> : tick.error ? <Note tone="stop">{loyaltyProblemWords(tick.error)}</Note> : null}
           {list.guests.length === 0 ? <Note>Nobody was on the list for this one.</Note> : null}
-          {list.guests.length > 0 && open.length === 0 ? (
+          {list.guests.length > 0 && open.length === 0 && !paused ? (
             <Note testID="loyalty-came-done">Nobody is left to tick.</Note>
           ) : null}
           {open.length > 0 ? (
@@ -123,6 +132,13 @@ export default function LoyaltyCameScreen(): React.ReactElement {
                 ))}
               </ListGroup>
             </>
+          ) : null}
+          {waiting.length > 0 ? (
+            <ListGroup>
+              {waiting.map((guest) => (
+                <Row key={guest.ref} title={guest.name} />
+              ))}
+            </ListGroup>
           ) : null}
           {rest.length > 0 ? (
             <>
