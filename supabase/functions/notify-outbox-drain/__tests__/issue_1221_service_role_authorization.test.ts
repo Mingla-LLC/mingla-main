@@ -80,7 +80,7 @@ Deno.test("notify drain requires the exact service-role bearer before every priv
       calls.shift() ?? "",
       "/rest/v1/notification_outbox?category_key=eq.buyer_till_refund_failed&status=eq.retry_wait&next_attempt_at=eq.infinity",
     );
-    // #5022: then the loyalty messages that are due join the queue.
+    // #5022: then whether loyalty messages are due, which go in a run of their own.
     assertStringIncludes(calls.shift() ?? "", "/rest/v1/rpc/loyalty_messages_queue");
     // #4931: the dispute tickets run after the queue's own claims.
     assertEquals(calls.length, 5);

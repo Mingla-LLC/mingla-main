@@ -373,6 +373,16 @@ LANGUAGE sql STABLE SET search_path TO '' AS $function$
        AND (n.push_enabled IS FALSE OR p_kind = 'loyalty_reward_ending' AND n.marketing IS FALSE))
 $function$;
 
+-- A promotion's email follows the rule the Explorer's own promo email already has,
+-- and goes only to someone who has "Tips & recommendations" on.
+CREATE FUNCTION private.loyalty_promo_email_off_v1(p_user uuid, p_kind text, p_channel text, p_email text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path TO '' AS $function$
+  SELECT p_channel = 'email' AND p_kind = 'loyalty_reward_ending'
+     AND (NOT EXISTS (SELECT 1 FROM public.notification_preferences n WHERE n.user_id = p_user AND n.marketing)
+       OR p_email IS NOT NULL AND NOT public.explorer_save_nudge_email_allowed(p_user, lower(btrim(p_email))))
+$function$;
+REVOKE ALL ON FUNCTION private.loyalty_promo_email_off_v1(uuid, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.can_send(p_user_id uuid, p_category_key text, p_channel text, p_contact text)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -418,6 +428,7 @@ BEGIN
         )
     ) INTO v_suppressed;
     IF v_suppressed THEN RETURN false; END IF;
+    IF private.loyalty_promo_email_off_v1(p_user_id, p_category_key, p_channel, p_contact) THEN RETURN false; END IF;
   END IF;
 
   RETURN true;
@@ -507,6 +518,7 @@ BEGIN
     IF v_suppression_reason = 'complaint' THEN RETURN 'complaint'; END IF;
     IF v_suppression_reason = 'bounce' THEN RETURN 'hard_bounce'; END IF;
     IF v_suppression_reason IS NOT NULL THEN RETURN 'legal_suppression'; END IF;
+    IF private.loyalty_promo_email_off_v1(p_user_id, p_category_key, p_channel, p_contact) THEN RETURN 'preference_off'; END IF;
   END IF;
 
   RETURN 'policy_denied';
@@ -515,80 +527,259 @@ $function$;
 
 -- ── Into the queue, once ────────────────────────────────────────────────────
 -- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE | issue #5022 | a loyalty message is marked sent in the same save that puts it in notification_outbox, under a key made from its id, so it can be neither lost between the two nor queued twice (Q-ONCE, Q-CUT-SHORT)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART | issue #5022 | loyalty messages are handed out by loyalty_messages_queue alone, at most 150 a minute, so a notice to thousands takes no place from a ticket or a refund and stays inside the mail provider's limit (Q-PACE, Q-APART)
 CREATE INDEX notification_outbox_5022_loyalty_idx ON public.notification_outbox (status)
   WHERE idempotency_key LIKE 'loyalty:%' AND status IN ('pending', 'processing', 'retry_wait', 'failed');
+CREATE INDEX notification_outbox_5022_loyalty_pace_idx ON public.notification_outbox (claimed_at)
+  WHERE idempotency_key LIKE 'loyalty:%';
 
--- The sender calls this before it takes its next messages.
--- No more than p_limit are waiting at a time, so a notice to thousands never
--- holds up a ticket or a refund, and what is about one person goes first.
--- Nothing older than two days goes, so switching loyalty on can't send old news.
-CREATE FUNCTION public.loyalty_messages_queue(p_limit integer DEFAULT 10) RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_open integer; v_added integer; v_flag boolean := public.loyalty_flag();
+-- The other messages' queue leaves them alone.
+CREATE OR REPLACE FUNCTION public.claim_notification_outbox(p_limit integer DEFAULT 25)
+ RETURNS SETOF public.notification_outbox
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 BEGIN
-  -- One a run at a time, or two could each fill the queue.
-  IF NOT pg_try_advisory_xact_lock(hashtextextended('loyalty_messages_queue', 5022)) THEN RETURN 0; END IF;
+  IF current_user NOT IN ('postgres', 'service_role') THEN
+    RAISE EXCEPTION 'not_authorized';
+  END IF;
+  RETURN QUERY
+  UPDATE public.notification_outbox o
+     SET status = 'processing', claimed_at = NULL
+   WHERE o.id IN (
+     SELECT c.id
+       FROM public.notification_outbox c
+      WHERE c.category_key NOT LIKE 'source_refund_%'
+        -- #5022: loyalty messages have a lane of their own.
+        AND c.idempotency_key NOT LIKE 'loyalty:%'
+        -- #4931: news and custom alerts have their own lane once it is on.
+        AND (c.category_key <> ALL (private.push_news_kinds_v1()) OR NOT (SELECT s.lane_on FROM public.push_settings s))
+        AND (
+          c.status = 'pending'
+          OR (c.status = 'retry_wait' AND c.next_attempt_at IS NOT NULL
+              AND c.next_attempt_at <= now())
+        )
+      ORDER BY (c.last_error LIKE '%: alert_settings_unavailable' OR c.last_error LIKE '%: email or text not tried: %') IS TRUE, COALESCE(c.next_attempt_at, c.created_at), c.created_at, c.id
+      FOR UPDATE SKIP LOCKED
+      LIMIT GREATEST(LEAST(p_limit, 25), 0)
+   )
+  RETURNING o.*;
+END;
+$function$;
+
+-- Takes up to p_limit that are due, and says whether more are. With 0 it only
+-- does the housekeeping and answers the question.
+-- What is about one person goes before a notice to everyone.
+-- A message has two days from when it was due. Until then it is tried again and
+-- again; after that it never goes, so switching loyalty on can't send old news.
+CREATE FUNCTION public.loyalty_messages_queue(p_limit integer DEFAULT 10) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_now timestamptz; v_room integer; v_rows jsonb; v_flag boolean := public.loyalty_flag();
+BEGIN
+  -- One at a time, or two could each fill the same minute.
+  PERFORM pg_advisory_xact_lock(hashtextextended('loyalty_messages_queue', 5022));
+  v_now := clock_timestamp();
 
   -- A run that died halfway leaves its messages taken. They are put back after
   -- ten minutes; what already went is remembered per channel, so it is not sent again.
-  UPDATE public.notification_outbox o SET status = 'pending', claimed_at = NULL, last_error = 'run_ended'
-   WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'processing' AND o.claimed_at < now() - interval '10 minutes';
-  UPDATE public.notification_outbox o SET claimed_at = now()
-   WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'processing' AND o.claimed_at IS NULL;
+  UPDATE public.notification_outbox o SET status = 'pending', last_error = 'run_ended'
+   WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'processing' AND (o.claimed_at IS NULL OR o.claimed_at < v_now - interval '10 minutes');
 
-  -- One that could not be sent after every try, or that waited until it was too
-  -- old to go, is told to Mingla, once a day.
-  PERFORM public.loyalty_alert('message_failed', f.day::text, NULL, jsonb_build_object('failed', f.n))
-    FROM (SELECT x.day, count(*) AS n FROM (
-        SELECT (o.processed_at AT TIME ZONE 'UTC')::date AS day FROM public.notification_outbox o
-         WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'failed' AND o.processed_at > now() - interval '2 days'
-        UNION ALL
-        SELECT ((m.send_after + interval '2 days') AT TIME ZONE 'UTC')::date FROM public.loyalty_messages m
-         WHERE v_flag AND m.sent_at IS NULL AND m.send_after > now() - interval '4 days' AND m.send_after <= now() - interval '2 days') x GROUP BY 1) f;
+  -- Two days are over: it is given up. One whose turn came while loyalty was off
+  -- was never going to go, so nobody is told about it.
+  UPDATE public.notification_outbox o SET status = 'failed', processed_at = now(), next_attempt_at = NULL
+   WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status IN ('pending', 'retry_wait')
+     AND (SELECT m.send_after FROM public.loyalty_messages m WHERE m.id = (o.payload->>'loyalty_message_id')::uuid) <= now() - interval '2 days';
+  WITH late AS (UPDATE public.loyalty_messages m SET sent_at = now() WHERE m.sent_at IS NULL AND m.send_after <= now() - interval '2 days' RETURNING m.*)
+  INSERT INTO public.notification_outbox (category_key, user_id, payload, idempotency_key, status, processed_at, last_error)
+  SELECT CASE l.app WHEN 'host' THEN 'business.' ELSE '' END || 'loyalty_' || l.kind, l.account_id, jsonb_build_object('loyalty_message_id', l.id), 'loyalty:' || l.id, 'failed', now(), 'never_tried'
+    FROM late l WHERE v_flag OR l.kind = 'host_left' ON CONFLICT (idempotency_key) DO NOTHING;
 
-  SELECT count(*) INTO v_open FROM public.notification_outbox o
-   WHERE o.idempotency_key LIKE 'loyalty:%' AND (o.status IN ('pending', 'processing') OR o.status = 'retry_wait' AND o.next_attempt_at <= now());
-  IF v_open >= p_limit THEN RETURN 0; END IF;
+  -- Mingla is told once for each day, when the day is over and the numbers are final.
+  PERFORM public.loyalty_alert('message_failed', f.day::text, NULL, jsonb_build_object('failed', f.tried, 'expired', f.never))
+    FROM (SELECT (o.processed_at AT TIME ZONE 'UTC')::date AS day, count(*) FILTER (WHERE o.attempts > 0) AS tried, count(*) FILTER (WHERE o.attempts = 0) AS never
+            FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND o.status = 'failed' AND o.processed_at > now() - interval '7 days'
+           GROUP BY 1) f WHERE f.day < (now() AT TIME ZONE 'UTC')::date;
 
-  WITH due AS MATERIALIZED (
+  SELECT GREATEST(LEAST(p_limit, 150 - count(*)), 0) INTO v_room FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND o.claimed_at > v_now - interval '1 minute';
+
+  WITH fresh AS MATERIALIZED (
     SELECT m.*, k.key AS category FROM public.loyalty_messages m
       JOIN public.notification_categories k ON k.key = CASE m.app WHEN 'host' THEN 'business.' ELSE '' END || 'loyalty_' || m.kind
-     WHERE m.sent_at IS NULL AND m.send_after <= now() AND m.send_after > now() - interval '2 days' AND (v_flag OR m.kind = 'host_left')
+     WHERE m.sent_at IS NULL AND m.send_after <= now() AND (v_flag OR m.kind = 'host_left')
      ORDER BY m.kind ~ '^(closing|deal_worse|paused|host_left)', m.send_after, m.id
-     LIMIT p_limit - v_open FOR UPDATE OF m SKIP LOCKED),
+     LIMIT v_room FOR UPDATE OF m SKIP LOCKED),
+  again AS MATERIALIZED (
+    SELECT o.id, o.category_key, COALESCE(o.next_attempt_at, o.created_at) AS due FROM public.notification_outbox o
+     WHERE o.idempotency_key LIKE 'loyalty:%' AND (o.status = 'pending' OR o.status = 'retry_wait' AND o.next_attempt_at <= now())
+     ORDER BY o.category_key ~ '^loyalty_(closing|deal_worse|paused|host_left)', COALESCE(o.next_attempt_at, o.created_at), o.id
+     LIMIT v_room FOR UPDATE SKIP LOCKED),
+  turn AS MATERIALIZED (
+    SELECT x.id FROM (SELECT f.id, f.category, f.send_after AS due FROM fresh f UNION ALL SELECT a.id, a.category_key, a.due FROM again a) x
+     ORDER BY x.category ~ '^loyalty_(closing|deal_worse|paused|host_left)', x.due, x.id LIMIT v_room),
   queued AS (
-    INSERT INTO public.notification_outbox (category_key, user_id, brand_id, payload, idempotency_key)
+    INSERT INTO public.notification_outbox (category_key, user_id, brand_id, payload, idempotency_key, status, claimed_at)
     SELECT d.category, d.account_id, b.id, d.data || jsonb_build_object('loyalty_message_id', d.id, 'title', d.title, 'body', d.body, 'private_body', d.private_body,
         'also_email', 'email' = ANY (d.channels), 'push', 'push' = ANY (d.channels),
         'written_at', extract(epoch FROM d.created_at)::bigint, 'card_id', c.id, 'brand_id', c.brand_id,
         -- An Explorer that doesn't know the card yet opens the person's own page, where their cards are.
         'deep_link', CASE d.target WHEN 'loyalty_card' THEN 'mingla://profile?loyalty=' || c.id ELSE 'mingla-business://brand/' || c.brand_id || '/loyalty' END),
-      'loyalty:' || d.id
-      FROM due d JOIN public.loyalty_cards c ON c.id = d.card_id LEFT JOIN public.brands b ON b.id = c.brand_id
-    ON CONFLICT (idempotency_key) DO NOTHING)
-  UPDATE public.loyalty_messages m SET sent_at = now() FROM due WHERE m.id = due.id;
-  GET DIAGNOSTICS v_added = ROW_COUNT;
-  RETURN v_added;
+      'loyalty:' || d.id, 'processing', v_now
+      FROM fresh d JOIN turn t ON t.id = d.id JOIN public.loyalty_cards c ON c.id = d.card_id LEFT JOIN public.brands b ON b.id = c.brand_id
+    ON CONFLICT (idempotency_key) DO NOTHING RETURNING *),
+  marked AS (UPDATE public.loyalty_messages m SET sent_at = now() FROM fresh f JOIN turn t ON t.id = f.id WHERE m.id = f.id),
+  taken AS (UPDATE public.notification_outbox o SET status = 'processing', claimed_at = v_now FROM again a JOIN turn t ON t.id = a.id WHERE o.id = a.id RETURNING o.*)
+  SELECT COALESCE(jsonb_agg(to_jsonb(z)), '[]') INTO v_rows FROM (SELECT * FROM queued UNION ALL SELECT * FROM taken) z;
+
+  RETURN jsonb_build_object('rows', v_rows, 'more',
+       EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.sent_at IS NULL AND m.send_after <= now() AND (v_flag OR m.kind = 'host_left'))
+    OR EXISTS (SELECT 1 FROM public.notification_outbox o WHERE o.idempotency_key LIKE 'loyalty:%' AND (o.status = 'pending' OR o.status = 'retry_wait' AND o.next_attempt_at <= now())));
 END $fn$;
 
--- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | just before every try the sender asks whether the message may still go; a block either way, a card, brand or seat that is gone, or loyalty switched off since it was written, and it does not (R- checks)
--- 'yes', 'private' (it goes, without the host's name on the lock screen) or 'no'.
--- That a host has left is said even when loyalty is off for them by then.
-CREATE FUNCTION public.loyalty_message_check(p_message_id uuid, p_user_id uuid) RETURNS text
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT COALESCE((SELECT CASE
-      WHEN m.channels = '{}' OR m.send_after <= now() - interval '2 days' THEN 'no'
-      WHEN m.app = 'host' THEN CASE WHEN public.loyalty_serving(c.brand_id) AND public.loyalty_role(c.brand_id, m.account_id) IN ('brand_owner', 'brand_admin') THEN 'yes' ELSE 'no' END
-      WHEN NOT EXISTS (SELECT 1 FROM public.loyalty_holders h WHERE h.account_id = m.account_id AND h.card_id = m.card_id) THEN 'no'
-      WHEN EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = m.account_id AND x.blocked_id = b.account_id OR x.blocker_id = b.account_id AND x.blocked_id = m.account_id) THEN 'no'
-      WHEN m.kind <> 'host_left' AND (b.id IS NULL OR b.deleted_at IS NOT NULL OR c.host_left_at IS NOT NULL OR NOT public.loyalty_serving(c.brand_id)) THEN 'no'
-      -- Used or gone since: nothing ends any more.
-      WHEN m.kind = 'reward_ending' AND NOT EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.id::text = m.data->>'rewardId' AND r.state = 'ready') THEN 'no'
-      WHEN EXISTS (SELECT 1 FROM public.notification_preferences n WHERE n.user_id = m.account_id AND n.hide_host_names) THEN 'private'
-      ELSE 'yes' END
-    FROM public.loyalty_messages m JOIN public.loyalty_cards c ON c.id = m.card_id LEFT JOIN public.brands b ON b.id = c.brand_id
-   WHERE m.id = p_message_id AND m.account_id = p_user_id), 'no')
+-- ── What a closing says to each person, also when it is sent ────────────────
+CREATE FUNCTION public.loyalty_closing_lines(p_program_id uuid, p_holder_id uuid DEFAULT NULL) RETURNS TABLE(who uuid, line text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE g public.loyalty_programs%ROWTYPE; c public.loyalty_cards%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; x record; v_may uuid[]; v_starts text; v_more text; v_short bigint; v_use date; v_today date; v_counts jsonb; v_asked jsonb; v_ahead boolean;
+BEGIN
+  SELECT * INTO g FROM public.loyalty_programs WHERE id = p_program_id AND stage = 'closing';
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = g.card_id;
+  SELECT * INTO v FROM public.loyalty_program_versions WHERE id = g.live_version_id;
+  v_starts := format('%s’s %s program ends %s. ', c.brand_name, g.kind, public.loyalty_day_words(public.loyalty_last_on(c.brand_id, g.last_earn_at)));
+  v_today := (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date;
+  v_may := ARRAY(SELECT public.loyalty_who_may_earn(c.brand_id, NULL, ARRAY(SELECT (SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = b.holder_id) FROM public.loyalty_balances b WHERE b.program_id = g.id AND (p_holder_id IS NULL OR b.holder_id = p_holder_id))));
+  FOR x IN SELECT b.holder_id AS id, (SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = b.holder_id) AS account_id, b.amount, b.promise, b.ahead FROM public.loyalty_balances b WHERE b.program_id = g.id AND (p_holder_id IS NULL OR b.holder_id = p_holder_id) ORDER BY b.holder_id LOOP
+    IF x.account_id = ANY (v_may) AND public.loyalty_event_earns(g, c.brand_id, x.id, NULL) THEN
+      v_short := CASE g.kind WHEN 'visits' THEN (x.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END - GREATEST(x.amount, 0);
+      v_more := CASE WHEN v_short <= 0 THEN 'You have enough for a reward.'
+        WHEN g.kind = 'visits' THEN format('You need %s.', public.loyalty_count(v_short, 'more visit', 'more visits'))
+        ELSE format('You need %s.', public.loyalty_count(v_short, 'more point', 'more points')) END;
+      -- Most hold the same deal, so it is looked up once.
+      v_counts := CASE g.kind WHEN 'visits' THEN jsonb_build_array(x.promise->'counts', x.ahead->-1->'counts') ELSE jsonb_build_array(v.counts) END;
+      IF v_counts IS DISTINCT FROM v_asked THEN
+        v_asked := v_counts;
+        v_ahead := EXISTS (SELECT 1 FROM jsonb_array_elements(v_counts) y WHERE (y.value->>'all')::boolean
+          OR public.loyalty_anything_on(c.brand_id, y.value, now(), g.last_earn_at, public.loyalty_last_on(c.brand_id, g.last_earn_at), true));
+      END IF;
+      IF v_short > 0 AND NOT v_ahead THEN v_more := ''; END IF;
+    ELSE
+      -- The last day that isn't a day off, of the reward that ends first.
+      SELECT q.use_by INTO v_use FROM (
+        SELECT public.loyalty_reward_ends_on(r.id) AS ends, COALESCE(NULLIF(r.promise->'blackoutDays', 'null'), '[]') AS off FROM public.loyalty_rewards r CROSS JOIN LATERAL public.loyalty_use_now(r.id) u
+         WHERE g.kind = 'visits' AND r.holder_id = x.id AND r.program_id = g.id AND r.state IN ('ready','held') AND u.state IN ('ready','held')
+        UNION ALL
+        SELECT public.loyalty_last_on(c.brand_id, g.last_use_at), to_jsonb(n.blackout_days) FROM public.loyalty_program_versions n
+         WHERE g.kind = 'points' AND n.id = public.loyalty_version_for(g.id, NULL, x.account_id) AND x.amount >= public.loyalty_low_price(n.rewards) AND public.loyalty_still_open(g.last_use_at, c.brand_id, NULL, x.account_id)) r
+        CROSS JOIN LATERAL (SELECT max(d.day::date) AS use_by FROM generate_series(LEAST(v_today, r.ends)::timestamp, r.ends::timestamp, interval '1 day') d(day) WHERE NOT r.off ? d.day::date::text) q
+       ORDER BY q.use_by LIMIT 1;
+      CONTINUE WHEN NOT FOUND;
+      v_more := format(CASE g.kind WHEN 'visits' THEN 'You have a reward. Use it by %s.' ELSE 'You have enough for a reward. Use it by %s.' END, public.loyalty_day_words(v_use));
+      IF v_use IS NULL THEN v_more := ''; END IF;
+    END IF;
+    who := x.account_id; line := rtrim(v_starts || v_more);
+    RETURN NEXT;
+  END LOOP;
+END $fn$;
+
+CREATE OR REPLACE FUNCTION public.loyalty_tell_closing(p_program_id uuid, p_kind text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT public.loyalty_say(l.who, g.card_id, p_kind, g.id::text || ':' || g.closing_at::date,
+         CASE g.kind WHEN 'visits' THEN 'Your visits program is ending' ELSE 'Your points are ending' END, l.line,
+         'A program on one of your loyalty cards is ending.', ARRAY['push','email'], jsonb_build_object('programId', g.id))
+    FROM public.loyalty_programs g CROSS JOIN LATERAL public.loyalty_closing_lines(g.id) l WHERE g.id = p_program_id AND g.stage = 'closing'
 $fn$;
+
+-- ── Still true? ─────────────────────────────────────────────────────────────
+-- What the message says today, or nothing when it is no longer so. Numbers and
+-- days are worked out again, so one sent late is right on the day it goes.
+CREATE FUNCTION public.loyalty_message_now(p_message_id uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE m public.loyalty_messages%ROWTYPE; c public.loyalty_cards%ROWTYPE; h public.loyalty_holders%ROWTYPE; g public.loyalty_programs%ROWTYPE; r public.loyalty_rewards%ROWTYPE; q public.loyalty_requests%ROWTYPE;
+  v_state text; v_today date; v_days integer; v_version uuid; v jsonb; v_owed bigint;
+BEGIN
+  SELECT * INTO m FROM public.loyalty_messages WHERE id = p_message_id;
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = m.card_id;
+  v_today := (now() AT TIME ZONE public.loyalty_timezone(c.brand_id))::date;
+  IF m.app = 'host' THEN
+    CASE m.kind
+      WHEN 'question' THEN RETURN (SELECT m.body WHERE EXISTS (SELECT 1 FROM public.loyalty_requests x WHERE x.card_id = c.id AND x.answer IS NULL));
+      WHEN 'stopped_for_refusals' THEN RETURN (SELECT m.body WHERE EXISTS (SELECT 1 FROM public.loyalty_programs x WHERE x.card_id = c.id AND x.stage = 'stopped' AND x.stopped_by = 'refusals'));
+      WHEN 'owed_nothing_on' THEN
+        IF public.loyalty_anything_on(c.brand_id, '{"all":true}', now() - interval '1 day', now() + interval '30 days') THEN RETURN NULL; END IF;
+        SELECT COALESCE(sum((public.loyalty_host_program(p.id)->>'rewardsOwed')::bigint), 0) INTO v_owed FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft';
+        RETURN CASE WHEN v_owed > 0 THEN format('You owe %s, but you have nothing on in the next 30 days. Add an event so people can use them.', public.loyalty_count(v_owed, 'reward', 'rewards')) END;
+      WHEN 'brand_delete_waits' THEN
+        v := public.loyalty_delete_blocker(c.brand_id);
+        RETURN CASE WHEN (v->>'closing')::boolean AND v->>'last_use_on' = split_part(m.about, ':', 2) THEN v->>'message' END;
+    END CASE;
+  END IF;
+  SELECT * INTO h FROM public.loyalty_holders WHERE account_id = m.account_id AND card_id = m.card_id;
+  IF m.data ? 'programId' THEN SELECT * INTO g FROM public.loyalty_programs WHERE id = (m.data->>'programId')::uuid; END IF;
+  IF m.data ? 'rewardId' THEN
+    SELECT * INTO r FROM public.loyalty_rewards WHERE id = (m.data->>'rewardId')::uuid;
+    SELECT u.state INTO v_state FROM public.loyalty_use_now(r.id) u;
+  END IF;
+  CASE
+    WHEN m.kind = 'host_left' THEN RETURN m.body;
+    WHEN m.kind IN ('stamp_added', 'points_added') THEN RETURN public.loyalty_progress_words(h.id, split_part(m.about, ':', 2)::date);
+    WHEN m.kind = 'reward_ready' THEN
+      RETURN CASE WHEN v_state IN ('ready', 'held') THEN format('Ready to use: %s, until %s.', public.loyalty_mid(r.reward->>'title'), public.loyalty_day_words(public.loyalty_reward_ends_on(r.id))) END;
+    WHEN m.kind = 'reward_ending' THEN
+      v_days := (r.expires_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date - v_today;
+      -- No date runs out while a host is paused.
+      IF v_state IS DISTINCT FROM 'ready' OR c.clock_stopped_since IS NOT NULL OR v_days NOT BETWEEN 0 AND 7 THEN RETURN NULL; END IF;
+      RETURN format('Ends %s: %s.', CASE WHEN v_days = 0 THEN 'today' ELSE 'in ' || public.loyalty_count(v_days, 'day', 'days') END, public.loyalty_mid(r.reward->>'title'));
+    WHEN m.kind = 'cant_give' AND r.points_price IS NULL THEN
+      RETURN CASE WHEN v_state IN ('ready', 'held') THEN format('Back on your card: %s, until %s.', public.loyalty_mid(r.reward->>'title'), public.loyalty_day_words(public.loyalty_reward_ends_on(r.id))) END;
+    WHEN m.kind = 'cant_give' THEN RETURN CASE WHEN v_state = 'released' THEN m.body END;
+    WHEN m.kind = 'points_taken_back' THEN
+      IF v_state IS DISTINCT FROM 'released' OR EXISTS (SELECT 1 FROM public.loyalty_rewards x WHERE x.holder_id = h.id AND x.state = 'held' AND x.held_until > now()) THEN RETURN NULL; END IF;
+      RETURN regexp_replace(m.body, 'You still have .*$', format('You still have %s.', public.loyalty_count((SELECT GREATEST(b.amount, 0) FROM public.loyalty_balances b WHERE b.id = r.balance_id), 'point', 'points')));
+    WHEN m.kind = 'request_answered' THEN
+      SELECT * INTO q FROM public.loyalty_requests WHERE id = m.about::uuid;
+      -- Added, and still there; or not found, and still not there.
+      IF (q.answer = 'added') IS DISTINCT FROM public.loyalty_day_has_stamp(h.id, q.visit_on) THEN RETURN NULL; END IF;
+      RETURN COALESCE((SELECT format('Added. That’s %s of %s.', b.amount, b.promise->>'visitsNeeded') FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.kind = 'visits' AND p.stage <> 'closed'
+                        WHERE q.answer = 'added' AND b.holder_id = h.id AND b.amount > 0 LIMIT 1), m.body);
+    WHEN m.kind IN ('deal_worse', 'deal_worse_soon') THEN
+      v_version := m.about::uuid;
+      RETURN (SELECT public.loyalty_worse_words(w.id) FROM public.loyalty_program_versions w WHERE w.id = v_version AND w.status = 'waiting' AND w.starts_at > now() AND g.stage IN ('live', 'stopped')
+                 AND public.loyalty_compare(public.loyalty_deal(g.live_version_id), public.loyalty_deal(w.id), g.currency)->'worse' <> '[]');
+    WHEN m.kind IN ('closing', 'closing_30_days', 'closing_7_days') THEN
+      IF g.stage IS DISTINCT FROM 'closing' OR m.about <> g.id::text || ':' || g.closing_at::date OR public.loyalty_last_on(c.brand_id, g.last_earn_at) < v_today THEN RETURN NULL; END IF;
+      RETURN (SELECT l.line FROM public.loyalty_closing_lines(g.id, h.id) l);
+    WHEN m.kind = 'closing_cancelled' THEN
+      -- Only to someone who was told that it was ending.
+      RETURN CASE WHEN g.stage IN ('live', 'stopped') AND EXISTS (SELECT 1 FROM public.loyalty_messages x JOIN public.notifications n ON n.idempotency_key = 'loyalty:' || x.id
+        WHERE x.account_id = m.account_id AND x.about = m.about AND x.kind IN ('closing', 'closing_30_days', 'closing_7_days')) THEN m.body END;
+    WHEN m.kind = 'quiet_warning' THEN
+      RETURN CASE WHEN public.loyalty_quiet_end(h) = split_part(m.about, ':', 2)::date
+        AND EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = h.id AND b.amount > 0) THEN m.body END;
+    WHEN m.kind = 'paused' THEN RETURN CASE WHEN c.clock_stopped_since::date = split_part(m.about, ':', 2)::date THEN m.body END;
+  END CASE;
+END $fn$;
+
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE | issue #5022 | just before every try the sender asks whether the message may still go and what it says today; a block either way, a card, brand or seat that is gone, loyalty switched off, or words that are no longer so, and it does not (R- and T- checks)
+-- {"go": false}, or {"go": true, "private": …, "body": …}. Private: without the host's name on the lock screen.
+-- That a host has left is said even when loyalty is off for them by then.
+CREATE FUNCTION public.loyalty_message_check(p_message_id uuid, p_user_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_body text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.loyalty_messages m JOIN public.loyalty_cards c ON c.id = m.card_id LEFT JOIN public.brands b ON b.id = c.brand_id
+      WHERE m.id = p_message_id AND m.account_id = p_user_id AND m.channels <> '{}'
+        AND CASE WHEN m.app = 'host' THEN public.loyalty_serving(c.brand_id) AND COALESCE(public.loyalty_role(c.brand_id, m.account_id) IN ('brand_owner', 'brand_admin'), false)
+          ELSE EXISTS (SELECT 1 FROM public.loyalty_holders h WHERE h.account_id = m.account_id AND h.card_id = m.card_id)
+           AND NOT EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = m.account_id AND x.blocked_id = b.account_id OR x.blocker_id = b.account_id AND x.blocked_id = m.account_id)
+           AND (m.kind = 'host_left' OR b.id IS NOT NULL AND b.deleted_at IS NULL AND c.host_left_at IS NULL AND public.loyalty_serving(c.brand_id)) END) THEN
+    RETURN '{"go": false}';
+  END IF;
+  v_body := public.loyalty_message_now(p_message_id);
+  IF v_body IS NULL THEN RETURN '{"go": false}'; END IF;
+  RETURN jsonb_build_object('go', true, 'body', v_body, 'private', EXISTS (SELECT 1 FROM public.notification_preferences n WHERE n.user_id = p_user_id AND n.hide_host_names)
+    AND EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.id = p_message_id AND m.app = 'explorer'));
+END $fn$;
 
 DROP FUNCTION public.loyalty_messages_next(uuid[], integer);
 
@@ -776,7 +967,7 @@ EXCEPTION WHEN SQLSTATE 'LY001' THEN
   RETURN public.loyalty_refusal(v_code, v_more);
 END $fn$;
 
-REVOKE ALL ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_message_check(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
+REVOKE ALL ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_message_check(uuid, uuid), public.loyalty_message_now(uuid), public.loyalty_closing_lines(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
   public.loyalty_next_use(uuid, uuid, date, date[], date) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_message_check(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
+GRANT EXECUTE ON FUNCTION public.loyalty_messages_queue(integer), public.loyalty_message_check(uuid, uuid), public.loyalty_message_now(uuid), public.loyalty_closing_lines(uuid, uuid), public.loyalty_day_left(uuid, uuid, uuid),
   public.loyalty_next_use(uuid, uuid, date, date[], date) TO service_role;

@@ -1104,11 +1104,13 @@ async function sendChannels(
     } else if (channel === "email" && contactEmail) {
       tasks.push((async () => {
         const parts = emailParts(input, rendered, emailCta);
-        const r = parts === null ? NO_UNSUBSCRIBE_LINK : await emailAdapter.send({
+        const sent = parts === null ? NO_UNSUBSCRIBE_LINK : await emailAdapter.send({
           to: contactEmail,
           ...parts,
           idempotencyKey: `${input.idempotency_key}:email`,
         });
+        // #5022: the provider will never take this one, so a loyalty message isn't tried for two days as if the provider were down.
+        const r = "refused" in sent && isLoyaltyCategory(input.category_key) ? { ...sent, status: "skipped" as const } : sent;
         await completeChannel(
           client,
           claim,

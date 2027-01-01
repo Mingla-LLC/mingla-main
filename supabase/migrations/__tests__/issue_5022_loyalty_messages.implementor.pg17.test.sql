@@ -7,18 +7,21 @@
 --
 -- FAILS-ON-REVERT: mark a message sent apart from queueing it, or key it by
 -- anything but its id, and Q-ONCE and Q-AGAIN fail; drop the ten-minute rescue
--- from loyalty_messages_queue and Q-CUT-SHORT fails; drop its lock and Q-OVERLAP
--- fails; drop its two days and Q-OLD fails; drop its limit and Q-ROOM fails; its
--- order and Q-FIRST fails; its flag and Q-OFF fails; its alert and Q-TOLD fails;
--- a kind without a category and K-ALL fails; drop any line of
--- loyalty_message_check and its R- check fails; drop loyalty_ from
--- push_switch_kind_v1, push_master_off_v1, can_send or the denial reason and P-
--- fails; answer loyalty_event_earns without loyalty_day_left and E- fails; use
--- loyalty_next_day alone and M- fails; drop the pause from loyalty_remove_day or
--- loyalty_attendance_once and W- fails.
+-- from loyalty_messages_queue and Q-CUT-SHORT fails; its lock and Q-OVERLAP; its
+-- two days and Q-OLD and Q-LATE; its order and Q-FIRST; its 150 a minute and
+-- Q-PACE; its flag and Q-OFF; write the alert before the day is over, or count
+-- what was never going to go, and Q-TOLD and Q-SWITCHED-ON; loyalty: from
+-- claim_notification_outbox and Q-APART; a kind without a category and K-ALL;
+-- drop any line of loyalty_message_check and its R- check fails, any line of
+-- loyalty_message_now and its T- check; drop loyalty_ from push_switch_kind_v1,
+-- push_master_off_v1, can_send or the denial reason, or loyalty_promo_email_off_v1
+-- from either, and P- fails; answer loyalty_event_earns without loyalty_day_left
+-- and E- fails; use loyalty_next_day alone and M- fails; drop the pause from
+-- loyalty_remove_day or loyalty_attendance_once and W- fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-ONCE
 -- MINGLA-INVARIANT: I-5022-LOYALTY-MESSAGE-STILL-TRUE
+-- MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART
 \getenv issue5022_dblink_password PGPASSWORD
 SET issue_5022.dblink_password TO :'issue5022_dblink_password';
 
@@ -35,7 +38,13 @@ BEGIN
   PERFORM public.loyalty_say(pg_temp.u(p_person), pg_temp.card('q'), p_kind, p_about, 'Stamp added', 'At Lantern Room.', 'At one of your hosts.', p_channels, p_data);
   RETURN (SELECT id FROM public.loyalty_messages WHERE account_id = pg_temp.u(p_person) AND kind = p_kind AND about = p_about);
 END $f$;
-CREATE FUNCTION pg_temp.may(p_message uuid, p_person text) RETURNS text LANGUAGE sql AS $f$ SELECT public.loyalty_message_check(p_message, pg_temp.u(p_person)) $f$;
+CREATE FUNCTION pg_temp.said(p_answer jsonb) RETURNS text LANGUAGE sql AS $f$ SELECT CASE WHEN NOT (p_answer->>'go')::boolean THEN 'no' WHEN (p_answer->>'private')::boolean THEN 'private' ELSE 'yes' END $f$;
+CREATE FUNCTION pg_temp.may(p_message uuid, p_person text) RETURNS text LANGUAGE sql AS $f$ SELECT pg_temp.said(public.loyalty_message_check(p_message, pg_temp.u(p_person))) $f$;
+-- The newest message of a kind as it would go now: its words, or no.
+CREATE FUNCTION pg_temp.now_says(p_person text, p_kind text) RETURNS text LANGUAGE sql AS $f$
+  SELECT COALESCE((SELECT COALESCE(public.loyalty_message_check(m.id, m.account_id)->>'body', 'no') FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u(p_person) AND m.kind = p_kind ORDER BY m.created_at DESC, m.about DESC LIMIT 1), 'none written') $f$;
+-- How many are handed out, and whether more wait.
+CREATE FUNCTION pg_temp.take(p_limit integer DEFAULT 10) RETURNS text LANGUAGE sql AS $f$ SELECT jsonb_array_length(x->'rows') || CASE WHEN (x->>'more')::boolean THEN ' more' ELSE '' END FROM public.loyalty_messages_queue(p_limit) x $f$;
 
 DO $t$
 DECLARE v uuid; w uuid; v_out public.notification_outbox%ROWTYPE; v_bad text; v_n integer; v_got text; x text; r jsonb; v_reward uuid;
@@ -57,80 +66,91 @@ BEGIN
   PERFORM pg_temp.eq('K-PROMO only the reminder to use a reward is a promo', (SELECT string_agg(key, ' ') FROM public.notification_categories WHERE (key LIKE 'loyalty\_%' OR key LIKE 'business.loyalty\_%') AND NOT is_transactional), 'loyalty_reward_ending');
 
   -- ── Q: into the queue, once ──────────────────────────────────────────────────
-  -- Two runs at once: the second leaves it to the first. (Asked before this save has the lock itself.)
+  -- Two runs at once: the second waits for the first, so they cannot both fill the same minute. (Asked before this save has the lock itself.)
   PERFORM dblink_connect('loy_q', format('dbname=%s user=postgres password=%s host=%s port=%s', current_database(), current_setting('issue_5022.dblink_password'), host(inet_server_addr()), current_setting('port')));
   PERFORM dblink_exec('loy_q', 'BEGIN'); PERFORM * FROM dblink('loy_q', 'SELECT pg_advisory_xact_lock(hashtextextended(''loyalty_messages_queue'', 5022))::text') t(r text);
-  PERFORM pg_temp.write('ben', 'stamp_added', 'one'); v_n := public.loyalty_messages_queue(); v_got := v_n || ' ' || pg_temp.waits('ben');
-  PERFORM dblink_exec('loy_q', 'ROLLBACK'); PERFORM dblink_disconnect('loy_q');
-  v_n := public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-OVERLAP', v_got || ', then ' || v_n || ' ' || pg_temp.waits('ben'), '0 1 0 0, then 1 0 1 1');
+  PERFORM pg_temp.write('ben', 'stamp_added', 'one');
+  BEGIN SET LOCAL lock_timeout = '100ms'; v_got := pg_temp.take(); EXCEPTION WHEN lock_not_available THEN v_got := 'waits'; END;
+  SET LOCAL lock_timeout = 0; PERFORM dblink_exec('loy_q', 'ROLLBACK'); PERFORM dblink_disconnect('loy_q');
+  PERFORM pg_temp.eq('Q-OVERLAP', v_got || ' ' || pg_temp.waits('ben') || ', then ' || pg_temp.take() || ' ' || pg_temp.waits('ben'), 'waits 1 0 0, then 1 0 1 1');
 
   v := pg_temp.write('ada', 'stamp_added', 'one'); w := pg_temp.write('ada', 'points_added', 'two', ARRAY['push']);
-  PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-ONCE marked and queued together', pg_temp.waits('ada'), '0 2 2');
+  PERFORM pg_temp.eq('Q-ASK asking takes none', pg_temp.take(0) || ' ' || pg_temp.waits('ada'), '0 more 2 0 0');
+  r := public.loyalty_messages_queue();
+  PERFORM pg_temp.eq('Q-ONCE marked and queued together, in the hands of this run', pg_temp.waits('ada') || ' ' || (r->>'more') || ' ' || (SELECT string_agg(DISTINCT y.value->>'status', ',') || count(*) FROM jsonb_array_elements(r->'rows') y), '0 2 2 false processing2');
   SELECT * INTO v_out FROM public.notification_outbox WHERE idempotency_key = 'loyalty:' || v;
   PERFORM pg_temp.eq('Q-ONCE with its words, its ways and its page', concat_ws(' | ', v_out.category_key, v_out.payload->>'title', v_out.payload->>'body', v_out.payload->>'private_body', v_out.payload->>'push', v_out.payload->>'also_email',
     v_out.payload->>'cardId' = pg_temp.card('q')::text, v_out.payload->>'deep_link' = 'mingla://profile?loyalty=' || pg_temp.card('q'), v_out.brand_id = pg_temp.u('q')),
     'loyalty_stamp_added | Stamp added | At Lantern Room. | At one of your hosts. | true | true | t | t | t');
   PERFORM pg_temp.eq('Q-ONCE one written for a push only asks for no email', (SELECT payload->>'also_email' FROM public.notification_outbox WHERE idempotency_key = 'loyalty:' || w), 'false');
-  PERFORM public.loyalty_messages_queue(); UPDATE public.loyalty_messages SET sent_at = NULL WHERE id = v; PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-AGAIN asked again, even unmarked, it is still one', pg_temp.waits('ada'), '0 2 2');
+  UPDATE public.loyalty_messages SET sent_at = NULL WHERE id = v;
+  PERFORM pg_temp.eq('Q-AGAIN asked again, even unmarked, it is still one', pg_temp.take() || ' ' || pg_temp.take() || ' ' || pg_temp.waits('ada'), '0 0 0 2 2');
 
   -- A run that died with it in hand: back after ten minutes, not before, and once.
-  UPDATE public.notification_outbox SET status = 'processing', claimed_at = now() - interval '9 minutes' WHERE id = v_out.id; PERFORM public.loyalty_messages_queue();
-  v_got := (SELECT status FROM public.notification_outbox WHERE id = v_out.id);
-  UPDATE public.notification_outbox SET claimed_at = now() - interval '11 minutes' WHERE id = v_out.id; PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-CUT-SHORT', v_got || ' ' || (SELECT status FROM public.notification_outbox WHERE id = v_out.id) || ' ' || pg_temp.waits('ada'), 'processing pending 0 2 2');
-  UPDATE public.notification_outbox SET status = 'processing', claimed_at = NULL WHERE id = v_out.id; PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.ok('Q-CUT-SHORT one with no time on it gets one, so it comes back too', (SELECT claimed_at IS NOT NULL FROM public.notification_outbox WHERE id = v_out.id));
-  -- Anyone else's messages are not touched.
-  INSERT INTO public.notification_outbox(category_key, user_id, payload, idempotency_key, status, claimed_at) VALUES ('mingla_updates', pg_temp.u('ada'), '{}', 'other:1', 'processing', now() - interval '1 hour');
-  PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-OTHERS', (SELECT status FROM public.notification_outbox WHERE idempotency_key = 'other:1'), 'processing');
+  UPDATE public.notification_outbox SET claimed_at = now() - interval '9 minutes' WHERE id = v_out.id; v_got := pg_temp.take();
+  UPDATE public.notification_outbox SET claimed_at = now() - interval '11 minutes' WHERE id = v_out.id;
+  PERFORM pg_temp.eq('Q-CUT-SHORT', v_got || ' ' || pg_temp.take() || ' ' || pg_temp.take() || ' ' || pg_temp.waits('ada'), '0 1 0 0 2 2');
 
-  -- Old news, and what is not due yet.
-  v := pg_temp.write('cyd', 'stamp_added', 'old'); UPDATE public.loyalty_messages SET send_after = now() - interval '2 days 1 minute' WHERE id = v;
-  w := pg_temp.write('cyd', 'stamp_added', 'later'); UPDATE public.loyalty_messages SET send_after = now() + interval '1 minute' WHERE id = w;
-  PERFORM public.loyalty_messages_queue(); PERFORM pg_temp.eq('Q-OLD neither goes', pg_temp.waits('cyd'), '2 0 0');
-  PERFORM pg_temp.eq('Q-OLD and Mingla is told one waited too long', (SELECT string_agg(detail->>'failed', ' ') FROM public.loyalty_alerts WHERE kind = 'message_failed'), '1'); DELETE FROM public.loyalty_alerts;
-  UPDATE public.loyalty_messages SET send_after = now() - interval '47 hours' WHERE id = v; PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-OLD just inside two days goes', pg_temp.waits('cyd'), '1 1 1');
+  -- Nobody else takes them, and nobody else's are touched.
+  INSERT INTO public.notification_outbox(category_key, user_id, payload, idempotency_key, status, claimed_at) VALUES ('mingla_updates', pg_temp.u('ada'), '{}', 'other:1', 'processing', now() - interval '1 hour'), ('mingla_updates', pg_temp.u('ada'), '{}', 'other:2', 'pending', NULL);
+  UPDATE public.notification_outbox SET status = 'retry_wait', next_attempt_at = now() - interval '1 hour' WHERE id = v_out.id;
+  SET LOCAL ROLE postgres; SELECT string_agg(c.idempotency_key, ' ') INTO v_got FROM public.claim_notification_outbox(25) c; RESET ROLE;
+  PERFORM pg_temp.eq('Q-APART', v_got || ', ' || pg_temp.take() || ', ' || (SELECT string_agg(status, ' ' ORDER BY idempotency_key) FROM public.notification_outbox WHERE idempotency_key LIKE 'other:%'), 'other:2, 1, processing processing');
 
-  -- Room for others: no more than the limit waits, and news about one person goes before a notice to all.
+  -- Not due yet; tried before, and not due again yet; and two days old.
   DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages;
-  FOR i IN 1..4 LOOP PERFORM pg_temp.write('dee', 'closing', 'c' || i); END LOOP;
-  UPDATE public.loyalty_messages SET send_after = now() - interval '1 hour';
-  PERFORM pg_temp.write('dee', 'stamp_added', 's' || i) FROM generate_series(1, 2) i;
-  PERFORM pg_temp.eq('Q-ROOM', public.loyalty_messages_queue(3) || ' ' || public.loyalty_messages_queue(3), '3 0');
-  PERFORM pg_temp.eq('Q-FIRST', (SELECT string_agg(category_key, ' ' ORDER BY category_key DESC) FROM public.notification_outbox), 'loyalty_stamp_added loyalty_stamp_added loyalty_closing');
-  PERFORM pg_temp.eq('Q-ROOM with more waiting than there is room for', public.loyalty_messages_queue(2)::text, '0');
-  UPDATE public.notification_outbox SET status = 'retry_wait', next_attempt_at = now() + interval '5 minutes';
-  PERFORM pg_temp.eq('Q-ROOM one waiting for its next try holds up nobody', public.loyalty_messages_queue(3)::text, '3');
+  v := pg_temp.write('cyd', 'stamp_added', 'later'); UPDATE public.loyalty_messages SET send_after = now() + interval '1 minute' WHERE id = v; v_got := pg_temp.take();
+  UPDATE public.loyalty_messages SET send_after = now() - interval '47 hours' WHERE id = v; v_got := v_got || ', ' || pg_temp.take();
+  UPDATE public.notification_outbox SET status = 'retry_wait', attempts = 9, next_attempt_at = now() + interval '1 minute'; v_got := v_got || ', ' || pg_temp.take();
+  UPDATE public.notification_outbox SET next_attempt_at = now(); v_got := v_got || ', ' || pg_temp.take();
+  PERFORM pg_temp.eq('Q-LATE tried again and again for two days', v_got, '0, 1, 0, 1');
+  UPDATE public.notification_outbox SET status = 'retry_wait', next_attempt_at = now(); UPDATE public.loyalty_messages SET send_after = now() - interval '2 days';
+  w := pg_temp.write('cyd', 'stamp_added', 'old'); UPDATE public.loyalty_messages SET send_after = now() - interval '2 days' WHERE id = w;
+  v_got := pg_temp.take(); PERFORM pg_temp.eq('Q-OLD then never', v_got || ' ' || pg_temp.waits('cyd') || ' ' || (SELECT string_agg(status || ' ' || attempts, ', ' ORDER BY attempts) FROM public.notification_outbox), '0 0 2 2 failed 0, failed 9');
 
-  -- One that never got through is told to Mingla.
-  UPDATE public.notification_outbox SET status = 'failed', processed_at = now() WHERE category_key = 'loyalty_closing'; PERFORM public.loyalty_messages_queue(); PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-TOLD once a day', (SELECT string_agg(detail->>'failed', ' ') FROM public.loyalty_alerts WHERE kind = 'message_failed'), '4');
+  -- Mingla hears it once, with the day's whole number, when the day is over.
+  PERFORM pg_temp.write('cyd', 'stamp_added', 'x' || i) FROM generate_series(1, 300) i; UPDATE public.loyalty_messages SET send_after = now() - interval '3 days' WHERE sent_at IS NULL;
+  PERFORM pg_temp.take(); v_got := (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'message_failed') || ', ';
+  UPDATE public.notification_outbox SET processed_at = now() - interval '1 day'; PERFORM pg_temp.take(); PERFORM pg_temp.take();
+  PERFORM pg_temp.eq('Q-TOLD', v_got || (SELECT string_agg(concat_ws(' ', about = ((now() AT TIME ZONE 'UTC')::date - 1)::text, detail->>'failed', detail->>'expired'), '; ') FROM public.loyalty_alerts WHERE kind = 'message_failed'), '0, t 1 301');
+  DELETE FROM public.loyalty_alerts; DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages;
+  -- Written while loyalty was off: it was never going to go, so it is no failure once loyalty is on.
+  PERFORM pg_temp.write('cyd', 'stamp_added', 'off'); UPDATE public.loyalty_messages SET send_after = now() - interval '3 days'; UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; PERFORM pg_temp.take();
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
+  PERFORM pg_temp.eq('Q-SWITCHED-ON', pg_temp.take() || ' ' || pg_temp.waits('cyd'), '0 0 1 0');
+
+  -- What is about one person goes before a notice to everyone, new or tried before.
+  DELETE FROM public.loyalty_messages;
+  PERFORM pg_temp.write('dee', 'closing', 'c' || i) FROM generate_series(1, 4) i; UPDATE public.loyalty_messages SET send_after = now() - interval '1 hour';
+  PERFORM pg_temp.take(1); UPDATE public.notification_outbox SET status = 'retry_wait', next_attempt_at = now() - interval '2 hours';
+  PERFORM pg_temp.write('dee', 'stamp_added', 's1'); PERFORM pg_temp.take(1); UPDATE public.notification_outbox SET status = 'retry_wait', next_attempt_at = now() WHERE category_key = 'loyalty_stamp_added'; PERFORM pg_temp.write('dee', 'stamp_added', 's2');
+  SELECT string_agg(y.value->>'category_key' || ' ' || (y.value->>'attempts'), ', ' ORDER BY y.value->>'category_key' DESC) INTO v_got FROM jsonb_array_elements(public.loyalty_messages_queue(3)->'rows') y;
+  PERFORM pg_temp.eq('Q-FIRST', v_got || ', ' || pg_temp.take(), 'loyalty_stamp_added 0, loyalty_stamp_added 0, loyalty_closing 0, 3');
+
+  -- At most 150 in a minute, whoever asks.
+  DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages; PERFORM pg_temp.write('dee', 'closing', 'c' || i) FROM generate_series(1, 170) i;
+  v_got := pg_temp.take(100) || ', ' || pg_temp.take(100) || ', ' || pg_temp.take(100); UPDATE public.notification_outbox SET claimed_at = claimed_at - interval '61 seconds';
+  PERFORM pg_temp.eq('Q-PACE', v_got || ', ' || pg_temp.take(100), '100 more, 50 more, 0 more, 20');
 
   -- The whole of loyalty off: nothing goes but that a host has left.
   DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages;
   PERFORM pg_temp.write('eve', 'stamp_added', 'one'); PERFORM pg_temp.write('eve', 'host_left', 'one'); UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled';
-  PERFORM public.loyalty_messages_queue();
-  PERFORM pg_temp.eq('Q-OFF', (SELECT string_agg(category_key, ' ') FROM public.notification_outbox), 'loyalty_host_left');
+  v_got := pg_temp.take(); PERFORM pg_temp.eq('Q-OFF', v_got || ' ' || (SELECT string_agg(category_key, ' ') FROM public.notification_outbox), '1 loyalty_host_left');
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
   PERFORM pg_temp.ok('Q-WHO only the server may call either', NOT has_function_privilege('authenticated', 'public.loyalty_messages_queue(integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_messages_queue(integer)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE')
-    AND has_function_privilege('service_role', 'public.loyalty_messages_queue(integer)', 'EXECUTE') AND has_function_privilege('service_role', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE'));
+    AND has_function_privilege('service_role', 'public.loyalty_messages_queue(integer)', 'EXECUTE') AND has_function_privilege('service_role', 'public.loyalty_message_check(uuid,uuid)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.loyalty_message_now(uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.loyalty_closing_lines(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.loyalty_closing_lines(uuid,uuid)', 'EXECUTE'));
 
   -- ── R: asked again just before it goes ───────────────────────────────────────
-  v := pg_temp.write('ada', 'stamp_added', 'r'); w := pg_temp.write('ada', 'host_left', 'r');
+  v := pg_temp.write('ada', 'stamp_added', pg_temp.card('q') || ':' || (SELECT max(x.host_day) FROM public.loyalty_visits x WHERE x.holder_id = pg_temp.holder('q', 'ada'))); w := pg_temp.write('ada', 'host_left', 'r');
   PERFORM pg_temp.eq('R-YES', pg_temp.may(v, 'ada'), 'yes');
-  PERFORM pg_temp.eq('R-WHO not to anyone it wasn’t written to', pg_temp.may(v, 'ben') || ' ' || public.loyalty_message_check(v, NULL) || ' ' || public.loyalty_message_check(gen_random_uuid(), pg_temp.u('ada')), 'no no no');
+  PERFORM pg_temp.eq('R-WHO not to anyone it wasn’t written to', concat_ws(' ', pg_temp.may(v, 'ben'), pg_temp.said(public.loyalty_message_check(v, NULL)), pg_temp.said(public.loyalty_message_check(gen_random_uuid(), pg_temp.u('ada')))), 'no no no');
   INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES (pg_temp.u('ada'), pg_temp.u('q_owner'));
   v_got := pg_temp.may(v, 'ada') || ' ' || pg_temp.may(w, 'ada'); DELETE FROM public.blocked_users WHERE blocker_id = pg_temp.u('ada');
   INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES (pg_temp.u('q_owner'), pg_temp.u('ada'));
   v_got := v_got || ', ' || pg_temp.may(v, 'ada') || ' ' || pg_temp.may(w, 'ada'); DELETE FROM public.blocked_users WHERE blocked_id = pg_temp.u('ada');
   PERFORM pg_temp.eq('R-BLOCK either way, whatever the message', v_got || ', ' || pg_temp.may(v, 'ada'), 'no no, no no, yes');
-  UPDATE public.loyalty_messages SET send_after = now() - interval '2 days' WHERE id = v; PERFORM pg_temp.eq('R-OLD', pg_temp.may(v, 'ada'), 'no'); UPDATE public.loyalty_messages SET send_after = now() WHERE id = v;
   UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled';
   PERFORM pg_temp.eq('R-OFF midway, all but that a host has left', pg_temp.may(v, 'ada') || ' ' || pg_temp.may(w, 'ada'), 'no yes'); UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
   -- Off for this host alone: a program still running keeps it on, so there is none.
@@ -156,35 +176,118 @@ BEGIN
   PERFORM pg_temp.eq('R-GONE a card that is gone', v_got, 'no no');
   INSERT INTO public.notification_preferences(user_id, hide_host_names) VALUES (pg_temp.u('ada'), true) ON CONFLICT (user_id) DO UPDATE SET hide_host_names = true;
   PERFORM pg_temp.eq('R-PRIVATE', pg_temp.may(v, 'ada') || ' ' || pg_temp.may(w, 'ada'), 'private private'); UPDATE public.notification_preferences SET hide_host_names = false WHERE user_id = pg_temp.u('ada');
-  -- A reminder about a reward that has been used since.
-  PERFORM pg_temp.stamps('q', 'ben', 5, 10); v_reward := pg_temp.reward('q', 'ben');
-  v := pg_temp.write('ben', 'reward_ending', 'r', ARRAY['push','email'], jsonb_build_object('rewardId', v_reward)); v_got := pg_temp.may(v, 'ben');
-  UPDATE public.loyalty_rewards SET state = 'expired' WHERE id = v_reward;
-  PERFORM pg_temp.eq('R-ENDED', v_got || ' ' || pg_temp.may(v, 'ben'), 'yes no');
   -- The host's own: owner and admins, while they are.
   PERFORM pg_temp.person('adm'); INSERT INTO public.brand_team_members(brand_id, user_id, role, invited_at, accepted_at) VALUES (pg_temp.u('q'), pg_temp.u('adm'), 'brand_admin', now(), now());
-  PERFORM public.loyalty_say_host(pg_temp.card('q'), 'question', 'r', 'A guest has a question', 'Hi');
-  SELECT string_agg(public.loyalty_message_check(id, account_id), ' ') INTO v_got FROM public.loyalty_messages WHERE kind = 'question';
+  INSERT INTO public.loyalty_requests(account_id, card_id, visit_on) VALUES (pg_temp.u('ada'), pg_temp.card('q'), current_date - 20); PERFORM public.loyalty_say_host(pg_temp.card('q'), 'question', 'r', 'A guest has a question', 'Hi');
+  SELECT string_agg(pg_temp.said(public.loyalty_message_check(id, account_id)), ' ') INTO v_got FROM public.loyalty_messages WHERE kind = 'question';
   UPDATE public.brand_team_members SET removed_at = now() WHERE user_id = pg_temp.u('adm');
-  PERFORM pg_temp.eq('R-SEAT', v_got || ', ' || (SELECT string_agg(public.loyalty_message_check(id, account_id), ' ' ORDER BY account_id = pg_temp.u('adm')) FROM public.loyalty_messages WHERE kind = 'question'), 'yes yes, yes no');
+  PERFORM pg_temp.eq('R-SEAT', v_got || ', ' || (SELECT string_agg(pg_temp.said(public.loyalty_message_check(id, account_id)), ' ' ORDER BY account_id = pg_temp.u('adm')) FROM public.loyalty_messages WHERE kind = 'question'), 'yes yes, yes no');
   PERFORM public.loyalty_messages_queue();
   PERFORM pg_temp.ok('R-SEAT its page is the loyalty page in Host', (SELECT bool_and(payload->>'deep_link' = 'mingla-business://brand/' || pg_temp.u('q') || '/loyalty') AND count(*) = 2 FROM public.notification_outbox WHERE category_key = 'business.loyalty_question'));
 
   -- ── P: what the person chose wins ────────────────────────────────────────────
   v_got := '';
-  FOREACH x IN ARRAY ARRAY['on','updates push off','updates email off','app push off','tips off','kind off','marketing stopped','all stopped'] LOOP
-    DELETE FROM public.notification_channel_prefs WHERE user_id = pg_temp.u('cyd'); DELETE FROM public.notification_preferences WHERE user_id = pg_temp.u('cyd'); DELETE FROM public.channel_suppressions WHERE user_id = pg_temp.u('cyd');
-    INSERT INTO public.notification_preferences(user_id, push_enabled, marketing) VALUES (pg_temp.u('cyd'), x <> 'app push off', x <> 'tips off');
+  FOREACH x IN ARRAY ARRAY['on','updates push off','updates email off','app push off','tips off','kind off','marketing stopped','all stopped','untouched','no row','emails off','marketing emails off','unsubscribed'] LOOP
+    DELETE FROM public.notification_channel_prefs WHERE user_id = pg_temp.u('cyd'); DELETE FROM public.notification_preferences WHERE user_id = pg_temp.u('cyd'); DELETE FROM public.channel_suppressions WHERE user_id = pg_temp.u('cyd'); DELETE FROM public.marketing_unsubscribes WHERE contact_email = 'cyd@example.test';
+    IF x = 'untouched' THEN INSERT INTO public.notification_preferences(user_id) VALUES (pg_temp.u('cyd'));
+    ELSIF x <> 'no row' THEN INSERT INTO public.notification_preferences(user_id, push_enabled, email_enabled, marketing) VALUES (pg_temp.u('cyd'), x <> 'app push off', x <> 'emails off', x <> 'tips off'); END IF;
+    IF x = 'unsubscribed' THEN INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope) VALUES ('cyd@example.test', 'email', 'global'); END IF;
+    IF x = 'marketing emails off' THEN INSERT INTO public.notification_channel_prefs(user_id, category_key, channel, enabled) VALUES (pg_temp.u('cyd'), 'marketing', 'email', false); END IF;
     IF x IN ('updates push off','updates email off','kind off') THEN INSERT INTO public.notification_channel_prefs(user_id, category_key, channel, enabled) VALUES (pg_temp.u('cyd'), CASE x WHEN 'kind off' THEN 'loyalty_stamp_added' ELSE 'loyalty_updates' END, CASE x WHEN 'updates email off' THEN 'email' ELSE 'push' END, false); END IF;
     IF x LIKE '%stopped' THEN INSERT INTO public.channel_suppressions(channel, scope, user_id, reason) VALUES ('email', split_part(x, ' ', 1), pg_temp.u('cyd'), 'unsubscribe'); END IF;
-    v_got := v_got || x || ':' || (SELECT string_agg(CASE WHEN public.can_send(pg_temp.u('cyd'), c.k, c.ch, NULL) THEN ' ' || CASE WHEN c.k LIKE '%ending' THEN 'promo ' ELSE '' END || c.ch ELSE '' END, '' ORDER BY c.k DESC, c.ch DESC)
+    v_got := v_got || x || ':' || (SELECT string_agg(CASE WHEN public.can_send(pg_temp.u('cyd'), c.k, c.ch, CASE c.ch WHEN 'email' THEN 'Cyd@Example.test' END) THEN ' ' || CASE WHEN c.k LIKE '%ending' THEN 'promo ' ELSE '' END || c.ch ELSE '' END, '' ORDER BY c.k DESC, c.ch DESC)
       FROM (SELECT k, ch FROM unnest(ARRAY['loyalty_stamp_added','loyalty_reward_ending']) k, unnest(ARRAY['push','email']) ch) c) || '; ';
   END LOOP;
   PERFORM pg_temp.eq('P-SWITCHES', v_got, 'on: push email promo push promo email; updates push off: email promo email; updates email off: push promo push; app push off: email promo email; '
-    || 'tips off: push email promo email; kind off: email promo push promo email; marketing stopped: push email promo push; all stopped: push promo push; ');
+    || 'tips off: push email; kind off: email promo push promo email; marketing stopped: push email promo push; all stopped: push promo push; untouched: push email; no row: push email promo push; '
+    || 'emails off: push email promo push; marketing emails off: push email promo push; unsubscribed: push email promo push; ');
+  DELETE FROM public.marketing_unsubscribes WHERE contact_email = 'cyd@example.test';
+  PERFORM pg_temp.eq('P-PROMO-WHY', public.issue_3720_notification_denial_reason(pg_temp.u('dee'), 'loyalty_reward_ending', 'email', 'dee@example.test'), 'preference_off');
+  INSERT INTO public.channel_suppressions(channel, scope, user_id, reason) VALUES ('email', 'all', pg_temp.u('cyd'), 'unsubscribe');
   INSERT INTO public.notification_channel_prefs(user_id, category_key, channel, enabled) VALUES (pg_temp.u('cyd'), 'loyalty_updates', 'push', false) ON CONFLICT DO NOTHING;
   PERFORM pg_temp.eq('P-WHY', concat_ws(' ', public.issue_3720_notification_denial_reason(pg_temp.u('cyd'), 'loyalty_stamp_added', 'push', NULL), public.issue_3720_notification_denial_reason(pg_temp.u('cyd'), 'loyalty_stamp_added', 'email', NULL)), 'preference_off legal_suppression');
   PERFORM pg_temp.ok('P-OTHERS switching loyalty off leaves every other kind alone', public.can_send(pg_temp.u('cyd'), 'mingla_updates', 'push', NULL));
+END $t$;
+
+-- ── T: only what is still so, in today's words ──────────────────────────────
+DO $t$
+DECLARE v uuid; w uuid; v_got text; v_was text; x text; v_day date := current_date;
+BEGIN
+  DELETE FROM public.notification_outbox; DELETE FROM public.loyalty_messages; DELETE FROM public.notifications;
+  PERFORM pg_temp.brand('t'); PERFORM pg_temp.live('t', pg_temp.draft('visits', 5)); PERFORM pg_temp.person(p) FROM unnest(ARRAY['t1','t2','t3','t4','t5']) p;
+  PERFORM pg_temp.stamps('t', p, 5, 10) FROM unnest(ARRAY['t1','t2']) p; PERFORM pg_temp.stamps('t', p, 2, 10) FROM unnest(ARRAY['t3','t4']) p; v := pg_temp.reward('t', 't1');
+
+  -- A reward that is ready: until it is used, taken back or over, and with the day it has now.
+  v_got := (pg_temp.now_says('t1', 'reward_ready') = pg_temp.told('t1', 'reward_ready'))::text;
+  FOREACH x IN ARRAY ARRAY['used','taken_back','released','expired'] LOOP UPDATE public.loyalty_rewards SET state = x, used_at = CASE WHEN x = 'used' THEN now() END WHERE id = v; v_got := v_got || ' ' || pg_temp.now_says('t1', 'reward_ready'); END LOOP;
+  UPDATE public.loyalty_rewards SET state = 'ready', used_at = NULL, expires_at = pg_temp.t(-3, '23:59:59') WHERE id = v; v_got := v_got || ' ' || pg_temp.now_says('t1', 'reward_ready');
+  UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(40, '23:59:59') WHERE id = v;
+  PERFORM pg_temp.eq('T-READY', v_got || ' ' || (pg_temp.now_says('t1', 'reward_ready') = 'Ready to use: a free cocktail, until ' || public.loyalty_day_words(v_day + 40) || '.'), 'true no no no no no true');
+
+  -- One that ends soon: the days left on the day it goes, never after, and not while the dates stand still.
+  UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(3, '23:59:59') WHERE id = v; PERFORM pg_temp.care(5); v_got := pg_temp.told('t1', 'reward_ending');
+  FOR i IN REVERSE 2 .. -1 LOOP UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(i, '23:59:59') WHERE id = v; v_got := v_got || ' ' || pg_temp.now_says('t1', 'reward_ending'); END LOOP;
+  UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(33, '23:59:59') WHERE id = v; v_got := v_got || ' ' || pg_temp.now_says('t1', 'reward_ending'); UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(2, '23:59:59') WHERE id = v;
+  PERFORM public.loyalty_stop_clock(pg_temp.card('t')); v_got := v_got || ', paused ' || pg_temp.now_says('t1', 'reward_ending'); v_was := pg_temp.now_says('t4', 'paused'); PERFORM public.loyalty_start_clock(pg_temp.card('t'));
+  UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(2, '23:59:59') WHERE id = v; v_got := v_got || ', back ' || pg_temp.now_says('t1', 'reward_ending'); UPDATE public.loyalty_rewards SET state = 'held', held_until = now() + interval '5 minutes' WHERE id = v;
+  PERFORM pg_temp.eq('T-ENDING', v_got || ', held ' || pg_temp.now_says('t1', 'reward_ending'), 'Ends in 3 days: a free cocktail. Ends in 2 days: a free cocktail. Ends in 1 day: a free cocktail. Ends today: a free cocktail. no no, paused no, back Ends in 2 days: a free cocktail., held no');
+  PERFORM pg_temp.eq('T-PAUSED', v_was || ' Then: ' || pg_temp.now_says('t4', 'paused'), 'Lantern Room is paused for now. You keep everything, and no dates run out until it’s back. Then: no');
+
+  -- A stamp: what the card says now, and nothing once the visit is taken off.
+  PERFORM pg_temp.as_a('t_owner', format('public.loyalty_entry_by_hand(%L, ''add'', %L, ''Was here'')', pg_temp.holder('t', 't3'), v_day - 2)); v_got := pg_temp.now_says('t3', 'stamp_added');
+  PERFORM pg_temp.stamps('t', 't3', 1, 1); v_got := v_got || ' / ' || pg_temp.now_says('t3', 'stamp_added'); UPDATE public.loyalty_messages SET sent_at = now();
+  PERFORM pg_temp.as_a('t_owner', format('public.loyalty_entry_by_hand(%L, ''remove'', %L, ''Wrong person'')', pg_temp.holder('t', 't3'), v_day - 2));
+  PERFORM pg_temp.eq('T-STAMP', v_got || ' / ' || pg_temp.now_says('t3', 'stamp_added'), 'That’s 3 of 5 at Lantern Room. Two more for a free cocktail. / That’s 4 of 5 at Lantern Room. One more for a free cocktail. / no');
+  PERFORM pg_temp.live('t', pg_temp.draft('points', NULL, 500)); PERFORM pg_temp.event('tn', 't'); PERFORM pg_temp.buy('to', 'tn', 't5'); PERFORM pg_temp.come('to1'); PERFORM pg_temp.work(); v_got := pg_temp.now_says('t5', 'stamp_added') = pg_temp.told('t5', 'stamp_added'); UPDATE public.loyalty_messages SET sent_at = now();
+  PERFORM pg_temp.uncome('to1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('T-CHECK-IN undone', v_got || ' ' || pg_temp.now_says('t5', 'stamp_added'), 'true no');
+
+  -- An answer about a missing stamp: while it is still the answer.
+  PERFORM pg_temp.as_a('t4', format('public.loyalty_request(''ask'', %L, %L)', pg_temp.card('t'), v_day - 3)); v_got := pg_temp.now_says('t_owner', 'question');
+  v := (SELECT id FROM public.loyalty_requests WHERE account_id = pg_temp.u('t4'));
+  PERFORM pg_temp.as_a('t_owner', format('public.loyalty_request(''answer'', p_request_id => %L, p_answer => ''not_found'')', v)); v_got := v_got || ' ' || pg_temp.now_says('t_owner', 'question');
+  PERFORM pg_temp.eq('T-QUESTION', v_got, 'Someone thinks a stamp is missing from their loyalty card. no');
+  v_got := pg_temp.now_says('t4', 'request_answered');
+  PERFORM pg_temp.stamps('t', 't4', 1, 3); v_got := v_got || ' ' || pg_temp.now_says('t4', 'request_answered'); UPDATE public.loyalty_requests SET answer = 'added' WHERE id = v; v_got := v_got || ' ' || pg_temp.now_says('t4', 'request_answered');
+  PERFORM pg_temp.as_a('t_owner', format('public.loyalty_entry_by_hand(%L, ''remove'', %L, ''Wrong person'')', pg_temp.holder('t', 't4'), v_day - 3));
+  PERFORM pg_temp.eq('T-ANSWER', v_got || ' ' || pg_temp.now_says('t4', 'request_answered'), 'Lantern Room couldn’t find that visit. no Added. That’s 3 of 5. no');
+
+  -- A change for the worse, until it is taken back or has happened.
+  PERFORM pg_temp.brand('z'); PERFORM pg_temp.live('z', pg_temp.draft('points', NULL, 280)); PERFORM pg_temp.event('zn', 'z'); PERFORM pg_temp.buy('zo', 'zn', 't4'); PERFORM pg_temp.come('zo1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.save('z', pg_temp.draft('points', NULL, 320)); v := (SELECT id FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('z', 'points') AND status = 'waiting');
+  v_got := pg_temp.now_says('t4', 'deal_worse') = pg_temp.told('t4', 'deal_worse') AND pg_temp.told('t4', 'deal_worse') LIKE '%will cost 320 points. Until then, 280.';
+  SET LOCAL session_replication_role = replica; UPDATE public.loyalty_program_versions SET starts_at = now() - interval '1 second' WHERE id = v; v_got := v_got || ' ' || pg_temp.now_says('t4', 'deal_worse'); UPDATE public.loyalty_program_versions SET starts_at = now() + interval '90 days' WHERE id = v; SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.save('z', pg_temp.draft('points', NULL, 250));
+  PERFORM pg_temp.eq('T-WORSE', v_got || ' ' || (SELECT string_agg(COALESCE(public.loyalty_message_check(m.id, m.account_id)->>'body', 'no'), ',') FROM public.loyalty_messages m WHERE m.account_id = pg_temp.u('t4') AND m.kind = 'deal_worse'), 'true no no');
+
+  -- A program that ends: what they still need today, until it is called off. And "Good news" only to who heard it.
+  DELETE FROM public.notifications; PERFORM pg_temp.stage('t', 'visits', 'close'); v_got := (pg_temp.now_says('t4', 'closing') = pg_temp.told('t4', 'closing')) || ' ' || (pg_temp.told('t4', 'closing') LIKE '%You need 3 more visits.');
+  PERFORM pg_temp.stamps('t', 't4', 1, 1); v_got := v_got || ' ' || (pg_temp.now_says('t4', 'closing') LIKE '%You need 2 more visits.');
+  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t(-1, '23:59:59') WHERE id = pg_temp.prog('t', 'visits'); v_got := v_got || ' ' || pg_temp.now_says('t4', 'closing'); UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t(60, '23:59:59') WHERE id = pg_temp.prog('t', 'visits');
+  INSERT INTO public.notifications(user_id, type, title, body, idempotency_key) SELECT account_id, 'loyalty_closing', 'x', 'x', 'loyalty:' || id FROM public.loyalty_messages WHERE account_id = pg_temp.u('t4') AND kind = 'closing';
+  PERFORM pg_temp.stage('t', 'visits', 'cancel_close'); v_got := concat_ws(' ', v_got, pg_temp.now_says('t4', 'closing'), pg_temp.now_says('t4', 'closing_cancelled'), pg_temp.now_says('t3', 'closing_cancelled')); PERFORM pg_temp.stage('t', 'visits', 'close');
+  PERFORM pg_temp.eq('T-CLOSING', v_got || ' ' || pg_temp.now_says('t4', 'closing_cancelled'), 'true true true no no Lantern Room’s visits program is carrying on after all. no no');
+
+  -- Nothing for a year: until they come.
+  PERFORM pg_temp.brand('y'); PERFORM pg_temp.live('y', pg_temp.draft('visits', 5)); PERFORM pg_temp.stamps('y', 't4', 1, 3); PERFORM pg_temp.later('y', interval '340 days'); PERFORM pg_temp.care(5); v_got := pg_temp.now_says('t4', 'quiet_warning') = pg_temp.told('t4', 'quiet_warning');
+  PERFORM pg_temp.stamps('y', 't4', 1, 1); PERFORM pg_temp.eq('T-QUIET', v_got || ' ' || pg_temp.now_says('t4', 'quiet_warning'), 'true no');
+
+  -- The host's own.
+  PERFORM pg_temp.stamps('y', 't1', 5, 10); PERFORM pg_temp.care(5); v_got := pg_temp.now_says('y_owner', 'owed_nothing_on');
+  PERFORM pg_temp.stamps('y', 't2', 5, 10); v_got := v_got || ' ' || pg_temp.now_says('y_owner', 'owed_nothing_on'); PERFORM pg_temp.event('yn', 'y', interval '-3 days');
+  PERFORM pg_temp.eq('T-OWED', v_got || ' ' || pg_temp.now_says('y_owner', 'owed_nothing_on'), 'You owe 1 reward, but you have nothing on in the next 30 days. Add an event so people can use them. You owe 2 rewards, but you have nothing on in the next 30 days. Add an event so people can use them. no');
+  PERFORM public.loyalty_say_host(pg_temp.card('y'), 'stopped_for_refusals', 'y', 'New people are paused', 'Contact Mingla.'); v_got := pg_temp.now_says('y_owner', 'stopped_for_refusals');
+  UPDATE public.loyalty_programs SET stage = 'stopped', stopped_by = 'refusals' WHERE id = pg_temp.prog('y', 'visits'); v_got := v_got || ' ' || pg_temp.now_says('y_owner', 'stopped_for_refusals'); UPDATE public.loyalty_programs SET stage = 'live', stopped_by = NULL WHERE id = pg_temp.prog('y', 'visits');
+  PERFORM public.loyalty_close_for_delete(pg_temp.u('y')); v_got := v_got || ' ' || (pg_temp.now_says('y_owner', 'brand_delete_waits') = pg_temp.told('y_owner', 'brand_delete_waits')); PERFORM pg_temp.stage('y', 'visits', 'cancel_close');
+  PERFORM pg_temp.eq('T-HOST', v_got || ' ' || pg_temp.now_says('y_owner', 'brand_delete_waits'), 'no Contact Mingla. true no');
+
+  -- A brand taken off the list: its messages go for as long as its guests see the card, and no longer.
+  PERFORM pg_temp.brand('o'); PERFORM pg_temp.live('o', pg_temp.draft('visits', 5)); PERFORM pg_temp.person('t6'); PERFORM pg_temp.stamps('o', 't6', 5, 10); DELETE FROM public.program_brand_rollouts WHERE brand_id = pg_temp.u('o');
+  v_got := jsonb_array_length(pg_temp.as_a('t6', 'public.my_loyalty_cards()')->'cards') || ' ' || (pg_temp.now_says('t6', 'reward_ready') <> 'no'); PERFORM pg_temp.care(5);
+  v_got := v_got || ', ' || (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('o', 'visits')) || ' ' || jsonb_array_length(pg_temp.as_a('t6', 'public.my_loyalty_cards()')->'cards') || ' ' || (pg_temp.now_says('t6', 'reward_ready') <> 'no') || ' ' || (pg_temp.now_says('t6', 'closing') <> 'no');
+  UPDATE public.loyalty_programs SET stage = 'closed' WHERE id = pg_temp.prog('o', 'visits'); v_got := v_got || ', closed ' || jsonb_array_length(pg_temp.as_a('t6', 'public.my_loyalty_cards()')->'cards') || ' ' || (pg_temp.now_says('t6', 'reward_ready') <> 'no');
+  UPDATE public.loyalty_rewards SET state = 'used', used_at = now() WHERE id = pg_temp.reward('o', 't6');
+  PERFORM pg_temp.eq('T-ROLLOUT', v_got || ', used ' || jsonb_array_length(pg_temp.as_a('t6', 'public.my_loyalty_cards()')->'cards') || ' ' || pg_temp.now_says('t6', 'reward_ready'), '1 true, closing 1 true true, closed 1 true, used 0 no');
 END $t$;
 
 -- ── E: the last day to earn ─────────────────────────────────────────────────

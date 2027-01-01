@@ -49,7 +49,7 @@ export const TITLES: Record<string, string> = {
   missing_reward: "A guest says they did not get a reward",
   stuck_note: "A check-in could not be turned into a stamp after five tries",
   care_failed: "The loyalty round failed for a card",
-  message_failed: "Loyalty messages could not be sent, even after every try",
+  message_failed: "Loyalty messages were not sent within their two days",
   nightly_failed: "The nightly loyalty check failed",
   owed_nothing_on:
     "Guests hold rewards and the host has nothing on to use them at",
@@ -80,12 +80,18 @@ function failed(step: string, error: unknown): void {
   }));
 }
 
+/** The day's own numbers, written once the day is over. */
+function messagesLine(detail: unknown): string {
+  const n = isObject(detail) ? detail : {};
+  return ` · ${Number(n.failed ?? 0)} failed every try, ${Number(n.expired ?? 0)} never tried`;
+}
+
 /** Ids and safe codes only, never a guest's name or contact. */
 function alertLine(alert: Record<string, unknown>): string {
   const kind = String(alert.kind);
   return `${TITLES[kind] ?? kind} · brand ${alert.brandId ?? "none"} · ${
     String(alert.about ?? "").slice(0, 120)
-  }`;
+  }${kind === "message_failed" ? messagesLine(alert.detail) : ""}`;
 }
 
 async function sendAlerts(

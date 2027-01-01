@@ -4,15 +4,21 @@
 // Runs the real queue reader and the real dispatcher over HTTP against a small in-memory database. The
 // database's own half is supabase/migrations/__tests__/issue_5022_loyalty_messages.implementor.pg17.test.sql.
 //
-// FAILS-ON-REVERT: drop queueLoyaltyMessages from the reader and nothing is sent; drop loyaltyMessageCheck
-// and "blocked" and "unreadable" fail; drop the private words and "hidden host names" fails; drop
-// loyaltyChannelOff and "only the ways" fails; drop LOYALTY_TRIES and "provider is down" fails; drop the
-// unsubscribe token, or take one from anybody, and "the reminder" and "nobody else" fail.
+// FAILS-ON-REVERT: drop startLoyaltyLane from the reader and nothing is sent; send loyalty messages in the
+// other messages' run, or wait for each batch to finish, and "a notice to thousands" fails; drop
+// loyaltyMessageCheck and "blocked" and "unreadable" fail; keep the words written at first and "today's words"
+// fails; drop the private words and "hidden host names" fails; drop loyaltyChannelOff and "only the ways"
+// fails; end a loyalty message after some number of tries and "provider is down" fails; let a missing signing
+// secret throw and "no secret" fails; try a refused address again, or treat our own account's trouble as one,
+// and "an address the provider refuses" fails; drop the unsubscribe token, or take one from anybody, and "the
+// reminder" and "nobody else" fail.
+//
+// MINGLA-INVARIANT: I-5022-LOYALTY-LANE-APART
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { setEnv } from "../../_shared/push/__tests__/issue_4931_env.ts";
-import { LOYALTY_CATEGORIES, LOYALTY_TRIES, loyaltyDeepLinkValid } from "../../_shared/loyaltyMessages.ts";
+import { LOYALTY_CATEGORIES, loyaltyDeepLinkValid, loyaltyRetryMs } from "../../_shared/loyaltyMessages.ts";
 import { verifyUnsubscribeToken } from "../../_shared/marketingTokens.ts";
-import { handleNotifyOutboxDrain } from "../index.ts";
+import { handleNotifyOutboxDrain, LOYALTY_RUN, runLoyaltyLane } from "../index.ts";
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -23,10 +29,10 @@ const BASE = "https://db.example.test";
 
 const w: {
   outbox: Row[]; waiting: Row[]; bell: Row[]; deliveries: Row[]; pushes: Row[]; emails: Row[]; dispatched: Row[];
-  answer: unknown; allowed: (kind: string, channel: string) => boolean; down: Set<string>; dieAfter: string | null; asked: number;
-} = { outbox: [], waiting: [], bell: [], deliveries: [], pushes: [], emails: [], dispatched: [], answer: "yes", allowed: () => true, down: new Set(), dieAfter: null, asked: 0 };
+  answer: unknown; words: string | null; mail: number; allowed: (kind: string, channel: string) => boolean; down: Set<string>; dieAfter: string | null; asked: number;
+} = { outbox: [], waiting: [], bell: [], deliveries: [], pushes: [], emails: [], dispatched: [], answer: "yes", words: null, mail: 503, allowed: () => true, down: new Set(), dieAfter: null, asked: 0 };
 function reset() {
-  Object.assign(w, { outbox: [], waiting: [], bell: [], deliveries: [], pushes: [], emails: [], dispatched: [], answer: "yes", allowed: () => true, down: new Set(), dieAfter: null, asked: 0 });
+  Object.assign(w, { outbox: [], waiting: [], bell: [], deliveries: [], pushes: [], emails: [], dispatched: [], answer: "yes", words: null, mail: 503, allowed: () => true, down: new Set(), dieAfter: null, asked: 0 });
 }
 
 const realFetch = globalThis.fetch;
@@ -35,18 +41,22 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const CHANNELS = ["inapp", "push", "email"];
 
 const RPC: Record<string, (args: Row) => unknown> = {
-  // As the database does it: marked and queued in one save, under the message's own key.
-  loyalty_messages_queue: () => {
-    const due = w.waiting.splice(0, 10);
-    for (const row of due) if (!w.outbox.some((o) => o.idempotency_key === row.idempotency_key)) w.outbox.push(row);
-    return due.length;
+  // As the database does it: marked, queued and handed to this run in one save, under the message's own key.
+  loyalty_messages_queue: ({ p_limit }) => {
+    for (const row of w.waiting.splice(0, p_limit)) if (!w.outbox.some((o) => o.idempotency_key === row.idempotency_key)) w.outbox.push(row);
+    const due = () => w.outbox.filter((o) => String(o.idempotency_key).startsWith("loyalty:") && o.status === "pending");
+    const rows = due().slice(0, p_limit);
+    for (const row of rows) row.status = "processing";
+    return { rows: rows.map((row) => ({ ...row })), more: due().length + w.waiting.length > 0 };
   },
-  loyalty_message_check: () => {
+  loyalty_message_check: ({ p_message_id }) => {
     w.asked++;
-    return w.answer;
+    if (w.answer === "no") return { go: false };
+    if (w.answer !== "yes" && w.answer !== "private") return w.answer;
+    return { go: true, private: w.answer === "private", body: w.words ?? w.outbox.find((o) => o.payload.loyalty_message_id === p_message_id)?.payload.body ?? "Hi" };
   },
   claim_notification_outbox: () => {
-    const rows = w.outbox.filter((o) => o.status === "pending");
+    const rows = w.outbox.filter((o) => o.status === "pending" && !String(o.idempotency_key).startsWith("loyalty:"));
     for (const row of rows) row.status = "processing";
     return rows.map((row) => ({ ...row }));
   },
@@ -81,12 +91,16 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.hostname === "127.0.0.1") return await realFetch(request);
   const text = await request.text();
   const body = text ? JSON.parse(text) as Row : {};
+  if (url.pathname === "/functions/v1/notify-outbox-drain") {
+    assertEquals(body, { mode: "loyalty" });
+    return await handleNotifyOutboxDrain(new Request(url, { method: "POST", headers: request.headers, body: text }));
+  }
   if (url.pathname === "/functions/v1/notify-dispatch") {
     w.dispatched.push(body);
     return await realFetch(`http://127.0.0.1:${port}/`, { method: "POST", headers: request.headers, body: text });
   }
   if (url.hostname === "api.resend.com") {
-    if (w.down.has("email")) return json({ message: "down" }, 503);
+    if (w.down.has("email")) return json({ message: "down" }, w.mail);
     // The provider keeps one email per key too.
     const key = request.headers.get("idempotency-key");
     if (!w.emails.some((e) => e.key === key)) w.emails.push({ key, ...body });
@@ -229,7 +243,7 @@ Deno.test({ name: "#5022 blocked between two tries: the second sends nothing", .
 } });
 
 Deno.test({ name: "#5022 when the answer can't be read nothing goes on a guess, and it is asked again", ...calm, fn: async () => {
-  for (const answer of [null, "maybe", true]) {
+  for (const answer of [null, "maybe", true, {}, { go: true }, { go: true, private: false }, { go: true, private: false, body: "" }, { go: "yes", private: false, body: "Hi" }]) {
     reset();
     w.answer = answer;
     w.waiting.push(message());
@@ -282,40 +296,134 @@ Deno.test({ name: "#5022 two runs with the same message in hand send it once", .
   reset();
   const row = message();
   w.outbox.push(row);
-  const claim = RPC.claim_notification_outbox;
-  RPC.claim_notification_outbox = () => [{ ...row }];
+  const take = RPC.loyalty_messages_queue;
+  RPC.loyalty_messages_queue = ({ p_limit }) => p_limit ? { rows: [{ ...row }], more: false } : { rows: [], more: true };
   await Promise.all([run(), run()]);
-  RPC.claim_notification_outbox = claim;
+  RPC.loyalty_messages_queue = take;
   assertEquals([w.bell.length, w.pushes.length, w.emails.length], [1, 1, 1]);
 } });
 
-Deno.test({ name: "#5022 a mail provider that is down for hours loses nothing; after every try it is marked failed, never done", ...calm, fn: async () => {
+Deno.test({ name: "#5022 every try says today's words, and keeps nothing of the day before", ...calm, fn: async () => {
   reset();
-  assertEquals(LOYALTY_TRIES, 12); // About three hours, with a quarter of an hour at most between two.
   w.down.add("email");
-  w.waiting.push(message());
-  for (let i = 1; i < LOYALTY_TRIES; i++) {
+  w.words = "Ends in 2 days: a free cocktail.";
+  w.waiting.push(message({ category_key: "loyalty_reward_ending" }, { body: "Ends in 3 days: a free cocktail." }));
+  await run();
+  w.down.clear();
+  w.words = "Ends in 1 day: a free cocktail.";
+  again();
+  await run();
+  assertEquals([w.bell[0].body, w.pushes[0].body], ["Ends in 2 days: a free cocktail.", "Ends in 2 days: a free cocktail."]);
+  assertStringIncludes(w.emails[0].html, "Ends in 1 day: a free cocktail.");
+  assert(!w.emails[0].html.includes("in 3 days") && !w.emails[0].html.includes("in 2 days"));
+} });
+
+Deno.test({ name: "#5022 a mail provider that is down for hours loses nothing: no number of tries ends it, and they are at most an hour apart", ...calm, fn: async () => {
+  reset();
+  assertEquals([1, 2, 3, 4, 5, 6, 60].map((n) => loyaltyRetryMs(n) / 60_000), [2, 4, 8, 16, 32, 60, 60]);
+  w.down.add("email");
+  w.waiting.push(message({ attempts: 46 }));
+  for (let i = 47; i < 50; i++) {
+    const at = Date.now();
     await run();
-    assertEquals([w.outbox[0].status, w.outbox[0].attempts], ["retry_wait", i]);
+    assertEquals([w.outbox[0].status, w.outbox[0].attempts, w.outbox[0].processed_at], ["retry_wait", i, null]);
+    assert(Math.abs(Date.parse(w.outbox[0].next_attempt_at) - at - 60 * 60_000) < 5_000);
     again();
   }
   w.down.clear();
   await run();
   assertEquals(counts(), { bell: 1, pushes: 1, emails: 1, state: "done" });
-
-  reset();
-  w.down.add("email");
-  w.waiting.push(message({ attempts: LOYALTY_TRIES - 1 }));
-  await run();
-  assertEquals([w.outbox[0].status, typeof w.outbox[0].processed_at], ["failed", "string"]);
 } });
 
-Deno.test({ name: "#5022 the queue can't be filled: everyone else's messages still go", ...calm, fn: async () => {
+Deno.test({ name: "#5022 everyone else still gets three tries", ...calm, fn: async () => {
   reset();
-  w.down.add("loyalty_messages_queue");
-  w.outbox.push(message());
+  w.down.add("issue_3720_notification_email");
+  w.outbox.push({ ...message(), category_key: "business.support_new_ticket", idempotency_key: "ticket:1", attempts: 2 });
   await run();
-  assertEquals(counts().state, "done");
+  assertEquals([w.outbox[0].status, w.outbox[0].attempts], ["failed", 3]);
+} });
+
+Deno.test({ name: "#5022 an address the provider refuses is not tried again; trouble with our own account is", ...calm, fn: async () => {
+  for (const [status, state] of [[400, "done"], [409, "done"], [422, "done"], [401, "retry_wait"], [403, "retry_wait"], [429, "retry_wait"], [500, "retry_wait"]] as const) {
+    reset();
+    w.down.add("email");
+    w.mail = status;
+    w.waiting.push(message());
+    await run();
+    assertEquals(counts(), { bell: 1, pushes: 1, emails: 0, state }, String(status));
+    const mail = w.deliveries.find((d) => d.channel === "email")!;
+    assertEquals(mail.status, state === "done" ? "skipped" : "failed", String(status));
+    if (state === "done") assertEquals(mail.failed_reason, "provider_rejected");
+  }
+} });
+
+Deno.test({ name: "#5022 no secret to sign the unsubscribe link: bell and push go, the email waits and goes once there is one", ...calm, fn: async () => {
+  const secret = Deno.env.get("UNSUBSCRIBE_TOKEN_SECRET")!;
+  for (const broken of ["", "short"]) {
+    reset();
+    setEnv({ UNSUBSCRIBE_TOKEN_SECRET: broken });
+    try {
+      w.waiting.push(message({ category_key: "loyalty_reward_ending" }), message());
+      await run();
+    } finally {
+      setEnv({ UNSUBSCRIBE_TOKEN_SECRET: secret });
+    }
+    assertEquals(counts(), { bell: 2, pushes: 2, emails: 1, state: "retry_wait done" }, broken);
+    again();
+    await run();
+    assertEquals(counts(), { bell: 2, pushes: 2, emails: 2, state: "done done" }, broken);
+    assertStringIncludes(w.emails[1].html, "unsubscribe?token=");
+  }
+} });
+
+Deno.test({ name: "#5022 loyalty can't be read, or its run can't start: everyone else's messages still go", ...calm, fn: async () => {
+  for (const broken of ["loyalty_messages_queue", "nothing"]) {
+    reset();
+    w.down.add(broken);
+    w.outbox.push({ ...message(), category_key: "mingla_updates", idempotency_key: "other:1" });
+    await run();
+    assertEquals(w.dispatched.length, 1, broken);
+  }
+} });
+
+Deno.test({ name: "#5022 a notice to thousands goes in a run of its own, ten every four seconds, and a slow provider slows it down", ...calm, fn: async () => {
+  reset();
+  let now = 0;
+  const clock = { now: () => now, sleep: (ms: number) => Promise.resolve(void (now += ms)) };
+  const takes: number[] = [];
+  let most = 0, open = 0, held: Array<() => void> = [];
+  // deno-lint-ignore no-explicit-any
+  const admin: any = { rpc: (name: string, args: Row) => {
+    if (name !== "loyalty_messages_queue") return Promise.resolve({ data: { go: false }, error: null });
+    takes.push(now);
+    assertEquals(args, { p_limit: 10 });
+    return Promise.resolve({ data: { rows: Array.from({ length: args.p_limit }, () => message()), more: true }, error: null });
+  }, from: () => ({
+    update: () => ({ eq: () => ({ eq: () => Promise.resolve({ error: null }) }) }),
+    select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { name: "Lantern Room" }, error: null }) }) }),
+  }) };
+  assertEquals(await runLoyaltyLane(admin, BASE, SERVICE, clock), { processed: 150, failed: 0 });
+  assertEquals([takes.length, takes[1] - takes[0], takes.at(-1)], [15, 4_000, 56_000]); // 150 a minute
+  // Nobody answers: no more than three batches are out at a time.
+  takes.length = now = 0;
+  const slow = { ...admin, rpc: async (name: string, args: Row) => {
+    if (name !== "loyalty_messages_queue") {
+      most = Math.max(most, ++open);
+      await new Promise<void>((done) => held.push(done));
+      open--;
+      return { data: { go: false }, error: null };
+    }
+    return await admin.rpc(name, args);
+  } };
+  const going = runLoyaltyLane(slow, BASE, SERVICE, clock);
+  for (let i = 0; i < 400 && takes.length < 15; i++) {
+    await new Promise((done) => setTimeout(done, 0));
+    if (held.length >= LOYALTY_RUN.atOnce * LOYALTY_RUN.take) { const batch = held.splice(0, LOYALTY_RUN.take); batch.forEach((done) => done()); }
+  }
+  const drain = setInterval(() => { held.forEach((done) => done()); held = []; }, 1);
+  await going;
+  clearInterval(drain);
+  assertEquals(most, 30);
 } });
 
 Deno.test({ name: "#5022 the reminder to use a reward carries a working unsubscribe link, the same at every try", ...calm, fn: async () => {

@@ -3,7 +3,8 @@
 // MINGLA-INVARIANT: I-5022-LOYALTY-ALERT-AFTER-EMAIL | issue #5022 | a loyalty alert is marked sent only after its email went out, so a failed email is tried again on the next tick
 // FAILS-ON-REVERT: drop the try around deps.after and "a loyalty problem" fails;
 // mark alerts before sending and "a failed email" fails; leave an alert without
-// words and "every alert the database can raise" fails.
+// words and "every alert the database can raise" fails; drop the numbers and
+// "messages that never went" fails.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createDiscountMaintenanceHandler } from "../index.ts";
 import { runLoyaltyRound, TITLES } from "../loyaltyRound.ts";
@@ -236,4 +237,26 @@ Deno.test("every alert the database can raise is emailed in words", async () => 
   });
   assertEquals(lines.length, kinds.length);
   assertEquals(lines.filter((line) => /^\w+_\w+ /.test(line)), []);
+});
+
+Deno.test("messages that never went are emailed with the day's own numbers", async () => {
+  const said: string[][] = [];
+  await runLoyaltyRound({
+    rpc: (name) =>
+      Promise.resolve({
+        data: name === "loyalty_alerts_next"
+          ? [{ id: 1, kind: "message_failed", about: "2030-01-02", brandId: null, detail: { failed: 192, expired: 501 } }]
+          : null,
+        error: null,
+      }),
+    send: (input) => {
+      said.push(input.paragraphs);
+      return Promise.resolve({ attempted: 1, succeeded: 1, failed: 0 });
+    },
+    recipients: () => ["ops@example.test"],
+  });
+  assertEquals(said, [[
+    "Ids and codes only: look the brand up with loyalty_admin.",
+    "Loyalty messages were not sent within their two days · brand none · 2030-01-02 · 192 failed every try, 501 never tried",
+  ]]);
 });

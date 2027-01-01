@@ -161,6 +161,8 @@ export const emailAdapter = {
           status: "failed",
           providerMessageId: null,
           error: notificationHttpSafeCode({ status: res.status }),
+          // About this one email. 401 and 403 are about our account, so they can pass.
+          ...([400, 409, 413, 422].includes(res.status) ? { refused: true as const } : {}),
         };
       }
       const data = (await res.json().catch(() => ({}))) as { id?: string };

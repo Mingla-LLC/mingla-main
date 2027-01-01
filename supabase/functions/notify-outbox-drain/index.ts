@@ -84,10 +84,10 @@ import { runDisputeTickets } from "../_shared/hostMoments.ts";
 import {
   isLoyaltyCategory,
   LOYALTY_CATEGORIES,
-  LOYALTY_TRIES,
+  loyaltyRetryMs,
   loyaltyMessageCheck,
   loyaltyUnsubscribeToken,
-  queueLoyaltyMessages,
+  takeLoyaltyMessages,
 } from "../_shared/loyaltyMessages.ts";
 import { TILL_RECEIPT_CATEGORY } from "../_shared/email/tillReceiptEmail.ts";
 
@@ -875,10 +875,10 @@ export async function processGenericOutcome(
   let reservationManageUrl: string | null = null;
   try {
     if (!(await moneyAlertTheirs(admin, row))) return await notTheirs(admin, id);
-    // #5022: blocked, gone or switched off since it was written: say nothing.
+    // #5022: blocked, gone, switched off or no longer so since it was written: say nothing. Else what it says today.
     const loyalty = await loyaltyMessageCheck(admin, row);
-    if (loyalty === "no") return await notTheirs(admin, id, "no_longer_true");
-    if (loyalty === "private") payload.hide_host_name = true;
+    if (!loyalty) return await notTheirs(admin, id, "no_longer_true");
+    Object.assign(payload, loyalty);
     contact = await resolveIssue3720Contact(admin, row);
     // #4255 W4: names and excerpts for a team push, resolved from the ids
     // (the outbox row itself keeps ids only). A failed read retries the row.
@@ -1009,13 +1009,14 @@ export async function processGenericOutcome(
   } catch (err) {
     if (await waitForSettings(admin, row, err)) return "failed";
     const attempts = ((row.attempts as number) ?? 0) + 1;
-    const terminal = attempts >= (isLoyaltyCategory(String(row.category_key)) ? LOYALTY_TRIES : 3);
+    const loyalty = isLoyaltyCategory(String(row.category_key));
+    const terminal = !loyalty && attempts >= 3;
     await admin.from("notification_outbox").update({
       status: terminal ? "failed" : "retry_wait",
       attempts,
       next_attempt_at: terminal
         ? null
-        : new Date(Date.now() + Math.min(15 * 60_000, 60_000 * 2 ** attempts))
+        : new Date(Date.now() + (loyalty ? loyaltyRetryMs(attempts) : Math.min(15 * 60_000, 60_000 * 2 ** attempts)))
           .toISOString(),
       processed_at: terminal ? new Date().toISOString() : null,
       last_error: err instanceof Error ? err.message : String(err),
@@ -1377,6 +1378,62 @@ export async function runNewsLane(
   return { processed, failed };
 }
 
+/** Ten people every four seconds. The database holds all runs together to 150 a minute. */
+export const LOYALTY_RUN = { ms: 58_000, take: 10, every: 4_000, atOnce: 3 };
+
+// I-5022-LOYALTY-LANE-APART (declared in 20290415000000): loyalty messages are sent by a run of their own, so a notice to thousands never stands in front of a ticket or a refund, and a slow one never uses up the time the others have.
+/** Start that run when something is due. Never throws: the other messages don't wait for this. */
+// deno-lint-ignore no-explicit-any
+export async function startLoyaltyLane(admin: any, url: string, key: string): Promise<void> {
+  try {
+    if (!(await takeLoyaltyMessages(admin, 0)).more) return;
+    const res = await fetch(`${url}/functions/v1/notify-outbox-drain`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ mode: "loyalty" }),
+    });
+    await res.body?.cancel();
+    if (!res.ok) throw new Error(`loyalty_lane ${res.status}`);
+  } catch (error) {
+    console.error("[notify-outbox-drain] loyalty lane not started", error instanceof Error ? error.message : "threw");
+  }
+}
+
+/** Send loyalty messages until nobody is due or the time is up. */
+export async function runLoyaltyLane(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  url: string,
+  key: string,
+  clock = { now: Date.now, sleep: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)) },
+): Promise<{ processed: number; failed: number }> {
+  const end = clock.now() + LOYALTY_RUN.ms;
+  const [settingsRead, optOutsRead] = [settingsReader(admin), optOutsReader(admin)];
+  const count = { processed: 0, failed: 0 };
+  const going = new Set<Promise<void>>();
+  for (let next = clock.now(); next < end; await clock.sleep(Math.max(0, next - clock.now()))) {
+    next = clock.now() + LOYALTY_RUN.every;
+    let taken;
+    try {
+      taken = await takeLoyaltyMessages(admin, LOYALTY_RUN.take);
+    } catch (error) {
+      console.error("[notify-outbox-drain] loyalty lane could not take its messages", error instanceof Error ? error.message : "threw");
+      break;
+    }
+    const batch: Promise<void> = Promise.all(taken.rows.map(async (row) => {
+      const outcome = await processGenericOutcome(admin, row, url, key, settingsRead, optOutsRead).catch(() => "failed" as const);
+      outcome === "done" ? count.processed++ : count.failed++;
+    })).then(() => void going.delete(batch));
+    going.add(batch);
+    if (!taken.more) break;
+    // A slow provider slows this down too.
+    if (going.size >= LOYALTY_RUN.atOnce) await Promise.race(going);
+  }
+  await Promise.all(going);
+  if (count.processed + count.failed > 0) console.log("[notify-outbox-drain] loyalty", count);
+  return count;
+}
+
 /**
  * #5022: the database holds the guest's "your refund didn't go through" until
  * a version that knows these words asks for it, so an older one cannot send it
@@ -1412,8 +1469,8 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   });
 
   const body = await req.json().catch(() => null) as { mode?: unknown } | null;
-  if (body?.mode === "news") {
-    const run = runNewsLane(admin, url, key);
+  if (body?.mode === "news" || body?.mode === "loyalty") {
+    const run = body.mode === "news" ? runNewsLane(admin, url, key) : runLoyaltyLane(admin, url, key);
     const runtime = (globalThis as { EdgeRuntime?: { waitUntil(promise: Promise<unknown>): void } }).EdgeRuntime;
     if (!runtime) return json({ ok: true, ...await run });
     runtime.waitUntil(run);
@@ -1421,7 +1478,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   }
 
   await releaseHeldRefundMessages(admin);
-  await queueLoyaltyMessages(admin);
+  const loyaltyLane = startLoyaltyLane(admin, url, key);
   const [{ data: firstGeneric, error: genericError }, {
     data: firstSource,
     error: sourceError,
@@ -1462,7 +1519,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   // #4931: beside the queue, so neither waits for the other or fails with it.
   const disputeTickets = runDisputeTickets(admin, url, key);
   if (generic.length + source.length === 0) {
-    await disputeTickets;
+    await Promise.all([disputeTickets, loyaltyLane]);
     return json({ ok: true, processed: 0, failed: 0 });
   }
   let processed = 0;
@@ -1475,7 +1532,7 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
     if (outcome === "done") processed++;
     else failed++;
   }
-  await disputeTickets;
+  await Promise.all([disputeTickets, loyaltyLane]);
   return json({
     ok: true,
     processed,

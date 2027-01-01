@@ -1,8 +1,9 @@
 // #5022: loyalty messages in the normal notification route.
 //
 // The database writes them (loyalty_messages) and hands each one to the notification queue once, in
-// the same save (loyalty_messages_queue). This is the one place the queue's reader, the dispatcher and
-// the templates learn about them. No env reads. The words are the database's own.
+// the same save (loyalty_messages_queue). They are sent by a run of their own, never in the other messages'
+// queue. This is the one place the queue's reader, the dispatcher and the templates learn about them. No
+// env reads. The words are the database's own.
 
 import { APP_CTA_LABEL, MINGLA_APP_LINK_URL } from "./email/appLink.ts";
 import { escapeHtml } from "./email/escape.ts";
@@ -45,8 +46,9 @@ export const isLoyaltyCategory = (category: string): boolean => LOYALTY_CATEGORI
 /** A reminder to use a reward follows the rules for promotions. The rest are about something of theirs. */
 export const LOYALTY_PROMO_CATEGORY = "loyalty_reward_ending";
 
-/** About three hours of tries, so a mail or push provider that is down for a while loses nothing. */
-export const LOYALTY_TRIES = 12;
+/** Two minutes after the first failed try, then twice as long each time, up to an hour. It is tried until the
+ *  database gives it up, two days after it was due, so a provider that is down for hours loses nothing. */
+export const loyaltyRetryMs = (attempts: number): number => Math.min(60 * 60_000, 60_000 * 2 ** attempts);
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const GUEST_LINK = new RegExp(`^mingla://profile\\?loyalty=(${ID})$`);
@@ -75,37 +77,44 @@ export function loyaltyEmailCta(category: string, payload: Row): { label: string
   };
 }
 
-/** Puts what is due in the queue. Never throws: other messages don't wait for this. */
-export async function queueLoyaltyMessages(admin: Admin): Promise<void> {
-  try {
-    const { error } = await admin.rpc("loyalty_messages_queue", {});
-    // Before 20290415000000 there is nothing to queue.
-    if (error && error.code !== "PGRST202") throw new Error(String(error.code ?? "failed"));
-  } catch (error) {
-    console.error("[loyaltyMessages] not queued", error instanceof Error ? error.message : "threw");
-  }
+/** Loyalty messages that are due, taken by this run, and whether more are. With a limit of 0 none are taken. */
+export async function takeLoyaltyMessages(admin: Admin, limit: number): Promise<{ rows: Row[]; more: boolean }> {
+  const { data, error } = await admin.rpc("loyalty_messages_queue", { p_limit: limit });
+  // Before 20290415000000 there is nothing to take.
+  if (error?.code === "PGRST202") return { rows: [], more: false };
+  const taken = data as { rows?: unknown; more?: unknown } | null;
+  if (error || !Array.isArray(taken?.rows)) throw new Error(`loyalty_messages_unreadable ${error?.code ?? ""}`.trim());
+  return { rows: taken.rows as Row[], more: taken.more === true };
 }
 
-/** Asked before every try. Throws when it can't be read, so nothing goes on a guess. */
-export async function loyaltyMessageCheck(admin: Admin, row: Row): Promise<"yes" | "private" | "no"> {
-  if (!isLoyaltyCategory(String(row.category_key))) return "yes";
+/** Asked before every try: whether it may still go, and what it says today. Throws when that can't be read, so nothing goes on a guess. */
+export async function loyaltyMessageCheck(admin: Admin, row: Row): Promise<{ body?: string; hide_host_name?: true } | null> {
+  if (!isLoyaltyCategory(String(row.category_key))) return {};
   const { data, error } = await admin.rpc("loyalty_message_check", {
     p_message_id: (row.payload as Row | null)?.loyalty_message_id ?? null,
     p_user_id: row.user_id ?? null,
   });
-  if (error || (data !== "yes" && data !== "private" && data !== "no")) throw new Error("loyalty_message_unreadable");
-  return data;
+  const now = data as { go?: unknown; private?: unknown; body?: unknown } | null;
+  if (!error && now?.go === false) return null;
+  if (error || now?.go !== true || typeof now.body !== "string" || !now.body || typeof now.private !== "boolean") throw new Error("loyalty_message_unreadable");
+  return { body: now.body, ...(now.private ? { hide_host_name: true } : {}) };
 }
 
 const SITE = "https://usemingla.com";
 const NINETY_DAYS_S = 90 * 24 * 60 * 60;
 
-/** The unsubscribe link's token for a promotion's email, the same at every try. */
-export function loyaltyUnsubscribeToken(row: Row, email: string | null): Promise<string> | null {
+/** The unsubscribe link's token for a promotion's email, the same at every try. Without one the email is not
+ *  sent and waits for the next try; the bell and the push don't need it. */
+export async function loyaltyUnsubscribeToken(row: Row, email: string | null): Promise<string | null> {
   if (row.category_key !== LOYALTY_PROMO_CATEGORY || !email) return null;
-  const written = Number((row.payload as Row | null)?.written_at);
-  if (!Number.isSafeInteger(written)) throw new Error("loyalty_message_undated");
-  return signUnsubscribeToken({ campaign_id: "form:loyalty-reward-ending", recipient_email: email, brand_id: null, exp: written + NINETY_DAYS_S });
+  try {
+    const written = Number((row.payload as Row | null)?.written_at);
+    if (!Number.isSafeInteger(written)) throw new Error("loyalty_message_undated");
+    return await signUnsubscribeToken({ campaign_id: "form:loyalty-reward-ending", recipient_email: email, brand_id: null, exp: written + NINETY_DAYS_S });
+  } catch (error) {
+    console.error("[loyaltyMessages] no unsubscribe link, so no email yet", error instanceof Error ? error.message : "threw");
+    return null;
+  }
 }
 
 /** A promotion's email: Mingla's frame, one button, and a way to stop them. */
