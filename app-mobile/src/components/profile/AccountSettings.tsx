@@ -10,6 +10,7 @@ import {
   AppState,
   LayoutAnimation,
   UIManager,
+  useWindowDimensions,
 } from "react-native";
 import type { AppStateStatus } from "react-native";
 import { Icon } from "../ui/Icon";
@@ -45,7 +46,7 @@ import { useNotificationPrefs } from "../../hooks/useNotificationPrefs";
 import { useLoyaltyCards } from "../../hooks/useLoyalty";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "./profileFreshness";
 import { prefRowWords, visiblePrefSections } from "./notificationPrefsMatrix";
-import { PrefRow } from "./PrefRow";
+import { PrefRow, prefRowWord } from "./PrefRow";
 import { LoyaltyText } from "../loyalty/loyaltyText";
 import type {
   ChannelCellState,
@@ -123,6 +124,8 @@ const NOTIF_PREFS_START: Partial<NotificationPreferences> = {
 const SWITCH_WIDTH = 48;
 /** The lock beside "always on", and its gap. */
 const LOCK_ICON = 15;
+/** The arrow beside "Manage", and its gap. */
+const MANAGE_ARROW = 20;
 
 /** #4931 — push switches backed by a notification_preferences column. */
 const FLAT_PUSH_SWITCHES = [
@@ -147,6 +150,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     private: t('settings:privacy.nobody_desc'),
   };
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const profile = useAppStore((s) => s.profile);
   const authUserId = useAppStore((s) => s.user?.id ?? null);
   // Shown only when the server says this build's controls switch is live, so
@@ -1075,25 +1079,24 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                       ) : null}
                       {sec.section === "Marketing" ? (
                         <TouchableOpacity
-                          style={[styles.row, styles.rowMultiline, { backgroundColor: "#fffaf6" }]}
+                          style={{ backgroundColor: "#fffaf6" }}
                           activeOpacity={0.7}
                           onPress={() => setShowBrandsScreen(true)}
                           accessibilityRole="button"
                           accessibilityLabel="Brands you follow. Manage."
                           testID="settings-brands-you-follow-row"
                         >
-                          <View style={styles.rowLabelWrap}>
-                            <Text style={styles.rowLabel}>Brands you follow</Text>
-                            <Text style={styles.rowHint}>
-                              Choose push, email and text for each one.
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                            <Text style={{ fontSize: 15, fontWeight: "600", color: "#c2560f" }}>
-                              Manage
-                            </Text>
-                            <Icon name="chevron-forward" size={16} color="#c2560f" />
-                          </View>
+                          <PrefRow
+                            label="Brands you follow"
+                            hint="Choose push, email and text for each one."
+                            controlWidth={prefRowWord("Manage", 15, fontScale) + MANAGE_ARROW}
+                            control={
+                              <View style={styles.prefManage}>
+                                <LoyaltyText style={styles.prefManageText}>Manage</LoyaltyText>
+                                <Icon name="chevron-forward" size={16} color="#c2560f" />
+                              </View>
+                            }
+                          />
                         </TouchableOpacity>
                       ) : null}
                       <View style={styles.prefSectionGap} />
@@ -1629,6 +1632,8 @@ const styles = StyleSheet.create({
   rowHelper: { fontSize: 12, color: "#9ca3af", marginLeft: 16, marginTop: -4, marginBottom: 8 },
   // META-ORCH-1161 Sub-A — notification-prefs matrix (DESIGN §S1.2). Opaque
   // fills only (no glass) → ANDROID_GLASS_USES_OPAQUE_FALLBACK not triggered.
+  prefManage: { flexDirection: "row", alignItems: "center", gap: 4 },
+  prefManageText: { fontSize: 15, fontWeight: "600", color: "#c2560f" },
   prefSectionHeader: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
   prefSectionHeaderText: {
     fontSize: 12,

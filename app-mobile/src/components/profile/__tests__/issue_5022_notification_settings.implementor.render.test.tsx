@@ -2,7 +2,8 @@
  * #5022: the notification settings never show a key, never guess where a switch
  * stands, and never break a word.
  * FAILS ON REVERT: read a missing name as a name, show the switches when the saved
- * ones couldn't be read, or keep the buttons beside words that don't fit there.
+ * ones couldn't be read, keep the buttons beside words that don't fit there, or
+ * leave no room under the last line.
  */
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
@@ -193,6 +194,70 @@ describe("how a row's words break", () => {
   });
 });
 
+describe("the last line is always drawn", () => {
+  /** What an iPhone adds under the words, in points: an empty line of its own. */
+  const lineUnder = (node: import("react-test-renderer").ReactTestInstance): number => {
+    const last = React.Children.toArray(node.props.children).pop() as any;
+    if (typeof last !== "object") return 0;
+    const line = (last.type as () => React.ReactElement<any>)().props;
+    return line.children.startsWith("\n") && !line.children.slice(1).trim().replace(/\u200b/g, "") && line.allowFontScaling === false ? Native.StyleSheet.flatten(line.style).lineHeight : 0;
+  };
+  const drawnOn = (os: string, label: string, hint: string) => {
+    const was = Native.Platform.OS;
+    Native.Platform.OS = os as never;
+    try {
+      let drawn!: import("react-test-renderer").ReactTestRenderer;
+      act(() => { drawn = TestRenderer.create(<PrefRow label={label} hint={hint} controlWidth={200} control={null} />); });
+      const found = drawn.root.findAll((node) => node.type === Native.Text && node.props.accessibilityLabel !== undefined || node.type === Native.Text && typeof node.props.children === "string" && !node.props.children.startsWith("\n"));
+      const all = found.map((node) => ({ under: lineUnder(node), spoken: node.props.accessibilityLabel }));
+      act(() => drawn.unmount());
+      return all;
+    } finally {
+      Native.Platform.OS = was;
+    }
+  };
+
+  /** The height the words get on a page, as the phone works it out (React Native 0.81, PixelGrid.cpp): bottom less top, each rounded to a pixel and kept in short decimals. */
+  const heightGiven = (above: number, top: number, height: number, scale: number): number => {
+    const toPixel = (value: number): number => {
+      const pixels = value * scale;
+      const near = Math.round(pixels);
+      return Math.fround((Math.abs(pixels - near) < 0.0001 ? near : Math.floor(pixels)) / scale);
+    };
+    const at = Math.fround(above) + Math.fround(top);
+    return Math.fround(toPixel(at + Math.fround(height)) - toPixel(at));
+  };
+
+  // MINGLA-INVARIANT: I-5022-LAST-LINE-DRAWN | issue #5022 | words on the loyalty screens and in the notification rows keep more room under them on an iPhone than placing them can take away
+  it("the room under the words is more than a place on the page can take away", () => {
+    const ar = json("ar", "settings").notifications.prefs.cat;
+    const [label, hint] = drawnOn("ios", ar.brand_form_request, ar.brand_form_request_hint);
+    let short = 0;
+    let most = 0;
+    for (let third = 0; third < 24000; third += 1) {
+      const lost = 112 - heightGiven((third * 0.37) / 3, third / 3 - (third * 0.37) / 3, 112, 3);
+      if (lost > 0) short += 1;
+      most = Math.max(most, lost);
+    }
+    // It does come out too small at some places, which is how the last word went missing.
+    expect(short).toBeGreaterThan(100);
+    for (const one of [label, hint]) expect(one!.under).toBeGreaterThan(most);
+  });
+  it("in every language, and the line is never read out", () => {
+    for (const language of readdirSync(LOCALES).filter((one) => !one.includes("."))) {
+      const all = json(language, "settings").notifications;
+      const rows = drawnOn("ios", all.push_notifications, all.push_hint);
+      expect(rows.map((one) => one.spoken)).toEqual([all.push_notifications, all.push_hint]);
+      for (const one of rows) expect(one.under).toBe(1);
+    }
+  });
+  it("other phones, which draw every line, get no extra one", () => {
+    const rows = drawnOn("android", "Questions from hosts", "When a host asks you to answer their questions.");
+    expect(rows).toHaveLength(2);
+    for (const one of rows) expect(one.under).toBe(0);
+  });
+});
+
 describe("where the switches stand", () => {
   let tree: import("react-test-renderer").ReactTestRenderer;
   const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); });
@@ -223,6 +288,21 @@ describe("where the switches stand", () => {
     for (const name of NAMES) expect(one(name).map((node) => node.props.accessibilityState.checked)).toEqual([saved]);
     await act(async () => { one(HIDE)[0].props.onPress(); });
     expect(mockUpsert.mock.calls.map(([row]) => (row as any).hide_host_names)).toEqual([!saved]);
+  });
+
+  it.each([[375, 3.143, "column"], [402, 3.143, "column"], [375, 1.353, "column"], [375, 1, "row"], [402, 1, "row"]])("Brands you follow at %s wide, text %s: Manage is where no word breaks", async (width, fontScale, direction) => {
+    const size = jest.spyOn(Native, "useWindowDimensions").mockReturnValue({ width, height: 852, scale: 3, fontScale });
+    await open();
+    const row = byId("settings-brands-you-follow-row")[0]!;
+    const box = row.findByType(PrefRow).findAll((node) => node.type === Native.View)[0]!;
+    expect(Native.StyleSheet.flatten(box.props.style).flexDirection).toBe(direction);
+    expect(row.props.accessibilityLabel).toBe("Brands you follow. Manage.");
+    for (const words of row.findAllByType(Text)) {
+      const text = String(words.props.children);
+      const room = direction === "column" ? width - 66 : width - 66 - 16 - 80;
+      expect(widestWordEm(text) * Native.StyleSheet.flatten(words.props.style).fontSize * Math.min(fontScale, words.props.maxFontSizeMultiplier)).toBeLessThanOrEqual(room + 0.01);
+    }
+    size.mockRestore();
   });
 
   it("nothing saved yet: everything on, host names shown", async () => {

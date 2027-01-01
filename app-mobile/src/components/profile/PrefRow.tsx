@@ -15,6 +15,9 @@ const GAP = 16;
 /** Past this the words read better with the whole width. */
 const LARGE_TEXT = 1.3;
 
+/** How wide a word beside the others draws. */
+export const prefRowWord = (word: string, size: number, fontScale: number): number => Math.ceil(widestWordEm(word) * size * fontScale);
+
 /** What the words have: what the control leaves them, or the whole row once they're above it. */
 export const prefRowRoom = (controlWidth: number, width: number, stacked: boolean): number => width - INSETS - (stacked ? 0 : GAP + controlWidth);
 
