@@ -584,9 +584,11 @@ BEGIN
   LOOP
     -- The rows are picked once, in their own step: as an IN (... LIMIT) subquery the
     -- planner may run the pick again for every row, and then the limit holds nothing.
+    -- And as an array, not a join: the table is emptied every minute, so its statistics
+    -- say it has no rows, and a join then compares every pending row with every pick.
     WITH pick AS MATERIALIZED (SELECT q.id FROM private.brand_reach_pending q ORDER BY q.id LIMIT p_chunk FOR UPDATE SKIP LOCKED),
     taken AS (
-      DELETE FROM private.brand_reach_pending p USING pick WHERE p.id=pick.id
+      DELETE FROM private.brand_reach_pending p WHERE p.id=ANY(ARRAY(SELECT id FROM pick))
       RETURNING p.subject,p.key)
     SELECT count(*),COALESCE(bool_or(subject='all'),false),
       array_agg(DISTINCT key) FILTER(WHERE subject='account'),array_agg(DISTINCT key) FILTER(WHERE subject='account_phone'),
