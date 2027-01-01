@@ -12,7 +12,7 @@ import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { handleDiscoverCards, resetAdminPctCacheForTests } from '../index.ts';
 import { resetVenueDeckFlagCacheForTests } from '../hostedLead.ts';
-import { cellId, type CellRow, hydrateServableRows } from '../../_shared/servingClient.ts';
+import { cellId, type CellRow, hydrateServableRows, ServingError } from '../../_shared/servingClient.ts';
 
 const MAX_URL_BYTES = 8_000;
 const USER = { lat: 6.45, lng: 3.4 };
@@ -155,6 +155,38 @@ for (const how of ['rejects', 'throws before returning a promise'] as const) {
     clearTimeout(hung);
     await settle(20);
     assertEquals(db.reads.length, 6, 'only the reads already in flight: nothing queued was started');
+  });
+}
+
+for (const [name, firstBad, text] of [['place', 3, 'hydration failed: first'], ['score', 12, 'score read failed: first']] as const) {
+  Deno.test(`R-2 mixed failures report the first one (${name}), leave nothing unhandled and do not touch the next lookup`, async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: PromiseRejectionEvent) => { unhandled.push(e.reason); e.preventDefault(); };
+    globalThis.addEventListener('unhandledrejection', onUnhandled);
+    try {
+      let broken = true;
+      const db = dbWith(async (n, data) => {
+        if (!broken || n < firstBad - 2) return { data, error: null };
+        if (n === firstBad) return { data: null, error: { message: 'first' } };
+        await settle(10);
+        // The other reads in flight fail later, one by throwing and one by answering.
+        if (n % 2 === 0) throw new TypeError('later throw');
+        return { data: null, error: { message: 'later answer' } };
+      });
+      await assertRejects(() => hydrateServableRows(db, selections(10, 110)), ServingError, text);
+      const started = db.reads.length;
+      assertEquals(db.reads[firstBad - 1].table, name === 'place' ? 'place_pool' : 'place_scores');
+      assert(started < 31, `reads started: ${started}`);
+      await settle(40);
+      assertEquals(db.reads.length, started, 'nothing queued was started afterwards');
+      assertEquals(unhandled, []);
+      broken = false;
+      const next = await hydrateServableRows(db, selections(10, 110));
+      assertEquals(next.map((rows) => rows.length), Array(10).fill(110), 'the next lookup is healthy');
+      assertEquals(db.reads.length - started, 31);
+    } finally {
+      globalThis.removeEventListener('unhandledrejection', onUnhandled);
+    }
   });
 }
 
