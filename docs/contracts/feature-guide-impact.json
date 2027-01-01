@@ -179,7 +179,8 @@
         "mingla-business/src/hooks/useMeetingPoint.ts",
         "mingla-business/src/services/meetingPointService.ts",
         "mingla-business/src/hooks/useMeetingPointStops.ts",
-        "mingla-business/src/services/meetingPointStops.ts"
+        "mingla-business/src/services/meetingPointStops.ts",
+        "mingla-business/src/components/orders/orderHeroFit.ts"
       ]
     },
     {
@@ -539,7 +540,8 @@
         "supabase/migrations/20290402005000_issue_5022_loyalty_calls.sql",
         "supabase/migrations/20290402006000_issue_5022_loyalty_care.sql",
         "supabase/migrations/20290402007000_issue_5022_loyalty_feature_guide.sql",
-        "supabase/migrations/20290415000000_issue_5022_loyalty_messages_sent.sql"
+        "supabase/migrations/20290415000000_issue_5022_loyalty_messages_sent.sql",
+        "mingla-business/src/services/loyaltyPresence.ts"
       ]
     },
     {
@@ -2365,7 +2367,8 @@
         "mingla-business/src/services/marketingMmsImageService.ts",
         "supabase/functions/_shared/marketingEmailImage.ts",
         "mingla-business/src/components/marketing/ComposerMethodRow.tsx",
-        "mingla-business/src/features/marketing/composerAudience.ts"
+        "mingla-business/src/features/marketing/composerAudience.ts",
+        "mingla-business/src/components/marketing/CampaignNotDeliveredList.tsx"
       ]
     },
     {
@@ -9249,7 +9252,8 @@
         "supabase/functions/_shared/notifyV2.ts",
         "supabase/functions/_shared/push/kinds/hostMoments.ts",
         "supabase/functions/_shared/sourceRefundNotifications.ts",
-        "supabase/functions/notify-outbox-drain/index.ts"
+        "supabase/functions/notify-outbox-drain/index.ts",
+        "app-mobile/src/components/profile/PrefRow.tsx"
       ]
     },
     {
