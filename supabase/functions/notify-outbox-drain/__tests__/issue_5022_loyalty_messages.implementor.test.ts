@@ -243,7 +243,7 @@ Deno.test({ name: "#5022 blocked between two tries: the second sends nothing", .
 } });
 
 Deno.test({ name: "#5022 when the answer can't be read nothing goes on a guess, and it is asked again", ...calm, fn: async () => {
-  for (const answer of [null, "maybe", true, {}, { go: true }, { go: true, private: false }, { go: true, private: false, body: "" }, { go: "yes", private: false, body: "Hi" }]) {
+  for (const answer of [null, "maybe", true, {}, { go: true }, { go: true, private: false }, { go: true, body: "Hi" }, { go: true, private: false, body: "" }, { go: "yes", private: false, body: "Hi" }]) {
     reset();
     w.answer = answer;
     w.waiting.push(message());

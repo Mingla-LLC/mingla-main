@@ -263,10 +263,11 @@ BEGIN
   -- A program that ends: what they still need today, until it is called off. And "Good news" only to who heard it.
   DELETE FROM public.notifications; PERFORM pg_temp.stage('t', 'visits', 'close'); v_got := (pg_temp.now_says('t4', 'closing') = pg_temp.told('t4', 'closing')) || ' ' || (pg_temp.told('t4', 'closing') LIKE '%You need 3 more visits.');
   PERFORM pg_temp.stamps('t', 't4', 1, 1); v_got := v_got || ' ' || (pg_temp.now_says('t4', 'closing') LIKE '%You need 2 more visits.');
-  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t(-1, '23:59:59') WHERE id = pg_temp.prog('t', 'visits'); v_got := v_got || ' ' || pg_temp.now_says('t4', 'closing'); UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t(60, '23:59:59') WHERE id = pg_temp.prog('t', 'visits');
+  UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t(-1, '23:59:59') WHERE id = pg_temp.prog('t', 'visits'); v_got := concat_ws(' ', v_got, pg_temp.now_says('t4', 'closing'), pg_temp.now_says('t2', 'closing')); UPDATE public.loyalty_programs SET last_earn_at = pg_temp.t(60, '23:59:59') WHERE id = pg_temp.prog('t', 'visits');
+  v_got := v_got || ' ' || (pg_temp.now_says('t2', 'closing') <> 'no'); UPDATE public.loyalty_programs SET closing_at = closing_at - interval '3 days' WHERE id = pg_temp.prog('t', 'visits'); v_got := v_got || ' ' || pg_temp.now_says('t2', 'closing'); UPDATE public.loyalty_programs SET closing_at = closing_at + interval '3 days' WHERE id = pg_temp.prog('t', 'visits');
   INSERT INTO public.notifications(user_id, type, title, body, idempotency_key) SELECT account_id, 'loyalty_closing', 'x', 'x', 'loyalty:' || id FROM public.loyalty_messages WHERE account_id = pg_temp.u('t4') AND kind = 'closing';
   PERFORM pg_temp.stage('t', 'visits', 'cancel_close'); v_got := concat_ws(' ', v_got, pg_temp.now_says('t4', 'closing'), pg_temp.now_says('t4', 'closing_cancelled'), pg_temp.now_says('t3', 'closing_cancelled')); PERFORM pg_temp.stage('t', 'visits', 'close');
-  PERFORM pg_temp.eq('T-CLOSING', v_got || ' ' || pg_temp.now_says('t4', 'closing_cancelled'), 'true true true no no Lantern Room’s visits program is carrying on after all. no no');
+  PERFORM pg_temp.eq('T-CLOSING', v_got || ' ' || pg_temp.now_says('t4', 'closing_cancelled'), 'true true true no no true no no Lantern Room’s visits program is carrying on after all. no no');
 
   -- Nothing for a year: until they come.
   PERFORM pg_temp.brand('y'); PERFORM pg_temp.live('y', pg_temp.draft('visits', 5)); PERFORM pg_temp.stamps('y', 't4', 1, 3); PERFORM pg_temp.later('y', interval '340 days'); PERFORM pg_temp.care(5); v_got := pg_temp.now_says('t4', 'quiet_warning') = pg_temp.told('t4', 'quiet_warning');
@@ -331,6 +332,11 @@ BEGIN
   UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(5, '23:59:59'), promise = promise || jsonb_build_object('blackoutDays', jsonb_build_array(v_today)) WHERE id = r; UPDATE public.event_dates SET status = 'active' WHERE id = pg_temp.u('mn:date');
   PERFORM pg_temp.eq('M-USUAL with days left it is the next of them', ((SELECT u.next_on FROM public.loyalty_use_now(r) u) - v_today)::text, '1');
   UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(0, '23:59:59') WHERE id = r;
+  -- Past midnight, at that night's event, it can still be used, but nothing "ends in" any more.
+  UPDATE public.event_dates SET start_at = pg_temp.t(-1, '22:00'), end_at = now() + interval '2 hours' WHERE id = pg_temp.u('mn:date'); UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(-1, '23:59:59') WHERE id = r;
+  PERFORM public.loyalty_say(pg_temp.u('hal'), pg_temp.card('m'), 'reward_ending', r::text, 'Your reward ends soon', 'Ends today: a free cocktail.', 'x', ARRAY['push'], jsonb_build_object('rewardId', r), true);
+  PERFORM pg_temp.eq('M-ENDED', (SELECT u.state FROM public.loyalty_use_now(r) u) || ' ' || pg_temp.now_says('hal', 'reward_ending'), 'ready no');
+  UPDATE public.loyalty_rewards SET expires_at = pg_temp.t(0, '23:59:59') WHERE id = r; UPDATE public.event_dates SET start_at = pg_temp.t(0, '22:00'), end_at = pg_temp.t(1, '04:00') WHERE id = pg_temp.u('mn:date');
   PERFORM pg_temp.eq('M-CARD the list says so too', pg_temp.as_a('hal', 'public.my_loyalty_cards()')->'cards'->0->>'line', 'You can use it from ' || public.loyalty_day_words(v_today + 1));
 END $t$;
 
