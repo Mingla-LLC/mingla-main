@@ -27,7 +27,14 @@
 --   X11 ten kinds of failure inside the mark, on six writes: the write stays and
 --       the circuit opens; with the circuit refused too, the write still stays
 --   X12 nobody but the owner can call the new functions or write the queue
--- Third round, two sessions at once: X13 and X14, described there.
+-- Third round, two sessions at once: X13, X14 and X18, described there.
+-- Fourth round, on the marks that are written down and worked out later:
+--   X15  what a row must carry when its source is gone before the job runs
+--   X16  a backlog: oldest first, never past one chunk once the time is up, all of
+--        it when there is time, and the last row still marks its brand
+--   X17  a mark that could not be written at all: never a wrong count, and the
+--        daily backstop repairs it
+--   X18  another run is working: this one leaves at once and takes nothing
 BEGIN;
 SET LOCAL client_min_messages=warning;
 -- A replay database runs its own batch every minute. Hold the batch's writer lock
@@ -197,7 +204,7 @@ UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_ref
 SELECT public.issue_1777_refresh_brand_reach_batch(80);
 SELECT pg_temp.x_expect('X6 after the daily backstop','ready',NULL,2);
 DO $x6$ BEGIN RAISE WARNING 'PASS X6'; END $x6$;
--- ═══ Second round: the twelve input triggers and the clock rule ═══
+-- ═══ Second round: the thirteen input triggers and the clock rule ═══
 -- Everything above ran on a circle of followers. This round builds one circle out
 -- of every kind of link there is, then changes each input through the real path
 -- (write, queue, batch, reader) and never looks at which trigger did the work.
@@ -429,6 +436,12 @@ UPDATE public.brand_follows SET user_id=user_id,brand_id=brand_id WHERE user_id=
 UPDATE public.brand_circle_preferences SET user_id=user_id;
 UPDATE public.feature_flags SET flag_key=flag_key;
 UPDATE public.account_claim_contacts SET last_proved_at=last_proved_at;
+-- Nothing written down either, except one row for the person whose sessions ended: only
+-- the job can tell that none of them was a code session.
+DO $x9p$ DECLARE v text:=(SELECT string_agg(subject||':'||right(key,3),',') FROM private.brand_reach_pending);
+BEGIN
+  IF v IS DISTINCT FROM 'session_ended:701' THEN RAISE EXCEPTION 'X9 FAIL: writes that change nothing wrote down [%]',left(v,300); END IF;
+END $x9p$;
 SELECT private.issue_4943_b6_resolve_reach_pending();
 DO $x9$ BEGIN
   IF EXISTS(SELECT 1 FROM public.brand_reach_dirty_queue) THEN RAISE EXCEPTION 'X9 FAIL: % rows queued by writes that change nothing',(SELECT count(*) FROM public.brand_reach_dirty_queue); END IF;
@@ -455,6 +468,75 @@ BEGIN
 END $x10$;
 DELETE FROM public.brand_reach_dirty_queue;
 DELETE FROM private.brand_reach_pending;
+
+-- CASE X15: three people at brand 3, each proved one way, and the source of the
+-- proof taken away or moved before the job runs. 20 also keeps a code session from
+-- before the address was last confirmed: it proves nothing, so it must not hide the end
+-- of the newer one.
+INSERT INTO auth.users(id,email) SELECT pg_temp.y_u(i),'y'||i||'-4943x@example.test' FROM generate_series(20,22) i;
+UPDATE auth.users SET phone='15555550722' WHERE id=pg_temp.y_u(22);
+INSERT INTO public.profiles(id,first_name,last_name,display_name,username,active,has_completed_onboarding,visibility_mode)
+SELECT pg_temp.y_u(i),'Yara','Y'||i,'x','b6y-'||i,true,true,'friends' FROM generate_series(20,22) i
+ON CONFLICT(id) DO UPDATE SET first_name='Yara',last_name=EXCLUDED.last_name,active=true,has_completed_onboarding=true,visibility_mode='friends';
+INSERT INTO public.event_rsvps(event_id,guest_name,guest_email,guest_phone,rsvp_status,approval_status) VALUES
+ (pg_temp.y_id('2000',3),'Twenty','y20-4943x@example.test','+15555550780','going','approved'),
+ (pg_temp.y_id('2000',3),'Twenty-one','y21-4943x@example.test','+15555550781','going','approved'),
+ (pg_temp.y_id('2000',3),'Twenty-two','nobody22-4943x@example.test','+15555550722','going','approved');
+INSERT INTO auth.identities(provider_id,user_id,provider,identity_data,created_at,updated_at) VALUES
+ ('y20',pg_temp.y_u(20),'email','{"email":"y20-4943x@example.test","email_verified":false}',now()-interval '9 days',now()-interval '1 day'),
+ ('y21',pg_temp.y_u(21),'google','{"email":"y21-4943x@example.test","email_verified":true}',now()-interval '9 days',now()-interval '9 days'),
+ ('y22',pg_temp.y_u(22),'phone','{}',now()-interval '9 days',now()-interval '9 days');
+INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES(pg_temp.y_id('3900',20),pg_temp.y_u(20),now()-interval '2 days',now()),(pg_temp.y_id('3900',21),pg_temp.y_u(20),now(),now());
+INSERT INTO auth.mfa_amr_claims(session_id,created_at,updated_at,authentication_method,id) SELECT pg_temp.y_id('3900',i),now(),now(),'otp',gen_random_uuid() FROM generate_series(20,21) i;
+-- X10 wrote its guests with the triggers off.
+INSERT INTO public.brand_reach_dirty_queue(brand_id,scope) SELECT pg_temp.y_b(i),'both' FROM generate_series(1,3) i;
+SELECT public.issue_1777_refresh_brand_reach_batch(80);
+DO $x15s$ DECLARE v text;
+BEGIN
+  PERFORM pg_temp.y_settled('X15 start');
+  SELECT string_agg(right(user_id::text,2),',' ORDER BY user_id) INTO v FROM public.issue_1777_resolve_brand_circle_members(pg_temp.y_b(3),'extended',NULL);
+  IF v IS DISTINCT FROM '20,21,22' THEN RAISE EXCEPTION 'X15 setup: brand 3 holds % (want 20,21,22)',v; END IF;
+END $x15s$;
+SELECT format('SELECT pg_temp.y_step(%L,%L,%L,%L)','X15 '||label,'supabase_auth_admin',stmt,label NOT LIKE '%, no move') FROM (VALUES
+ (1,'the code session that proves ends, an older one that does not stays',$q$DELETE FROM auth.sessions WHERE id=pg_temp.y_id('3900',21)$q$),
+ (2,'signed in again',$q$INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES(pg_temp.y_id('3900',22),pg_temp.y_u(20),now(),now()); INSERT INTO auth.mfa_amr_claims(session_id,created_at,updated_at,authentication_method,id) VALUES(pg_temp.y_id('3900',22),now(),now(),'magiclink',gen_random_uuid())$q$),
+ (3,'in and out again with a code before the job runs, no move',$q$INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES(pg_temp.y_id('3900',23),pg_temp.y_u(20),now(),now()); INSERT INTO auth.mfa_amr_claims(session_id,created_at,updated_at,authentication_method,id) VALUES(pg_temp.y_id('3900',23),now(),now(),'otp',gen_random_uuid()); DELETE FROM auth.sessions WHERE id=pg_temp.y_id('3900',23)$q$),
+ (4,'code, session, identity and address all gone before the job runs',$q$DELETE FROM auth.mfa_amr_claims WHERE session_id=pg_temp.y_id('3900',22); DELETE FROM auth.sessions WHERE user_id=pg_temp.y_u(20); DELETE FROM auth.identities WHERE provider_id='y20'; UPDATE auth.users SET email='later20-4943x@example.test' WHERE id=pg_temp.y_u(20)$q$),
+ (5,'a provider identity changes its address twice before the job runs',$q$UPDATE auth.identities SET identity_data='{"email":"mid21-4943x@example.test","email_verified":true}' WHERE provider_id='y21'; UPDATE auth.identities SET identity_data='{"email":"end21-4943x@example.test","email_verified":true}' WHERE provider_id='y21'$q$),
+ (6,'the phone identity goes, then the number on the account',$q$DELETE FROM auth.identities WHERE provider_id='y22'; UPDATE auth.users SET phone=NULL WHERE id=pg_temp.y_u(22)$q$)
+) v(n,label,stmt) ORDER BY n
+\gexec
+-- The older triggers do not fire on a moved block, so its old side must be in the row.
+INSERT INTO public.blocked_users(blocker_id,blocked_id) VALUES(pg_temp.y_u(20),pg_temp.y_u(21));
+DELETE FROM private.brand_reach_pending;
+UPDATE public.blocked_users SET blocker_id=pg_temp.y_u(22) WHERE blocker_id=pg_temp.y_u(20);
+DO $x15$ DECLARE v text:=(SELECT string_agg(subject||':'||right(key,2),',' ORDER BY key) FROM private.brand_reach_pending);
+BEGIN
+  IF v IS DISTINCT FROM 'account:20,account:21,account:22' THEN RAISE EXCEPTION 'X15 FAIL: a moved block wrote down [%]',v; END IF;
+  RAISE WARNING 'PASS X15';
+END $x15$;
+DELETE FROM public.blocked_users WHERE blocker_id=pg_temp.y_u(22);
+
+-- CASE X16: a backlog of 2,500 rows in chunks of 1,000, arriving in the table's normal
+-- state: emptied by the job and then vacuumed, so its statistics say zero rows. The
+-- planner then joins with a nested loop, which runs a LIMIT ... SKIP LOCKED subquery
+-- again for every row: the limit must hold for the statement, not for each of those.
+DELETE FROM private.brand_reach_pending;
+UPDATE pg_class SET relpages=1,reltuples=0,relallvisible=1 WHERE oid='private.brand_reach_pending'::regclass;
+DELETE FROM public.brand_reach_dirty_queue;
+INSERT INTO private.brand_reach_pending(subject,key) SELECT 'email',CASE i WHEN 2500 THEN 'Y20-4943x@example.test ' ELSE 'junk'||i||'-4943x@example.test' END FROM generate_series(1,2500) i ORDER BY i;
+DO $x16$ DECLARE v_first integer; v_rest integer; v_left text;
+BEGIN
+  v_first:=private.issue_4943_b6_resolve_reach_pending(1000,interval '0');
+  SELECT count(*)||' from '||min(NULLIF(regexp_replace(key,'^junk(\d+)-.*$','\1'),key)::integer) INTO v_left FROM private.brand_reach_pending;
+  IF v_first<>1000 OR v_left IS DISTINCT FROM '1500 from 1001' THEN RAISE EXCEPTION 'X16 FAIL: with no time left a run took % and left [%] (want 1000, oldest first)',v_first,v_left; END IF;
+  IF EXISTS(SELECT 1 FROM public.brand_reach_dirty_queue) THEN RAISE EXCEPTION 'X16 FAIL: addresses of nobody marked a brand'; END IF;
+  v_rest:=private.issue_4943_b6_resolve_reach_pending(1000,interval '1 minute');
+  IF v_rest<>1500 OR EXISTS(SELECT 1 FROM private.brand_reach_pending) THEN RAISE EXCEPTION 'X16 FAIL: with time left a run took % of 1500',v_rest; END IF;
+  IF (SELECT string_agg(right(brand_id::text,1)||'/'||scope,',') FROM public.brand_reach_dirty_queue) IS DISTINCT FROM '3/extended' THEN RAISE EXCEPTION 'X16 FAIL: the last row of the backlog did not mark its brand'; END IF;
+  RAISE WARNING 'PASS X16';
+END $x16$;
+DELETE FROM public.brand_reach_dirty_queue;
 
 -- CASE X11: every kind of failure inside the mark, in the role the sign-in service
 -- uses. The write stays and the circuit opens; with the circuit refused as well,
@@ -497,6 +579,31 @@ BEGIN
   IF v_n<>66 THEN RAISE EXCEPTION 'X11 setup: % of 66 writes ran',v_n; END IF;
   RAISE WARNING 'PASS X11';
 END $x11$;
+-- CASE X17: neither the row nor the circuit could be written, so nothing reported the
+-- ban. No run repairs it early, no run serves the old count, the backstop does repair it.
+SAVEPOINT x17;
+UPDATE public.brand_reach_control SET circuit_open=false,opened_at=NULL,safe_reason_code=NULL,redirtied_for=NULL;
+INSERT INTO public.brand_reach_dirty_queue(brand_id,scope) SELECT pg_temp.y_b(i),'both' FROM generate_series(1,3) i;
+SELECT public.issue_1777_refresh_brand_reach_batch(80);
+SELECT pg_temp.y_settled('X17 start');
+SELECT pg_temp.y_break('P0001');
+ALTER TABLE public.brand_reach_control ADD CONSTRAINT x17_never_open CHECK(NOT circuit_open);
+SET LOCAL ROLE supabase_auth_admin;
+UPDATE auth.users SET banned_until=now()+interval '100 years' WHERE id=pg_temp.y_u(1);
+RESET ROLE;
+SELECT public.issue_1777_refresh_brand_reach_batch(80);
+DO $x17$ DECLARE r record;
+BEGIN
+  IF EXISTS(SELECT 1 FROM private.brand_reach_pending) THEN RAISE EXCEPTION 'X17 setup: the mark was written'; END IF;
+  FOR r IN SELECT x.* FROM (VALUES('follower'),('extended')) s(scope) CROSS JOIN LATERAL public.issue_1777_brand_reach_scope_status(pg_temp.y_b(1),s.scope) x LOOP
+    IF r.scope_state<>'unavailable' OR r.safe_reason<>'refresh_pending' OR r.member_count IS NOT NULL THEN RAISE EXCEPTION 'X17 FAIL: a lost mark is answered %/%/%',r.scope_state,r.safe_reason,r.member_count; END IF;
+  END LOOP;
+END $x17$;
+UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '26 hours',followers_expires_at=followers_expires_at-interval '26 hours',extended_refreshed_at=extended_refreshed_at-interval '26 hours',extended_expires_at=extended_expires_at-interval '26 hours';
+SELECT public.issue_1777_refresh_brand_reach_batch(80);
+SELECT pg_temp.y_settled('X17 after the backstop');
+DO $x17p$ BEGIN RAISE WARNING 'PASS X17'; END $x17p$;
+ROLLBACK TO SAVEPOINT x17;
 -- An opened circuit is not served, and the batch closes it after refreshing everyone.
 UPDATE public.brand_reach_control SET circuit_open=true,opened_at=statement_timestamp(),safe_reason_code='authority_unavailable';
 
@@ -513,6 +620,16 @@ BEGIN
   FOREACH v_role IN ARRAY ARRAY['anon','authenticated','supabase_auth_admin'] LOOP
     IF has_table_privilege(v_role,'public.brand_reach_dirty_queue','INSERT,UPDATE,DELETE') OR has_table_privilege(v_role,'public.brand_reach_control','INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'X12 FAIL: % may write the queue or the circuit',v_role; END IF;
   END LOOP;
+  -- The pending table holds addresses and numbers: nobody but its owner, service_role
+  -- included, reads or writes it, or calls what works on it.
+  FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role','supabase_auth_admin'] LOOP
+    IF has_table_privilege(v_role,'private.brand_reach_pending','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') THEN RAISE EXCEPTION 'X12 FAIL: % may use the pending table',v_role; END IF;
+    FOR r IN SELECT p.oid::regprocedure AS fn,p.oid FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname LIKE 'issue\_4943\_b6\_%' LOOP
+      IF has_function_privilege(v_role,r.oid,'EXECUTE') THEN RAISE EXCEPTION 'X12 FAIL: % may call %',v_role,r.fn; END IF;
+    END LOOP;
+    IF v_role<>'service_role' AND has_function_privilege(v_role,'public.issue_4943_drain_brand_reach_queue(integer)','EXECUTE') THEN RAISE EXCEPTION 'X12 FAIL: % may run the drain',v_role; END IF;
+  END LOOP;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='private.brand_reach_pending'::regclass) THEN RAISE EXCEPTION 'X12 FAIL: row security is off on the pending table'; END IF;
   RAISE WARNING 'PASS X12';
 END $x12$;
 ROLLBACK;
@@ -524,9 +641,11 @@ ROLLBACK;
 --   X14  a code sign-in while another session holds a table the mark reads: the
 --        sign-in must come back well inside the sign-in service's 10 second
 --        request limit, or that service cancels it and the person is not signed in
+--   X18  while another run holds the writer lock the resolver returns at once, takes
+--        nothing, and the rows are there for the next run
 -- The results are collected first and raised after the clean-up.
 CREATE EXTENSION IF NOT EXISTS dblink;
-CREATE TEMP TABLE t_z(had_tables boolean,had_columns text[],race text,lock_wait text);
+CREATE TEMP TABLE t_z(had_tables boolean,had_columns text[],race text,lock_wait text,busy text);
 INSERT INTO t_z(had_tables,had_columns) SELECT to_regclass('auth.identities') IS NOT NULL,array(SELECT attname::text FROM pg_attribute WHERE attrelid='auth.users'::regclass AND NOT attisdropped);
 BEGIN;
 SET LOCAL client_min_messages=warning;
@@ -597,6 +716,21 @@ BEGIN
   PERFORM dblink_disconnect('x14_a'); PERFORM dblink_disconnect('x14_b');
   UPDATE t_z SET lock_wait=COALESCE(v,'ok');
 END $x14$;
+DO $x18$
+DECLARE v_conn text:=format('dbname=%L user=%L host=127.0.0.1 port=%L',current_database(),current_user,current_setting('port')); i integer:=0; v_n integer; v text;
+BEGIN
+  -- Pending: at least the code sign-in of X14.
+  v_n:=(SELECT count(*) FROM private.brand_reach_pending);
+  PERFORM dblink_connect('x18_a',v_conn); PERFORM dblink_connect('x18_b',v_conn);
+  PERFORM * FROM dblink('x18_a',$q$SELECT 1 FROM pg_advisory_lock(hashtextextended('issue_4943:brand_reach_queue_writer',0))$q$) t(x integer);
+  PERFORM dblink_send_query('x18_b','SELECT private.issue_4943_b6_resolve_reach_pending()');
+  WHILE dblink_is_busy('x18_b')=1 AND i<30 LOOP PERFORM pg_sleep(0.1); i:=i+1; END LOOP;
+  IF v_n=0 THEN v:='setup: nothing is pending';
+  ELSIF dblink_is_busy('x18_b')=1 THEN PERFORM dblink_cancel_query('x18_b'); v:='the resolver waits for another run';
+  ELSIF (SELECT n FROM dblink_get_result('x18_b') AS t(n integer))<>0 OR (SELECT count(*) FROM private.brand_reach_pending)<>v_n THEN v:='the resolver took rows while another run was working'; END IF;
+  PERFORM dblink_disconnect('x18_b'); PERFORM dblink_disconnect('x18_a');
+  UPDATE t_z SET busy=COALESCE(v,'ok');
+END $x18$;
 UPDATE t_z SET lock_wait='the sign-in was lost' WHERE lock_wait='ok' AND NOT EXISTS(SELECT 1 FROM auth.mfa_amr_claims WHERE session_id='49430b6d-3900-4000-8000-000000000803');
 BEGIN;
 SET LOCAL client_min_messages=warning;
@@ -625,5 +759,6 @@ BEGIN
   SELECT * INTO r FROM t_z;
   IF r.race='ok' THEN RAISE WARNING 'PASS X13'; ELSE RAISE WARNING 'X13 FAIL: %',r.race; END IF;
   IF r.lock_wait='ok' THEN RAISE WARNING 'PASS X14'; ELSE RAISE WARNING 'X14 FAIL: %',r.lock_wait; END IF;
-  IF r.race<>'ok' OR r.lock_wait<>'ok' THEN RAISE EXCEPTION 'issue_4943_b6 X13/X14 FAIL: % | %',r.race,r.lock_wait; END IF;
+  IF r.busy='ok' THEN RAISE WARNING 'PASS X18'; ELSE RAISE WARNING 'X18 FAIL: %',r.busy; END IF;
+  IF r.race<>'ok' OR r.lock_wait<>'ok' OR r.busy IS DISTINCT FROM 'ok' THEN RAISE EXCEPTION 'issue_4943_b6 X13/X14/X18 FAIL: % | % | %',r.race,r.lock_wait,r.busy; END IF;
 END $x1314$;
