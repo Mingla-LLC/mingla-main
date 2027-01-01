@@ -7,6 +7,8 @@
   "loading": "Cargando tus tarjetas de fidelidad",
   "emptyTitle": "Aquí no hay nada. Sal más.",
   "emptyBody": "Ve a un lugar que tenga tarjeta y tu primer sello llegará solo.",
+  "offTitle": "Las tarjetas de fidelidad no están disponibles ahora mismo",
+  "offAction": "Explorar",
   "errorTitle": "Esto no se cargó",
   "errorBody": "Tus sellos están a salvo. Es cosa nuestra, no tuya.",
   "retry": "Reintentar",

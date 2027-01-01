@@ -10,6 +10,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
 } from "react-native";
@@ -21,6 +22,7 @@ import { WordRow } from "@mingla/offering-rendering/WordRow";
 import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import { returnToStart } from "../../hooks/useReturnToStartOnSignOut";
 import i18n from "../../i18n";
+import { openShellDestination } from "../../services/deepLinkService";
 import { KEYBOARD_SCROLL_BOTTOM_OFFSET } from "../../wrappers/keyboardConstants";
 import { getUserLocale } from "../../utils/localeUtils";
 import { countedKey, lastSeenText, loyaltyDay, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
@@ -121,6 +123,17 @@ export function LoyaltyPage({
       </ScrollView>
     </View>
   );
+}
+
+/** Loyalty is off and nothing is kept: the way on is Explore. */
+export function LoyaltyOff(): React.ReactElement {
+  const { t } = useLoyaltyWords();
+  const router = useRouter();
+  const explore = (): void => {
+    // Home is usually still under this page; a second one on top of it can't run.
+    if (!openShellDestination({ kind: "page", page: "home" })) router.replace("/" as never);
+  };
+  return <LoyaltyMessage title={t("offTitle")} action={{ label: t("offAction"), onPress: explore }} />;
 }
 
 /** Empty, error, offline, signed out: a title, a line, and at most one way on. */
@@ -297,6 +310,9 @@ export function LoyaltyFact({
   );
 }
 
+/** The page's margins, the box's border and padding, and the arrow with its gap. */
+const BESIDE_ARROW = 100;
+
 export function LoyaltyLinkRow({
   title,
   body,
@@ -309,6 +325,7 @@ export function LoyaltyLinkRow({
   testID?: string;
 }): React.ReactElement {
   const c = useLoyaltyColors();
+  const room = useWindowDimensions().width - BESIDE_ARROW;
   return (
     <Pressable
       accessibilityRole="button"
@@ -318,8 +335,8 @@ export function LoyaltyLinkRow({
       testID={testID}
     >
       <View style={styles.grow}>
-        <Text style={[styles.rowTitle, { color: c.text }]}>{title}</Text>
-        {body ? <Text style={[styles.body, { color: c.textSoft }]}>{body}</Text> : null}
+        <Text style={[styles.rowTitle, { color: c.text }]} room={room}>{title}</Text>
+        {body ? <Text style={[styles.body, { color: c.textSoft }]} room={room}>{body}</Text> : null}
       </View>
       <Icon name="chevron-forward" size={18} color={c.textSoft} />
     </Pressable>

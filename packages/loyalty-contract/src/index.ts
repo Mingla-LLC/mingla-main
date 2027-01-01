@@ -155,7 +155,8 @@ export interface LoyaltyHoldEnd {
   rewardId: string
   title: string
 }
-export interface MyLoyaltyCards { cards: LoyaltyCardRow[]; rewardsReady: number }
+/** `on` is false while loyalty is switched off for everyone. Missing from a server that can't say yet. */
+export interface MyLoyaltyCards { on?: boolean; cards: LoyaltyCardRow[]; rewardsReady: number }
 
 export interface LoyaltyGuestProgram {
   programId: string
@@ -458,6 +459,8 @@ export interface LoyaltyAttendance {
   eventId: string
   title: string
   on: string
+  /** The host is paused, so nobody can be ticked. Missing from a server that can't say yet. */
+  paused?: boolean
   /** The last day to tick people. Show this one; `closesAt` is the end of it. */
   closesOn: string
   closesAt: string
@@ -609,6 +612,9 @@ export const LOYALTY_ALERT_KINDS = [
   'refund_not_taken_back',
   'care_failed',
   'nightly_failed',
+  'message_failed',
+  /** Messages that are due have waited over an hour. */
+  'message_waiting',
 ] as const
 export type LoyaltyAlertKind = (typeof LOYALTY_ALERT_KINDS)[number]
 

@@ -43,7 +43,11 @@
     "tips_hint": "Recordatorios ocasionales, resumen semanal y recomendaciones",
     "error_update": "No se pudo actualizar la configuración de notificaciones.",
     "prefs": {
+      "section": {
+        "Loyalty": "Tarjetas de fidelidad"
+      },
       "cat": {
+        "loyalty_updates": "Sellos, puntos y recompensas",
         "mingla_updates": "Novedades de Mingla",
         "mingla_updates_hint": "Noticias y novedades del equipo de Mingla.",
         "brand_campaign_push": "Mensajes de lugares que sigues",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Cuando un anfitrión te pide responder sus preguntas. El correo siempre está activo para estas, porque lleva tu propio enlace. Los mensajes de texto siguen tu configuración de mensajes."
       }
     },
+    "hide_host_names": "Ocultar los nombres de los anfitriones en la pantalla de bloqueo",
     "friends_going": "Amigos que salen",
     "friends_going_hint": "Cuando un amigo cercano va a un evento"
   },

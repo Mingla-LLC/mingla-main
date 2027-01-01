@@ -102,6 +102,12 @@ export function resolvePushDestination(data: PushData, parsers: LinkParsers): De
     return { kind: 'route', path: '/payout' };
   }
 
+  // #5022: a loyalty message → that card, else every card they have.
+  if (type.startsWith('loyalty_')) {
+    const cardId = dataString(data, 'cardId') ?? linkParam(link, 'loyalty');
+    return { kind: 'route', path: cardId && UUID.test(cardId) ? `/loyalty/${cardId.toLowerCase()}` : '/loyalty' };
+  }
+
   // Friend and pair requests → the Requests list.
   if (type === 'friend_request_received' || type === 'pair_request_received') return REQUESTS;
 

@@ -7,6 +7,8 @@
   "loading": "Đang tải thẻ khách quen của bạn",
   "emptyTitle": "Chưa có gì ở đây. Ra ngoài nhiều hơn nhé.",
   "emptyBody": "Đến một nơi có thẻ và con dấu đầu tiên sẽ tự đến.",
+  "offTitle": "Thẻ khách hàng thân thiết hiện không khả dụng",
+  "offAction": "Khám phá",
   "errorTitle": "Chưa tải được",
   "errorBody": "Con dấu của bạn vẫn an toàn. Lỗi do chúng tôi, không phải do bạn.",
   "retry": "Thử lại",

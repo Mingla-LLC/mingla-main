@@ -43,7 +43,11 @@
     "tips_hint": "Ido, ẹmwẹ ọse, ne emwi ne a kẹ",
     "error_update": "I gha rhan ehe ne a rhan ẹmwẹ.",
     "prefs": {
+      "section": {
+        "Loyalty": "Ikadi ọghe amuẹtinyan"
+      },
       "cat": {
+        "loyalty_updates": "Ẹstampụ, ipọinti kevbe ẹsan",
         "mingla_updates": "Mingla updates",
         "mingla_updates_hint": "Ehe ọkpa vbe Mingla ye ẹre.",
         "brand_campaign_push": "Ẹmwẹ vbe ẹghe ne u lele",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Vbe ọnii ọ ru iruẹmwi nọ ruẹ ne u rhie ewanniẹn ne inọta ẹre. Imeel ye ru iyobọ ẹghẹ hia ne emwi na, rhunmwuda ọ mwẹ linki ruẹ. Ẹmwẹ ẹkhẹrhẹ gha lele ẹmwẹ ne u mu ye."
       }
     },
+    "hide_host_names": "Lẹrẹ eni ọghe ọnii ọ ru iruẹmwi vbe uhunmwu ẹkrin ne a khui",
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },

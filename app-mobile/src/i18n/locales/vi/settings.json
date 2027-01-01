@@ -43,7 +43,11 @@
     "tips_hint": "Gợi ý thỉnh thoảng, tóm tắt tuần và đề xuất",
     "error_update": "Cập nhật cài đặt thông báo thất bại.",
     "prefs": {
+      "section": {
+        "Loyalty": "Thẻ khách quen"
+      },
       "cat": {
+        "loyalty_updates": "Dấu, điểm và phần thưởng",
         "mingla_updates": "Tin từ Mingla",
         "mingla_updates_hint": "Tin tức và cập nhật từ đội ngũ Mingla.",
         "brand_campaign_push": "Tin nhắn từ địa điểm bạn theo dõi",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Khi ban tổ chức nhờ bạn trả lời câu hỏi. Email luôn bật cho mục này vì chứa liên kết riêng của bạn. Tin nhắn theo cài đặt tin nhắn của bạn."
       }
     },
+    "hide_host_names": "Ẩn tên người tổ chức trên màn hình khóa",
     "friends_going": "Bạn bè đi chơi",
     "friends_going_hint": "Khi một người bạn thân đi dự sự kiện"
   },

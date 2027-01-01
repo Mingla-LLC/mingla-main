@@ -7,6 +7,8 @@
   "loading": "Chargement de vos cartes de fidélité",
   "emptyTitle": "Rien ici. Sortez plus.",
   "emptyBody": "Allez dans un lieu qui a une carte et votre premier tampon arrive tout seul.",
+  "offTitle": "Les cartes de fidélité ne sont pas disponibles pour le moment",
+  "offAction": "Explorer",
   "errorTitle": "Le chargement a échoué",
   "errorBody": "Vos tampons sont en sécurité. Ça vient de nous, pas de vous.",
   "retry": "Réessayer",

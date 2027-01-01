@@ -43,7 +43,11 @@
     "tips_hint": "Af en toe een duwtje, wekelijks overzicht en aanbevelingen",
     "error_update": "Meldingsinstelling kon niet worden bijgewerkt.",
     "prefs": {
+      "section": {
+        "Loyalty": "Klantenkaarten"
+      },
       "cat": {
+        "loyalty_updates": "Stempels, punten en beloningen",
         "mingla_updates": "Mingla-nieuws",
         "mingla_updates_hint": "Nieuws en updates van het Mingla-team.",
         "brand_campaign_push": "Berichten van plekken die je volgt",
@@ -54,6 +58,7 @@
         "brand_form_request_hint": "Als een organisator je vraagt zijn vragen te beantwoorden. E-mail blijft hiervoor aan, omdat die je eigen link bevat. Sms volgt je sms-instellingen."
       }
     },
+    "hide_host_names": "Namen van organisatoren verbergen op het vergrendelscherm",
     "friends_going": "Vrienden die uitgaan",
     "friends_going_hint": "Als een goede vriend naar een evenement gaat"
   },
