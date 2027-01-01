@@ -576,14 +576,17 @@ DECLARE
   -- As text until inside the guarded block: a key that is no uuid must cost one full
   -- refresh, not stop every later run on the same row.
   v_accounts text[]; v_account_phones text[]; v_added text[]; v_removed text[]; v_ended text[]; v_brands text[]; v_events text[];
-  v_emails text[]; v_phones text[];
+  v_emails text[]; v_phones text[]; v_by_account uuid[]; v_by_event uuid[]; v_by_contact uuid[];
 BEGIN
   IF p_chunk IS NULL OR p_chunk<1 OR p_chunk>5000 OR p_budget IS NULL THEN RAISE EXCEPTION 'reach_pending_limit_invalid'; END IF;
   -- The batch's and the drain's writer lock (re-entrant inside them).
   IF NOT pg_try_advisory_xact_lock(hashtextextended('issue_4943:brand_reach_queue_writer',0)) THEN RETURN 0; END IF;
   LOOP
-    WITH taken AS (
-      DELETE FROM private.brand_reach_pending p WHERE p.id IN (SELECT q.id FROM private.brand_reach_pending q ORDER BY q.id LIMIT p_chunk FOR UPDATE SKIP LOCKED)
+    -- The rows are picked once, in their own step: as an IN (... LIMIT) subquery the
+    -- planner may run the pick again for every row, and then the limit holds nothing.
+    WITH pick AS MATERIALIZED (SELECT q.id FROM private.brand_reach_pending q ORDER BY q.id LIMIT p_chunk FOR UPDATE SKIP LOCKED),
+    taken AS (
+      DELETE FROM private.brand_reach_pending p USING pick WHERE p.id=pick.id
       RETURNING p.subject,p.key)
     SELECT count(*),COALESCE(bool_or(subject='all'),false),
       array_agg(DISTINCT key) FILTER(WHERE subject='account'),array_agg(DISTINCT key) FILTER(WHERE subject='account_phone'),
@@ -618,12 +621,17 @@ BEGIN
         IF v_account_phones IS NOT NULL THEN
           v_phones:=v_phones||ARRAY(SELECT public.issue_4273_phone_key(u.phone::text) FROM auth.users u WHERE u.id=ANY(v_account_phones::uuid[]));
         END IF;
+        -- Each lookup runs once, here: inside the INSERT the planner runs it as well, to
+        -- guess how many rows unnest gives, and one contact lookup reads every guest order.
+        v_by_account:=CASE WHEN v_accounts IS NOT NULL THEN public.issue_1777_impacted_brands(v_accounts::uuid[],NULL,NULL) END;
+        v_by_event:=CASE WHEN v_events IS NOT NULL THEN public.issue_1777_impacted_brands(NULL,NULL,v_events::uuid[]) END;
+        v_by_contact:=private.issue_4962_contact_brands(v_emails,v_phones);
         INSERT INTO public.brand_reach_dirty_queue(brand_id,scope)
         SELECT DISTINCT x.b,x.scope FROM (
           SELECT unnest(v_brands::uuid[]),'both'
-          UNION ALL SELECT unnest(CASE WHEN v_accounts IS NOT NULL THEN public.issue_1777_impacted_brands(v_accounts::uuid[],NULL,NULL) END),'both'
-          UNION ALL SELECT unnest(CASE WHEN v_events IS NOT NULL THEN public.issue_1777_impacted_brands(NULL,NULL,v_events::uuid[]) END),'extended'
-          UNION ALL SELECT unnest(private.issue_4962_contact_brands(v_emails,v_phones)),'extended'
+          UNION ALL SELECT unnest(v_by_account),'both'
+          UNION ALL SELECT unnest(v_by_event),'extended'
+          UNION ALL SELECT unnest(v_by_contact),'extended'
         ) x(b,scope) WHERE x.b IS NOT NULL;
       END IF;
     EXCEPTION WHEN OTHERS THEN
